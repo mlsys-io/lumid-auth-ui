@@ -3,7 +3,7 @@
 // (overrides), Quant Research (top-level fields), Try setups ({id, seed}).
 import type { MeExperiment } from "@/api/me";
 import { buildResearchTree, pathTo } from "./research-map";
-import { familyBestWords, familyLine, familyStatus, versionFamilies, versionSettings, withFamilies } from "./version-families";
+import { familyBestWords, familyLine, familyStatus, versionFamilies, versionSettings, withFamilies, familyValueWords } from "./version-families";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -64,6 +64,30 @@ check("families: status and best come from the best member", () => {
 	eq(mid.tag, "trying");
 	eq(by.get("4B")!.tag, "not run yet");
 	eq(familyStatus(by.get("4B")!).text, "None of its 5 versions has run yet");
+});
+check("families: same model, different settings — the real Serve 9.2 groups by model", () => {
+	const arm = (id: string, title: string, overrides?: Record<string, unknown>) => ({ id, title, ...(overrides ? { overrides } : {}), base: "baseline", study: "serve_9_2", task: "9.2" });
+	const e = { id: "serve_9_2", kind: "arms", metric: { name: "energy_j_per_req", higher_is_better: false }, arms: [
+		arm("llm_1_7b_c32", "1.7B · concurrency 32 (baseline)"),
+		arm("llm_1_7b_c4", "1.7B · concurrency 4", { "serving.max_concurrency": 4 }),
+		arm("llm_1_7b_c8", "1.7B · concurrency 8", { "serving.max_concurrency": 8 }),
+		arm("llm_0_6b_c4", "0.6B · concurrency 4", { "deployments.model": "llm-0.6b", "serving.max_concurrency": 4 }),
+		arm("llm_0_6b_c8", "0.6B · concurrency 8", { "deployments.model": "llm-0.6b", "serving.max_concurrency": 8 }),
+		arm("llm_4b_c4", "4B · concurrency 4", { "deployments.model": "llm-4b", "serving.max_concurrency": 4 }),
+		arm("llm_0_6b_c8_chunk512", "0.6B · c8 · 512-token chunks", { "deployments.model": "llm-0.6b", "serving.chunked_prefill_tokens": 512, "serving.max_concurrency": 8 }),
+		arm("llm_1_7b_c8_chunk512", "1.7B · c8 · 512-token chunks", { "serving.chunked_prefill_tokens": 512, "serving.max_concurrency": 8 }),
+		arm("llm_0_6b_c8_util095", "0.6B · c8 · 95% memory", { "deployments.model": "llm-0.6b", "serving.gpu_memory_utilization": 0.95, "serving.max_concurrency": 8 }),
+	] } as unknown as MeExperiment;
+	const fs = versionFamilies(e);
+	eq(fs.map((f) => f.name).sort(), ["0.6B", "1.7B"]); // 4B is one version: it stays a version
+	const by = new Map(fs.map((f) => [f.name, f]));
+	eq(by.get("0.6B")!.members, ["llm_0_6b_c4", "llm_0_6b_c8", "llm_0_6b_c8_chunk512", "llm_0_6b_c8_util095"]);
+	eq(by.get("0.6B")!.sub, "concurrency 4 · 8, c8 · 512-token chunks, c8 · 95% memory");
+	eq(by.get("1.7B")!.sub, "concurrency 4 · 8 · 32 (baseline), c8 · 512-token chunks");
+	eq(by.get("1.7B")!.key, "deployments.model"); // what holds it together
+	eq(familyLine(by.get("0.6B")!), "4 versions of 0.6B");
+	eq(familyValueWords(by.get("0.6B")!, "llm_0_6b_c8_util095"), "c8 · 95% memory");
+	eq(new Set(fs.map((f) => f.id)).size, 2);
 });
 check("families: sla_model_size is one family covering all — not grouped", () => {
 	const sla = { id: "sla_model_size", kind: "arms", arms: [{ id: "llm_1_7b" }, { id: "llm_0_6b", overrides: { "deployments.model": "llm-0.6b" } }, { id: "llm_4b", overrides: { "deployments.model": "llm-4b" } }] } as unknown as MeExperiment;

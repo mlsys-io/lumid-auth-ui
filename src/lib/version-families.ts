@@ -139,7 +139,17 @@ function tagRank(tag: string): number {
 	return 10;
 }
 
-/** The families of an experiment's versions; [] when grouping would add nothing. */
+/** The families of an experiment's versions; [] when grouping would add nothing.
+ *
+ *  Two ways a family forms, tried in order:
+ *   1. **Same thing, different settings** (the operator's words: "same model,
+ *      different parameters can combine"): when every version's title names
+ *      the thing first — "0.6B · concurrency 4", "0.6B · c8 · 512-token chunks"
+ *      — versions sharing that first part are one family, whatever else they
+ *      vary. MLSys's real Serve 9.2 varies concurrency, chunking AND memory
+ *      within one model; the one-setting rule below grouped it by concurrency
+ *      across models instead (2026-11-28, live).
+ *   2. Otherwise, versions agreeing on every setting but one. */
 export function versionFamilies(e: MeExperiment, tried: string[] = []): VersionFamily[] {
 	const arms = (e.arms || []).filter((a) => a && a.id != null) as Array<Record<string, unknown>>;
 	const all = versionsOf(e, tried);
@@ -148,10 +158,46 @@ export function versionFamilies(e: MeExperiment, tried: string[] = []): VersionF
 	const ids = arms.map((a) => String(a.id));
 	const keys: string[] = [];
 	for (const id of ids) for (const k of byId.get(id)!.keys()) if (!keys.includes(k)) keys.push(k);
-	if (!keys.length) return [];
 	const val = (id: string, k: string) => byId.get(id)!.get(k)?.text ?? MISSING;
+	const armOf = new Map(arms.map((a) => [String(a.id), a]));
+	const titleOf = (id: string) => { const t = armOf.get(id)?.title; return typeof t === "string" ? t.trim() : ""; };
+	const coversAll = (groups: string[][]) => groups.length === 1 && groups[0].length >= Math.max(ids.length, all.length);
 
-	// Greedy: the key whose families hold the most versions, then again over the rest.
+	// 1. By the title's first part.
+	const segs = new Map(ids.map((id) => [id, titleOf(id).split(" · ").map((x) => x.trim()).filter(Boolean)] as const));
+	if (ids.every((id) => segs.get(id)!.length >= 2)) {
+		const byHead = new Map<string, string[]>();
+		for (const id of ids) { const h = segs.get(id)![0]; byHead.set(h, [...(byHead.get(h) ?? []), id]); }
+		const groups = [...byHead.values()].filter((g) => g.length >= 2);
+		if (groups.length && !coversAll(groups)) {
+			return groups.map((given) => {
+				const head = segs.get(given[0])![0];
+				const rest = new Map(given.map((id) => [id, segs.get(id)!.slice(1).join(" · ")] as const));
+				// The settings its members vary: exactly one → that setting names the family's axis.
+				const varied = keys.filter((k) => new Set(given.map((id) => val(id, k))).size > 1);
+				const firstWords = given.map((id) => rest.get(id)!.split(/\s+/)[0]);
+				const sharedWord = firstWords.every((w) => w === firstWords[0] && /^[^\d(]+$/.test(w)) ? firstWords[0] : "";
+				const values: Record<string, string> = {};
+				const nums = new Map<string, number | null>();
+				for (const id of given) {
+					const r = rest.get(id)!;
+					values[id] = sharedWord ? r.slice(sharedWord.length).trim() : r;
+					nums.set(id, numberIn(undefined, r));
+				}
+				// Values with the most common leading word first, numbers ascending; the rest after, in order.
+				const lead = new Map<string, number>();
+				for (const w of firstWords) lead.set(w, (lead.get(w) ?? 0) + 1);
+				const topWord = [...lead.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+				const order = (id: string) => (rest.get(id)!.split(/\s+/)[0] === topWord ? 0 : 1);
+				const members = [...given].sort((a, b) => order(a) - order(b) || (order(a) === 0 ? (nums.get(a) ?? Infinity) - (nums.get(b) ?? Infinity) : 0) || given.indexOf(a) - given.indexOf(b));
+				const key = varied.length === 1 ? varied[0] : keys.find((k) => given.every((id) => val(id, k) === val(given[0], k)) && ids.some((id) => !given.includes(id) && val(id, k) !== val(given[0], k))) ?? "title";
+				return finish(e, all, members, key, head, sharedWord, values, `${key}=${head}`, mixedSub(members.map((id) => rest.get(id)!), sharedWord, members.map((id) => values[id])));
+			});
+		}
+	}
+
+	// 2. One setting varies, everything else agrees. Greedy: the key whose families hold the most versions, then again over the rest.
+	if (!keys.length) return [];
 	const left = new Set(ids);
 	const picked: Array<{ key: string; members: string[] }> = [];
 	for (;;) {
@@ -170,14 +216,7 @@ export function versionFamilies(e: MeExperiment, tried: string[] = []): VersionF
 		if (!best) break;
 		for (const g of best.groups) { picked.push({ key: best.key, members: g }); for (const id of g) left.delete(id); }
 	}
-	if (!picked.length || (picked.length === 1 && picked[0].members.length >= Math.max(ids.length, all.length))) return [];
-
-	const info = new Map(all.map((v) => [v.id, v]));
-	const armOf = new Map(arms.map((a) => [String(a.id), a]));
-	const titleOf = (id: string) => { const t = armOf.get(id)?.title; return typeof t === "string" ? t.trim() : ""; };
-	const metric = e.metric?.name || e.metric_name || "";
-	const unit = metric ? humanMetric(metric).unit : "";
-	const hib = !(e.higher_is_better === false || e.metric?.higher_is_better === false);
+	if (!picked.length || coversAll(picked.map((p) => p.members))) return [];
 
 	return picked.map(({ key, members: given }) => {
 		const titles = given.map(titleOf);
@@ -215,41 +254,73 @@ export function versionFamilies(e: MeExperiment, tried: string[] = []): VersionF
 		const fromSettings = telling.map(([k, v]) => `${settingWords(k)} ${v === MISSING ? "not set" : v}`).join(" · ");
 		const titled = split && split.name.toLowerCase() !== keyWords.toLowerCase() ? split.name : "";
 		const name = titled || (fromSettings ? cap(fromSettings) : style === "overrides" ? "Baseline settings" : "Same settings");
-
-		// Its state is its best member's; ties in state go to the better average.
-		const score = (id: string) => { const v = e.variants?.[id]; return v && v.n > 0 && Number.isFinite(v.mean) ? v.mean : null; };
-		const better = (a: number | null, b: number | null) => (a == null ? false : b == null ? true : hib ? a > b : a < b);
-		let lead = members[0];
-		for (const id of members) {
-			const r = tagRank(info.get(id)?.tag ?? ""), lr = tagRank(info.get(lead)?.tag ?? "");
-			if (r < lr || (r === lr && better(score(id), score(lead)))) lead = id;
-		}
-		const leadTag = info.get(lead)?.tag ?? "not run yet";
-		const tag = leadTag === "current" ? "trying" : leadTag;
-		const tone: Tone = leadTag === "current" ? "running" : info.get(lead)?.tone ?? "idle";
-		let bestId: string | null = null;
-		for (const id of members) if (score(id) != null && (bestId == null || better(score(id), score(bestId)))) bestId = id;
-		const best = bestId ? {
-			id: bestId, label: info.get(bestId)?.label ?? bestId, value: values[bestId], mean: score(bestId)!,
-			text: fmtMetricValue(score(bestId)!, unit, metric),
-		} : null;
 		const sig = shared.filter(([, v]) => v !== MISSING).map(([k, v]) => `${k}=${v}`).join("&");
-		return {
-			id: `fam:${e.id}:${key.replace(/:/g, "_")}~${hash(sig)}`,
-			experiment: e.id, key, members, values, name, keyWords,
-			sub: `${keyWords} ${members.map((id) => values[id]).join(" · ")}`,
-			tag, tone, lead,
-			n: members.reduce((a, id) => a + (info.get(id)?.n ?? 0), 0),
-			best,
-		};
+		return finish(e, all, members, key, name, keyWords, values, sig, `${keyWords} ${members.map((id) => values[id]).join(" · ")}`);
 	});
+}
+
+/** A family's subtitle when its members vary different things: the ones sharing
+ *  a leading word compress ("concurrency 4 · 8 · 16"), the others stay whole —
+ *  "concurrency 4 · 8 · 16 · 32 (baseline), c8 · 512-token chunks". */
+function mixedSub(rests: string[], sharedWord: string, values: string[]): string {
+	if (sharedWord) return `${sharedWord} ${values.join(" · ")}`;
+	const parts: string[] = [];
+	const done = new Set<number>();
+	rests.forEach((r, i) => {
+		if (done.has(i)) return;
+		const w = r.split(/\s+/)[0];
+		const same = rests.map((x, j) => [x, j] as const).filter(([x, j]) => !done.has(j) && x.split(/\s+/)[0] === w && /^\d/.test(x.split(/\s+/).slice(1).join(" ")) && /^[^\d(]+$/.test(w));
+		if (same.length >= 2) {
+			parts.push(`${w} ${same.map(([x]) => x.split(/\s+/).slice(1).join(" ")).join(" · ")}`);
+			for (const [, j] of same) done.add(j);
+		} else { parts.push(r); done.add(i); }
+	});
+	return parts.join(", ");
+}
+
+/** Status, best and id — shared by both ways a family forms. */
+function finish(e: MeExperiment, all: ReturnType<typeof versionsOf>, members: string[], key: string, name: string, keyWords: string,
+	values: Record<string, string>, sig: string, sub: string): VersionFamily {
+	const info = new Map(all.map((v) => [v.id, v]));
+	const metric = e.metric?.name || e.metric_name || "";
+	const unit = metric ? humanMetric(metric).unit : "";
+	const hib = !(e.higher_is_better === false || e.metric?.higher_is_better === false);
+	// Its state is its best member's; ties in state go to the better average.
+	const score = (id: string) => { const v = e.variants?.[id]; return v && v.n > 0 && Number.isFinite(v.mean) ? v.mean : null; };
+	const better = (a: number | null, b: number | null) => (a == null ? false : b == null ? true : hib ? a > b : a < b);
+	let lead = members[0];
+	for (const id of members) {
+		const r = tagRank(info.get(id)?.tag ?? ""), lr = tagRank(info.get(lead)?.tag ?? "");
+		if (r < lr || (r === lr && better(score(id), score(lead)))) lead = id;
+	}
+	const leadTag = info.get(lead)?.tag ?? "not run yet";
+	const tag = leadTag === "current" ? "trying" : leadTag;
+	const tone: Tone = leadTag === "current" ? "running" : info.get(lead)?.tone ?? "idle";
+	let bestId: string | null = null;
+	for (const id of members) if (score(id) != null && (bestId == null || better(score(id), score(bestId)))) bestId = id;
+	const best = bestId ? {
+		id: bestId, label: info.get(bestId)?.label ?? bestId, value: values[bestId], mean: score(bestId)!,
+		text: fmtMetricValue(score(bestId)!, unit, metric),
+	} : null;
+	return {
+		id: `fam:${e.id}:${key.replace(/:/g, "_")}~${hash(sig)}`,
+		experiment: e.id, key, members, values, name, keyWords, sub,
+		tag, tone, lead,
+		n: members.reduce((a, id) => a + (info.get(id)?.n ?? 0), 0),
+		best,
+	};
+}
+
+/** "concurrency 12" — a member in words; just its difference when the family has no one axis. */
+export function familyValueWords(f: VersionFamily, id: string): string {
+	return f.keyWords ? `${f.keyWords} ${f.values[id]}` : f.values[id];
 }
 
 /** A family's state in words, for its panel and its row in the list. */
 export function familyStatus(f: VersionFamily): { tone: Tone; text: string } {
-	const lead = `${cap(f.keyWords)} ${f.values[f.lead]}`;
+	const lead = cap(familyValueWords(f, f.lead));
 	const withResults = f.n > 0;
-	if (f.tag === "winning") return { tone: "ok", text: `Winning: ${f.keyWords} ${f.values[f.lead]}` };
+	if (f.tag === "winning") return { tone: "ok", text: `Winning: ${familyValueWords(f, f.lead)}` };
 	if (f.tag === "leading") return { tone: "ok", text: `${lead} leads the experiment` };
 	if (f.tag === "tied") return { tone: "running", text: "Tied with other versions so far" };
 	if (f.tag === "can't tell apart") return { tone: "running", text: `${lead} is its best, but can't tell apart yet` };
@@ -264,14 +335,14 @@ export function familyStatus(f: VersionFamily): { tone: Tone; text: string } {
  *  furthest step's number) when it is a member, else the members' averages. */
 export function familyBestWords(f: VersionFamily, at?: { version: string; value: number; unit: string; metric: string; step?: string } | null): string {
 	if (at && f.members.includes(at.version)) {
-		return `Best: ${f.keyWords} ${f.values[at.version]} — ${fmtMetricValue(at.value, at.unit, at.metric)}${at.step ? ` at ${at.step}` : ""}`;
+		return `Best: ${familyValueWords(f, at.version)} — ${fmtMetricValue(at.value, at.unit, at.metric)}${at.step ? ` at ${at.step}` : ""}`;
 	}
-	return f.best ? `Best: ${f.keyWords} ${f.best.value} — ${f.best.text}` : "";
+	return f.best ? `Best: ${familyValueWords(f, f.best.id)} — ${f.best.text}` : "";
 }
 
 /** "4 versions that differ only in concurrency" */
 export function familyLine(f: VersionFamily): string {
-	return `${f.members.length} versions that differ only in ${f.keyWords}`;
+	return f.keyWords ? `${f.members.length} versions that differ only in ${f.keyWords}` : `${f.members.length} versions of ${f.name}`;
 }
 
 /**

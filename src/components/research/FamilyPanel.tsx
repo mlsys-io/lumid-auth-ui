@@ -43,7 +43,7 @@ export default function FamilyPanel({ app, e, f, spec, specText, style, onClose,
 	const bestId = ev?.best?.version ?? f.best?.id ?? null;
 	const st = familyStatus(f);
 	const ask = () => window.dispatchEvent(new CustomEvent("studio:ask", { detail: {
-		prompt: `In the ${experimentLabel(e)} experiment, which ${f.keyWords} works best for ${f.name} (${f.sub}), and what should I try next?`,
+		prompt: `In the ${experimentLabel(e)} experiment, which ${f.keyWords || "version"} works best for ${f.name} (${f.sub}), and what should I try next?`,
 		context: { app, loop: e.dispatch?.loop || e.loops?.[0] },
 	} }));
 	return (
@@ -66,7 +66,7 @@ export default function FamilyPanel({ app, e, f, spec, specText, style, onClose,
 						<table className="w-full border-separate border-spacing-0 text-caption">
 							<thead>
 								<tr>
-									<th scope="col" className="px-1 pb-1 text-left align-bottom text-micro font-medium text-ink-600">{f.keyWords}</th>
+									<th scope="col" className="px-1 pb-1 text-left align-bottom text-micro font-medium text-ink-600">{f.keyWords || "Version"}</th>
 									{ev.steps.map((s) => (
 										<th key={s.step} scope="col" className="px-1 pb-1 text-left align-bottom text-micro font-medium text-ink-800">
 											{ev.steps.length === 1 ? s.metricLabel || s.label : s.label}
