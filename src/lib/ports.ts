@@ -19,7 +19,7 @@ export function portsButtonLabel(site: string, pool: PortPool): string {
 export function portsNextStep(running: number): string {
 	return running === 0
 		? "You have no running sandbox at a site with public ports. Start one and type the port in the form — or add it here once it is running."
-		: "Pick a running sandbox below, type the port your service listens on inside it (Jupyter 8888, a web app 8000…) and an optional label.";
+		: "Pick a running sandbox below, type the port your service listens on inside it (Jupyter 8888, a web app 8000…) and an optional label. SSH needs no port.";
 }
 
 /** One taken port in words: yours say what they are, others only that they are taken (admins: whose). */
