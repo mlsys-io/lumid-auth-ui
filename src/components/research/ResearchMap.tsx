@@ -729,8 +729,11 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	if (panel && adding) {
 		// Add versions shifts this panel to the form (wider, like the workflow
 		// panel's own forms) instead of stacking a popup on it.
+		// The map sizes its panels with an inline width, which outranks the
+		// class: widen the style itself, as the workflow panel's forms do.
+		const wider = style ? { ...style, width: Math.max(Number(style.width) || 0, 600) } : style;
 		return (
-			<div role="dialog" aria-label={`Add versions: ${experimentLabel(e)}`} style={style}
+			<div role="dialog" aria-label={`Add versions: ${experimentLabel(e)}`} style={wider}
 				className="absolute right-3 top-12 z-[6100] flex w-[37.5rem] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3 map-panel-in">
 				<div className="flex items-center gap-2 border-b border-ink-100 px-3.5 pb-2.5 pt-3">
 					<button type="button" onClick={() => setAdding(false)} aria-label={`Back to ${experimentLabel(e)}`} title="Back (Esc)"
