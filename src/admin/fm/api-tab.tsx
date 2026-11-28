@@ -1,0 +1,83 @@
+// Research Fleet → API: every endpoint the fleet pages use, per site, with a copyable curl line.
+// Words and data from lib/fleet-api.ts (tested). No request is made from this page.
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { toast } from "sonner";
+import { Copy, KeyRound } from "lucide-react";
+import { FLEET_API, FLEET_SITES, curlFor, fleetBase, type FleetSite } from "../../lib/fleet-api";
+
+const METHOD_TONE: Record<string, string> = {
+	GET: "bg-lagoon-50 text-lagoon-700", POST: "bg-gold-50 text-gold-700",
+	PUT: "bg-plum-50 text-plum-700", DELETE: "bg-brick-50 text-brick-700",
+};
+
+async function copy(text: string) {
+	try { await navigator.clipboard.writeText(text); toast.success("Copied"); }
+	catch { toast.error("Could not copy — select the line instead"); }
+}
+
+export default function ApiTab() {
+	const [site, setSite] = useState<FleetSite>("home");
+	return (
+		<div className="space-y-6" data-testid="fleet-api">
+			<section className="rounded-lg border border-ink-200 bg-card p-4">
+				<div className="flex flex-wrap items-center gap-3">
+					<KeyRound className="h-4 w-4 text-ink-600" aria-hidden />
+					<p className="max-w-3xl text-meta text-ink-700">
+						Everything on these pages is plain HTTP. Make a personal access token at{" "}
+						<Link to="/studio/account/tokens" className="text-plum-700 underline">Account → Tokens</Link>, then{" "}
+						<code className="rounded bg-ink-50 px-1 font-mono text-caption">export LUMID_TOKEN=lm_pat_live_…</code>.
+						Reading works with any token; creating or deleting needs the scope named on that line.
+					</p>
+				</div>
+				<div className="mt-3 flex flex-wrap items-center gap-2" role="radiogroup" aria-label="site">
+					<span className="text-caption text-ink-600">Site:</span>
+					{FLEET_SITES.map((s) => (
+						<button key={s} type="button" role="radio" aria-checked={site === s} onClick={() => setSite(s)}
+							className={`rounded-full border px-3 py-0.5 text-caption ${site === s ? "border-plum-300 bg-plum-50 text-plum-700" : "border-ink-300 text-ink-700 hover:bg-ink-50"}`}>
+							{s}
+						</button>
+					))}
+					<span className="text-caption text-ink-600">
+						fleet <code className="font-mono">{fleetBase("fleet", site)}</code> · sandboxes{" "}
+						<code className="font-mono">{fleetBase("sandboxes", site)}</code>
+					</span>
+				</div>
+			</section>
+
+			{FLEET_API.map((g) => (
+				<section key={g.id} className="rounded-lg border border-ink-200 bg-card p-4" data-testid={`api-${g.id}`}>
+					<h3 className="text-title font-medium text-ink-900">{g.title}</h3>
+					<p className="mt-1 max-w-3xl text-caption text-ink-600">{g.intro}</p>
+					<ul className="mt-3 divide-y divide-ink-100">
+						{g.endpoints.map((e) => {
+							const line = curlFor(g, e, site);
+							return (
+								<li key={e.method + e.path} className="py-2.5">
+									<div className="flex flex-wrap items-center gap-2">
+										<span className={`rounded px-1.5 py-0.5 font-mono text-micro font-medium ${METHOD_TONE[e.method]}`}>{e.method}</span>
+										<code className="font-mono text-meta text-ink-900">{e.path}</code>
+										<span className="text-caption text-ink-700">— {e.does}</span>
+										{e.scope && <span className="rounded-full border border-gold-300 px-2 text-micro text-gold-700" title="token scope needed">scope {e.scope}</span>}
+										{e.admin && <span className="rounded-full border border-ink-300 px-2 text-micro text-ink-700">admin</span>}
+									</div>
+									<div className="mt-1.5 flex min-w-0 items-start gap-2">
+										<pre className="min-w-0 flex-1 overflow-x-auto rounded bg-ink-50 px-2 py-1.5 font-mono text-caption text-ink-800">{line}</pre>
+										<button type="button" onClick={() => void copy(line)} aria-label={`copy curl for ${e.method} ${e.path}`}
+											className="mt-1 shrink-0 rounded p-1 text-ink-600 hover:bg-ink-100 hover:text-ink-900">
+											<Copy className="h-3.5 w-3.5" aria-hidden />
+										</button>
+									</div>
+								</li>
+							);
+						})}
+					</ul>
+				</section>
+			))}
+			<p className="text-caption text-ink-600">
+				More detail — request fields, limits and examples:{" "}
+				<a href="/studio/docs/sandboxes#12-api--rent-query-stop-and-operate" className="text-plum-700 underline">Sandboxes guide §12</a>.
+			</p>
+		</div>
+	);
+}
