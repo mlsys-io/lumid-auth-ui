@@ -15,6 +15,7 @@
     "check:glossary": "node scripts/check-glossary.mjs",
     "check:palette": "node scripts/check-studio-palette.mjs",
     "check:contrast": "node scripts/check-contrast.mjs",
+    "check:hooks": "node scripts/check-hooks.mjs",
     "shots:gallery": "node e2e/design-gallery.mjs",
     "shots:studio": "node e2e/studio-visual.mjs",
     "test:canvas": "node e2e/workflow-canvas-check.mjs"

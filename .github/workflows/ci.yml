@@ -51,6 +51,10 @@ jobs:
         # import graph). See lumid_ui/CLAUDE.md § Design system.
         run: npm run check:palette
 
+      - name: No hook after an early return
+        # React #310 crashed the MBB app home twice (ResearchMap); see the script.
+        run: npm run check:hooks
+
       - name: Palette contrast
         # Every Lumen text pairing in src/styles/palette.json meets WCAG AA.
         run: npm run check:contrast
