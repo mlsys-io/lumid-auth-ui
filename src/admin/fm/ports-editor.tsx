@@ -4,12 +4,14 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { setSandboxPorts, type SandboxPort } from "../../api/sandboxes";
 import { Button } from "../../components/ui/button";
+import { portsProblem } from "../../lib/ports";
 
 export default function PortsEditor({ site, name, ports, max, onDone }: {
 	site: string; name: string; ports: SandboxPort[]; max: number; onDone: () => void;
 }) {
 	const [rows, setRows] = useState(ports.map((p) => ({ port: String(p.container_port), label: p.label ?? "" })));
 	const [saving, setSaving] = useState(false);
+	const problem = portsProblem(rows.map((r) => r.port), ports.map((p) => p.container_port));
 	const set = (i: number, k: "port" | "label", v: string) =>
 		setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: k === "port" ? v.replace(/[^0-9]/g, "") : v } : x)));
 	async function save() {
@@ -40,9 +42,10 @@ export default function PortsEditor({ site, name, ports, max, onDone }: {
 					<button type="button" onClick={() => setRows((x) => [...x, { port: "", label: "" }])}
 						className="text-xs text-plum-700 hover:underline">+ add a port</button>
 				)}
-				<Button size="sm" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
+				<Button size="sm" onClick={save} disabled={saving || !!problem}>{saving ? "Saving…" : "Save"}</Button>
 				<Button variant="ghost" size="sm" onClick={onDone}>Cancel</Button>
 			</div>
+			{problem && <p className="text-caption text-brick-700" role="alert" data-testid="ports-problem">{problem}</p>}
 			<p className="text-micro text-ink-600">Up to {max}. A port you keep keeps its public address.</p>
 		</div>
 	);
