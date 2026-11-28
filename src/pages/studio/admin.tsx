@@ -171,7 +171,7 @@ function LoopsTab() {
 				<table className="w-full text-sm">
 					<thead className="bg-ink-50 text-left text-xs text-ink-600 tracking-wide">
 						<tr>
-							<th className="px-3 py-2 font-medium">Agent / Loop</th>
+							<th className="px-3 py-2 font-medium">App / workflow</th>
 							<th className="px-3 py-2 font-medium w-32">Schedule</th>
 							<th className="px-3 py-2 font-medium w-32">Last run</th>
 							<th className="px-3 py-2 font-medium w-24">State</th>

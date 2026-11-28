@@ -1004,7 +1004,7 @@ export default function WorkflowObservabilityPanel({
 							    agent repo), each independently versioned. */}
 							<div className="flex items-stretch flex-shrink-0 border-b border-ink-100 bg-card">
 								<AssetTab active={assetTab === "data"} onClick={() => setAssetTab("data")} icon={Database} label="Data" />
-								<AssetTab active={assetTab === "agents"} onClick={() => setAssetTab("agents")} icon={Brain} label="Agents" />
+								<AssetTab active={assetTab === "agents"} onClick={() => setAssetTab("agents")} icon={Brain} label="Memory" />
 							</div>
 							<div className="flex-shrink-0 px-2 pt-2">
 								{assetTab === "data" ? (
@@ -1272,13 +1272,13 @@ function TuneVersionBar({ app, identity, repo, selectedAgentVersion, restingAgen
 }) {
 	const version = selectedAgentVersion || restingAgentVersion || (identity?.version ? `v${identity.version}` : undefined);
 	return (
-		<AssetVersionRow label="Agent" name={app}
+		<AssetVersionRow label="App" name={app}
 			href={repo ? `https://xp.io/${repo}` : undefined}
 			version={version}
 			asOf={selectedAgentVersion ? asOf : undefined}
 			title={selectedAgentVersion
-				? "Agent version at the selected run — the knowledge the agent had banked by then."
-				: "The agent repo — its memory banks + prompts, versioned in xp.io."} />
+				? "The app at the selected run — what it had learned and kept by then."
+				: "The app's repo — its memory and prompts, versioned in xp.io."} />
 	);
 }
 

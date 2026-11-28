@@ -529,7 +529,7 @@ function AppsHome() {
 	// ui.sidebar.section the left nav uses. Clicking a row opens the grounded
 	// chat (askApp); the old observability panel stays one click away via the
 	// hover-only "details →" link.
-	const SECTION_ORDER = ["Needs attention", "Compute", "Research", "Trading", "Knowledge", "Agents"];
+	const SECTION_ORDER = ["Needs attention", "Compute", "Research", "Trading", "Knowledge", "Apps", "Agents"];
 	const cost30 = costByApp(portfolio);
 	const appRows: IndexRow[] = apps.map((a) => {
 		const rows = byApp.get(a) || [];
@@ -548,7 +548,7 @@ function AppsHome() {
 			title: identity.get(a)?.label || appTitle(a),
 			icon: iconFor(identity.get(a)?.icon || a),
 			tone, statusLabel, meta,
-			section: failing > 0 ? "Needs attention" : (sections.get(a) || "Agents"),
+			section: failing > 0 ? "Needs attention" : (sections.get(a) || "Apps"),
 			ask: askApp(a),
 			// Click opens the app's overview page; the chat is the hover "ask".
 			navTo: `/studio/apps/${encodeURIComponent(a)}`,
@@ -562,7 +562,7 @@ function AppsHome() {
 		title: a.ui?.sidebar?.label || appTitle(a.name),
 		icon: iconFor(a.ui?.sidebar?.icon || a.name),
 		tone: "idle",
-		section: a.ui?.sidebar?.section || "Agents",
+		section: a.ui?.sidebar?.section || "Apps",
 		ask: askApp(a.name),
 		// Surface apps: click opens their page (the workspace renders the
 		// surface as the app's overview); chat is the hover "ask".
@@ -572,7 +572,7 @@ function AppsHome() {
 
 	const launcher = (
 		<div className="border-t border-border pt-5">
-			<QuickStarters heading="Set up a new agent" />
+			<QuickStarters heading="Set up a new app" />
 		</div>
 	);
 
@@ -588,8 +588,8 @@ function AppsHome() {
 								<Sparkles className="w-5 h-5" />
 							</div>
 							<div>
-								<h2 className="font-display text-h3 font-medium text-foreground tracking-tight">Set up your first agent.</h2>
-								<p className="text-sm text-muted-foreground mt-1">Pick a starter and your AI assembles an agent — schedules its workflows and runs them for you. Progress lives here.</p>
+								<h2 className="font-display text-h3 font-medium text-foreground tracking-tight">Set up your first app.</h2>
+								<p className="text-sm text-muted-foreground mt-1">Pick a starter and your AI assembles an app — schedules its workflows and runs them for you. Progress lives here.</p>
 							</div>
 						</div>
 					</div>
@@ -618,10 +618,10 @@ function AppsHome() {
 						</div>
 					)}
 					<IndexList
-						title="Agents"
+						title="Your Apps"
 						rows={allRows}
 						search={allRows.length > 6}
-						searchPlaceholder="Search agents…"
+						searchPlaceholder="Search apps…"
 						sectionOrder={SECTION_ORDER}
 						footer={launcher}
 					/>
@@ -907,8 +907,8 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 	const del = async () => {
 		if (deleting) return;
 		if (!window.confirm(
-			`Delete "${appTitle(app)}"?\n\nThis uninstalls the agent and removes it from ` +
-			`your agents. The bundle (incl. run history) is archived to .xp/.trash and is ` +
+			`Delete "${appTitle(app)}"?\n\nThis uninstalls the app and removes it from ` +
+			`Your Apps. The bundle (incl. run history) is archived to .xp/.trash and is ` +
 			`recoverable; any scheduled workflows stop running.`)) return;
 		setDeleting(true);
 		try {
@@ -1055,7 +1055,7 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 		<div className="space-y-5">
 			{!embedded && (
 				<Link to="/studio/apps" className="inline-flex items-center text-sm text-ink-600 hover:text-ink-900 gap-1">
-					<ChevronRight className="w-4 h-4 rotate-180" /> My Agents
+					<ChevronRight className="w-4 h-4 rotate-180" /> Your Apps
 				</Link>
 			)}
 
@@ -1077,7 +1077,7 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 						type="button"
 						onClick={del}
 						disabled={deleting}
-						title="Delete this agent — archives it (recoverable) and removes it from your agents"
+						title="Delete this app — archives it (recoverable) and removes it from Your Apps"
 						className="ml-auto flex-shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-ink-200 px-2.5 py-1.5 text-xs font-medium text-ink-600 hover:text-brick-600 hover:border-brick-200 hover:bg-brick-50 transition-colors disabled:opacity-50"
 					>
 						<Trash2 className="w-3.5 h-3.5" />
@@ -1387,12 +1387,12 @@ function WorkflowNotFound({ app, loop, runId }: { app: string; loop: string; run
 				<span className="font-mono">{appTitle(app)}</span> has no workflow named{" "}
 				<span className="font-mono">{loop}</span>
 				{runId ? <>, so run <span className="font-mono">{runId}</span> can&apos;t be shown here</> : null}.
-				It may have been removed from this agent&apos;s configuration (an update replaces an
+				It may have been removed from this app&apos;s configuration (an update replaces an
 				edited spec and backs up your copy), or the link is wrong.
 			</p>
 			<div className="flex gap-3 text-meta">
 				<Link to={`/studio/apps/${encodeURIComponent(app)}`} className="text-ink-700 underline hover:text-ink-900">All workflows</Link>
-				<Link to={`/studio/a/${encodeURIComponent(app)}/manage`} className="text-ink-700 underline hover:text-ink-900">Manage agent</Link>
+				<Link to={`/studio/a/${encodeURIComponent(app)}/manage`} className="text-ink-700 underline hover:text-ink-900">Manage app</Link>
 				<Link to="/studio/runs" className="text-ink-700 underline hover:text-ink-900">Activity</Link>
 			</div>
 		</div>

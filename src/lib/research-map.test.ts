@@ -26,13 +26,17 @@ const fresh = { id: "analyst_local_gpu", kind: "arms", status: "active", hypothe
 
 check("ids read as words", () => { eq(humanId("kol_alpha"), "KOL alpha"); eq(humanId("musk_llm_scored"), "Musk LLM scored"); });
 check("ids keep their decimals", () => {
-	eq(humanId("llm_1_7b").includes("1.7b"), true);
+	eq(humanId("llm_1_7b").includes("1.7B"), true);
 	eq(humanId("util_0_95").includes("0.95"), true);
-	eq(humanId("llm_0_6b").includes("0.6b"), true);
+	eq(humanId("llm_0_6b").includes("0.6B"), true);
 	eq(humanId("run_2026_11_28").includes("2026.11"), false);
 	eq(humanId("mom_6_1").includes("6.1"), false);
 	eq(humanId("qwen3_8b").includes("3.8"), false);
 	eq(humanId("baseline_momentum_12_1").includes("12.1"), false);
+	eq(humanId("llm_0_6b"), "LLM 0.6B");
+	eq(humanId("llm_4b"), "LLM 4B");
+	eq(humanId("qwen3_8b").endsWith("8B"), true);
+	eq(humanId("web_crawl").includes("B"), false);
 });
 check("status: not comparable, in words", () => eq(experimentStatus(kol), { tone: "attention", text: "Can't compare yet — the versions ran under 18 different setups" }));
 check("status: confirmed winner", () => eq(experimentStatus(won), { tone: "ok", text: "Winning: Plain style" }));

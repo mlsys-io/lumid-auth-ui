@@ -38,7 +38,7 @@ workflows:
 check("a GPU app on a GPU-minute budget that runs only when asked", () => {
 	const f = installFacts(MLSYS)!;
 	eq(f, { uses: "Uses GPU time", budget: "168 GPU-min budget in all, at most 2 runs at once", runs: "Nothing runs until you press Run." });
-	eq(installLines(f), ["Uses GPU time · 168 GPU-min budget in all, at most 2 runs at once.", "Appears in My Agents. Nothing runs until you press Run."]);
+	eq(installLines(f), ["Uses GPU time · 168 GPU-min budget in all, at most 2 runs at once.", "Appears in Your Apps. Nothing runs until you press Run."]);
 	ok(!installLines(f).join(" ").includes("automatic"), "no 'first run starts automatically'");
 });
 
@@ -51,7 +51,7 @@ check("a scheduled workflow is said; an operator-scoped one is not yours to run"
 	eq(f.uses, "Uses GPU time");
 	eq(f.budget, null);
 	eq(f.runs, "1 workflow runs on its own, every hour; the rest wait until you press Run.");
-	eq(installLines(f), ["Uses GPU time.", "Appears in My Agents. 1 workflow runs on its own, every hour; the rest wait until you press Run."]);
+	eq(installLines(f), ["Uses GPU time.", "Appears in Your Apps. 1 workflow runs on its own, every hour; the rest wait until you press Run."]);
 });
 
 check("legacy loops, every workflow scheduled, a custom cron", () => {
@@ -62,9 +62,9 @@ check("legacy loops, every workflow scheduled, a custom cron", () => {
 
 check("no spec, no claims", () => {
 	eq(installFacts(null), null);
-	eq(installLines(null), ["Appears in My Agents."]);
+	eq(installLines(null), ["Appears in Your Apps."]);
 	eq(installFacts({ name: "x" }), { uses: null, budget: null, runs: "Nothing runs until you press Run." });
-	eq(installLines(installFacts({ name: "x" })), ["Appears in My Agents. Nothing runs until you press Run."]);
+	eq(installLines(installFacts({ name: "x" })), ["Appears in Your Apps. Nothing runs until you press Run."]);
 });
 
 check("a summary the index cut short ends on a whole word with an ellipsis", () => {

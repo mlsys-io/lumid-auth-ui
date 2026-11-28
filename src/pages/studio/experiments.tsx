@@ -98,7 +98,7 @@ export default function StudioExperiments() {
 			loading={rows === null}
 			emptyArt={<EmptyStudies />}
 			emptyTitle="No studies yet"
-			empty="Agents declare studies (a hypothesis, the experiments that test it, one metric); results accumulate as workflows run. Ask what studies could help your agents."
+			empty="Apps declare experiments (a question, the versions that answer it, one metric); results accumulate as workflows run. Ask what studies could help your agents."
 		/>
 	);
 }

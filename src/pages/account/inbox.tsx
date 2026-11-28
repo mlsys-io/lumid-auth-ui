@@ -203,7 +203,7 @@ export function NeedsYou({ inbox, app }: { inbox: Inbox; app?: string }) {
 			)}
 			{inbox.error && (
 				<p className="text-caption text-ink-600">
-					Agent messages didn't load, so this may be incomplete.{" "}
+					App messages didn't load, so this may be incomplete.{" "}
 					<button type="button" onClick={inbox.refresh} className="text-gold-700 hover:underline">Try again</button>
 				</p>
 			)}

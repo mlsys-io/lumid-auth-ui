@@ -873,6 +873,10 @@ export function StudioShell() {
 			'min-h-screen bg-background flex',
 			resizing && 'select-none cursor-ew-resize',
 		)}>
+			{/* Keyboard users skip the sidebar (~20 stops) straight to the page. */}
+			<a href="#studio-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[9999] focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-meta focus:font-medium focus:text-ink-900 focus:shadow-e2 focus:ring-2 focus:ring-plum-300">
+				Skip to content
+			</a>
 			{/* Sidebar ─────────────────────────────────────────────── */}
 			{/* MOBILE: a real overlay drawer, not a narrower panel.
 			    Until 2026-09-13 this aside was always in-flow (`flex-shrink-0` with a
@@ -1173,7 +1177,8 @@ export function StudioShell() {
 				{/* Workspace. /studio = the chat as the main surface (claude.ai
 				    layout): a flex column pinned to the viewport so the
 				    transcript scrolls internally and the composer stays low. */}
-				<main key={section} className={cn(
+				<main id="studio-main" tabIndex={-1} key={section} className={cn(
+					'focus:outline-none',
 					'flex-1 w-full animate-lumen-rise',
 					chatHome
 						? 'flex flex-col min-h-0 px-6 pb-4'  // centered chat home (unchanged main page)

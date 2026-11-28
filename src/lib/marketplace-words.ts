@@ -101,7 +101,7 @@ export function installFacts(spec: unknown): InstallFacts | null {
 
 /** The facts as the lines under the Install button. */
 export function installLines(f: InstallFacts | null): string[] {
-	if (!f) return ["Appears in My Agents."];
+	if (!f) return ["Appears in Your Apps."];
 	const spend = [f.uses, f.budget].filter(Boolean).join(" · ");
-	return [spend ? `${spend}.` : "", `Appears in My Agents. ${f.runs}`].filter(Boolean);
+	return [spend ? `${spend}.` : "", `Appears in Your Apps. ${f.runs}`].filter(Boolean);
 }

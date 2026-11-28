@@ -65,7 +65,7 @@ check("higher-is-better, ids without titles, equal means", () => {
 check("not decided, not comparable, no numbers", () => {
 	eq(studyVerdict(base({ criteria_met: false })), null);
 	eq(studyVerdict(base({ comparable: false }))!.status, "can't compare yet");
-	eq(studyVerdict(base({ best_variant: "llm_1_7b" }))!.text, "LLM 1.7b is winning");
+	eq(studyVerdict(base({ best_variant: "llm_1_7b" }))!.text, "LLM 1.7B is winning");
 	ok(studyVerdict(base({ variants: { a: { n: 2, mean: 3 } }, metric: { name: "score" } }))!.text.startsWith("Only A has a result"), "one side");
 });
 

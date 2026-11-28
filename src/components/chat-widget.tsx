@@ -82,7 +82,7 @@ const TOOL_FOLLOWUPS: Record<string, string[]> = {
   list_recent_cycles:  ["Show the latest result", "Rate the most recent one",     "Run another now"],
   query_my_knowledge:  ["Search for something else", "What agents do I have?",    "What ran today?"],
   list_marketplace:    ["Install one of these",  "Show me what's trending",       "What's similar to what I have?"],
-  install_app:         ["Run a one-shot now",    "What does it do?",              "List my agents"],
+  install_app:         ["Run a one-shot now",    "What does it do?",              "List my apps"],
   uninstall_app:       ["What's left installed?", "Install something else",       "What should I run now?"],
   give_feedback:       ["What's next?",          "Show runs waiting for review", "Run it again"],
   run_loop_now:        ["Show me the result when it's done", "What else can I run?", "List recent runs"],
@@ -97,7 +97,7 @@ function pillLabel(tc: ToolCallSummary): string {
   switch (tc.name) {
     case "list_apps": {
       const n = (r.count as number | undefined) ?? (Array.isArray(r.apps) ? r.apps.length : 0);
-      return `Listed your agents (${n})`;
+      return `Listed your apps (${n})`;
     }
     case "install_app": {
       const name = (r.name as string) || (tc.args.slug as string) || "app";

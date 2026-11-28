@@ -16,7 +16,7 @@
 // "Library" (TopStatusStrip ownHeader), and the bordered pill row is gone.
 //
 // The heading says "Marketplace", the sidebar row's name (operator's naming,
-// 2026-09-13), and the first tab is "Apps" (Apps · Skills · Studies). URLs
+// 2026-09-13), and the first tab is "Apps" (Apps · Skills · Experiments). URLs
 // keep their /studio/library/* shape so old links still work.
 
 import { Outlet, useLocation } from "react-router-dom";
@@ -26,13 +26,13 @@ import { PageContainer } from "@/components/ui/page-container";
 const TABS = [
 	{ to: "/studio/library/marketplace", label: "Apps" },
 	{ to: "/studio/library/skills", label: "Skills" },
-	{ to: "/studio/library/experiments", label: "Studies" },
+	{ to: "/studio/library/experiments", label: "Experiments" },
 ];
 
 const SUBTITLE: Record<string, string> = {
 	marketplace: "Apps, workflows, memory and datasets others have published — add one in a click.",
-	skills: "The capabilities your agents import — health, versions, who uses what.",
-	experiments: "Hypotheses your agents are testing, across every agent.",
+	skills: "The capabilities your apps import — health, versions, who uses what.",
+	experiments: "Questions your apps are answering, across every app.",
 };
 
 export default function StudioLibraryTabs() {

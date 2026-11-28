@@ -150,7 +150,7 @@ export default function StudioKnowledgeEncoded() {
 				<EmptyState
 					art={<EmptyKnowledge />}
 					title="Nothing learned yet"
-					body="Memories land here as your workflows run — each one a pattern, a principle or a fix your agents can reuse."
+					body="Memories land here as your workflows run — each one a pattern, a principle or a fix your apps can reuse."
 				/>
 			) : (
 				<div className={`grid grid-cols-1 gap-3 ${distilled > 0 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
