@@ -77,7 +77,7 @@ import { SiteBadge, SiteStrip, TabShell, shortGpu, useFanout } from "./shared";
 import UsernameCard from "./username-card";
 import PortsEditor from "./ports-editor";
 import { portNote } from "../../lib/username";
-import { inUseLine, poolLine, portsButtonLabel, portsNextStep } from "../../lib/ports";
+import { inUseLine, poolLine, portsButtonLabel, portsNextStep, portsProblem } from "../../lib/ports";
 import { PUBLIC_SITE } from "./fleet-tab";
 
 /** Sites whose shells come from FlowMesh rather than sandbox-control. Admin-only:
@@ -997,6 +997,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 										: `reachable as ${pool.host ?? "lum.id"}:<assigned>`}
 								</span>
 							</div>
+							{portsProblem(ports) && (
+								<p className="mt-1 text-caption text-brick-700" role="alert" data-testid="create-ports-problem">{portsProblem(ports)}</p>
+							)}
 							<p className="mt-1 max-w-xl text-ink-600">
 								<strong>SSH needs no port</strong> — it already works through the gateway below. Type the port a web
 								app, notebook or database listens on inside the sandbox (Jupyter 8888, a web app 8000…). Each gets
@@ -1033,7 +1036,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 							{ttlOptions.map((h) => <option key={h} value={h}>{h}h</option>)}
 						</select>
 					</label>
-					<button onClick={onCreate} disabled={busy || !name}
+					<button onClick={onCreate} disabled={busy || !name || !!portsProblem(ports)}
 						className="rounded-md border border-plum-300 bg-plum-50 px-3 py-1.5 text-sm font-medium text-plum-700 hover:bg-plum-100 disabled:opacity-50">
 						{busy ? "creating…" : "Create sandbox"}
 					</button>

@@ -28,3 +28,16 @@ export function inUseLine(p: PortInUse): string {
 	if (p.user) return `${p.connect} → ${p.user}/${p.sandbox ?? "?"}:${p.container_port ?? "?"}${p.label ? ` (${p.label})` : ""}`;
 	return `${p.connect} — taken by another sandbox`;
 }
+
+/** Why the typed ports would be refused, in words, or null. Mirrors sandbox-control: a NEW port 22 is refused
+ *  (SSH goes through the gateway); one that is already published is kept. */
+export function portsProblem(typed: string[], kept: number[] = []): string | null {
+	const nums = typed.map((t) => t.trim()).filter(Boolean).map(Number);
+	if (nums.some((n) => n === 22 && !kept.includes(22)))
+		return "Port 22 is not allowed: SSH already works through the SSH gateway — no public port needed. Use ports for web apps, notebooks and databases.";
+	const bad = nums.find((n) => !Number.isInteger(n) || n < 1 || n > 65535);
+	if (bad !== undefined) return `Port ${bad} is out of range (1–65535).`;
+	const dup = nums.find((n, i) => nums.indexOf(n) !== i);
+	if (dup !== undefined) return `Port ${dup} is listed twice.`;
+	return null;
+}
