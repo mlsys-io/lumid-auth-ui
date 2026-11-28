@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { isSessionExpired } from "../../api/client";
 import type { FmFanout, FmSiteStatus } from "../../api/fm";
+import { answerTime, siteAnswerTitle } from "../../lib/fleet-view";
 
 /**
  * Fetch a merged fan-out, with a manual refresh and an optional poll.
@@ -93,7 +94,7 @@ export function SiteStrip({ sites }: { sites: FmSiteStatus[] }) {
 				{sites.map((s) => (
 					<span
 						key={s.site}
-						title={s.error ? `${s.site}: ${s.error}` : `${s.site}: ${s.count} row(s) in ${s.ms}ms`}
+						title={siteAnswerTitle(s)}
 						className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs ${
 							s.ok
 								? "border-ink-200 bg-card text-ink-700"
@@ -107,7 +108,7 @@ export function SiteStrip({ sites }: { sites: FmSiteStatus[] }) {
 						/>
 						<span className="font-medium">{s.site}</span>
 						<span className="text-ink-600">{s.ok ? s.count : "—"}</span>
-						{s.ok && <span className="text-ink-600">{s.ms}ms</span>}
+						{s.ok && <span className="text-ink-600">· {answerTime(s.ms)}</span>}
 					</span>
 				))}
 			</div>
@@ -166,7 +167,7 @@ export function SiteBadge({ site }: { site?: string }) {
 	);
 }
 
-export function StatusPill({ status }: { status: string }) {
+export function StatusPill({ status, label }: { status: string; /** Plain words to show instead of the raw status. */ label?: string }) {
 	const s = status.toUpperCase();
 	const tone =
 		s === "IDLE" || s === "DONE"
@@ -178,7 +179,7 @@ export function StatusPill({ status }: { status: string }) {
 					: s === "FAILED"
 						? "bg-brick-50 text-brick-700 border-brick-200"
 						: "bg-ink-50 text-ink-600 border-ink-200";
-	return <span className={`rounded border px-1.5 py-0.5 text-xs ${tone}`}>{s}</span>;
+	return <span className={`rounded border px-1.5 py-0.5 text-xs ${tone}`} title={label ? s : undefined}>{label ?? s}</span>;
 }
 
 // `title` is OPTIONAL and the fm tabs deliberately omit it. Every one of them
