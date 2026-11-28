@@ -9,6 +9,7 @@
 // the last known snapshot with a warning badge.
 
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { plainCause } from "../../lib/activity";
 import { useAuth } from '../../hooks/useAuth';
 import { StandaloneFrame } from '@/components/studio/StandaloneFrame';
 import { PageHeader } from '@/components/ui/page-header';
@@ -2709,10 +2710,13 @@ export default function StudioClaudeQuota() {
 	const [countdown, setCountdown] = useState(USER_USAGE_REFRESH_MS / 1000);
 	const countdownRef = useRef(USER_USAGE_REFRESH_MS / 1000);
 
+	// A failed load used to be swallowed, so the per-user table simply never appeared (2026-11-29:
+	// the query hit the server's 10 s DB timeout). Keep the last table and SAY what happened.
+	const [userUsageErr, setUserUsageErr] = useState<string | null>(null);
 	const loadUserUsage = useCallback(() => {
 		fetchClaudeUserUsage()
-			.then(setUserUsage)
-			.catch(() => {});
+			.then((d) => { setUserUsage(d); setUserUsageErr(null); })
+			.catch((e: any) => setUserUsageErr(plainCause(e?.response?.status ? `HTTP ${e.response.status}` : e?.message)));
 	}, []);
 
 	const loadPools = useCallback(() => {
@@ -2887,6 +2891,18 @@ export default function StudioClaudeQuota() {
 					{/* Pools sit right above the per-user table they govern. */}
 					{accounts && accounts.length > 0 && pools.length > 0 && <PoolsPanel pools={pools} onChanged={loadPools} isSuper={isSuper} />}
 
+					{userUsage && (userUsage.stale || userUsageErr) && (
+						<p className="mb-2 text-caption text-ember-700" data-testid="user-usage-stale">
+							Per-user usage as of {userUsage.computed_at ? new Date(userUsage.computed_at).toLocaleTimeString() : "the last load"} —
+							the latest refresh did not finish{userUsageErr ? ` (${userUsageErr})` : ""}. Retrying automatically.
+						</p>
+					)}
+					{!userUsage && userUsageErr && (
+						<p className="mb-2 text-caption text-ember-700" data-testid="user-usage-error">
+							Per-user usage could not load ({userUsageErr}). Retrying every 2 minutes —{" "}
+							<button type="button" className="underline" onClick={loadUserUsage}>retry now</button>.
+						</p>
+					)}
 					{userUsage && <UserUsageSection usage={userUsage} countdown={countdown} onReset={loadUserUsage} isSuper={isSuper} pools={pools} />}
 
 					{/* Per-field-box traffic + relay health (which box each user's account egresses through). */}
