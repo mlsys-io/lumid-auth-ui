@@ -250,12 +250,26 @@ export interface SandboxPort {
  * That is why this rides the envelope and is rendered before anyone picks ports
  * — a full pool has to be visible, not discovered at the refusal.
  */
+export interface PortInUse {
+	node_port: number;
+	connect: string;
+	/** Yours: then sandbox / container_port / label are present. */
+	mine: boolean;
+	sandbox?: string;
+	container_port?: number;
+	label?: string;
+	/** Admins only: whose sandbox holds it. */
+	user?: string;
+}
+
 export interface PortPool {
 	enabled: boolean;
 	pool_size?: number;
 	free?: number;
 	max_per_sandbox?: number;
 	host?: string;
+	/** Every claimed port at the site (sandbox-control 2026-11-29+); absent on older servers. */
+	in_use?: PortInUse[];
 }
 
 export interface SandboxList {
