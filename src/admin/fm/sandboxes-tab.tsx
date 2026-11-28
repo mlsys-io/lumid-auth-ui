@@ -77,7 +77,7 @@ import { SiteBadge, SiteStrip, TabShell, shortGpu, useFanout } from "./shared";
 import UsernameCard from "./username-card";
 import PortsEditor from "./ports-editor";
 import { portNote } from "../../lib/username";
-import { poolLine, portsButtonLabel, portsNextStep } from "../../lib/ports";
+import { inUseLine, poolLine, portsButtonLabel, portsNextStep } from "../../lib/ports";
 import { PUBLIC_SITE } from "./fleet-tab";
 
 /** Sites whose shells come from FlowMesh rather than sandbox-control. Admin-only:
@@ -1092,6 +1092,21 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 								shared by everyone at a site.
 							</p>
 							<p className="mt-1 text-xs text-ink-700">{sites.map((s) => poolLine(s, portPoolForSite(s))).join(" · ")}</p>
+							{/* Which numbers are taken right now, per site (operator 2026-11-29). */}
+							{sites.some((s) => (portPoolForSite(s).in_use ?? []).length > 0) && (
+								<div className="mt-2 space-y-1 text-xs" data-testid="ports-in-use">
+									{sites.filter((s) => (portPoolForSite(s).in_use ?? []).length > 0).map((s) => (
+										<div key={s}>
+											<span className="font-medium text-ink-700">In use at {s}:</span>
+											<ul className="mt-0.5 ml-3 font-mono text-ink-700">
+												{(portPoolForSite(s).in_use ?? []).map((p) => (
+													<li key={p.node_port} className={p.mine ? "text-plum-700" : ""}>{inUseLine(p)}</li>
+												))}
+											</ul>
+										</div>
+									))}
+								</div>
+							)}
 							<p className="mt-2 text-xs text-ink-600">{portsNextStep(live.length)}</p>
 							{live.length === 0 ? (
 								<button onClick={() => { setPortsOpen(false); setCreateOpen(true); }}

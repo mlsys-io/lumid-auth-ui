@@ -1,5 +1,5 @@
 // "Public ports" words on the Sandboxes page. Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { poolLine, portsButtonLabel, portsNextStep } from "./ports";
+import { inUseLine, poolLine, portsButtonLabel, portsNextStep } from "./ports";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -21,6 +21,14 @@ check("toolbar button label", () => {
 check("one next step", () => {
 	eq(portsNextStep(0).includes("Start one"), true);
 	eq(portsNextStep(2).startsWith("Pick a running sandbox"), true);
+});
+
+check("a taken port in words: yours, admin view, someone else's", () => {
+	eq(inUseLine({ node_port: 31501, connect: "lum.id:31501", mine: true, sandbox: "dev", container_port: 8888, label: "jupyter" }),
+		"lum.id:31501 → your dev:8888 (jupyter)");
+	eq(inUseLine({ node_port: 31502, connect: "lum.id:31502", mine: false, user: "bob", sandbox: "web", container_port: 8000 }),
+		"lum.id:31502 → bob/web:8000");
+	eq(inUseLine({ node_port: 31503, connect: "lum.id:31503", mine: false }), "lum.id:31503 — taken by another sandbox");
 });
 
 export function run(): number {

@@ -1,5 +1,5 @@
 // Words for the Sandboxes page "Public ports" control: what each site's shared pool has free, and what to do next.
-import type { PortPool } from "../api/sandboxes";
+import type { PortInUse, PortPool } from "../api/sandboxes";
 
 /** One site's pool in words: "home: 10 of 16 free", "nus: not available". */
 export function poolLine(site: string, pool: PortPool): string {
@@ -20,4 +20,11 @@ export function portsNextStep(running: number): string {
 	return running === 0
 		? "You have no running sandbox at a site with public ports. Start one and type the port in the form — or add it here once it is running."
 		: "Pick a running sandbox below, type the port your service listens on inside it (Jupyter 8888, a web app 8000…) and an optional label.";
+}
+
+/** One taken port in words: yours say what they are, others only that they are taken (admins: whose). */
+export function inUseLine(p: PortInUse): string {
+	if (p.mine) return `${p.connect} → your ${p.sandbox ?? "sandbox"}:${p.container_port ?? "?"}${p.label ? ` (${p.label})` : ""}`;
+	if (p.user) return `${p.connect} → ${p.user}/${p.sandbox ?? "?"}:${p.container_port ?? "?"}${p.label ? ` (${p.label})` : ""}`;
+	return `${p.connect} — taken by another sandbox`;
 }
