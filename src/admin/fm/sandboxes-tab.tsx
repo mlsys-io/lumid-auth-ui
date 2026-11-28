@@ -987,7 +987,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 										onChange={(e) => setPorts((v) => {
 											const n = [...v]; n[i] = e.target.value.replace(/[^0-9]/g, ""); return n;
 										})}
-										placeholder={i === 0 ? "22" : "8888"}
+										placeholder={i === 0 ? "8888" : "8000"}
 										disabled={(pool.free ?? 0) === 0}
 										className="w-24 rounded-md border border-ink-300 px-2 py-1 text-sm font-mono disabled:bg-ink-50" />
 								))}
@@ -998,7 +998,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 								</span>
 							</div>
 							<p className="mt-1 max-w-xl text-ink-600">
-								Type the port your service listens on inside the sandbox (Jupyter 8888, a web app 8000…). Each gets
+								<strong>SSH needs no port</strong> — it already works through the gateway below. Type the port a web
+								app, notebook or database listens on inside the sandbox (Jupyter 8888, a web app 8000…). Each gets
 								a public address on {pool.host ?? "lum.id"} that anyone on the internet can reach — put a password
 								or token on the service. You can add, remove or label ports later from the list below.
 							</p>
@@ -1089,7 +1090,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 								A public port gives a service inside your sandbox an address on the internet, like{" "}
 								<code className="rounded bg-ink-50 px-1">lum.id:31234</code>. Anyone can reach it — put a password
 								or token on the service. Up to {portPoolForSite(target).max_per_sandbox ?? 2} per sandbox; ports are
-								shared by everyone at a site.
+								shared by everyone at a site. <strong>Not for SSH</strong> — every sandbox is already reachable
+								through the site's SSH gateway, so port 22 is refused.
 							</p>
 							<p className="mt-1 text-xs text-ink-700">{sites.map((s) => poolLine(s, portPoolForSite(s))).join(" · ")}</p>
 							{/* Which numbers are taken right now, per site (operator 2026-11-29). */}
