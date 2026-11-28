@@ -458,6 +458,10 @@ export interface ClaudeUserUsage {
 
 export interface ClaudeUserUsageResp {
 	users: ClaudeUserUsage[];
+	// When the server computed this table (it is cached ~60 s and shared), and whether the
+	// latest refresh failed so this is the last good copy. Absent on older servers.
+	computed_at?: string;
+	stale?: boolean;
 	five_hour_tokens: number; // per-user cap for the SHORT window
 	seven_day_tokens: number; // per-user cap
 	// Length of the short window, e.g. "4h". Server-supplied because it is
