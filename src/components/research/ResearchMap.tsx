@@ -1010,6 +1010,10 @@ export default function ResearchMap({ app }: { app: string }) {
 	// Every hook above the early returns below: a hook after them rendered a
 	// different number of hooks on the next render (React #310 — the MBB app
 	// home crashed in the visual gate, 2026-11-28).
+	// The panel's form state (see sidePx) — the second time a hook landed
+	// below the returns (2026-11-29), so it stays up here.
+	const [formOpen, setFormOpen] = useState(false);
+	useEffect(() => { setFormOpen(false); }, [selected]);
 	const [panelWide, setPanelWideState] = useState(() => { try { return localStorage.getItem("studio:panel-wide") === "1"; } catch { return false; } });
 	const setPanelWide = (w: boolean) => { setPanelWideState(w); try { localStorage.setItem("studio:panel-wide", w ? "1" : "0"); } catch { /* private mode */ } };
 	if (!data && !graph) return null;
@@ -1050,8 +1054,6 @@ export default function ResearchMap({ app }: { app: string }) {
 	// A form in the panel (Add versions, New variant, New experiment) widens it
 	// to 600 px. The map owns that width so the list, the camera and the
 	// Wider button all move with the panel's real edge.
-	const [formOpen, setFormOpen] = useState(false);
-	useEffect(() => { setFormOpen(false); }, [selected]);
 	const basePx = panelWide && stage.width ? Math.max(narrowPx, Math.min(960, stage.width - 24)) : narrowPx;
 	const sidePx = formOpen ? Math.max(basePx, stage.width ? Math.min(600, stage.width - 24) : 600) : basePx;
 	const panelStyle = { bottom: 12, width: sidePx, maxWidth: "calc(100% - 1.5rem)" };

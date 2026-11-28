@@ -12,10 +12,10 @@ const AIAssistantModal: React.FC<AIAssistantModalProps> = ({
     onClose,
    handleAIModalSubmit
 }) => {
-    if (!isOpen) return null;
-
+    // Hooks first: returning before them crashes on open (React #310).
     const [prompt, setPrompt] = useState("")
     const [previewData, setPreviewData] = useState("");
+    if (!isOpen) return null;
 
     const onConfirm = () => {
         handleAIModalSubmit(previewData);

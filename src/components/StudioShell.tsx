@@ -874,7 +874,7 @@ export function StudioShell() {
 			resizing && 'select-none cursor-ew-resize',
 		)}>
 			{/* Keyboard users skip the sidebar (~20 stops) straight to the page. */}
-			<a href="#studio-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[9999] focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-meta focus:font-medium focus:text-ink-900 focus:shadow-e2 focus:ring-2 focus:ring-plum-300">
+			<a href="#studio-main" className="sr-only text-meta font-medium focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[9999] focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-ink-900 focus:shadow-e2 focus:ring-2 focus:ring-plum-300">
 				Skip to content
 			</a>
 			{/* Sidebar ─────────────────────────────────────────────── */}

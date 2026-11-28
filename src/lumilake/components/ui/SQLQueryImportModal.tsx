@@ -13,9 +13,9 @@ const SQLQueryImportModal: React.FC<SQLQueryImportModalProps> = ({
     onClose,
     handleSQLQueryImportSubmit
 }) => {
-    if (!isOpen) return null;
-
+    // Hooks first: returning before them crashes on open (React #310).
     const [file, setFile] = useState<File | null>(null);
+    if (!isOpen) return null;
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files.length > 0) {
