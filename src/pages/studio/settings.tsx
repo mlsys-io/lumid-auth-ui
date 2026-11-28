@@ -25,7 +25,7 @@ const SECTIONS: Section[] = [
 	{ id: 'profile',   icon: User,   title: 'Profile',          description: 'Your email, display name, and account basics.' },
 	{ id: 'tokens',    icon: Key,    title: 'API tokens',       description: 'Personal access tokens for CLI and integrations.' },
 	{ id: 'oauth',     icon: PlugZap,   title: 'Connected services', description: 'Google, Slack, GitHub, and other OAuth grants.' },
-	{ id: 'secrets',   icon: Lock,   title: 'Agent secrets',    description: 'API keys your installed agents need (per agent, per key).' },
+	{ id: 'secrets',   icon: Lock,   title: 'App secrets',      description: 'API keys your installed apps need (per app, per key).' },
 	{ id: 'privacy',   icon: Shield, title: 'Privacy & sharing', description: 'What your AI keeps private and what it may publish.' },
 	// APPENDED, not inserted: the entries above are addressed positionally
 	// (SECTIONS[n]), so inserting shifts every card below. ("Chat & navigation",
@@ -329,7 +329,7 @@ function SecretsSection() {
 				</ul>
 			)}
 			<div className="mt-4 border-t border-ink-100 pt-3 text-meta text-ink-600">
-				To edit an app's secrets, open the app and choose <span className="font-medium">⋯ → Manage agent</span>.
+				To edit an app's secrets, open the app and choose <span className="font-medium">⋯ → Manage app</span>.
 			</div>
 		</SectionCard>
 	);

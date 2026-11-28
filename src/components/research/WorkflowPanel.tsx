@@ -169,7 +169,7 @@ export function PanelShell({ kicker, title, sub, onClose, onBack, backLabel, chi
 
 // ── workflow panel ────────────────────────────────────────────────────────
 
-export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, compareWith, onPickCompare, onSelect, save, editable, onClose, style, page = false }: {
+export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, compareWith, onPickCompare, onSelect, save, editable, onClose, style, page = false, onForm }: {
 	app: string;
 	wf: SpecWorkflow;
 	spec: AppSpec;
@@ -191,12 +191,16 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	style?: React.CSSProperties;
 	/** Rendered as the workflow's own page (full width) rather than over the graph. */
 	page?: boolean;
+	/** Told when a form takes the panel, so the map widens it. */
+	onForm?: (open: boolean) => void;
 }) {
 	const [limit, setLimit] = useState(40);
 	const { cycles, reload } = useCycles(app, wf.id, limit);
 	// A form shown in this panel in place of its tabs (Back returns).
 	const [form, setForm] = useState<null | "variant" | "setups">(null);
 	useEffect(() => { setForm(null); }, [wf.id]);
+	useEffect(() => { onForm?.(!page && form !== null); }, [page, form, onForm]);
+	useEffect(() => () => onForm?.(false), [onForm]);
 	const onMakeVariant = () => setForm("variant");
 	const onTrySetups = () => setForm("setups");
 	// null = still reading: never say "Hasn't run yet" about a list we haven't read.

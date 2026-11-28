@@ -516,7 +516,7 @@ function Wrap({ panel, children }: { panel: boolean; children: React.ReactNode }
 	);
 }
 
-function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, onPickVersion, pickedVersion, spec, specText }: {
+function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, onPickVersion, pickedVersion, spec, specText, onForm }: {
 	/** The app's spec (and its text): the feedback steps of the experiment's workflow. */
 	spec?: import("@/lib/app-spec").AppSpec; specText?: string;
 	/** A version card was clicked: select it (graph + panel). */
@@ -524,6 +524,8 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	app: string; e: MeExperiment;
 	/** Set when a setup (version) is selected: pick another to compare it with. */
 	onCompare?: () => void;
+	/** Told when a form (Add versions) takes the panel, so the map widens it. */
+	onForm?: (open: boolean) => void;
 	/** Shown over the map (a panel at its right edge) rather than under it. */
 	panel?: boolean; onClose?: () => void; style?: React.CSSProperties;
 }) {
@@ -531,6 +533,8 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	const seriesData = useSeries(app, e.id);
 	// "Add versions" opens a sheet; a shared experiment is the operator's, not the reader's to edit.
 	const [adding, setAdding] = useState(false);
+	useEffect(() => { onForm?.(panel && adding); }, [panel, adding, onForm]);
+	useEffect(() => () => onForm?.(false), [onForm]);
 	const addVersions = !e.shared && (
 		<Button size="sm" variant={roundOver(e) ? "accent" : "ghost"} onClick={() => setAdding(true)}><Plus className="w-3.5 h-3.5" /> Add versions</Button>
 	);
@@ -1043,13 +1047,19 @@ export default function ResearchMap({ app }: { app: string }) {
 	const narrowPx = stage.width ? Math.max(PANEL_PX, Math.min(600, Math.round(stage.width / 3))) : selProposalIdx >= 0 ? Math.max(panelPx, 416) : panelPx;
 	// "Wider" (2026-11-28, MLSys student review): the grid, spend and step
 	// agreement were squeezed into ~390 px beside a short, filtered list.
-	const sidePx = panelWide && stage.width ? Math.max(narrowPx, Math.min(960, stage.width - 24)) : narrowPx;
+	// A form in the panel (Add versions, New variant, New experiment) widens it
+	// to 600 px. The map owns that width so the list, the camera and the
+	// Wider button all move with the panel's real edge.
+	const [formOpen, setFormOpen] = useState(false);
+	useEffect(() => { setFormOpen(false); }, [selected]);
+	const basePx = panelWide && stage.width ? Math.max(narrowPx, Math.min(960, stage.width - 24)) : narrowPx;
+	const sidePx = formOpen ? Math.max(basePx, stage.width ? Math.min(600, stage.width - 24) : 600) : basePx;
 	const panelStyle = { bottom: 12, width: sidePx, maxWidth: "calc(100% - 1.5rem)" };
 	const panel = selWf && graph ? (
 		<WorkflowPanel key={selWf.id} app={app} wf={selWf} spec={graph.spec} row={rows.get(selWf.id)} exps={exps}
 			view={view} onView={setView} compareWith={sideOf(compareB)} onPickCompare={() => setPicking(true)}
 			onMakeVariant={() => setVariantFor(selWf)} onTrySetups={() => setSetupsFor(selWf)} onSelect={(id) => onSelect(id)}
-			save={save} editable={editable} onClose={close} style={panelStyle} />
+			save={save} editable={editable} onClose={close} style={panelStyle} onForm={setFormOpen} />
 	) : selNode && graph ? (
 		<NodePanel key={selNode.id} app={app} node={selNode} spec={graph.spec} save={save} editable={editable} onSelect={(id) => onSelect(id)} onClose={close} style={panelStyle} />
 	) : selExp && compareB && selVersionSide ? (
@@ -1071,7 +1081,7 @@ export default function ResearchMap({ app }: { app: string }) {
 		<VersionPanel key={selected!} app={app} e={selExp} version={selected!.split(":")[2]} style={panelStyle} onClose={close}
 			onBack={() => onSelect(`exp:${selExp.id}`)} onCompare={() => setPicking(true)} />
 	) : selExp && selKind !== "fam" ? (
-		<ExperimentDetail key={selExp.id} app={app} e={selExp} panel onClose={close} style={panelStyle} spec={graph?.spec} specText={graph?.text}
+		<ExperimentDetail key={selExp.id} app={app} e={selExp} panel onClose={close} style={panelStyle} spec={graph?.spec} specText={graph?.text} onForm={setFormOpen}
 			onCompare={selVersionSide ? () => setPicking(true) : undefined}
 			onPickVersion={(arm) => onSelect(`ver:${selExp.id}:${arm}`)} pickedVersion={selKind === "ver" ? selected!.split(":")[2] : null} />
 	) : selKind === "app" && graph ? (

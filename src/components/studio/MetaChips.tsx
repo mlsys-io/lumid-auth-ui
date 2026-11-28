@@ -48,14 +48,14 @@ export function MetaChips({ chips, className }: { chips: Chip[]; className?: str
 // `memory` (was the old `agent` kind). `app` is kept as a dual-read alias →
 // Agent. See docs/architecture/unified-components.md.
 const KIND_CHIP: Record<string, { label: string; title: string }> = {
-	agent:        { label: "Agent",     title: "installs into My Agents and runs for you" },
-	app:          { label: "Agent",     title: "installs into My Agents and runs for you" }, // legacy alias → Agent
-	autoresearch: { label: "Agent",     title: "installs into My Agents and runs for you" },
-	skill:        { label: "Skill",     title: "a capability that plugs into agents you own" },
+	agent:        { label: "App",       title: "installs into Your Apps and runs for you" },
+	app:          { label: "App",       title: "installs into Your Apps and runs for you" },
+	autoresearch: { label: "App",       title: "installs into Your Apps and runs for you" },
+	skill:        { label: "Skill",     title: "a capability that plugs into apps you own" },
 	memory:       { label: "Memory",    title: "a knowledge base you can subscribe to" },
-	dataset:      { label: "Dataset",   title: "data an agent can mount" },
+	dataset:      { label: "Dataset",   title: "data an app can mount" },
 	strategy:     { label: "Strategy",  title: "a trading strategy for Lumid Market" },
-	workflow:     { label: "Workflow",  title: "a workflow recipe that runs inside agents" },
+	workflow:     { label: "Workflow",  title: "a workflow recipe that runs inside apps" },
 };
 
 // AppMetaChips — the common kind/stars pair (version is intentionally hidden

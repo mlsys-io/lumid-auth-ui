@@ -107,6 +107,11 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 		? { versions: formParsed.versions, problems: [...built.problems, ...formParsed.problems] }
 		: textParsed;
 	const repeats = useMemo(() => duplicateProblems(parsed.versions, existing), [parsed.versions, existing]);
+	// The form STARTS as a copy of the first version, so "same settings" is
+	// true before anyone types. Say it only once they have touched the form;
+	// until then the intro already asks for a change (and Add stays off).
+	const touched = mode === "text" || name.trim() !== "" || about.trim() !== "" || Object.keys(edits).length > 0 || added.length > 0;
+	const shownRepeats = touched ? repeats : [];
 	const versions: NewVersion[] = parsed.versions;
 	const [busy, setBusy] = useState(false);
 	const n = versions.length;
@@ -205,9 +210,9 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 					<ul role="alert" className="space-y-0.5 text-caption text-brick-700">
 						{parsed.problems.map((p) => <li key={p}>{p}</li>)}
 					</ul>
-				) : repeats.length > 0 || hint ? (
+				) : shownRepeats.length > 0 || hint ? (
 					<ul role="status" className="space-y-0.5 text-caption">
-						{repeats.map((p) => <li key={p} className="text-ember-700">{p}</li>)}
+						{shownRepeats.map((p) => <li key={p} className="text-ember-700">{p}</li>)}
 						{hint ? <li className="text-ink-600">{hint}</li> : null}
 					</ul>
 				) : n > 0 ? (

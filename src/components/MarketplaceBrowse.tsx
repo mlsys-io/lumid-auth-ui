@@ -67,8 +67,8 @@ function hiddenForUsers(name: string): boolean {
 // `app` is kept as a dual-read alias → the agent identity so un-normalized
 // legacy cards still render. See docs/architecture/unified-components.md.
 const KIND_META: Record<string, { glyph: string; border: string; bg: string; text: string; label: string }> = {
-	agent:      { glyph: "⁂", border: "border-l-gold-400",    bg: "bg-gold-50",    text: "text-gold-700",    label: "Agent" },   // the actor (was `app`)
-	app:        { glyph: "⁂", border: "border-l-gold-400",    bg: "bg-gold-50",    text: "text-gold-700",    label: "Agent" },   // legacy alias → Agent
+	agent:      { glyph: "⁂", border: "border-l-gold-400",    bg: "bg-gold-50",    text: "text-gold-700",    label: "App" },     // the actor
+	app:        { glyph: "⁂", border: "border-l-gold-400",    bg: "bg-gold-50",    text: "text-gold-700",    label: "App" },     // the same thing, older kind name
 	skill:      { glyph: "⌘", border: "border-l-plum-400",  bg: "bg-plum-50",  text: "text-plum-700",  label: "Skill" },
 	dataset:    { glyph: "◫", border: "border-l-gold-400",   bg: "bg-gold-50",   text: "text-gold-700",   label: "Dataset" },
 	memory:     { glyph: "❋", border: "border-l-plum-400",    bg: "bg-plum-50",    text: "text-plum-700",    label: "Memory" },  // knowledge (was old `agent` kind)
@@ -283,7 +283,7 @@ export default function MarketplaceBrowse() {
 			setStatuses((m) => ({ ...m, [name]: { state: "installing", intentId: resp.intent_id } }));
 			// Mark it so My Apps opens the generate+customize step once it lands.
 			markPendingCustomize(name);
-			toast.success(as ? `Adding a copy of ${label} as "${as}"… it'll appear in your apps shortly.` : `Installing ${label}… it'll appear in My Agents shortly.`);
+			toast.success(as ? `Adding a copy of ${label} as "${as}"… it'll appear in your apps shortly.` : `Installing ${label}… it'll appear in Your Apps shortly.`);
 			navigate("/studio/apps");
 		} catch (e) {
 			const msg = e instanceof Error ? e.message : String(e);
@@ -312,7 +312,7 @@ export default function MarketplaceBrowse() {
 	// the actor catalog kept that name to minimize churn). The knowledge tab is
 	// "Memory" (state `agents`, holding kind:memory banks).
 	const tabs: Array<{ id: Tab; label: string; count: number | null }> = [
-		{ id: "apps",        label: "Agents",      count: apps?.length ?? null },
+		{ id: "apps",        label: "Apps",        count: apps?.length ?? null },
 		{ id: "workflows",   label: "Workflows",   count: workflows?.length ?? null },
 		{ id: "agents",      label: "Memory",      count: agents?.length ?? null },
 		{ id: "skills",      label: "Skills",      count: skills?.length ?? null },
@@ -563,8 +563,8 @@ const KIND_HELPER: Record<KindAction, string> = {
 	// Install stages the app and runs nothing (only `run:` schedules fire, and
 	// most workflows are manual). What it uses and spends is in Details, read
 	// from its spec — the card has no spec to say it from.
-	"install":   "Installs into My Agents · Details says what it runs and spends",
-	"add-skill": "Plugs into an agent you own — pick which one",
+	"install":   "Installs into Your Apps · Details says what it runs and spends",
+	"add-skill": "Plugs into an app you own — pick which one",
 	"subscribe": "Syncs its knowledge into yours — re-sync anytime",
 	"view":      "", // per-kind line chosen below
 };
@@ -844,7 +844,7 @@ function AppDetailDrawer({
 	// Link to the full read-only repo browser (Files + PRs). Public browse uses
 	// the /explore mount; signed-in uses /studio.
 	const repoHref = `${isPublic ? "/explore" : "/studio"}/r/${encodeURIComponent(app.owner_sub)}/${encodeURIComponent(app.name)}`;
-	const [sidebar, setSidebar] = useState<SidebarConfig>({ show: true, label: title, section: "Agents" });
+	const [sidebar, setSidebar] = useState<SidebarConfig>({ show: true, label: title, section: "Apps" });
 	const [preview, setPreview] = useState<{ state: "idle" | "loading" | "loaded" | "unavailable"; markdown?: string }>({ state: "idle" });
 	// The repo's parsed xpcloud.yaml — drives the hierarchy panel (what this
 	// app imports / declares) without a second fetch.
@@ -1035,7 +1035,7 @@ function AppDetailDrawer({
 							{memoryAgents.length > 0 && (
 								<div className="text-micro text-ink-600 flex items-center gap-1">
 									<BookOpen className="w-3 h-3 text-ink-600" />
-									Learns into its own knowledge ({memoryAgents.length} agent{memoryAgents.length === 1 ? "" : "s"})
+									Learns into its own knowledge ({memoryAgents.length} memory bank{memoryAgents.length === 1 ? "" : "s"})
 								</div>
 							)}
 							{datasetDecls.length > 0 && (
@@ -1054,7 +1054,7 @@ function AppDetailDrawer({
 					{/* For skills: who uses it (hierarchy, bottom-up) */}
 					{app.kind === "skill" && (
 						<div className="rounded-lg border border-ink-200 p-3.5 space-y-1.5">
-							<div className="text-caption font-medium text-ink-700">Agents using this skill</div>
+							<div className="text-caption font-medium text-ink-700">Apps using this skill</div>
 							{consumers === null ? (
 								<div className="text-micro text-ink-600"><Loader2 className="w-3 h-3 animate-spin inline mr-1" />checking…</div>
 							) : consumers.length === 0 ? (

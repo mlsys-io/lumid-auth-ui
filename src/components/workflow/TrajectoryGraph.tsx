@@ -560,7 +560,7 @@ function Inner({ app, loop, definition, onSelectVersion, running, onShowLog, act
 			const parentNode = !isBase && n.parent_id ? byId.get(n.parent_id) : undefined;
 			const dParent = (!n.proposed && n.scored && n.score != null && parentNode?.scored && parentNode.score != null)
 				? (hib ? n.score - parentNode.score : parentNode.score - n.score) : null;
-			// The node's headline is its VERSION in the agent's history (the run tree
+			// The node's headline is its VERSION in the app's history (the run tree
 			// is that history). A ghost shows its queued label; baseline says so.
 			const primary = n.proposed ? n.label : isBase ? "baseline" : (n.agent_version || "run");
 			// Only surface a config descriptor when it's actually informative (the
@@ -575,7 +575,7 @@ function Inner({ app, loop, definition, onSelectVersion, running, onShowLog, act
 							<div className="flex items-center gap-1">
 								<span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: t.dot }} />
 								<span className={cn("text-micro font-semibold flex-shrink-0 leading-none", n.proposed ? "text-gold-700 italic" : isBase ? "text-ink-600" : "text-ink-800")}
-									title={isBase ? "starting point — the score before any run" : `version ${primary} — this run's place in the agent's history`}>{primary}</span>
+									title={isBase ? "starting point — the score before any run" : `version ${primary} — this run's place in the app's history`}>{primary}</span>
 								{/* data version (e.g. v0.7.6) is omitted on the node — constant across runs; shown in the drill-in header + Data panel. */}
 								<span className="flex-1" />
 								{n.needs_decision && <span title="needs a decision — suggestions or held actions" className="w-1.5 h-1.5 rounded-full bg-ember-500 flex-shrink-0 animate-pulse" />}
@@ -904,7 +904,7 @@ function Inner({ app, loop, definition, onSelectVersion, running, onShowLog, act
 							<div className="min-w-0 flex-1">
 								<div className="flex items-center gap-1.5">
 									{champ && picked.id === champ.id && <Trophy className="w-3.5 h-3.5 text-gold-500" />}
-									<span className="text-sm font-medium text-ink-900 flex-shrink-0" title="this run's version in the agent's history">{picked.agent_version || picked.label}</span>
+									<span className="text-sm font-medium text-ink-900 flex-shrink-0" title="this run's version in the app's history">{picked.agent_version || picked.label}</span>
 									{picked.model && <span title={`model — ${picked.model}`} className="flex-shrink-0 text-micro uppercase tracking-wide rounded-full px-1.5 py-0.5 border text-plum-700 bg-plum-50 border-plum-200">{picked.model}</span>}
 									{picked.data_version && <span title="dataset version this run was evaluated on" className="flex-shrink-0 text-micro font-mono rounded-full px-1.5 py-0.5 border text-lagoon-700 bg-lagoon-50 border-lagoon-200">{picked.data_version}</span>}
 									<span className="flex-1" />

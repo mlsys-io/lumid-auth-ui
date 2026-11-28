@@ -39,32 +39,32 @@ const PAGE_META: Array<{
 }> = [
 	{
 		// The inventory — matched before the per-app rule, which would read
-		// "all" as an app slug and title it "Agent". The page's list carries
-		// its own "Agents" heading.
+		// "all" as an app slug and title it "App". The page's list carries
+		// its own "Your Apps" heading.
 		pattern: /^\/studio\/apps\/all\/?$/,
 		icon: Boxes,
-		title: "Agents",
+		title: "Your Apps",
 		iconTone: "text-gold-600",
 		ownHeader: true,
 	},
 	{
 		pattern: /^\/studio\/apps\/[^/]+/,
 		icon: Boxes,
-		title: "Agent",
+		title: "App",
 		subtitle: "Workflows, status, insights, and suggested improvements.",
 		iconTone: "text-gold-600",
 	},
 	{
 		pattern: /^\/studio\/apps/,
 		icon: Boxes,
-		title: "Agents",
-		subtitle: "Your agents and their ongoing progress.",
+		title: "Your Apps",
+		subtitle: "Your apps and how their research is going.",
 		iconTone: "text-gold-600",
 	},
 	{
 		pattern: /^\/studio\/(intents|today)/,
 		icon: Sparkles,
-		title: "Agents",
+		title: "Your Apps",
 		subtitle: "Your goals this week. Outcomes graded; judgment encoded.",
 		iconTone: "text-gold-600",
 	},
@@ -96,7 +96,7 @@ const PAGE_META: Array<{
 		ownHeader: true,
 		icon: Store,
 		title: "Skills",
-		subtitle: "The capabilities your agents import — health, versions, who uses what.",
+		subtitle: "The capabilities your apps import — health, versions, who uses what.",
 		iconTone: "text-gold-600",
 	},
 	{
@@ -104,7 +104,7 @@ const PAGE_META: Array<{
 		ownHeader: true,
 		icon: Store,
 		title: "Studies",
-		subtitle: "Hypotheses your agents are testing, across every agent.",
+		subtitle: "Questions your apps are answering, across every app.",
 		iconTone: "text-gold-600",
 	},
 	{
@@ -118,8 +118,8 @@ const PAGE_META: Array<{
 	{
 		pattern: /^\/studio\/knowledge\/[^/]+/,
 		icon: Brain,
-		title: "Agent knowledge",
-		subtitle: "Memories the agent has banked.",
+		title: "Memory",
+		subtitle: "What your apps have learned and kept.",
 		iconTone: "text-gold-600",
 	},
 	{
@@ -191,7 +191,7 @@ function deriveCrumbs(pathname: string): Array<{ label: string; to: string }> {
 	if (m2) return [{ label: "Activity", to: "/studio/runs" }];
 	// Cycle inspector is reached from an app's workflow panel.
 	const m3 = pathname.match(/^\/studio\/(?:intents|today)\/cycle\/([^/]+)\/([^/]+)\/[^/]+/);
-	if (m3) return [{ label: "My Agents", to: "/studio/apps" }, { label: appTitle(decodeURIComponent(m3[1])), to: workflowPath(decodeURIComponent(m3[1]), decodeURIComponent(m3[2])) }];
+	if (m3) return [{ label: "Your Apps", to: "/studio/apps" }, { label: appTitle(decodeURIComponent(m3[1])), to: workflowPath(decodeURIComponent(m3[1]), decodeURIComponent(m3[2])) }];
 	// T13 — /studio/intents/:slug shows the autoresearch detail panel.
 	// Match it AFTER the cycle regex so the cycle path isn't shadowed.
 	const m3b = pathname.match(/^\/studio\/intents\/[^/]+/);

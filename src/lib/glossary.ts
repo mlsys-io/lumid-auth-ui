@@ -16,9 +16,11 @@
 
 /** Canonical nouns, grouped the way GLOSSARY.md groups them. */
 export const NOUNS = {
-	// compose — what an agent is made of
-	agent: "the installable actor you run, schedule and address",
-	workflow: "an agent's scheduled behavior",
+	// compose — what an app is made of. ONE name for the installable thing
+	// (2026-11-29): it was "agent", "My Agents", "Your Apps" and "Agents" on
+	// four screens. The sidebar, the URLs and the operator say app.
+	app: "the installable thing you run, schedule and address",
+	workflow: "an app's scheduled behavior",
 	step: "one unit of a workflow or a compute graph",
 	skill: "a capability asset",
 	memory: "a knowledge asset (a bank) and its entries",
@@ -66,8 +68,10 @@ export const RETIRED_TERMS: Record<string, string> = {
 	"knowledge agent": "memory",
 	"knowledge agents": "memories",
 	mesh: "site",
-	intent: "agent",
-	intents: "agents",
+	agent: "app",
+	agents: "apps",
+	intent: "app",
+	intents: "apps",
 };
 
 /** Canonical action verbs for buttons and menus (docs/architecture/VERBS.md). */

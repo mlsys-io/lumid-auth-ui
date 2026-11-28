@@ -149,7 +149,7 @@ export function useAppNav(): AppNavSection[] {
     // opt-out for apps that deliberately don't want a rail row.
     if (sb?.show === false || seen.has(a.name)) continue; // tenant walked first → wins over operator-shared dup
     seen.add(a.name);
-    const section = sb?.section || "Agents";
+    const section = sb?.section || "Apps";
     if (!bySection.has(section)) bySection.set(section, []);
     bySection.get(section)!.push({
       app: a.name,

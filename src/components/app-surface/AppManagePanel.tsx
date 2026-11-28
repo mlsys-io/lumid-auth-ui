@@ -388,7 +388,7 @@ export default function AppManagePanel() {
 				<div className="flex items-center gap-1.5 text-meta font-medium text-ink-800">
 					<Pencil className="w-3.5 h-3.5 text-ink-600" /> Name
 				</div>
-				<p className="text-caption text-ink-600">Shown on the My Agents card and the sidebar. The install id (<code className="text-micro">{app}</code>) doesn&apos;t change.</p>
+				<p className="text-caption text-ink-600">Shown on its card in Your Apps and in the sidebar. The install id (<code className="text-micro">{app}</code>) doesn&apos;t change.</p>
 				<ManageNameRow value={effectiveName} onChange={setNameDraft} onSave={saveRename} dirty={renameDirty} readOnly={readOnly} saving={saving} />
 			</section>
 

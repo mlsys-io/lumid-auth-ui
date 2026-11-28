@@ -288,8 +288,8 @@ function AppSurfaceImpl({
         <DropdownMenuTrigger asChild>
           <button
             className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-ink-200 bg-card text-ink-600 hover:text-ink-800 hover:border-ink-300 shadow-sm transition-all flex-shrink-0"
-            title="Agent actions"
-            aria-label="Agent actions"
+            title="App actions"
+            aria-label="App actions"
           >
             <MoreHorizontal className="w-4 h-4" />
           </button>
@@ -318,7 +318,7 @@ function AppSurfaceImpl({
             <Link to={`/studio/a/${encodeURIComponent(app)}/manage`} title="create workflows, rename, skills">
               <SlidersHorizontal className="w-3.5 h-3.5" />
               <span className="flex flex-col">
-                <span>Manage agent</span>
+                <span>Manage app</span>
                 <span className="text-micro text-ink-600">new workflow, name, skills</span>
               </span>
             </Link>
@@ -367,7 +367,7 @@ function AppSurfaceImpl({
             onSelect={() => removeApp()}
             className="text-brick-600 focus:text-brick-700 focus:bg-brick-50"
           >
-            <Trash2 className="w-3.5 h-3.5" /> {removing ? "Removing…" : "Remove agent…"}
+            <Trash2 className="w-3.5 h-3.5" /> {removing ? "Removing…" : "Remove app…"}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -443,10 +443,10 @@ function AppSurfaceImpl({
           <div className="rounded-xl border border-ink-200 bg-card p-5">
             <div className="flex items-center gap-2 text-ink-800">
               <Sparkles className="w-4 h-4 text-gold-500" />
-              <span className="text-sm font-medium">No page yet for this agent</span>
+              <span className="text-sm font-medium">No page yet for this app</span>
             </div>
             <p className="mt-1.5 text-caption text-ink-600 leading-relaxed">
-              Generate one automatically from the agent&apos;s config + skills — you can tweak it before saving. Or author it by hand from <strong>Edit</strong>.
+              Generate one automatically from the app&apos;s config + skills — you can tweak it before saving. Or author it by hand from <strong>Edit</strong>.
             </p>
             <Link
               to={`${editTo}&generate=1`}
@@ -466,7 +466,7 @@ function AppSurfaceImpl({
       <div className="flex flex-col">
         {actionBar(false)}
         <div className="px-6 py-4">
-          <div className="text-sm text-brick-600">Couldn&apos;t load this agent&apos;s surface.</div>
+          <div className="text-sm text-brick-600">Couldn&apos;t load this app&apos;s page.</div>
           <div className="mt-1 text-xs text-ink-600">{state.error}</div>
         </div>
       </div>
@@ -540,7 +540,7 @@ function AppSurfaceImpl({
     <div className="flex flex-col">
       {actionBar(false)}
       <div className="px-6 py-2">
-        <LumidMarkdown source="_This agent declares no surface content._" />
+        <LumidMarkdown source="_This app declares no surface content._" />
       </div>
     </div>
   );

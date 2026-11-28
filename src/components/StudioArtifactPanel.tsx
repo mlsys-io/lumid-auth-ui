@@ -259,7 +259,7 @@ export function StudioArtifactPanel() {
 					)}
 					{!loading && rows.length === 0 && (
 						<div className="p-3 text-[11px] text-slate-400 italic">
-							No artifacts yet. The agent will fill this in when you ask it to save a result.
+							No artifacts yet. The chat fills this in when you ask it to save a result.
 						</div>
 					)}
 					{rows.map((r) => (

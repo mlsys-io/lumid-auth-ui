@@ -312,7 +312,7 @@ export function ArtifactIconButton({ align = 'right', variant = 'icon', labeled 
 								)}
 								{!loading && rows.length === 0 && (
 									<div className="px-3 py-4 text-caption text-muted-foreground italic leading-snug">
-										No artifacts yet. The agent saves long-form output here when you ask — research briefs, code listings, anything worth keeping.
+										No artifacts yet. The chat saves long-form output here when you ask — research briefs, code listings, anything worth keeping.
 									</div>
 								)}
 								{rows.map((r) => (
