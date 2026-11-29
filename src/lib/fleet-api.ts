@@ -83,3 +83,67 @@ export function curlFor(g: FleetApiGroup, e: FleetEndpoint, site: FleetSite): st
 	parts.push(`"${url}"`);
 	return parts.join(" ");
 }
+
+const GATEWAY: Record<FleetSite, number> = { home: 31223, office: 31226, nus: 31222 };
+const SANDBOX_HOME: Record<FleetSite, string> = {
+	home: "20 GiB network volume",
+	office: "20 GiB network volume",
+	nus: "100 GiB on the storage array — or, if the account is linked to an h0 login, that raw machine home with the sandbox home at ~/sandbox-home",
+};
+const SCRATCH: Record<FleetSite, string> = {
+	home: "the machine's local disk, 50 GiB per person",
+	office: "the machine's local disk, 50 GiB per person",
+	nus: "the machine's local NVMe, no cap",
+};
+
+/** A self-contained brief an agent can be given as context: where files go, how to run, what the errors mean.
+ *  Facts only (2026-11-29); `$LUMID_TOKEN` stays a variable. */
+export function agentGuide(site: FleetSite): string {
+	const sbx = fleetBase("sandboxes", site), fm = fleetBase("fleet", site), gw = GATEWAY[site];
+	const auth = `-H "Authorization: Bearer $LUMID_TOKEN"`;
+	return `# Lumid Research Fleet — agent brief (site: ${site})
+
+## Access
+- Token: a lum.id personal access token in \`Authorization: Bearer $LUMID_TOKEN\`. Reads work with any token;
+  creating/deleting sandboxes or uploading needs scope \`sandbox:sandboxes:write\`; submitting FlowMesh work needs
+  \`flowmesh:workflows:write\`. Never print or store the token in files you leave behind.
+- Sandbox API: ${sbx}    Fleet (FlowMesh) API: ${fm}${site === "nus" ? "\n- NUS sandboxes are admin+ (other accounts get 403)." : ""}
+- SSH into your sandboxes: \`ssh -p ${gw} gw@lum.id '<command>'\` (your lum.id SSH key picks the sandbox;
+  \`scp -O -P ${gw}\` and \`rsync -e 'ssh -p ${gw}'\` work). SSH needs no public port.
+
+## Where files go (same paths on every cluster)
+Inside a sandbox:
+- \`/home/<you>\` — KEEP WORK HERE. ${SANDBOX_HOME[site]}. Survives deleting the sandbox; per site.
+- \`/scratch\` — ${SCRATCH[site]}. Fast, temporary, not backed up; tied to one machine.
+- \`$HOME\` is \`/root\` and is LOST when the sandbox is deleted — \`cd /home/<you>\` first.
+${site === "nus" ? "- `/models` — shared model weights, read-only.\n" : "- `/datasets` — published file datasets, read-only (publish/upload via the API below).\n"}On a machine you log into directly:
+- \`/home/<you>\` — 500 GiB hard cap; at the cap writes fail until you delete.
+- \`/scratch/<you>\` — the machine's local disk.
+- \`/mnt/datasets\`, \`/mnt/models\`, \`/mnt/images\` — the cluster's shared stores: read-only at the top, write only in
+  \`<store>/shared/<project>/\` (sticky: only the owner deletes). Per cluster, not backed up.
+- \`HF_ENDPOINT\` is preset to the site's Hugging Face mirror — download through it, don't override it.
+Rules: query tables (FinData, Lumid Data) instead of copying them; never put large data in a home.
+
+## Recipe: run something
+1. Create (CPU; add "gpu":1 for a GPU):
+   curl -s -X POST ${auth} -H "Content-Type: application/json" \\
+     -d '{"name":"job1","cpu":4,"memory_gi":16,"ttl_hours":8}' ${sbx}/sandboxes
+2. Wait: poll \`GET ${sbx}/sandboxes\` until that sandbox's \`phase\` is \`Running\` (seconds; minutes for a new image).
+3. Run: ssh -p ${gw} gw@lum.id 'cd /home/<you> && python train.py > run.log 2>&1'
+   (long jobs: start them under \`nohup\` or \`tmux\` and poll the log.)
+4. Collect: scp -O -P ${gw} gw@lum.id:/home/<you>/run.log .
+5. Delete when done (your home is kept):  curl -s -X DELETE ${auth} ${sbx}/sandboxes/job1
+To publish a web app / notebook: PUT ${sbx}/sandboxes/job1/ports  {"ports":[{"port":8888,"label":"jupyter"}]}
+-> the answer's \`connect\` (lum.id:<number>) is public; protect the service with a password/token.
+
+## Limits
+- ${site === "nus" ? "8 sandboxes per admin; 2 GPUs at the site" : "2 sandboxes per person per site; 1 GPU per sandbox"}; lifetime ≤ 48 h (CPU) / 24 h (GPU).
+- 2 public ports per sandbox from a site-wide pool of 16; port 22 is refused.
+- Dataset upload: 1 GB per file.
+
+## Errors (handle, don't blindly retry)
+- 401 token missing/expired · 403 token lacks the write scope, or an admin-only resource
+- 400 invalid request (name, size, port 22) · 409 no GPU free / name exists / at your limit / port pool full
+- 422 a field out of range (the body names it)
+`;
+}
