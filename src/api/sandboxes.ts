@@ -303,6 +303,8 @@ export interface PortPool {
 export interface SandboxList {
 	sandboxes: Sandbox[];
 	gpus_free: string;
+	/** The caller's newest box endings at this site, with why (sandbox-control 2026-11-29+). */
+	ended?: EndedBox[];
 	/** Absent on a site whose GPU gate is shut (NUS), and on any site not yet upgraded. */
 	gpu?: GpuProfile;
 	/** Absent on a site not yet running a build that serves a catalog. */
@@ -725,6 +727,7 @@ export async function listSandboxesForSite(site: string): Promise<Sandbox[]> {
 	if (r.data?.ttl && typeof r.data.ttl.cpu_max_hours === "number") siteTtl.set(site, r.data.ttl);
 	if (r.data?.docker && typeof r.data.docker.enabled === "boolean") siteDocker.set(site, r.data.docker);
 	if (r.data?.gpu_evict && typeof r.data.gpu_evict.enabled === "boolean") siteGpuEvict.set(site, r.data.gpu_evict);
+	if (Array.isArray(r.data?.ended)) siteEnded.set(site, r.data.ended);
 	return (r.data?.sandboxes ?? []).map((s) => ({ ...s, site, gpus_free: s.gpus_free ?? gpusFree }));
 }
 
@@ -937,4 +940,68 @@ export function sshTaskToShell(t: FmTask): ComputeShell {
 /** Only SSH tasks, only the ones this view should show. */
 export function sshTasksToShells(tasks: FmTask[]): ComputeShell[] {
 	return tasks.filter((t) => t.task_type === "ssh").map(sshTaskToShell);
+}
+
+// ---- Why a box is stuck or ended, and keeping one longer (sandbox-control 2026-11-29: B3 + B5) ----------------
+
+/** One ended box, as the site recorded it the moment it was deleted. */
+export interface EndedBox {
+	name: string;
+	/** epoch seconds */
+	ended_at: number;
+	/** "reached its time limit", "stopped for low GPU use: …", "stopped after 30 min idle", "you deleted it", … */
+	why: string;
+	by: "owner" | "expiry" | "gpu-evict" | "idle-evict" | string;
+	node?: string | null;
+	created_at?: string | null;
+	expires_at?: string | null;
+	gpu?: string | null;
+	last_state?: { reason?: string; message?: string; hint?: string } | null;
+}
+const siteEnded = new Map<string, EndedBox[]>();
+export function endedForSite(site: string): EndedBox[] {
+	return siteEnded.get(site) ?? [];
+}
+
+export interface WhyContainerState {
+	state: "waiting" | "running" | "ended";
+	reason?: string | null;
+	message?: string | null;
+	exit_code?: number | null;
+	at?: string | null;
+	since?: string | null;
+}
+export interface WhyContainer {
+	name: string;
+	/** a setup step that runs before the sandbox (home, scratch, user) */
+	init: boolean;
+	ready: boolean;
+	restarts: number;
+	now?: WhyContainerState;
+	before?: WhyContainerState;
+}
+export interface WhyReport {
+	name: string;
+	exists: boolean;
+	phase?: string;
+	node?: string | null;
+	summary: string;
+	failure?: { reason?: string; message?: string; hint?: string } | null;
+	waiting_for?: string | null;
+	containers?: WhyContainer[];
+	events?: { type: string; reason: string; message: string; count: number; at: string }[];
+	/** container name (or "<name> (before the last restart)") -> its last lines */
+	logs?: Record<string, string>;
+	expires_at?: string | null;
+	ended: EndedBox[];
+}
+
+/** Everything the site knows about why a box is stuck, failing or gone. */
+export async function getSandboxWhy(site: string, name: string): Promise<WhyReport> {
+	return (await sbx.get<WhyReport>(sbxUrl(site, `/api/sandboxes/${encodeURIComponent(name)}/why`))).data;
+}
+
+/** Keep a box `hours` more hours from now (never shortens; a GPU box not while others queue for a GPU). */
+export async function extendSandbox(site: string, name: string, hours: number): Promise<{ expires_at: string; extended_by_h: number }> {
+	return (await sbx.post(sbxUrl(site, `/api/sandboxes/${encodeURIComponent(name)}/extend`), { hours })).data;
 }

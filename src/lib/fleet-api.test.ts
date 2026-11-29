@@ -1,5 +1,5 @@
 // Research Fleet API reference. Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { FLEET_API, GUIDE_API_HREF, agentGuide, curlFor, fleetBase } from "./fleet-api";
+import { FLEET_API, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls } from "./fleet-api";
 import { headingId } from "./heading-id";
 
 type Check = { name: string; run: () => void };
@@ -40,7 +40,7 @@ check("agent brief: per-site base, gateway, storage rules, never a real token", 
 check("audit 2026-11-29: what the live sites actually do", () => {
 	const fm = FLEET_API.find((g) => g.id === "fleet")!;
 	// FlowMesh refuses an unfiltered task list (400 unfiltered_task_list) — every task line must carry a filter.
-	for (const e of fm.endpoints) if (e.path.startsWith("/tasks")) eq(/[?&](status|workflow_id|task_type|assigned_worker)=/.test(e.path), true, e.path);
+	for (const e of fm.endpoints) if (e.path === "/tasks" || e.path.startsWith("/tasks?")) eq(/[?&](status|workflow_id|task_type|assigned_worker)=/.test(e.path), true, e.path);
 	const admin = FLEET_API.find((g) => g.id === "sandboxes")!.endpoints.find((e) => e.path === "/admin/sandboxes")!;
 	eq(admin.scope, "*");
 	eq(agentGuide("home").includes("3 sandboxes per person"), true);
@@ -58,6 +58,17 @@ check("the guide link lands on §12: the docs page's heading id matches the link
 	eq(headingId("11. NUS — the H100 site (admin+)"), "11-nus--the-h100-site-admin");
 	eq(headingId("Limits"), "limits");
 	eq(headingId("`/scratch` and *you*"), "scratch-and-you");
+});
+
+check("the API page covers what the sites serve (2026-11-29 review): lifecycle, images, datasets, keys, tokens, specs", () => {
+	const all = FLEET_API.flatMap((g) => g.endpoints.map((e) => `${e.method} ${e.path}`));
+	for (const want of ["POST /sandboxes/{name}/extend", "GET /sandboxes/{name}/why", "POST /sandboxes/{name}/save",
+		"GET /quota", "POST /datasets", "DELETE /datasets/{name}", "POST /workflows/{workflow_id}/cancel",
+		"POST /tasks/{task_id}/stop", "POST /api/v1/user/ssh-keys", "POST /api/v1/identity/personal-access-tokens"])
+		eq(all.includes(want), true, want);
+	eq(specUrls("home").sandboxes, "https://lum.id/sbx/api/openapi.json");
+	eq(specUrls("nus").fleet, "https://lum.id/fm/nus/openapi.json");
+	eq(agentGuide("office").includes("/sandboxes/<name>/why") && agentGuide("office").includes("openapi.json"), true);
 });
 
 export function run(): number {

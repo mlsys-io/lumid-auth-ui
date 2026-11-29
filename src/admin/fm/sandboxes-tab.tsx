@@ -24,7 +24,7 @@
 // the app. The sites that serve shells through FlowMesh are the sites listed
 // below; everywhere else a shell is a sandbox.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { dedicatedRule, dockerSlices, gpuDockerLine, gpuUseLine, rentalSummary, sharedRule } from "../../lib/gpu-rental";
 import { Segmented } from "@/components/ui/segmented";
 import { Button } from "@/components/ui/button";
@@ -47,6 +47,10 @@ import {
 	type UsernameInfo,
 	deleteDataset,
 	deleteSandbox,
+	endedForSite,
+	extendSandbox,
+	getSandboxWhy,
+	type WhyReport,
 	dataSourcesForSite,
 	datasetsForSite,
 	datasetsWritableForSite,
@@ -84,6 +88,7 @@ import UsernameCard from "./username-card";
 import PortsEditor from "./ports-editor";
 import { portNote } from "../../lib/username";
 import { machineName } from "../../lib/fleet-view";
+import { containerLine, endedLine, extendChoices } from "../../lib/sandbox-life";
 import { httpsUrl, inUseLine, poolLine, portsButtonLabel, portsNextStep, portsProblem } from "../../lib/ports";
 import { PUBLIC_SITE } from "./fleet-tab";
 
@@ -249,6 +254,10 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	const [createOpen, setCreateOpen] = useState(false);
 	// Which running sandbox's ports are being edited ("site/name"), if any.
 	const [editingPorts, setEditingPorts] = useState<string | null>(null);
+	// B5 (2026-11-29): the "Why?" report under a row, keyed site/name.
+	const [whyOpen, setWhyOpen] = useState<string | null>(null);
+	const [why, setWhy] = useState<WhyReport | null>(null);
+	const [whyErr, setWhyErr] = useState<string | null>(null);
 	// WHO YOU ARE AT THE TARGET SITE. Per site: home and NUS name the same person differently.
 	// null = the site predates usernames (or has not answered), and nothing below renders.
 	const [ident, setIdent] = useState<UsernameInfo | null>(null);
@@ -733,6 +742,24 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 		} finally { setBusy(false); }
 	}
 
+	async function onWhy(r: ComputeShell) {
+		const k = `${r.site}/${r.name}`;
+		if (whyOpen === k) { setWhyOpen(null); return; }
+		setWhyOpen(k); setWhy(null); setWhyErr(null);
+		try { setWhy(await getSandboxWhy(r.site, r.name)); }
+		catch (e: any) { setWhyErr(e?.response?.data?.detail ?? "this site did not answer"); }
+	}
+	async function onExtend(r: ComputeShell, hours: number) {
+		try {
+			const res = await extendSandbox(r.site, r.name, hours);
+			const until = new Date(Number(res.expires_at) * 1000);
+			toast.success(`${r.name} now runs until ${until.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`);
+			boxes.refresh();
+		} catch (e: any) {
+			toast.error(e?.response?.data?.detail ?? "could not extend");
+		}
+	}
+
 	async function onDelete(r: ComputeShell) {
 		// Say what is NOT destroyed. Deleting a container people have files in is
 		// exactly where a confirmation should state the blast radius.
@@ -1100,7 +1127,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 								<span className="text-ink-600">
 									{(pool.free ?? 0) === 0
 										? "pool full — delete a sandbox holding ports to free one"
-										: `reachable as ${pool.host ?? "lum.id"}:<assigned>`}
+										: `reachable as ${pool.host ?? "lum.id"}:<assigned> and https://<assigned>.sbx.lum.id`}
 								</span>
 							</div>
 							{portsProblem(ports) && (
@@ -1112,6 +1139,12 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 								app, notebook or database listens on inside the sandbox (Jupyter 8888, a web app 8000…). Each gets
 								a public address on {pool.host ?? "lum.id"} that anyone on the internet can reach — put a password
 								or token on the service. You can add, remove or label ports later from the list below.
+								</p>
+								<p className="mt-1" data-testid="https-howto"><strong>HTTPS:</strong> every port is also served at{" "}
+								<code className="rounded bg-ink-50 px-1">https://&lt;port&gt;.sbx.lum.id</code> with a real certificate — use it
+								for web apps and notebooks (WebSockets work; uploads up to 1 GB). Your service keeps speaking plain HTTP
+								inside the box; lum.id ends the TLS. Your lum.id login is never forwarded to it. Not HTTP (a database,
+								your own sshd)? Use <code className="rounded bg-ink-50 px-1">lum.id:&lt;port&gt;</code>.
 								</p>
 							</details>
 						</fieldset>
@@ -1199,6 +1232,13 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 								or token on the service. Up to {portPoolForSite(target).max_per_sandbox ?? 2} per sandbox; ports are
 								one pool shared by every site (home, office and NUS). <strong>Not for SSH</strong> — every sandbox is already reachable
 								through the site's SSH gateway, so port 22 is refused.
+							</p>
+							<p className="mt-1 max-w-3xl text-xs text-ink-700" data-testid="https-howto-panel">
+								<strong>HTTPS for web apps and notebooks:</strong> the same port is{" "}
+								<code className="rounded bg-ink-50 px-1">https://31234.sbx.lum.id</code> — a trusted certificate, WebSockets,
+								uploads up to 1 GB; your service stays plain HTTP inside the box. Your lum.id login is never sent to it,
+								and cookies your service sets stay on its own address. For Jupyter: start it on the published port with a
+								token or password, then open the https address shown next to the port below.
 							</p>
 							<p className="mt-1 text-xs text-ink-700">{sites.map((s) => poolLine(s, portPoolForSite(s))).join(" · ")}</p>
 							{/* Which numbers are taken right now, per site (operator 2026-11-29). */}
@@ -1436,7 +1476,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 					</thead>
 					<tbody className="divide-y divide-ink-100">
 						{rows.map((r) => (
-							<tr key={r.key} className={`hover:bg-ink-50 ${isLive(r) ? "" : "opacity-60"}`}>
+							<Fragment key={r.key}>
+							<tr className={`hover:bg-ink-50 ${isLive(r) ? "" : "opacity-60"}`}>
 								<td className="px-3 py-2"><SiteBadge site={r.site} /></td>
 								<td className="px-3 py-2">
 									<div className="font-medium text-ink-900">{r.name}</div>
@@ -1522,12 +1563,32 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 										/* Deleting twice is the natural thing to do when the row is still
 										   there after the first click, and the second one 404s. The row
 										   stays visible (so the shutdown is legible) but is not clickable. */
+										<div className="flex flex-wrap items-center justify-end gap-1.5">
+										{r.state !== "Terminating" && (() => {
+											const hasGpu = !!(r.sandbox?.gpu || r.sandbox?.gpu_slice);
+											const choices = extendChoices(hasGpu, ttlForSite(r.site), r.expiresAt);
+											return choices.length ? (
+												<select aria-label={`extend ${r.name}`} value="" data-testid="extend-select"
+													onChange={(e) => { const h = Number(e.target.value); if (h) void onExtend(r, h); }}
+													title={hasGpu ? "Keep it longer. A GPU box cannot be extended while someone else is waiting for a GPU." : "Keep it longer"}
+													className="rounded-md border border-ink-200 bg-card px-1.5 py-1 text-xs text-ink-700 hover:bg-ink-50">
+													<option value="">Extend…</option>
+													{choices.map((h) => <option key={h} value={h}>{h} h from now</option>)}
+												</select>
+											) : null;
+										})()}
+										<button onClick={() => void onWhy(r)} data-testid="why-button"
+											title="Why is it stuck, failing or slow? State, events, crashes and the last log lines."
+											className={`rounded-md border px-2 py-1 text-xs ${r.sandbox?.reason ? "border-ember-300 text-ember-700 hover:bg-ember-50" : "border-ink-200 text-ink-600 hover:bg-ink-50"}`}>
+											{whyOpen === `${r.site}/${r.name}` ? "Hide" : "Why?"}
+										</button>
 										<button onClick={() => onDelete(r)}
 											disabled={r.state === "Terminating"}
 											title={r.state === "Terminating" ? "shutting down — this takes about 30s" : undefined}
 											className="rounded-md border border-ink-200 px-2 py-1 text-xs text-ink-600 enabled:hover:bg-brick-50 enabled:hover:text-brick-700 disabled:cursor-not-allowed disabled:opacity-40">
 											{r.state === "Terminating" ? "Deleting…" : "Delete"}
 										</button>
+										</div>
 									) : (
 										/* A vast shell is a FlowMesh TASK. Cancelling it is a job action
 										   and lives on Jobs; offering a Delete here that did something
@@ -1538,11 +1599,69 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 									)}
 								</td>
 							</tr>
+							{whyOpen === `${r.site}/${r.name}` && (
+								<tr data-testid="why-panel">
+									<td colSpan={99} className="bg-ink-50/60 px-4 py-3 text-xs text-ink-800">
+										{whyErr && <p className="text-brick-700">{whyErr}</p>}
+										{!why && !whyErr && <p className="text-ink-600">Asking {r.site}…</p>}
+										{why && (
+											<div className="space-y-2">
+												<p className="text-meta"><span className="font-medium">{why.name}:</span> {why.summary}</p>
+												{why.failure?.hint && why.failure.hint !== why.summary && <p className="text-ember-700">{why.failure.hint}</p>}
+												{!!why.containers?.length && (
+													<ul className="space-y-0.5 font-mono">{why.containers.map((c) => <li key={c.name}>{containerLine(c)}</li>)}</ul>
+												)}
+												{!!why.events?.length && (
+													<div>
+														<p className="font-medium text-ink-700">What Kubernetes said</p>
+														<ul className="space-y-0.5">
+															{why.events.slice(-10).map((e, i) => (
+																<li key={i} className={e.type === "Warning" ? "text-ember-700" : "text-ink-700"}>
+																	{new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · {e.reason}{e.count > 1 ? ` ×${e.count}` : ""}: {e.message}
+																</li>
+															))}
+														</ul>
+													</div>
+												)}
+												{Object.entries(why.logs ?? {}).map(([name, txt]) => (
+													<details key={name}>
+														<summary className="cursor-pointer text-ink-700">Last lines of {name}</summary>
+														<pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-card p-2 font-mono text-micro text-ink-800">{txt}</pre>
+													</details>
+												))}
+												{!!why.ended?.length && (
+													<p className="text-ink-600">Earlier: {why.ended.map((e) => endedLine(e)).join(" · ")}</p>
+												)}
+											</div>
+										)}
+									</td>
+								</tr>
+							)}
+							</Fragment>
 						))}
 					</tbody>
 				</table>
 			</div>
 			)}
+
+			{/* B5 (2026-11-29): boxes that ended, and why -- the reaper leaves no trace otherwise. */}
+			{(() => {
+				const ended = sites.flatMap((site) => endedForSite(site).map((e) => ({ ...e, site })))
+					.sort((a, b) => b.ended_at - a.ended_at).slice(0, 6);
+				return ended.length ? (
+					<div className="mt-3 rounded-lg border border-ink-200 bg-card px-4 py-2.5 text-xs" data-testid="recently-ended">
+						<p className="mb-1 font-medium text-ink-800">Recently ended</p>
+						<ul className="space-y-0.5 text-ink-700">
+							{ended.map((e) => (
+								<li key={`${e.site}/${e.name}/${e.ended_at}`}>
+									<span className="text-ink-600">{e.site}</span> · {endedLine(e)}
+									{e.last_state?.hint && <span className="text-ink-600"> — {e.last_state.hint}</span>}
+								</li>
+							))}
+						</ul>
+					</div>
+				) : null;
+			})()}
 
 			{/* GPUs AT EVERY SITE (2026-11-29, operator: "research-fleet/gpus merge into research-fleet/sandboxes"): every
 			    card, how it is split (whole / MIG slices / shares) and who has it -- for everyone, where renting happens. */}
