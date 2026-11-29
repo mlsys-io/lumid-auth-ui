@@ -24,8 +24,10 @@ const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 /** Perspective: focal length and camera distance, in layout units. */
 // Long focal length, far camera: a tree is long, and strong perspective blew
 // its near rows up and shrank its far ones (same base scale as before, 0.69).
-export const FOCAL = 2000;
-export const DISTANCE = 2900;
+// Flatter still (2026-11-29): far rows of a big tree were squeezed so tight their
+// names collided; base scale unchanged (0.69).
+export const FOCAL = 2800;
+export const DISTANCE = 4060;
 // Looked at from a little higher than eye level (−0.45 rad ≈ 26°): the ring
 // of experiments opens into a disc instead of a flat band, so the space uses
 // the box's height, not only its width.
