@@ -408,9 +408,6 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 	// returns to the list it was picked from — including the app's own
 	// Workflows tab, whose nested overview calls this too.
 	const select = (loop: string) => navigate(workflowPath(app, loop));
-	// Show the app-level overview LIST — the "Overview" tab (opt-in; the panel
-	// is the default view).
-	const selectOverview = () => navigate(`/studio/apps/${encodeURIComponent(app)}?selected=${OVERVIEW_SEL}`);
 
 	// App-level delete is offered for every app: the uninstall intent now
 	// archives operator-shared apps (e.g. auto-quant) too — it resolves the
@@ -614,7 +611,12 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 			{rows === null ? (
 				// No spiral/logo animation on app switch — just a calm skeleton.
 				<Skeleton lines={3} />
-			) : rows.length === 0 ? (
+			) : rows.length === 0 && (!!urlSurface || !!identity?.hasSurface) ? (
+				// A brand-new app (Studio "+ New app") has no workflows AND no page: it
+				// falls through to the Research tab and its "start here" space below.
+				// It used to land here, on "No page yet — Generate a page", with a
+				// Research tab that led straight back to the same placeholder (2026-11-29).
+				//
 				// No workflows → this is a UI-surface app; show its surface (or its
 				// own "generate a page" CTA) instead of a dead-end message. Negative
 				// margins cancel the AppOverview body padding so the surface (which
@@ -784,22 +786,9 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 						);
 						const cluster = (
 							<>
-								{/* An app that declares its own nav already has an Overview tab
-								    (nav[0] → surface `home`), styled identically. Two lit pills for
-								    one destination, and this one tracked ?selected= while the tabs
-								    track ?surface=, so it stayed lit on every surface. The app's
-								    tab bar owns navigation; this pill only exists for apps without one. */}
-								{!identity?.hasSurface && (
-									<button
-										type="button"
-										onClick={selectOverview}
-										title="The app's research space — every workflow at a glance"
-										className={cn(
-											"px-2.5 py-1 rounded-lg text-caption flex-shrink-0 transition-colors",
-											overviewMode ? "bg-ink-800 text-white" : "text-ink-600 hover:text-ink-800 hover:bg-ink-100",
-										)}
-									>Research</button>
-								)}
+								{/* No "Research" pill here: the app's tab row (AppPageTabs, always shown
+								    under the app name) already has the Research tab — an app without pages
+								    showed "Research" twice (2026-11-29). */}
 								{rows.length >= 1 && !(embedded && crumbTarget) && (
 									<WorkflowSelect rows={rows} selected={effSelected} onSelect={select}
 										onNew={() => navigate(`/studio/apps/${encodeURIComponent(app)}?new=1`)} onAsk={askNewWorkflow} />
