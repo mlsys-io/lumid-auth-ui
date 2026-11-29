@@ -16,14 +16,27 @@
 // on the RTX 5080 · 86.5 simulated" — never their average); This week sums the
 // usage the week's step rows carry ("9 CPU-h · $0.04 notional this week") and
 // keeps the budget line where the app has one.
+//
+// 2026-11-29 (operator: "customizability and informativeness; at the creation
+// stage it's unclear what should be the goal … but this should not be
+// abruptive"):
+//   - a GOAL tile leads: the app's goal (spec `goal:`), the best result on its
+//     metric anywhere in the app, and how far that is from the target. With no
+//     goal it is one quiet line you may ignore; editing happens in place.
+//   - the tiles are the app's own: `dashboard:` in the spec keeps which tiles
+//     show and in what order, plus "metric" tiles pinned to one experiment.
+//     "Customize" opens a small panel under the headline — never a dialog.
+//   - Best results lists the next leaders with their values; Needs you says why
+//     an idea is offered and roughly what it costs; This week's budget can't
+//     say less was used than the week's own rows show.
 
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, CircleDot, Lightbulb, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, CircleDot, Lightbulb, Pencil, Sparkles, Target, X } from "lucide-react";
 import { me, type MeExperiment, type MeExperimentRow, type MeWorkflowRow } from "@/api/me";
 import type { Proposal } from "@/lib/research-map";
 import { humanId } from "@/lib/research-map";
-import { bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, phoneSummary, researchHeadline, weekSummary, type BestResult } from "@/lib/research-dashboard";
+import { bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, goalStanding, goalTermsWords, phoneSummary, researchHeadline, weekSummary, type BestResult } from "@/lib/research-dashboard";
 import { useRunsFeed } from "@/components/activity/hooks";
 import { groupActivity } from "@/lib/activity";
 import { cn } from "@/lib/utils";
@@ -34,16 +47,13 @@ import { useAppGraph } from "@/hooks/useAppGraph";
 import { experimentSteps } from "@/lib/evidence";
 import { lastStepPoints, seriesFromRows, versionStepWords } from "@/lib/evolution";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
-import type { AppSpec } from "@/lib/app-spec";
+import { DEFAULT_TILES, setDashboard, setGoal, type AppGoal, type AppSpec, type DashTile, type GoalLimit } from "@/lib/app-spec";
+import { experimentLabel } from "@/lib/research-map";
+import { toast } from "sonner";
 
-type TileId = "best" | "needs" | "week";
-const TILE_TITLE: Record<TileId, string> = { best: "Best results", needs: "Needs you", week: "This week" };
-
-const hiddenKey = (app: string) => `research-tiles-hidden:${app}`;
-function readHidden(app: string): TileId[] {
-	try { const v = JSON.parse(localStorage.getItem(hiddenKey(app)) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
-}
-function writeHidden(app: string, v: TileId[]) { try { localStorage.setItem(hiddenKey(app), JSON.stringify(v)); } catch { /* private mode */ } }
+type TileId = "goal" | "best" | "needs" | "week" | "metric";
+const TILE_TITLE: Record<TileId, string> = { goal: "Goal", best: "Best results", needs: "Needs you", week: "This week", metric: "Metric" };
+const tileKey = (t: DashTile) => (t.tile === "metric" ? `metric:${t.experiment}:${t.metric ?? ""}` : t.tile);
 
 const seenKey = (app: string) => `research-leaders-seen:${app}`;
 function readSeen(app: string): Record<string, string> | undefined {
@@ -60,10 +70,31 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 	/** Select a graph id ("exp:…", "wf:…", "sug:…") — opens it in the side panel. */
 	onSelect: (id: string) => void;
 }) {
-	const [hidden, setHidden] = useState<TileId[]>(() => readHidden(app));
-	useEffect(() => setHidden(readHidden(app)), [app]);
-	const hide = (t: TileId) => { const next = [...new Set([...hidden, t])]; setHidden(next); writeHidden(app, next); };
-	const showAll = () => { setHidden([]); writeHidden(app, []); };
+	const graph = useAppGraph(app);
+	const spec = graph.graph?.spec ?? null;
+	const editable = !!graph.graph?.editable;
+	// The tiles as saved in the app (or the default set), kept locally while a
+	// save is in flight so nothing jumps back and forth.
+	const saved = spec?.dashboard ?? DEFAULT_TILES;
+	const [draft, setDraft] = useState<DashTile[] | null>(null);
+	const tilesNow = draft ?? saved;
+	const [customizing, setCustomizing] = useState(false);
+	// A save is applied by the scheduler a few seconds later (identity queues it),
+	// so the new layout is held here until the spec shows it — the tiles never
+	// snap back to the old order and then jump again.
+	const saveTiles = async (next: DashTile[]) => {
+		setDraft(next);
+		try { await graph.save((t) => setDashboard(t, next)); }
+		catch (e) { setDraft(null); toast.error("Couldn't save the tiles", { description: String((e as Error)?.message ?? e) }); }
+	};
+	const savedKey = saved.map(tileKey).join("|");
+	useEffect(() => {
+		if (!draft) return;
+		if (draft.map(tileKey).join("|") === savedKey) { setDraft(null); return; }
+		const t = window.setTimeout(() => setDraft(null), 90_000);
+		return () => window.clearTimeout(t);
+	}, [draft, savedKey]);
+	const hide = (t: DashTile) => void saveTiles(tilesNow.filter((x) => tileKey(x) !== tileKey(t)));
 
 	const best = useMemo(() => bestResults(exps), [exps]);
 	// Why each failing workflow failed — the run feed's latest reason, with the
@@ -86,14 +117,13 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 	}, [app, best, exps.length]);
 	const headline = researchHeadline({ exps, failing, ideas: pending.length, firstIdea: pending[0] ? `sug:${pending[0].id}` : undefined, seen });
 
-	const tiles = (["best", "needs", "week"] as TileId[]).filter((t) => !hidden.includes(t));
 	const usage = useAppUsage(app);
-	const spec = useAppGraph(app).graph?.spec ?? null;
 	const instruments = useMemo(() => specServices(spec), [spec]);
+	const tiles = tilesNow;
 	const phone = phoneSummary({ left: budgetLeftWords(budgetMeter(usage, undefined, { instruments })), needs: pending.length, failing: failing.length });
 	return (
 		<div className="space-y-2">
-			{(headline || hidden.length > 0) && (
+			{(headline || editable) && (
 				<div className="flex items-baseline gap-2 px-0.5">
 					{headline && (
 						<button type="button" onClick={() => headline.select && onSelect(headline.select)} disabled={!headline.select} title={headline.text}
@@ -104,35 +134,46 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 							{headline.text}
 						</button>
 					)}
-					{hidden.length > 0 && (
-						<button type="button" onClick={showAll} className="ml-auto flex-shrink-0 whitespace-nowrap text-micro text-ink-600 hover:text-ink-900 hover:underline">
-							Show {hidden.length === 3 ? "the tiles" : hidden.map((h) => TILE_TITLE[h].toLowerCase()).join(", ")}
+					{editable && (
+						<button type="button" onClick={() => setCustomizing((v) => !v)} aria-expanded={customizing}
+							className="ml-auto hidden flex-shrink-0 whitespace-nowrap text-micro text-ink-600 hover:text-ink-900 hover:underline sm:inline">
+							{customizing ? "Done" : "Customize"}
 						</button>
 					)}
 				</div>
 			)}
+			{customizing && <CustomizeTiles tiles={tilesNow} exps={exps} onChange={(t) => void saveTiles(t)} onClose={() => setCustomizing(false)} />}
 			{/* Phone: the three tiles in one line (they need more room than 390 px). */}
 			<p className="px-0.5 text-caption text-ink-700 sm:hidden" data-testid="research-phone-summary">{phone}</p>
 			{tiles.length > 0 && (
-				<div className={cn("hidden gap-2 sm:grid", tiles.length === 3 ? "sm:grid-cols-3" : tiles.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-1")}>
-					{tiles.includes("best") && <BestTile app={app} best={best} spec={spec} onSelect={onSelect} onHide={() => hide("best")} />}
-					{tiles.includes("needs") && <NeedsTile pending={pending} failing={failing} onSelect={onSelect} onHide={() => hide("needs")} />}
-					{tiles.includes("week") && <WeekTile app={app} exps={exps} rows={rows} usage={usage} instruments={instruments} onHide={() => hide("week")} />}
+				<div className={cn("hidden gap-2 sm:grid", tiles.length >= 4 ? "sm:grid-cols-2 xl:grid-cols-4" : tiles.length === 3 ? "sm:grid-cols-3" : tiles.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-1")}>
+					{tiles.map((t) => {
+						const k = tileKey(t), onHide = editable ? () => hide(t) : undefined;
+						if (t.tile === "goal") return <GoalTile key={k} app={app} goal={spec?.goal ?? null} exps={exps} editable={editable} onSelect={onSelect} onHide={onHide} />;
+						if (t.tile === "best") return <BestTile key={k} app={app} best={best} spec={spec} onSelect={onSelect} onHide={onHide} />;
+						if (t.tile === "needs") return <NeedsTile key={k} pending={pending} failing={failing} onSelect={onSelect} onHide={onHide} />;
+						if (t.tile === "week") return <WeekTile key={k} app={app} exps={exps} rows={rows} usage={usage} instruments={instruments} onHide={onHide} />;
+						if (t.tile !== "metric") return null;
+						const e = exps.find((x) => x.id === t.experiment);
+						const b = best.filter((x) => x.select === `exp:${t.experiment}`);
+						return <BestTile key={k} app={app} best={b} spec={spec} onSelect={onSelect} onHide={onHide} title={e ? experimentLabel(e) : t.experiment} pinned />;
+					})}
 				</div>
 			)}
 		</div>
 	);
 }
 
-function Tile({ id, onHide, children }: { id: TileId; onHide: () => void; children: React.ReactNode }) {
+function Tile({ id, onHide, title, children }: { id: TileId; onHide?: () => void; title?: string; children: React.ReactNode }) {
 	const [menu, setMenu] = useState(false);
+	const name = title ?? TILE_TITLE[id];
 	return (
-		<section aria-label={TILE_TITLE[id]} className="group relative min-w-0 rounded-xl border border-ink-200 bg-card px-3 pb-2.5 pt-2 shadow-e1">
+		<section aria-label={name} className="group relative min-w-0 rounded-xl border border-ink-200 bg-card px-3 pb-2.5 pt-2 shadow-e1 animate-in fade-in duration-200">
 			<div className="flex items-center">
-				<h3 className="eyebrow">{TILE_TITLE[id]}</h3>
-				<button type="button" aria-label={`${TILE_TITLE[id]}: more`} onClick={() => setMenu((v) => !v)}
-					className="ml-auto -mr-1 inline-flex h-5 w-6 items-center justify-center rounded text-ink-600 opacity-0 hover:bg-ink-100 hover:text-ink-900 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">⋯</button>
-				{menu && (
+				<h3 className="eyebrow truncate">{name}</h3>
+				{onHide && <button type="button" aria-label={`${name}: more`} onClick={() => setMenu((v) => !v)}
+					className="ml-auto -mr-1 inline-flex h-5 w-6 items-center justify-center rounded text-ink-600 opacity-0 hover:bg-ink-100 hover:text-ink-900 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">⋯</button>}
+				{menu && onHide && (
 					<div role="menu" className="absolute right-2 top-7 z-20 rounded-lg border border-ink-200 bg-popover p-1 shadow-e2" onMouseLeave={() => setMenu(false)}>
 						<button type="button" role="menuitem" onClick={() => { setMenu(false); onHide(); }} className="block w-full whitespace-nowrap rounded-md px-2 py-1 text-left text-caption text-ink-800 hover:bg-ink-100">Hide this</button>
 					</div>
@@ -159,7 +200,7 @@ function BestLine({ values, higherIsBetter }: { values: number[]; higherIsBetter
 	);
 }
 
-function BestTile({ app, best, spec, onSelect, onHide }: { app: string; best: BestResult[]; spec: AppSpec | null; onSelect: (id: string) => void; onHide: () => void }) {
+function BestTile({ app, best, spec, onSelect, onHide, title, pinned }: { app: string; best: BestResult[]; spec: AppSpec | null; onSelect: (id: string) => void; onHide?: () => void; title?: string; pinned?: boolean }) {
 	const top = best[0];
 	const [series, setSeries] = useState<number[] | null>(null);
 	// The leader's number per step, named: "75.3 J per request on the RTX 5080 · 86.5 simulated".
@@ -193,7 +234,7 @@ function BestTile({ app, best, spec, onSelect, onHide }: { app: string; best: Be
 	// Metric name + value; a yes/no metric is words alone ("meets constraints").
 	const lines = top ? bestTileLines(top, stepWords) : { value: "" };
 	return (
-		<Tile id="best" onHide={onHide}>
+		<Tile id={pinned ? "metric" : "best"} onHide={onHide} title={title}>
 			{!top ? (
 				<p className="text-caption text-ink-600">No leader yet — an experiment needs results from at least two versions.</p>
 			) : (
@@ -213,14 +254,27 @@ function BestTile({ app, best, spec, onSelect, onHide }: { app: string; best: Be
 						</div>
 						{series && <BestLine values={series} higherIsBetter={top.higherIsBetter} />}
 					</div>
-					{best.length > 1 && <div className="mt-0.5 truncate text-micro text-ink-600">+{best.length - 1} more: {best.slice(1, 3).map((b) => `${b.experiment} (${b.leader})`).join(", ")}</div>}
 				</button>
+			)}
+			{/* The next leaders, each with its number (was "+3 more: a, b"). */}
+			{!pinned && best.length > 1 && (
+				<ul className="mt-1 space-y-0.5 border-t border-ink-100 pt-1">
+					{best.slice(1, 4).map((b) => (
+						<li key={b.select}>
+							<button type="button" onClick={() => onSelect(b.select)} className="flex w-full items-baseline gap-1.5 rounded px-0.5 text-left text-micro hover:bg-ink-50">
+								<span className="min-w-0 truncate text-ink-800">{b.experiment}</span>
+								<span className="ml-auto flex-shrink-0 truncate font-mono tabular-nums text-ink-700" title={`${b.leader}: ${b.valueText}`}>{b.leader} · {b.valueText}</span>
+							</button>
+						</li>
+					))}
+					{best.length > 4 && <li className="px-0.5 text-nano text-ink-600">+{best.length - 4} more in the list view</li>}
+				</ul>
 			)}
 		</Tile>
 	);
 }
 
-function NeedsTile({ pending, failing, onSelect, onHide }: { pending: Proposal[]; failing: Array<{ label: string; select: string; cause?: string }>; onSelect: (id: string) => void; onHide: () => void }) {
+function NeedsTile({ pending, failing, onSelect, onHide }: { pending: Proposal[]; failing: Array<{ label: string; select: string; cause?: string }>; onSelect: (id: string) => void; onHide?: () => void }) {
 	const row = "flex w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-caption hover:bg-ink-50";
 	return (
 		<Tile id="needs" onHide={onHide}>
@@ -229,10 +283,17 @@ function NeedsTile({ pending, failing, onSelect, onHide }: { pending: Proposal[]
 			) : (
 				<div className="-mx-1 space-y-0.5">
 					{pending.length > 0 && (
-						<button type="button" onClick={() => onSelect(`sug:${pending[0].id}`)} className={row}>
-							<Lightbulb className="h-3.5 w-3.5 flex-shrink-0 text-ember-600" aria-hidden />
-							<span className="font-medium text-ink-900">{pending.length} idea{pending.length === 1 ? "" : "s"} to try</span>
-							<span className="min-w-0 truncate text-ink-600">— {humanId(pending[0].id)}</span>
+						<button type="button" onClick={() => onSelect(`sug:${pending[0].id}`)} className={cn(row, "items-start")} title={pending[0].hypothesis}>
+							<Lightbulb className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ember-600" aria-hidden />
+							<span className="min-w-0">
+								<span className="block truncate"><span className="font-medium text-ink-900">{pending.length} idea{pending.length === 1 ? "" : "s"} to try</span><span className="text-ink-600"> — {humanId(pending[0].id)}</span></span>
+								{/* Why it's offered and roughly what it costs, before you open it. */}
+								{(pending[0].hypothesis || pending[0].est_runs) && (
+									<span className="block truncate text-micro text-ink-600">
+										{[pending[0].hypothesis, pending[0].est_runs ? `about ${pending[0].est_runs} run${pending[0].est_runs === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}
+									</span>
+								)}
+							</span>
 							<span className="ml-auto text-ink-600">›</span>
 						</button>
 					)}
@@ -271,14 +332,19 @@ function useWeekRows(app: string, exps: MeExperiment[]): MeExperimentRow[] | nul
 	return rows;
 }
 
-function WeekTile({ app, exps, rows, usage, instruments, onHide }: { app: string; exps: MeExperiment[]; rows: Map<string, MeWorkflowRow>; usage: MeUsage | null; instruments: string[]; onHide: () => void }) {
+function WeekTile({ app, exps, rows, usage, instruments, onHide }: { app: string; exps: MeExperiment[]; rows: Map<string, MeWorkflowRow>; usage: MeUsage | null; instruments: string[]; onHide?: () => void }) {
 	// What the week's step rows used (each row carries its own metered usage),
 	// then the budget line where the app declares one. The old cents field only
 	// knew LLM spend and said "No spend recorded" over rows that carried cost.
 	const weekRows = useWeekRows(app, exps);
-	const week = weekRows ? weekSpendWords(weekSpend(weekRows)) : null;
-	const meter = budgetMeter(usage, undefined, { instruments });
-	const budget = meter ? usageLine(usage, (n) => instrumentName(n).replace(/^the /, ""), { instruments }) : null;
+	const weekUse = weekRows ? weekSpend(weekRows) : null;
+	const week = weekUse ? weekSpendWords(weekUse) : null;
+	// The budget can't have used less than this week's own rows show (the usage
+	// meter and the rows are two records; MLSys read "8 GPU-min this week" over
+	// "0 of 168 GPU-min used").
+	const atLeast = weekUse ? { gpu_s: weekUse.gpu_s, cpu_s: weekUse.cpu_s, cost_usd: weekUse.cost_usd } : undefined;
+	const meter = budgetMeter(usage, undefined, { instruments, atLeast });
+	const budget = meter ? usageLine(usage, (n) => instrumentName(n).replace(/^the /, ""), { instruments, atLeast }) : null;
 	const spend = week || budget ? null : usageLine(usage, (n) => instrumentName(n).replace(/^the /, ""), { instruments });
 	const { runs } = useRunsFeed(7);
 	const navigate = useNavigate();
@@ -304,5 +370,204 @@ function WeekTile({ app, exps, rows, usage, instruments, onHide }: { app: string
 				{!week && !budget && <div className="text-micro text-ink-700">{spend ?? (w.spendCents ? `${dollars(w.spendCents)} spent this month` : weekRows === null ? "…" : "No spend recorded this month")}</div>}
 			</div>
 		</Tile>
+	);
+}
+
+// ── the goal ──────────────────────────────────────────────────────────────
+
+/** The app's goal: what it is trying to find out, the best result on its metric
+ *  so far, and how far that is from the target. Never in the way: without a
+ *  goal it is one quiet line; editing opens in place, and the chat is only
+ *  offered (pre-filled, you press send). */
+export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, onHide, bare }: {
+	app: string; goal: AppGoal | null; exps: MeExperiment[]; editable: boolean;
+	onSelect?: (id: string) => void; onHide?: () => void;
+	/** Without the tile frame (the empty research space puts it under its own heading). */
+	bare?: boolean;
+}) {
+	const graph = useAppGraph(app);
+	const [editing, setEditing] = useState(false);
+	// What was just saved, shown until the spec (applied a few seconds later by
+	// the scheduler) catches up — so saving never flickers back to the old goal.
+	const [held, setHeld] = useState<{ goal: AppGoal | null } | null>(null);
+	const specKey = JSON.stringify(goalProp ?? null);
+	useEffect(() => {
+		if (!held) return;
+		if (JSON.stringify(held.goal) === specKey) { setHeld(null); return; }
+		const t = window.setTimeout(() => setHeld(null), 90_000);
+		return () => window.clearTimeout(t);
+	}, [held, specKey]);
+	const goal = held ? held.goal : goalProp;
+	const standing = useMemo(() => goalStanding(goal, exps), [goal, exps]);
+	const metrics = useMemo(() => [...new Set(exps.map((e) => e.metric?.name || e.metric_name || "").filter(Boolean))], [exps]);
+	const save = async (g: AppGoal | null) => {
+		try { await graph.save((t) => setGoal(t, g)); setHeld({ goal: g }); setEditing(false); }
+		catch (e) { toast.error("Couldn't save the goal", { description: String((e as Error)?.message ?? e) }); }
+	};
+	const askChat = () => window.dispatchEvent(new CustomEvent("studio:ask", { detail: {
+		prompt: goal
+			? `Help me make this app's goal measurable: "${goal.statement}". Propose the metric it moves, whether higher or lower is better, any limits it must stay within, and a target — as an edit to the app's \`goal:\` for me to approve.`
+			: "Help me set this app's goal: ask me what I'm trying to find out, then propose a `goal:` (a sentence, the metric, higher or lower is better, limits, a target) for me to approve.",
+		context: { app },
+	} }));
+	const body = editing ? (
+		<GoalForm goal={goal} metrics={metrics} onSave={save} onCancel={() => setEditing(false)} />
+	) : !goal ? (
+		<div className="space-y-1">
+			<p className="text-caption text-ink-700">What is this app trying to find out? A goal lets every result say how close it gets.</p>
+			{editable && (
+				<div className="flex flex-wrap gap-x-3 gap-y-1 text-micro">
+					<button type="button" onClick={() => setEditing(true)} className="font-medium text-plum-700 hover:underline">Add a goal</button>
+					<button type="button" onClick={askChat} className="text-ink-600 hover:text-ink-900 hover:underline">Ask the chat to help</button>
+				</div>
+			)}
+		</div>
+	) : (
+		<div className="space-y-1">
+			<div className="flex items-start gap-1.5">
+				<Target className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-plum-600" aria-hidden />
+				<p className="min-w-0 text-caption font-medium leading-snug text-ink-900">{goal.statement}</p>
+				{editable && <button type="button" onClick={() => setEditing(true)} aria-label="Edit the goal" className="ml-auto flex-shrink-0 rounded p-0.5 text-ink-600 hover:bg-ink-100 hover:text-ink-900"><Pencil className="h-3 w-3" /></button>}
+			</div>
+			{goal.metric ? (
+				<>
+					<div className="truncate text-micro text-ink-700" title={goalTermsWords(goal)}>{goalTermsWords(goal)}</div>
+					{standing ? (
+						<button type="button" onClick={() => onSelect?.(standing.select)} className="block w-full text-left">
+							<div className="flex items-baseline gap-1.5">
+								<span className="font-mono text-meta font-semibold tabular-nums text-ink-900">{standing.valueText}</span>
+								<span className={cn("text-micro", standing.reached ? "text-gold-700" : "text-ink-600")}>
+									{standing.reached === true ? "target reached" : standing.reached === false ? "best so far" : "best so far"}
+								</span>
+							</div>
+							<div className="truncate text-micro text-ink-600">{standing.from} · {standing.tried} version{standing.tried === 1 ? "" : "s"} measured</div>
+							{standing.progress != null && (
+								<div className="mt-1 h-1.5 overflow-hidden rounded-full bg-ink-100" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(standing.progress * 100)} aria-label="Toward the target">
+									<div className={cn("h-full rounded-full transition-[width] duration-500", standing.reached ? "bg-gold-600" : "bg-plum-500")} style={{ width: `${Math.round(standing.progress * 100)}%` }} />
+								</div>
+							)}
+						</button>
+					) : (
+						<p className="text-micro text-ink-600">No result on this metric yet — it appears here after the first run that measures it.</p>
+					)}
+				</>
+			) : editable ? (
+				<div className="flex flex-wrap gap-x-3 gap-y-1 text-micro">
+					<button type="button" onClick={askChat} className="font-medium text-plum-700 hover:underline">Make it measurable with the chat</button>
+					<button type="button" onClick={() => setEditing(true)} className="text-ink-600 hover:text-ink-900 hover:underline">or set the metric yourself</button>
+				</div>
+			) : null}
+		</div>
+	);
+	if (bare) return <div className="rounded-xl border border-ink-200 bg-card px-3 py-2.5 shadow-e1">{body}</div>;
+	return <Tile id="goal" onHide={onHide}>{body}</Tile>;
+}
+
+const inputCls = "w-full rounded-md border border-ink-200 bg-card px-2 py-1 text-caption text-ink-900 placeholder:text-ink-500 focus:border-plum-400 focus:outline-none focus:ring-2 focus:ring-plum-400/20";
+
+function GoalForm({ goal, metrics, onSave, onCancel }: { goal: AppGoal | null; metrics: string[]; onSave: (g: AppGoal | null) => Promise<void>; onCancel: () => void }) {
+	const [statement, setStatement] = useState(goal?.statement ?? "");
+	const [metric, setMetric] = useState(goal?.metric ?? "");
+	const [better, setBetter] = useState<"higher" | "lower">(goal?.better ?? "higher");
+	const [target, setTarget] = useState(goal?.target != null ? String(goal.target) : "");
+	const lim0 = goal?.limits?.[0];
+	const [limMetric, setLimMetric] = useState(lim0?.metric ?? "");
+	const [limOp, setLimOp] = useState<GoalLimit["op"]>(lim0?.op ?? "<=");
+	const [limValue, setLimValue] = useState(lim0 ? String(lim0.value) : "");
+	const [busy, setBusy] = useState(false);
+	const listId = useMemo(() => `goal-metrics-${Math.random().toString(36).slice(2, 8)}`, []);
+	const submit = async () => {
+		if (!statement.trim()) return;
+		setBusy(true);
+		const g: AppGoal = { statement: statement.trim() };
+		if (metric.trim()) { g.metric = metric.trim(); g.better = better; }
+		if (target.trim() && Number.isFinite(Number(target))) g.target = Number(target);
+		const extra = (goal?.limits ?? []).slice(1);
+		if (limMetric.trim() && Number.isFinite(Number(limValue)) && limValue.trim()) g.limits = [{ metric: limMetric.trim(), op: limOp, value: Number(limValue) }, ...extra];
+		else if (extra.length) g.limits = extra;
+		await onSave(g);
+		setBusy(false);
+	};
+	return (
+		<form className="space-y-1.5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+			<textarea autoFocus rows={2} value={statement} onChange={(e) => setStatement(e.target.value)} maxLength={300}
+				placeholder="e.g. Find the serving design with the most goodput that keeps TTFT p99 under 2 s" className={cn(inputCls, "resize-y")} />
+			<datalist id={listId}>{metrics.map((m) => <option key={m} value={m} />)}</datalist>
+			<div className="flex items-center gap-1.5">
+				<input list={listId} value={metric} onChange={(e) => setMetric(e.target.value)} placeholder="metric (optional)" className={cn(inputCls, "font-mono")} />
+				<select value={better} onChange={(e) => setBetter(e.target.value as "higher" | "lower")} className={cn(inputCls, "w-auto")} aria-label="Which way is better">
+					<option value="higher">higher is better</option><option value="lower">lower is better</option>
+				</select>
+				<input value={target} onChange={(e) => setTarget(e.target.value)} inputMode="decimal" placeholder="target" className={cn(inputCls, "w-20")} aria-label="Target (optional)" />
+			</div>
+			<div className="flex items-center gap-1.5">
+				<input list={listId} value={limMetric} onChange={(e) => setLimMetric(e.target.value)} placeholder="limit: metric (optional)" className={cn(inputCls, "font-mono")} />
+				<select value={limOp} onChange={(e) => setLimOp(e.target.value as GoalLimit["op"])} className={cn(inputCls, "w-auto")} aria-label="Limit">
+					<option value="<=">≤</option><option value=">=">≥</option><option value="<">&lt;</option><option value=">">&gt;</option>
+				</select>
+				<input value={limValue} onChange={(e) => setLimValue(e.target.value)} inputMode="decimal" placeholder="value" className={cn(inputCls, "w-20")} aria-label="Limit value" />
+			</div>
+			<div className="flex items-center gap-2 pt-0.5 text-micro">
+				<button type="submit" disabled={busy || !statement.trim()} className="rounded-md bg-ink-900 px-2 py-0.5 font-medium text-white hover:bg-ink-800 disabled:opacity-50">{busy ? "Saving…" : "Save goal"}</button>
+				<button type="button" onClick={onCancel} className="text-ink-600 hover:text-ink-900 hover:underline">Cancel</button>
+				{goal && <button type="button" onClick={() => void onSave(null)} className="ml-auto text-ink-600 hover:text-brick-700 hover:underline">Remove goal</button>}
+			</div>
+		</form>
+	);
+}
+
+// ── customizing the tiles ─────────────────────────────────────────────────
+
+/** A small panel under the headline (not a dialog): which tiles show, their
+ *  order, and metric tiles pinned to an experiment. Every change saves to the
+ *  app's spec at once; the tiles below follow without a reload. */
+function CustomizeTiles({ tiles, exps, onChange, onClose }: { tiles: DashTile[]; exps: MeExperiment[]; onChange: (t: DashTile[]) => void; onClose: () => void }) {
+	const fixed: Array<"goal" | "best" | "needs" | "week"> = ["goal", "best", "needs", "week"];
+	const has = (k: string) => tiles.some((t) => tileKey(t) === k);
+	const move = (i: number, d: -1 | 1) => { const j = i + d; if (j < 0 || j >= tiles.length) return; const n = [...tiles]; [n[i], n[j]] = [n[j], n[i]]; onChange(n); };
+	const toggle = (k: "goal" | "best" | "needs" | "week") => onChange(has(k) ? tiles.filter((t) => tileKey(t) !== k) : [...tiles, { tile: k }]);
+	const [pin, setPin] = useState("");
+	const name = (t: DashTile) => (t.tile === "metric" ? `${exps.find((e) => e.id === t.experiment) ? experimentLabel(exps.find((e) => e.id === t.experiment)!) : t.experiment}${t.metric ? ` · ${humanMetric(t.metric).label}` : ""}` : TILE_TITLE[t.tile]);
+	return (
+		<div className="rounded-xl border border-ink-200 bg-card p-2.5 shadow-e1 animate-in fade-in slide-in-from-top-1 duration-200" role="region" aria-label="Customize the tiles">
+			<div className="flex items-center">
+				<h3 className="eyebrow">Tiles on this page</h3>
+				<span className="ml-2 text-micro text-ink-600">Saved with the app, for everyone who opens it.</span>
+				<button type="button" onClick={onClose} aria-label="Close" className="ml-auto rounded p-0.5 text-ink-600 hover:bg-ink-100 hover:text-ink-900"><X className="h-3.5 w-3.5" /></button>
+			</div>
+			<div className="mt-2 grid gap-3 sm:grid-cols-2">
+				<ol className="space-y-0.5">
+					{tiles.map((t, i) => (
+						<li key={tileKey(t)} className="flex items-center gap-1 rounded-md px-1 py-0.5 text-caption text-ink-800 hover:bg-ink-50">
+							<span className="w-4 text-micro tabular-nums text-ink-600">{i + 1}</span>
+							<span className="min-w-0 truncate">{name(t)}</span>
+							<span className="ml-auto flex items-center">
+								<button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move ${name(t)} earlier`} className="rounded p-0.5 text-ink-600 hover:bg-ink-100 disabled:opacity-30"><ArrowUp className="h-3 w-3" /></button>
+								<button type="button" onClick={() => move(i, 1)} disabled={i === tiles.length - 1} aria-label={`Move ${name(t)} later`} className="rounded p-0.5 text-ink-600 hover:bg-ink-100 disabled:opacity-30"><ArrowDown className="h-3 w-3" /></button>
+								<button type="button" onClick={() => onChange(tiles.filter((x) => tileKey(x) !== tileKey(t)))} aria-label={`Remove ${name(t)}`} className="rounded p-0.5 text-ink-600 hover:bg-ink-100 hover:text-brick-700"><X className="h-3 w-3" /></button>
+							</span>
+						</li>
+					))}
+					{!tiles.length && <li className="px-1 text-micro text-ink-600">No tiles — the page starts with the research space.</li>}
+				</ol>
+				<div className="space-y-2">
+					<div className="flex flex-wrap gap-1">
+						{fixed.filter((k) => !has(k)).map((k) => (
+							<button key={k} type="button" onClick={() => toggle(k)} className="rounded-md border border-dashed border-ink-300 px-1.5 py-0.5 text-micro text-ink-700 hover:border-plum-400 hover:text-plum-800">+ {TILE_TITLE[k]}</button>
+						))}
+					</div>
+					{exps.length > 0 && (
+						<div className="flex items-center gap-1.5">
+							<select value={pin} onChange={(e) => setPin(e.target.value)} className={cn(inputCls, "min-w-0")} aria-label="Pin an experiment's best result">
+								<option value="">Pin an experiment's best result…</option>
+								{exps.map((e) => <option key={e.id} value={e.id}>{experimentLabel(e)}</option>)}
+							</select>
+							<button type="button" disabled={!pin} onClick={() => { const e = exps.find((x) => x.id === pin); if (!e) return; const t: DashTile = { tile: "metric", experiment: e.id, metric: e.metric?.name || e.metric_name || undefined }; if (!has(tileKey(t))) onChange([...tiles, t]); setPin(""); }}
+								className="flex-shrink-0 rounded-md bg-ink-900 px-2 py-1 text-micro font-medium text-white hover:bg-ink-800 disabled:opacity-40">Add</button>
+						</div>
+					)}
+				</div>
+			</div>
+		</div>
 	);
 }
