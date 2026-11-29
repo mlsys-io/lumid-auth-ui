@@ -141,7 +141,7 @@ simplicity — label it.
 | App home band (Activity page removed 2026-11-29) | Is anything running? Is anything broken? | `components/activity/`, `lib/activity.ts` |
 | Workflow header | When does it run? Run it now. (⋯ = "This workflow" / "This app") | `ScheduleChip.tsx`, `WorkflowObservabilityPanel.tsx` |
 | Run page | Did it work? If not, where and why? | `RunAnswerCard.tsx` + `lib/run-answer.ts`, `RunTimeline.tsx` + `lib/run-timeline.ts` |
-| Research map (app home) | What is it exploring, what came from what, what's next? | `components/research/` (`Space3D.tsx`, geometry in `lib/space3d.ts`), `lib/research-map.ts` |
+| Research map (app home) | What is it exploring, what came from what, what's next? | `components/research/` (`ResearchTree.tsx`, layout in `lib/research-tree.ts`), `lib/research-map.ts` |
 | Compute (retired from the app home 2026-11-25; component unmounted) | Where are my runs, and how busy are the machines? | `components/compute/ComputePanel.tsx`, `lib/compute.ts` |
 | Experiment detail / evolution chart | Which version wins? Can I trust it yet? Is it improving? | `ResearchMap.tsx` `ExperimentDetail`, `EvolutionChart.tsx` |
 
@@ -173,13 +173,18 @@ Every research app does the same thing: **experiment → runs on compute → fee
 next experiment.** Compute is limited, so runs wait; every result should say what it was measured
 on. (Simulator vs real GPU, backtest vs forward test are app details, not UI structure.)
 
-- **3D research map** (`Space3D`): Novix's exploration space rebuilt — their technique, not their
-  code, and no 3D library. App at the centre, experiments on a ring, versions in columns further
-  out; perspective camera turns when idle (paused on hover), drag/⌘-scroll/arrows; clicking a card
-  turns its branch to face you and frames the path. Cards are DOM, edges SVG, ONE rAF loop writes
-  transforms (React never re-renders per frame; the loop stops when idle/hidden). **The space
-  ignores the system's reduced-motion setting** (operator decision 2026-11-27; `reduced = false` in
-  `Space3D`); the rest of Studio still honours it. Test hooks: `[data-kind]`, `[data-dim]`, `aria-pressed`.
+- **Research tree** (`ResearchTree`, layout `lib/research-tree.ts`; replaced the rotating 3D space
+  2026-11-29, operator: "a clear tree structure, displayed as if scrolling a map, not spinning"). App
+  on the left; workflows, experiments, versions in columns to the right (tidy tree: parents centred on
+  their children). **Nothing moves on its own.** Drag or scroll/two-finger swipe moves; ⌘/ctrl-scroll
+  or pinch zooms; arrows, +/−, 0 (back to the start), Esc. Opens at reading size from the app
+  (`openingView`), "Show everything" fits all. Picking a node glides it a third in, beside the panel
+  (`focusView`), dims the rest and lights its path. Experiments with > 8 versions start folded ("+12";
+  a node's fold button sits under its dot). Pan/zoom write one transform to the layer (a ref), so
+  moving never re-renders nodes; the dot grid moves with it. Labels knock out edges (an edge reads as
+  leaving its parent's name). Version nodes show their value ("22.4 tok/s · winning"). Test hooks:
+  `.space3d` root, `.research-tree-layer`, `[data-kind]`, `[data-dim]`, `aria-pressed`, `aria-label`
+  from `describe` — e2e clicks a node directly (`el.click()`), since it may be off screen.
 - **Compute panel**: machines from `GET /me/compute` (identity, counts only), the app's queue from
   `GET /me/apps/:app/queue` (scheduler `queue_read`), running/finished from the runs feed. **Not on the
   app home** (2026-11-25: unwanted beside the map when the chat rail is hidden — running work lives
@@ -197,10 +202,8 @@ on. (Simulator vs real GPU, backtest vs forward test are app details, not UI str
 
 ### Round 6 (2026-11-25): Novix's density
 
-- **Dots, not cards, in the 3D space**: `Space3D` takes `renderDot`; a node is a labelled dot
-  (`.space3d-label`) unless it is on the selected path or hovered. Both renderings stay mounted and
-  toggle visibility — swapping elements under the pointer swallowed clicks (touch taps).
-- **Selection is loud**: the selected card is 1.15×, off-path nodes 7% opacity + blur.
+- **Dots, not cards**: a node is a labelled dot (`renderDot`, `.space3d-label`); the selected one's
+  label becomes a bordered pill. (The 3D space's hover cards went with it, 2026-11-29.)
 - **Compute = slots**: Running cards, then ONE dashed slot ("Starts next: …" / "Free — runs start
   here"), the rest of the line, Done as bordered rows, Machines last and small. Hook `[data-slot=next]`.
 - **Run page, three panes at ≥1100px card width** (`[data-cols]`): the answer | how it ran (a lone
@@ -218,14 +221,10 @@ on. (Simulator vs real GPU, backtest vs forward test are app details, not UI str
   of the usual time, else one cell per minute), dashed free slots to fill one row (≤1 item) or 2×2
   (the first says what starts next — `[data-slot=next]`), Done as quiet bordered rows with a square
   bullet ("failed" said in words). Machines moved to the Running header's tooltip.
-- **The research space is one hue (plum)**, stepped by certainty; failing experiments brick. The app
-  root has still rings and radiates (`.space3d-ping`) only while its app runs.
-- **Springs, not tweens, place nodes** (`Space3D`): each node is a damped spring (k 260/190/130 by
-  depth, ζ 0.62) toward its projected point — born at its parent (the tree springs out), lags a
-  drag and settles, hovered node's neighbours lean 7px toward it. Edges are quadratic curves that
-  all sweep one way and flex with the child's spring velocity; width/opacity by depth; the
-  selected path is plum, dashed, flowing, over a soft halo. (Reduced motion is ignored here — see round 5.)
-- **Approval card docks over the foot of the map** (Novix), tinted equal-half answers.
+- **Each branch wears its workflow's colour**, versions shaded by certainty; failing experiments get a
+  brick ring. The app root has still rings and radiates (`.space3d-ping`) only while its app runs.
+  The selected path is plum, dashed, flowing, over a soft halo.
+- **Approval card opens in the side panel** (it no longer docks over the map).
 - Evolution lines are monotone cubics (`smoothPath`, never overshoot a value) with a wash under a
   lone line; version chips are plum, winning inverted.
 

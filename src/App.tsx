@@ -35,7 +35,6 @@ const Go            = lazy(() => import("./pages/Go"));
 // decision: build alongside, no immediate cutover.
 const StudioShell      = lazy(() => import("./components/StudioShell"));
 const StudioChatHome   = lazy(() => import("./pages/studio/chat"));
-const StudioIntents    = lazy(() => import("./pages/studio/intents"));
 // Phase S5+ — real inbox (no longer a placeholder).
 // Library page removed — the marketplace lives on xp.io. Old in-app
 // paths bounce there via XpioRedirect.

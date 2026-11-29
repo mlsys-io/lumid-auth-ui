@@ -1,11 +1,12 @@
 // ResearchMap — the app home's answer to "what is this app exploring, what
 // came from what, and what should it try next?"
 //
-// A 3D space (Space3D, geometry in lib/space3d.ts): the app at the centre,
-// experiments on the first shell, their versions around them, suggestions as
-// dashed cards beside the experiment they extend. It turns slowly when idle;
-// drag to turn; clicking a card flies to its path, dims the rest and opens its
-// story below. Under it, "For your approval": Try · Cost · Done when.
+// A flat tree you move around like a map (ResearchTree, layout in
+// lib/research-tree.ts; 2026-11-29 it replaced the rotating 3D space): the app
+// on the left, then its workflows, their experiments and versions in columns
+// to the right, suggestions dashed beside what they extend. Nothing moves on
+// its own; clicking a dot glides to its path, dims the rest and opens its
+// story in the panel.
 //
 // Novix's look and motion (their exploration space, rebuilt — not copied),
 // Lumid's clarity: readable cards with a status in words, no modes, no
@@ -32,7 +33,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { useWorkflowColors, type WfSwatch } from "@/hooks/useWorkflowColors";
 import { useStageHeight } from "@/components/research/stage-height";
 import EmptyResearchSpace from "@/components/research/EmptyResearchSpace";
-import Space3D from "@/components/research/Space3D";
+import ResearchTree from "@/components/research/ResearchTree";
 import RunVersions from "@/components/research/RunVersions";
 import EvidenceGrid from "@/components/research/EvidenceGrid";
 import PairedDelta from "@/components/research/PairedDelta";
@@ -127,9 +128,7 @@ const useWide = () => useMedia("(min-width: 640px)");
 
 // ── nodes ─────────────────────────────────────────────────────────────────
 
-// ── cards in the 3D space ─────────────────────────────────────────────────
-// Compact on purpose: in 3D the cards overlap as the space turns, so each says
-// only its name and its status in words; the full story opens below the map.
+// ── version tags ──────────────────────────────────────────────────────────
 
 const TAG_CLS: Record<string, string> = {
 	winning: "bg-gold-700 text-white border-gold-700",
@@ -141,90 +140,12 @@ const TAG_CLS: Record<string, string> = {
 	"can't tell apart": "border-ember-200 text-ember-700 bg-ember-50",
 };
 
-const cardBase = (selected: boolean) => cn(
-	"relative rounded-xl border bg-card px-2.5 py-1.5 shadow-e1 transition-shadow",
-	selected && "ring-2 ring-plum-400 shadow-e3",
-);
-
-function AppCard3D({ app, running, count, selected }: { app: string; running: boolean; count: number; selected: boolean }) {
-	// `count` is the app's workflows: the graph's first layer (2026-11-25).
-	return (
-		<div className={cn(cardBase(selected), "border-ink-300 px-3 py-2")} style={{ width: 210 }}>
-			{/* Glow rings while any of the app's workflows is running. */}
-			{running && <span aria-hidden className="absolute -inset-1.5 rounded-2xl ring-2 ring-lagoon-300 animate-lumen-breathe pointer-events-none" />}
-			<div className="flex items-center gap-2">
-				<StrandAvatar slug={app} size={28} />
-				<div className="min-w-0">
-					<div className="text-meta font-semibold text-ink-900 truncate">{appTitle(app)}</div>
-					<div className={cn("text-micro", running ? "text-lagoon-700" : "text-ink-600")}>{running ? "Running now" : `${count} workflow${count === 1 ? "" : "s"}`}</div>
-				</div>
-			</div>
-		</div>
-	);
-}
-
-function ExperimentCard3D({ e, selected }: { e: MeExperiment; selected: boolean }) {
-	const st = experimentStatus(e);
-	return (
-		<div className={cn(cardBase(selected), "border-ink-200")} style={{ width: 230 }}>
-			<div className="flex items-center gap-1.5">
-				<FlaskConical className="w-3.5 h-3.5 text-ink-500 flex-shrink-0" aria-hidden />
-				<div className="text-caption font-semibold text-ink-900 truncate">{experimentLabel(e)}</div>
-			</div>
-			<div className={cn("flex items-start gap-1.5 text-micro font-medium leading-snug mt-0.5", TONE_TEXT[st.tone])}>
-				<span className={cn(dot(st.tone), "mt-1")} /> <span className="line-clamp-2">{st.text}</span>
-			</div>
-		</div>
-	);
-}
-
-function VersionCard3D({ v, selected }: { v: VersionInfo; selected: boolean }) {
-	return (
-		<div className={cn(cardBase(selected), v.tag === "winning" ? "border-gold-300" : "border-ink-200", v.tag === "not run yet" && "border-dashed")} style={{ width: 178 }}>
-			<div className="flex items-center gap-1.5 min-w-0">
-				<span className="text-caption font-medium text-ink-900 truncate">{v.label}</span>
-				<span className={cn("ml-auto flex-shrink-0 px-1.5 rounded-full border text-nano font-medium", TAG_CLS[v.tag])}>{v.tag}</span>
-			</div>
-			{v.tag !== "not run yet" && <div className="text-micro text-ink-600 tabular-nums truncate">{v.line}</div>}
-		</div>
-	);
-}
-
-function FamilyCard3D({ f, selected }: { f: VersionFamily; selected: boolean }) {
-	return (
-		<div className={cn(cardBase(selected), "border-ink-200", f.tag === "not run yet" && "border-dashed")} style={{ width: 200 }}>
-			<div className="flex items-center gap-1.5 min-w-0">
-				<span className="text-caption font-medium text-ink-900 truncate">{f.name}</span>
-				<span className={cn("ml-auto flex-shrink-0 px-1.5 rounded-full border text-nano font-medium", TAG_CLS[f.tag] ?? TAG_CLS.current)}>{f.tag}</span>
-			</div>
-			<div className="text-micro text-ink-700 truncate">{f.sub}</div>
-		</div>
-	);
-}
-
-function SuggestedCard3D({ p, selected }: { p: Proposal; selected: boolean }) {
-	return (
-		<div className={cn(cardBase(selected), "border-dashed border-gold-300 bg-gold-50 shadow-none")} style={{ width: 190 }}>
-			<div className="flex items-center gap-1 text-nano font-semibold uppercase tracking-wide text-gold-700">
-				<Sparkles className="w-3 h-3" aria-hidden /> Suggested
-			</div>
-			<div className="text-caption font-medium text-ink-900 truncate">{humanId(p.id)}</div>
-		</div>
-	);
-}
-
 // ── dots: the space at rest ───────────────────────────────────────────────
 // Novix draws its exploration space as glowing dots with their names; only
 // the picked path becomes cards. Lumid keeps a status in the dot's colour and
 // the words one hover/click away (the card). The dot sits ON the node's point
 // so edges meet it; the name hangs to its right, outside the box.
 
-// The same states as VERSION_DOT, for SVG particles.
-// One hue for the space (plum = knowledge), stepped by how sure we are —
-// Novix's single-accent look; the state is also said in words beside it.
-const VERSION_FILL: Record<string, string> = {
-	winning: "fill-plum-700", leading: "fill-plum-600", current: "fill-plum-400", trying: "fill-plum-400", "can't tell apart": "fill-plum-300",
-};
 // A version's certainty as a shade of its branch's colour.
 const VERSION_SHADE: Record<string, string> = {
 	winning: "", leading: "opacity-90", current: "opacity-75", trying: "opacity-75", "can't tell apart": "opacity-60",
@@ -281,7 +202,7 @@ function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = t
 // ── the map ───────────────────────────────────────────────────────────────
 
 
-function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks, selected, onSelect, grow, insetBottom = 0, insetRight = 0, ready = true, stageHeight }: {
+function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks, selected, onSelect, grow, insetRight = 0, ready = true, stageHeight }: {
 	stageHeight: number;
 	/** Experiments whose leader changed since this browser last looked. */
 	fresh?: Set<string>;
@@ -292,8 +213,6 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	/** Graph ids marked A / B (the panel's comparison). */
 	marks: Map<string, "A" | "B">;
 	selected: string | null; onSelect: (id: string | null) => void; grow: boolean;
-	/** Pixels the docked approval card covers at the foot of the space. */
-	insetBottom?: number;
 	/** Pixels the panel covers at the right. */
 	insetRight?: number;
 	/** False until the spec AND the experiments have answered: the space is
@@ -328,17 +247,6 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	}, [tree]);
 	const childCount = useCallback((id: string) => tree.nodes.filter((n) => n.parent === id).length, [tree]);
 	const nodeTitle = (ref: string) => (ref === OTHER_NODE ? "Other workflows" : groupById.get(ref)?.title ?? humanId(ref));
-	// Evidence around each version: one particle per result (log-scaled in Space3D).
-	const evidence = useCallback((n: MapNode) => {
-		if (n.kind === "family") {
-			const f = tree.families.get(n.id);
-			return f && f.n ? { count: f.n, className: VERSION_FILL[f.tag] ?? "fill-ink-500" } : null;
-		}
-		if (n.kind !== "version") return null;
-		const v = versionOf(n.id);
-		if (!v || !v.n) return null;
-		return { count: v.n, className: VERSION_FILL[v.tag] ?? "fill-ink-500" };
-	}, [versionOf, tree]);
 	const describe = useCallback((n: MapNode): string => {
 		if (n.kind === "app") return `${appTitle(app)}: ${mainCount} workflow${mainCount === 1 ? "" : "s"}${running ? ", running now" : ""}`;
 		if (n.kind === "workflow") { const w = wfById.get(n.ref); return `${w ? wfLabel(w) : n.ref}${w?.parent ? " (variant)" : ""}: ${rowStatus(rows.get(n.ref)).text}`; }
@@ -349,24 +257,6 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		return `Suggested: ${humanId(n.ref)}`;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [app, mainCount, running, expById, versionOf, wfById, rows, childCount, groupById, tree]);
-	const renderCard = useCallback((n: MapNode, st: { selected: boolean }) => {
-		if (n.kind === "app") return <AppCard3D app={app} running={running} count={mainCount} selected={st.selected} />;
-		if (n.kind === "experiment") { const e = expById.get(n.ref); return e ? <ExperimentCard3D e={e} selected={st.selected} /> : null; }
-		if (n.kind === "version") { const v = versionOf(n.id); return v ? <VersionCard3D v={v} selected={st.selected} /> : null; }
-		if (n.kind === "family") { const f = tree.families.get(n.id); return f ? <FamilyCard3D f={f} selected={st.selected} /> : null; }
-		if (n.kind === "workflow" || n.kind === "node") {
-			const w = wfById.get(n.ref);
-			return (
-				<div className={cn("min-w-[9rem] rounded-lg border bg-card px-2.5 py-1.5 shadow-e1", st.selected ? "border-plum-400" : "border-ink-200")}>
-					<div className="text-caption font-medium text-ink-900">{n.kind === "node" ? nodeTitle(n.ref) : w ? wfLabel(w) : n.ref}</div>
-					<div className="text-micro text-ink-600">{n.kind === "node" ? `${childCount(n.id)} workflow${childCount(n.id) === 1 ? "" : "s"}` : rowStatus(rows.get(n.ref)).text}</div>
-				</div>
-			);
-		}
-		const p = propById.get(n.ref);
-		return p ? <SuggestedCard3D p={p} selected={st.selected} /> : null;
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [app, running, mainCount, expById, propById, versionOf, wfById, rows, childCount, groupById, tree]);
 	// Each workflow's colour (sidebar bar = map branch = running box).
 	const colorOf = useWorkflowColors();
 	// ONE colour per branch (2026-11-27: "the balls and lines are inconsistent in
@@ -441,7 +331,9 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			const cls = !sw ? (VERSION_DOT[vtag] ?? "bg-ink-500")
 				: vtag === "not run yet" ? cn("bg-card border border-dashed", sw.dash)
 					: cn(sw.bar, VERSION_SHADE[vtag] ?? "opacity-60");
-			return <Dot size={DOT_SIZE.version} className={cls} ringClass={sw?.ring} orb={vtag !== "not run yet"} label={v?.label ?? n.ref} labelClass="text-micro text-ink-800" sub={tag} mark={mark} />;
+			// The flat map has room to say the number itself: "22.4 tok/s · winning".
+			const sub = [v?.value, tag].filter(Boolean).join(" · ") || undefined;
+			return <Dot size={DOT_SIZE.version} className={cls} ringClass={sw?.ring} orb={vtag !== "not run yet"} label={v?.label ?? n.ref} labelClass="text-micro text-ink-800" sub={sub} mark={mark} />;
 		}
 		if (n.kind === "family") {
 			// One dot for the versions that differ in one setting: what they
@@ -474,10 +366,8 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	}
 	return (
 		<div>
-			<Space3D nodes={tree.nodes} edges={tree.edges} renderCard={renderCard} renderDot={renderDot} describe={describe} edgeClass={edgeClass}
-				// Workflows carry an overview panel: hovering lights it up, no card swap.
-				hoverCard={() => false}
-				selected={shown} lit={lit} grow={grow} order={order} height={height} evidence={evidence} insetBottom={insetBottom} insetRight={insetRight}
+			<ResearchTree nodes={tree.nodes} edges={tree.edges} renderDot={renderDot} describe={describe} edgeClass={edgeClass}
+				selected={shown} lit={lit} grow={grow} order={order} height={height} insetRight={insetRight}
 				reselect={shown !== selected ? shown : null}
 				onSelect={onSelect} />
 		</div>
@@ -1174,7 +1064,7 @@ export default function ResearchMap({ app }: { app: string }) {
 			) : (
 				<MapCanvas fresh={fresh} app={app} exps={exps} proposals={pending} workflows={workflows} groups={groups} rows={rows} marks={marks}
 					selected={selected} onSelect={onSelect} grow={grow} ready={mapReady} stageHeight={stage.height}
-					insetBottom={0} insetRight={panelOpen ? sidePx + 12 : 0} />
+					insetRight={panelOpen ? sidePx + 12 : 0} />
 			)}
 			{picking && (
 				<div role="status" className="absolute left-1/2 top-3 z-[6200] -translate-x-1/2 rounded-full border border-plum-200 bg-card px-3 py-1 text-caption text-plum-800 shadow-e2">

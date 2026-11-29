@@ -47,7 +47,7 @@ import { run as runActivityChecks, caseCount as activityCaseCount } from "@/lib/
 import { run as runResearchMapChecks, caseCount as researchMapCaseCount } from "@/lib/research-map.test";
 import { run as runVersionFamilyChecks, caseCount as versionFamilyCaseCount } from "@/lib/version-families.test";
 import { run as runModelLabelChecks, caseCount as modelLabelCaseCount } from "@/lib/model-label.test";
-import { run as runSpaceChecks, caseCount as spaceCaseCount } from "@/lib/space3d.test";
+import { run as runSpaceChecks, caseCount as spaceCaseCount } from "@/lib/research-tree.test";
 import { run as runAppSpecChecks, caseCount as appSpecCaseCount } from "@/lib/app-spec.test";
 import { run as runRunThroughChecks, caseCount as runThroughCaseCount } from "@/lib/run-through.test";
 import { run as runVariantFormChecks, caseCount as variantFormCaseCount } from "@/lib/variant-form.test";

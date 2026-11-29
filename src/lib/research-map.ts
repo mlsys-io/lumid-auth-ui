@@ -375,6 +375,8 @@ export interface VersionInfo {
 	tone: Tone;
 	/** "357 results · avg 121,610.6 ticks" */
 	line: string;
+	/** The mean on the experiment's metric, formatted ("22.4 tok/s"); absent until it has results. */
+	value?: string;
 	n: number;
 	/** 0..1 toward the result target, null when there is none. */
 	progress: number | null;
@@ -460,6 +462,7 @@ export function versionsOf(e: MeExperiment, tried: string[] = []): VersionInfo[]
 			id, label: versionLabel(e, id),
 			tag, tone, n,
 			line: n ? `${n.toLocaleString()} result${n === 1 ? "" : "s"}${avg}` : "no results yet",
+			value: v && n ? fmtMetricValue(v.mean, unit, metric) : undefined,
 			progress: e.min_samples ? Math.min(1, n / e.min_samples) : null,
 			description: typeof desc === "string" ? desc : undefined,
 		};

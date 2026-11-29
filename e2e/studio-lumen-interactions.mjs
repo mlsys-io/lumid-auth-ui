@@ -310,11 +310,22 @@ await section('research map', async () => {
 	const exps = map.locator('.space3d [data-kind="experiment"] button');
 	await exps.first().waitFor({ timeout: 15000 });
 	const n = await exps.count();
-	assert(n > 0 && await map.locator('.space3d [data-kind="version"]').count() > 0, `3D map shows experiments (${n}) and their versions`);
+	assert(n > 0 && await map.locator('.space3d [data-kind="version"], .space3d [data-kind="family"]').count() > 0, `the research tree shows experiments (${n}) and their versions`);
+	// A flat map: it holds still (no turning), and the app sits left of its workflows.
+	const layer = map.locator('.research-tree-layer');
+	const t0 = await layer.evaluate((el) => el.style.transform);
+	await page.waitForTimeout(2000);
+	assert(t0 === await layer.evaluate((el) => el.style.transform), 'the map holds still on its own');
+	const xs = await map.evaluate((el) => {
+		const x = (k) => el.querySelector(`.space3d [data-kind="${k}"]`)?.getBoundingClientRect().left ?? NaN;
+		return { app: x('app'), wf: x('workflow'), exp: x('experiment') };
+	});
+	assert(xs.app < xs.wf && xs.wf < xs.exp, `left to right: app → workflows → experiments (${JSON.stringify(xs)})`);
 	// Only OUR status line — the question above it is the app's own words.
 	const status = ((await exps.first().getAttribute('aria-label')) || '').split(': ').slice(1).join(': ');
 	assert(!/comparable|instrument|\barms?\b|n_results/.test(status), `experiment status speaks in words ("${status}")`);
-	await exps.nth(Math.min(1, n - 1)).click({ force: true }); // the space turns; don't wait for it to hold still
+	// The node may sit off screen until the map is moved: click it directly.
+	await exps.nth(Math.min(1, n - 1)).evaluate((el) => el.click());
 	await page.waitForTimeout(900);
 	const dimmed = await map.locator('.space3d [data-dim]').count();
 	assert(dimmed > 0, `clicking a card dims what is off its path (${dimmed} dimmed)`);
@@ -328,7 +339,7 @@ await section('research map', async () => {
 	if (railPanel) assert(await page.locator('[data-slot="next"]').count() >= 1, 'the running panel shows the next free slot');
 	// The app's workflows are listed in the sidebar, not in a dropdown.
 	assert(await page.locator(`nav[aria-label="${APP} workflows"] a`).count() > 0, 'the open app lists its workflows in the sidebar');
-	// Dots, not cards: off the selected path a node is a labelled dot.
+	// Every node is a labelled dot.
 	assert(await map.locator('.space3d-label').count() > 0, 'nodes off the path are labelled dots');
 	// A wide map opens the clicked experiment as a panel over the map.
 	const panel = map.locator('[role="dialog"]');

@@ -68,6 +68,15 @@ experiments:
     workflow: screen
     arms: [{id: a}]
 `;
+check("a new app's `workflows: []` opens as a block list on the first add", () => {
+	const starter = "name: my-lab\ntitle: My Lab\nworkflows: []\nexperiments: []\n";
+	const out = addWorkflows(starter, [{ id: "simulate", steps: { python: "simulate" } }]);
+	eq(/workflows:\s*\[/.test(out), false, `not a flow list: ${out}`);
+	eq(/workflows:\n\s*- id: simulate/.test(out), true, "a block entry");
+	eq(readAppSpec(out).workflows.map((w) => w.id), ["simulate"], "reads back");
+	eq(/experiments: \[\]/.test(out), true, "other empty lists untouched");
+});
+
 check("versions: a chain's inputs are every stage's", () => {
 	eq(versionInputs(readAppSpec(EXP), "screen").sort(), ["eval_start", "min_coverage", "spec"]);
 	eq(versionIds(EXP, "strategy_search"), ["baseline_m"]);

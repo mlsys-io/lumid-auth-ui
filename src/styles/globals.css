@@ -938,8 +938,8 @@ html[data-surface="studio"] ::selection {
 	.value-pop-late { animation: none; }
 }
 
-/* Research map in 3D (Space3D): a soft light pool over a dot grid that fades
-   at the edges, the way Novix's exploration space reads as depth. */
+/* The research map's ground (ResearchTree): a dot grid; .research-tree below
+   makes it move with the map. */
 .space3d {
 	background:
 		radial-gradient(ellipse 72% 68% at 50% 46%, rgb(var(--card-rgb)) 0%, rgb(var(--card-rgb)) 38%, rgb(var(--card-rgb) / 0) 78%),
@@ -953,13 +953,6 @@ html[data-surface="studio"] ::selection {
 	mask-image: radial-gradient(ellipse 55% 55% at 50% 50%, black 30%, transparent 75%);
 	opacity: 0.35;
 }
-/* The floor under the space: a pool of light that fades to nothing at its rim,
-   and soft shadows under each node (gradients, so no blur filter per frame). */
-.space3d-floor-core { stop-color: theme('colors.plum.100'); stop-opacity: 0.9; }
-.space3d-floor-mid { stop-color: theme('colors.ink.200'); stop-opacity: 0.45; }
-.space3d-floor-edge { stop-color: theme('colors.ink.100'); stop-opacity: 0; }
-.space3d-shadow-core { stop-color: theme('colors.ink.900'); stop-opacity: 0.32; }
-.space3d-shadow-edge { stop-color: theme('colors.ink.900'); stop-opacity: 0; }
 /* Nodes read as small lit spheres: a highlight up-left, a shade down-right. */
 .space3d-orb {
 	background-image:
@@ -997,6 +990,28 @@ html[data-surface="studio"] ::selection {
 /* A name that gave way to a more important one (no overprinting) still reads
    under the pointer: it peeks on a card-coloured backing, without moving. */
 .space3d-label[data-label="peek"]:not(.space3d-panel) { background: rgb(var(--card-rgb)); border-radius: 0.25rem; box-shadow: 0 0 0 2px rgb(var(--card-rgb)), 0 1px 4px 2px color-mix(in srgb, theme('colors.ink.900') 12%, transparent); text-shadow: none; }
+
+/* Research tree (ResearchTree): the map's dot grid moves with the map (the
+   component sets --grid-x/-y/-s on every pan and zoom), so it reads as ground. */
+.space3d.research-tree { background: theme('colors.ink.50'); }
+.space3d.research-tree::before {
+	-webkit-mask-image: none; mask-image: none; opacity: 0.45;
+	background-size: var(--grid-s, 26px) var(--grid-s, 26px);
+	background-position: var(--grid-x, 0) var(--grid-y, 0);
+}
+/* On the flat map a label knocks out the edges behind it (they leave a parent
+   from its dot and would run through its name), and dots are flat discs —
+   the lit-sphere shading belonged to the 3D space. */
+.research-tree .space3d-label:not(.space3d-panel) { background: theme('colors.ink.50'); border-radius: 0.25rem; padding: 0 0.25rem; text-shadow: none; }
+.research-tree .space3d-orb { background-image: none; box-shadow: none; }
+/* First view this session: nodes appear in creation order (a fade and a short
+   slide from the left, the way the tree reads). */
+@keyframes research-tree-in { from { opacity: 0; translate: -8px 0; } to { opacity: 1; translate: 0 0; } }
+.research-tree-in { animation: research-tree-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+	.research-tree-in { animation: none; }
+	.research-tree-layer { transition: none !important; }
+}
 
 /* The research map's root radiates while its app works (Novix's root rings). */
 @keyframes space3d-ping { 0% { transform: scale(1); opacity: 0.7; } 100% { transform: scale(2.6); opacity: 0; } }
