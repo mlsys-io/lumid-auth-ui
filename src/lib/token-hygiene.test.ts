@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { PATInfo } from "@/api/identity";
 import {
-	STALE_HEADING, isAutoMinted, isStaleToken, groupTokens, lastUsedWords, revokeTheseLabel, powerfulScopes, bulkRevokeResult,
+	STALE_HEADING, isAutoMinted, isStaleToken, groupTokens, isExpired, displayStatus, staleSummary, expiredSummary, lastUsedWords, revokeTheseLabel, powerfulScopes, bulkRevokeResult,
 } from "./token-hygiene";
 
 type Check = { name: string; run: () => void };
@@ -17,6 +17,32 @@ let id = 0;
 const tok = (name: string, p: Partial<PATInfo> = {}): PATInfo => ({
 	id: ++id, name, token_prefix: "lm_pat_live_x", scopes: ["claude:proxy"], status: "active",
 	last_used_at: 0, expires_at: 0, revoked_at: 0, create_time: NOW - 200 * DAY, ...p,
+});
+
+check("expired: active past expires_at reads expired; not-yet and never-expiring do not", () => {
+	const now = 1_000_000;
+	eq(isExpired({ status: "active", expires_at: now - 1 }, now), true, "past");
+	eq(isExpired({ status: "active", expires_at: now + 1 }, now), false, "future");
+	eq(isExpired({ status: "active", expires_at: 0 }, now), false, "never");
+	eq(isExpired({ status: "revoked", expires_at: now - 1 }, now), false, "revoked stays revoked");
+	eq(displayStatus({ status: "active", expires_at: now - 1 }, now), "expired", "display");
+});
+check("groupTokens: expired out of stale and rest", () => {
+	const now = 200 * 86400;
+	const mk = (name: string, over: Partial<PATInfo>) => ({ name, status: "active", last_used_at: 0, create_time: 0, expires_at: 0, ...over } as PATInfo);
+	const g = groupTokens([
+		mk("old-expired", { expires_at: now - 10, create_time: 1 }),
+		mk("idle", { last_used_at: now - 90 * 86400 }),
+		mk("fresh", { last_used_at: now - 3600 }),
+	], now);
+	eq(g.expired.map((t) => t.name), ["old-expired"], "expired");
+	eq(g.stale.map((t) => t.name), ["idle"], "stale");
+	eq(g.rest.map((t) => t.name), ["fresh"], "rest");
+});
+check("summaries read as plain words", () => {
+	eq(staleSummary(1), "1 token hasn't been used in 60+ days");
+	eq(staleSummary(22), "22 tokens haven't been used in 60+ days");
+	eq(expiredSummary(4), "4 tokens have expired");
 });
 
 check("stale = active, hand-made, unused 60+ days (or never used and 60+ days old)", () => {
