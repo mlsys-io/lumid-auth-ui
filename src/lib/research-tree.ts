@@ -1,15 +1,13 @@
-// research-tree — where each node of the research graph sits on a flat,
-// left-to-right map (components/research/ResearchTree.tsx draws it).
-//
-// Replaced the rotating 3D space (2026-11-29, operator: "not the spinning
-// galaxy — a clear tree, displayed as if scrolling a map"). The graph is
-// already a tree (lib/research-map buildResearchTree: every node but the app
-// has one parent), so the layout is the classic tidy tree:
+// research-tree — the tidy tree the 3D research map lays on its table
+// (lib/space3d layoutSpace; 2026-11-29, operator: "a clear tree structure …
+// not spinning", then "3D, with shadow, like before"). The graph is already a
+// tree (lib/research-map buildResearchTree: every node but the app has one
+// parent), so the layout is the classic tidy tree:
 //   - a node's column is its depth (app → workflows → experiments → versions);
 //   - leaves stack top to bottom in the order the graph lists them;
 //   - a parent sits at the middle of its first and last child.
-// Collapsed nodes are leaves whose children are counted, not drawn.
-// Pure and tested; the component only turns positions into pixels.
+// Folded (collapsed) nodes are leaves whose children are counted, not laid out.
+// Pure and tested.
 
 import type { MapNode } from "./research-map";
 
@@ -126,71 +124,4 @@ export function layoutTree(nodes: MapNode[], collapsed: Set<string> = new Set(),
  *  every refresh rebuilds. Equal keys mean nothing moves. */
 export function treeShapeKey(nodes: MapNode[], collapsed: Set<string>): string {
 	return nodes.map((n) => `${n.id}<${n.parent ?? ""}`).join("|") + "#" + [...collapsed].sort().join(",");
-}
-
-export interface View { x: number; y: number; k: number }
-export const MIN_ZOOM = 0.35;
-export const MAX_ZOOM = 1.6;
-export const clampZoom = (k: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
-
-/** The view that shows box (content px) inside a W×H viewport, never zoomed
- *  past `maxK`, centred. `insetRight` px on the right are covered (the panel). */
-export function frameBox(box: { x0: number; y0: number; x1: number; y1: number }, W: number, H: number, insetRight = 0, maxK = 1, pad = 40): View {
-	const w = Math.max(1, W - insetRight);
-	const bw = Math.max(1, box.x1 - box.x0), bh = Math.max(1, box.y1 - box.y0);
-	const k = clampZoom(Math.min(maxK, (w - pad * 2) / bw, (H - pad * 2) / bh));
-	// Too big to fit even at the floor: start at its top-left, not its middle.
-	const x = bw * k > w - pad * 2 ? pad - box.x0 * k : (w - bw * k) / 2 - box.x0 * k;
-	const y = bh * k > H - pad * 2 ? pad - box.y0 * k : (H - bh * k) / 2 - box.y0 * k;
-	return { x, y, k };
-}
-
-/** Where the map opens: at reading size (never below `minK`), the app on the
- *  left and its row in the middle. A tree that fits at that size is centred;
- *  a bigger one is entered from the app, like opening a map at your location
- *  rather than at the whole country. */
-export function openingView(width: number, height: number, root: TreePos | undefined, W: number, H: number, insetRight = 0, minK = 0.9, pad = 32): View {
-	const w = Math.max(1, W - insetRight);
-	const fit = Math.min(1, (w - pad * 2) / Math.max(1, width), (H - pad * 2) / Math.max(1, height));
-	const k = clampZoom(Math.max(minK, fit));
-	const x = width * k <= w ? (w - width * k) / 2 : pad - (root ? (root.x - 24) * k : 0);
-	let y = height * k <= H ? (H - height * k) / 2 : H / 2 - (root?.y ?? 0) * k;
-	// Don't open on empty sky above the first row or below the last.
-	if (height * k > H) y = Math.min(pad, Math.max(H - pad - height * k, y));
-	return { x, y, k };
-}
-
-/** Glide to a picked node: its row in the middle, the node at a third of the
- *  free width (its parent stays in view on the left, its children on the
- *  right), at reading size. */
-export function focusView(p: TreePos, v: View, W: number, H: number, insetRight = 0, minK = 0.9): View {
-	const k = clampZoom(Math.max(v.k, minK));
-	const w = Math.max(1, W - insetRight);
-	return { k, x: w * 0.34 - p.x * k, y: H / 2 - p.y * k };
-}
-
-/** The content box around some nodes, with room for their labels. */
-export function boxOf(ids: Iterable<string>, pos: Map<string, TreePos>): { x0: number; y0: number; x1: number; y1: number } | null {
-	let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-	for (const id of ids) {
-		const p = pos.get(id);
-		if (!p) continue;
-		x0 = Math.min(x0, p.x - 24); x1 = Math.max(x1, p.x + TREE_LABEL_W);
-		y0 = Math.min(y0, p.y - 30); y1 = Math.max(y1, p.y + 30);
-	}
-	return Number.isFinite(x0) ? { x0, y0, x1, y1 } : null;
-}
-
-/** Zoom by `factor` keeping the content point under (cx, cy) still. */
-export function zoomAt(v: View, factor: number, cx: number, cy: number): View {
-	const k = clampZoom(v.k * factor);
-	const f = k / v.k;
-	return { k, x: cx - (cx - v.x) * f, y: cy - (cy - v.y) * f };
-}
-
-/** An edge from a parent's dot to a child's: a soft S, horizontal at both ends. */
-export function edgePath(a: TreePos, b: TreePos, r = 10): string {
-	const x1 = a.x + r, x2 = b.x - r;
-	const c = Math.max(24, (x2 - x1) / 2);
-	return `M ${x1} ${a.y} C ${x1 + c} ${a.y}, ${x2 - c} ${b.y}, ${x2} ${b.y}`;
 }
