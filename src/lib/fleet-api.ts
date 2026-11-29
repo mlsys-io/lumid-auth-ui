@@ -139,7 +139,7 @@ const LIMITS: Record<FleetSite, string> = {
 const SCRATCH: Record<FleetSite, string> = {
 	home: "the machine's local disk, 50 GiB per person",
 	office: "the machine's local disk, 50 GiB per person",
-	nus: "the machine's local NVMe, no cap",
+	nus: "the machine's local NVMe, 200 GiB per person",
 };
 
 /** A self-contained brief an agent can be given as context: where files go, how to run, what the errors mean.
