@@ -705,7 +705,12 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				setS(el, "pointerEvents", out < 0.5 ? "none" : "auto");
 				// The hovered node sits above every other open card: its card must never
 				// have another node's dot on top of it, or that dot takes the pointer.
-				setS(el, "zIndex", String(n.id === selected ? 6000 : n.id === hoveredRef.current ? 5800 : lit?.has(n.id) ? 5000 : el.dataset.full !== undefined ? 5500 : Math.round((n.depth === 1 && n.kind === "experiment" ? 4500 : 3000) - p.depth)));
+				// Nearer above farther — always a POSITIVE z: with the long camera
+				// (DISTANCE 2900+) "3000 − depth" went negative for far nodes, which then
+				// sat under the map's own background — no name on hover, no click (the
+				// top of Quant's map, 2026-11-29).
+				const back = Math.max(1, Math.min(4400, Math.round(3000 + (DISTANCE - p.depth) / 2)));
+				setS(el, "zIndex", String(n.id === selected ? 6000 : n.id === hoveredRef.current ? 5800 : lit?.has(n.id) ? 5000 : el.dataset.full !== undefined ? 5500 : n.depth === 1 && n.kind === "experiment" ? 4500 : back));
 				// (First-ring experiments carry an overview panel: it sits above plain
 				// dots, so a version dot never lands on its text.)
 				// No blur: it read as low contrast; off-path nodes just recede (18%).
