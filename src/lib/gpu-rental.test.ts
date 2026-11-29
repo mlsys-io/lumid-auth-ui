@@ -1,6 +1,6 @@
 // GPU rental words (dedicated vs shared, the low-use rule, the fleet GPU map). Run by scripts/test-workflow.mjs via
 // src/workflow/workflow.test.ts.
-import { dedicatedRule, gpuUseLine, nodeFree, nodeSplit, rentalSummary, shortCard, sizesForProduct, type GpuMapNode } from "./gpu-rental";
+import { dedicatedRule, dockerSlices, gpuDockerLine, gpuUseLine, nodeFree, nodeSplit, rentalSummary, shortCard, sizesForProduct, type GpuMapNode } from "./gpu-rental";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -61,6 +61,12 @@ check("the form says what it is about to rent", () => {
 	eq(rentalSummary({ site: "office", mode: "whole", gpus: 2, card: "NVIDIA RTX 6000 Ada Generation", ttlHours: 4 }), "office · 2 whole RTX 6000 Ada cards · 4 h");
 	eq(rentalSummary({ site: "nus", mode: "whole", gpus: 2, ttlHours: 4 }), "nus · 2 whole GPUs · 4 h");
 	eq(rentalSummary({ site: "office", mode: "shared", size: "RTX 5080 share · 8 GB", ttlHours: 8 }), "office · RTX 5080 share · 8 GB · 8 h — never stopped for low use");
+});
+check("a GPU Docker box says how the card is cut", () => {
+	eq(dockerSlices({ "2g.24gb": 3, "1g.24gb": 1 }), { text: "3 × 2g.24gb + 1 × 1g.24gb", n: 4 });
+	eq(gpuDockerLine({ "2g.24gb": 3, "1g.24gb": 1 }).startsWith("One whole card cut into 4 MIG slices (3 × 2g.24gb + 1 × 1g.24gb)."), true);
+	eq(rentalSummary({ site: "nus", mode: "whole", gpus: 1, ttlHours: 4, docker: true, slices: 4 }),
+		"nus · 1 card as 4 slices, Docker inside · 4 h — never stopped for low use");
 });
 check("card names read short", () => {
 	eq(shortCard("NVIDIA GeForce RTX 5090"), "RTX 5090");

@@ -278,13 +278,28 @@ own Docker daemon — `docker run`, `docker build`, `docker compose`, published 
 root on the machine and without `--privileged` (it is an unprivileged system container, via
 sysbox). Available on home, office and NUS.
 
-- **CPU only** — asking for a GPU with Docker is refused (`400`).
+- **CPU only at home and office** — asking for a GPU with Docker there is refused (`400`). At NUS, see
+  *GPU Docker box* below.
 - **Fixed image**: Python 3.11 with Docker CE, Buildx and Compose; the image field is ignored.
 - **Needs a sandbox home** (the network volume), not a linked host home. Inside the box, files in
   that home show as owned by `nobody` — expected (the box runs in its own user namespace); you can
   still read and write them.
 - **It shares the sandbox's CPU and memory.** Images, containers and build cache count against a
   **50 GiB** box disk; `docker system prune` frees it.
+
+**GPU Docker box (NUS).** Choose **Whole GPU** and tick **Docker inside** (API: `"docker": true, "gpu": 1`). The box
+gets one H100 cut into MIG slices — 3 × 2g.24gb + 1 × 1g.24gb — and its Docker gives one slice to each container:
+
+```bash
+cat /etc/motd.gpu                                        # the slices this box holds: nvidia.com/gpu=0 … 3
+docker run --rm --device nvidia.com/gpu=0 ubuntu:24.04 nvidia-smi -L     # this container sees slice 0 only
+docker run -d --device nvidia.com/gpu=1 my-trainer                       # a second job on slice 1, isolated
+docker run --rm --device nvidia.com/gpu=all ubuntu:24.04 nvidia-smi -L   # all four
+```
+
+Each slice has its own memory and compute (MIG, enforced by the hardware); a container that names no slice sees
+no GPU. If no card's slices are free, an idle whole card is cut for you first (about a minute). A GPU Docker box is
+not stopped for low use; it ends with its lifetime (24 h max).
 
 ---
 

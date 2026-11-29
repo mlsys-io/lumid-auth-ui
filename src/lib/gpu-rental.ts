@@ -149,10 +149,23 @@ export function sizesForProduct<T extends { product?: string | null }>(slices: T
 	return slices.filter((s) => f(s.product) === f(product));
 }
 
+/** "3 × 2g.24gb + 1 × 1g.24gb" and the total, for a GPU Docker box. */
+export function dockerSlices(s: Record<string, number> | null | undefined): { text: string; n: number } {
+	const e = Object.entries(s ?? {});
+	return { text: e.map(([p, k]) => `${k} × ${p}`).join(" + "), n: e.reduce((a, [, k]) => a + k, 0) };
+}
+
+/** The line under the "Docker inside" choice of a whole GPU. */
+export function gpuDockerLine(s: Record<string, number> | null | undefined): string {
+	const d = dockerSlices(s);
+	return `One whole card cut into ${d.n} MIG slices (${d.text}). Run Docker inside and give each container a slice: ` +
+		"docker run --device nvidia.com/gpu=0 … Never stopped for low use.";
+}
+
 /** What the New sandbox form is about to rent, in one line above the Create button. */
 export function rentalSummary(o: {
 	site: string; mode: "cpu" | "whole" | "shared"; cores?: number; memGi?: number | null; gpus?: number;
-	card?: string | null; size?: string | null; ttlHours: number; docker?: boolean; policy?: GpuEvictPolicy | null;
+	card?: string | null; size?: string | null; ttlHours: number; docker?: boolean; slices?: number; policy?: GpuEvictPolicy | null;
 }): string {
 	const life = `${o.ttlHours} h`;
 	if (o.mode === "cpu") {
@@ -160,6 +173,7 @@ export function rentalSummary(o: {
 		return `${o.site} · ${box}${o.docker ? " · Docker inside" : ""} · ${life}`;
 	}
 	if (o.mode === "shared") return `${o.site} · ${o.size ?? "a shared GPU"} · ${life} — never stopped for low use`;
+	if (o.docker) return `${o.site} · 1 card as ${o.slices ?? "MIG"} slices, Docker inside · ${life} — never stopped for low use`;
 	const n = o.gpus ?? 1;
 	const card = o.card ? shortCard(o.card) : null;
 	const what = card ? `${n} whole ${card} card${n > 1 ? "s" : ""}` : `${n} whole GPU${n > 1 ? "s" : ""}`;

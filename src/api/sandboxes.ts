@@ -450,7 +450,9 @@ export interface SiteTtlInfo {
 export interface SiteDockerInfo {
 	enabled: boolean;
 	max_disk_gi: number;
+	/** A GPU Docker box is offered: one whole card cut into these MIG slices (sandbox-control 2026-11-29+). */
 	gpu: boolean;
+	gpu_slices?: Record<string, number> | null;
 }
 
 const siteDocker = new Map<string, SiteDockerInfo>();
