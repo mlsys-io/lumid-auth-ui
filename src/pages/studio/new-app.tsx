@@ -15,6 +15,7 @@ import { QuickStarters } from "@/components/studio/QuickStarters";
 import { Button } from "@/components/ui/button";
 import { plainCause } from "@/lib/activity";
 import { appNameFrom, newAppProblems } from "@/lib/new-app";
+import { setGoal } from "@/lib/app-spec";
 import { cn } from "@/lib/utils";
 
 const field = "w-full rounded-lg border border-ink-200 bg-card px-3 py-2 text-meta text-ink-900 placeholder:text-ink-500 focus:border-gold-400 focus:outline-none focus:ring-4 focus:ring-gold-400/15";
@@ -26,6 +27,9 @@ export default function NewAppPage() {
 	const [name, setName] = useState("");
 	const [nameTouched, setNameTouched] = useState(false);
 	const [summary, setSummary] = useState("");
+	// The app's goal, in a sentence (optional): saved as its `goal:` once the app
+	// exists; the Goal tile then offers to make it measurable. Never required.
+	const [goal, setGoalText] = useState("");
 	const [phase, setPhase] = useState<"form" | "creating">("form");
 	const [error, setError] = useState<string | null>(null);
 
@@ -46,6 +50,13 @@ export default function NewAppPage() {
 			const done = await waitForIntent(r.intent_id, { timeoutMs: 120_000 });
 			const res = (done.result ?? {}) as { ok?: boolean; error?: string; data?: { error?: string } };
 			if (res.ok === false || res.error || res.data?.error) throw new Error(String(res.error || res.data?.error || "the scheduler could not create it"));
+			if (goal.trim()) {
+				// Best effort: if this fails, the Goal tile on the app still offers it.
+				try {
+					const c = await me.appConfig(name.trim());
+					await me.updateAppConfig(name.trim(), setGoal(c.yaml ?? "", { statement: goal.trim() }), c.sha);
+				} catch { /* the app is made; the goal can be added from its Goal tile */ }
+			}
 			window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["apps", "workflows"] } }));
 			toast.success(`${title.trim()} is ready`, { description: "Add its first workflow from the graph's New. Publish it from Manage when you're ready." });
 			navigate(`/studio/apps/${encodeURIComponent(name.trim())}`);
@@ -68,6 +79,12 @@ export default function NewAppPage() {
 					<span className="text-meta font-medium text-ink-800">What it researches <span className="font-normal text-ink-600">(optional)</span></span>
 					<textarea value={summary} onChange={(e) => setSummary(e.target.value)} rows={3} maxLength={500} disabled={phase === "creating"}
 						placeholder="One or two sentences. It becomes the app's summary, and its Marketplace card if you publish it." className={cn(field, "resize-y")} />
+				</label>
+				<label className="block space-y-1.5">
+					<span className="text-meta font-medium text-ink-800">What are you trying to find out? <span className="font-normal text-ink-600">(optional)</span></span>
+					<input value={goal} onChange={(e) => setGoalText(e.target.value)} maxLength={300} disabled={phase === "creating"}
+						placeholder="e.g. The serving design with the most goodput that keeps TTFT p99 under 2 s" className={field} />
+					<span className="block text-micro text-ink-600">The app's goal. Every result will say how close it gets; you can make it measurable (a metric, limits, a target) later, with the chat or by hand.</span>
 				</label>
 				<div className="space-y-1.5">
 					<label htmlFor="new-app-id" className="block text-meta font-medium text-ink-800">Id</label>

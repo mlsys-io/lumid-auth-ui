@@ -237,3 +237,69 @@ export function phoneSummary(input: { left?: string | null; needs: number; faili
 	if (!input.needs && !input.failing) parts.push("Nothing needs you");
 	return parts.join(" · ");
 }
+
+// ── the app's goal ───────────────────────────────────────────────────────
+
+/** Where the app stands against its goal: the best result on the goal's metric
+ *  across every experiment that measures it (the direction from the goal, else
+ *  the experiment's own), and how far that is from the target. Null until the
+ *  goal names a metric and some version has a result on it. */
+export interface GoalStanding {
+	value: number;
+	valueText: string;
+	/** "Serve 9.2 · 1.7B concurrency 32" — where the best result came from. */
+	from: string;
+	select: string;
+	/** Versions with a result on the goal's metric, across experiments. */
+	tried: number;
+	/** 0..1 toward the target (null without a target); 1 = reached. */
+	progress: number | null;
+	reached: boolean | null;
+}
+
+export function goalStanding(goal: { metric?: string; better?: "higher" | "lower"; target?: number } | null | undefined, exps: MeExperiment[]): GoalStanding | null {
+	if (!goal?.metric) return null;
+	let best: { v: number; e: MeExperiment; vid: string } | null = null;
+	let tried = 0;
+	for (const e of exps) {
+		const m = e.metric?.name || e.metric_name;
+		if (m !== goal.metric) continue;
+		const higher = goal.better ? goal.better === "higher" : (e.metric?.higher_is_better ?? e.higher_is_better ?? true);
+		for (const [vid, agg] of Object.entries(e.variants ?? {})) {
+			if (!agg || !agg.n || !Number.isFinite(agg.mean)) continue;
+			tried++;
+			if (!best || (higher ? agg.mean > best.v : agg.mean < best.v)) best = { v: agg.mean, e, vid };
+		}
+	}
+	if (!best) return null;
+	const { unit } = humanMetric(goal.metric);
+	const higher = goal.better ? goal.better === "higher" : true;
+	const t = goal.target;
+	const reached = t == null ? null : higher ? best.v >= t : best.v <= t;
+	const progress = t == null || !Number.isFinite(t) || t === 0 ? null
+		: Math.max(0, Math.min(1, higher ? best.v / t : t / Math.max(1e-9, best.v)));
+	return {
+		value: best.v,
+		valueText: fmtMetricValue(best.v, unit, goal.metric),
+		from: `${experimentLabel(best.e)} · ${versionLabel(best.e, best.vid)}`,
+		select: `exp:${best.e.id}`,
+		tried,
+		progress,
+		reached,
+	};
+}
+
+/** The goal's terms in one line: "Goodput, higher is better · TTFT p99 ≤ 2,000 ms · aiming for 25 tok/s". */
+export function goalTermsWords(goal: { metric?: string; better?: "higher" | "lower"; limits?: Array<{ metric: string; op: string; value: number }>; target?: number }): string {
+	const parts: string[] = [];
+	if (goal.metric) {
+		const { label, unit } = humanMetric(goal.metric);
+		parts.push(`${label}${goal.better ? `, ${goal.better} is better` : ""}`);
+		if (goal.target != null) parts.push(`aiming for ${fmtMetricValue(goal.target, unit, goal.metric)}`);
+	}
+	for (const l of goal.limits ?? []) {
+		const { label, unit } = humanMetric(l.metric);
+		parts.push(`${label} ${l.op === "<=" ? "≤" : l.op === ">=" ? "≥" : l.op} ${fmtMetricValue(l.value, unit, l.metric)}`);
+	}
+	return parts.join(" · ");
+}

@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { readAppSpec, addWorkflows, setWorkflowNode, addNode, renameNode, moveNode, removeNode, setFeedback, nodeIdFrom, chainStages, addVersions, parseNewVersions, versionInputs, versionIds, versionTemplate } from "./app-spec";
+import { readAppSpec, setGoal, setDashboard, DEFAULT_TILES, addWorkflows, setWorkflowNode, addNode, renameNode, moveNode, removeNode, setFeedback, nodeIdFrom, chainStages, addVersions, parseNewVersions, versionInputs, versionIds, versionTemplate } from "./app-spec";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -68,6 +68,27 @@ experiments:
     workflow: screen
     arms: [{id: a}]
 `;
+check("goal: a sentence first, then made measurable; round-trips; removable", () => {
+	const base = "name: lab\n# keep me\nworkflows: []\n";
+	eq(readAppSpec(base).goal, null, "no goal yet");
+	const g1 = setGoal(base, { statement: "Find the fastest serving design" });
+	eq(readAppSpec(g1).goal, { statement: "Find the fastest serving design" }, "sentence only");
+	const g2 = setGoal(g1, { statement: "Most goodput within TTFT", metric: "goodput_tok_s", better: "higher", limits: [{ metric: "ttft_ms_p99", op: "<=", value: 2000 }], target: 25 });
+	eq(readAppSpec(g2).goal, { statement: "Most goodput within TTFT", metric: "goodput_tok_s", better: "higher", limits: [{ metric: "ttft_ms_p99", op: "<=", value: 2000 }], target: 25 }, "measurable");
+	eq(g2.includes("# keep me"), true, "comments kept");
+	eq(readAppSpec(setGoal(g2, null)).goal, null, "removed");
+	eq(readAppSpec("goal: just words\n").goal, { statement: "just words" }, "a bare string is a statement");
+	eq(readAppSpec("goal: {statement: x, limits: [{metric: m, op: '~', value: 1}, {metric: n, value: nope}]}\n").goal, { statement: "x" }, "bad limits dropped");
+});
+
+check("dashboard: default when unset; saved order and pinned metric tiles round-trip; junk dropped", () => {
+	eq(readAppSpec("name: a\n").dashboard, null, "unset");
+	const out = setDashboard("name: a\n", [{ tile: "week" }, { tile: "metric", experiment: "serve_9_2", metric: "goodput_tok_s" }, { tile: "goal" }]);
+	eq(readAppSpec(out).dashboard, [{ tile: "week" }, { tile: "metric", experiment: "serve_9_2", metric: "goodput_tok_s" }, { tile: "goal" }], "round-trip");
+	eq(readAppSpec("dashboard: [best, nonsense, {tile: metric}]\n").dashboard, [{ tile: "best" }], "junk dropped");
+	eq(DEFAULT_TILES.map((t) => t.tile), ["goal", "best", "needs", "week"], "default order");
+});
+
 check("a new app's `workflows: []` opens as a block list on the first add", () => {
 	const starter = "name: my-lab\ntitle: My Lab\nworkflows: []\nexperiments: []\n";
 	const out = addWorkflows(starter, [{ id: "simulate", steps: { python: "simulate" } }]);

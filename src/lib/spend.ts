@@ -292,15 +292,18 @@ function perRunCosts(u: MeUsage, unit: "GPU-min" | "CPU-min" | "$", instruments?
 /** A budget's state, as a meter: share used and the sentence beside it.
  *  null when the app declares no budget. `instruments`: the services this
  *  app's spec measures with (the only estimates "≈ N more runs" may use). */
-export function budgetMeter(u: MeUsage | null | undefined, instrumentWords?: (name: string) => string, opts: { instruments?: string[] } = {}): {
+export function budgetMeter(u: MeUsage | null | undefined, instrumentWords?: (name: string) => string, opts: { instruments?: string[]; atLeast?: { gpu_s?: number; cpu_s?: number; cost_usd?: number } } = {}): {
 	used: number; limit: number; unit: "GPU-min" | "CPU-min" | "$"; share: number; words: string; low: boolean; over: boolean;
 } | null {
 	const b = u?.budget;
 	if (!u || !b) return null;
 	let used: number, limit: number, unit: "GPU-min" | "CPU-min" | "$";
-	if (b.gpu_minutes && b.gpu_minutes > 0) { used = u.used.gpu_s / 60; limit = b.gpu_minutes; unit = "GPU-min"; }
-	else if (b.cpu_minutes && b.cpu_minutes > 0) { used = u.used.cpu_s / 60; limit = b.cpu_minutes; unit = "CPU-min"; }
-	else if (b.usd && b.usd > 0) { used = u.used.cost_usd; limit = b.usd; unit = "$"; }
+	// `atLeast`: usage another record already shows (the week's own step rows) —
+	// the meter never says less was used than that.
+	const al = opts.atLeast ?? {};
+	if (b.gpu_minutes && b.gpu_minutes > 0) { used = Math.max(u.used.gpu_s || 0, al.gpu_s || 0) / 60; limit = b.gpu_minutes; unit = "GPU-min"; }
+	else if (b.cpu_minutes && b.cpu_minutes > 0) { used = Math.max(u.used.cpu_s || 0, al.cpu_s || 0) / 60; limit = b.cpu_minutes; unit = "CPU-min"; }
+	else if (b.usd && b.usd > 0) { used = Math.max(u.used.cost_usd || 0, al.cost_usd || 0); limit = b.usd; unit = "$"; }
 	else return null;
 	const left = Math.max(0, limit - used);
 	const share = limit > 0 ? Math.min(1, used / limit) : 0;
@@ -488,7 +491,7 @@ export function weekSpendWords(s: Spend): string | null {
 /** The app's spend in one line for a summary tile: the budget meter's words
  *  when the app declares a budget, else what was used ("24 GPU-min on
  *  RTX 5080 · 31 CPU-s used · $0.10 notional"), else null (nothing metered). */
-export function usageLine(u: MeUsage | null | undefined, instrumentWords?: (name: string) => string, opts: { instruments?: string[] } = {}): string | null {
+export function usageLine(u: MeUsage | null | undefined, instrumentWords?: (name: string) => string, opts: { instruments?: string[]; atLeast?: { gpu_s?: number; cpu_s?: number; cost_usd?: number } } = {}): string | null {
 	if (!u) return null;
 	const m = budgetMeter(u, instrumentWords, opts);
 	if (m) return `Budget: ${m.words}`;

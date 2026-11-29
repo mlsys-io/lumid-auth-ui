@@ -60,12 +60,66 @@ export function chainStages(steps: { workflows?: ChainStage[] }): Array<{ use: s
 	return (steps.workflows ?? []).map((st) => (typeof st === "string" ? { use: st, inputs: {} } : { use: st.use, inputs: st.inputs ?? {} }));
 }
 
+/** What the app is trying to find out (2026-11-29, operator: "at the creation
+ *  stage it's unclear what should be the goal"). App-level `goal:` in the spec:
+ *  a sentence, and once it is made measurable, the metric it moves, which way
+ *  is better, any limits and an optional target. */
+export interface GoalLimit { metric: string; op: "<=" | ">=" | "<" | ">" | "=="; value: number }
+export interface AppGoal {
+	statement: string;
+	metric?: string;
+	better?: "higher" | "lower";
+	limits?: GoalLimit[];
+	target?: number;
+}
+/** One tile on the Research tab (`dashboard:` in the spec; order = order shown). */
+export type DashTile =
+	| { tile: "goal" | "best" | "needs" | "week" }
+	| { tile: "metric"; experiment: string; metric?: string };
+export const DEFAULT_TILES: DashTile[] = [{ tile: "goal" }, { tile: "best" }, { tile: "needs" }, { tile: "week" }];
+
 export interface AppSpec {
 	title?: string;
 	workflows: SpecWorkflow[];
 	nodes: SpecNode[];
 	compute: { site?: string; gpu?: string };
 	data: string[];
+	goal: AppGoal | null;
+	/** The Research tab's tiles, as saved; null = the default set. */
+	dashboard: DashTile[] | null;
+}
+
+const LIMIT_OPS = new Set(["<=", ">=", "<", ">", "=="]);
+function goalOf(v: unknown): AppGoal | null {
+	if (typeof v === "string") return v.trim() ? { statement: v.trim() } : null;
+	const o = (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+	const statement = String(o.statement ?? o.primary ?? "").trim();
+	if (!statement) return null;
+	const g: AppGoal = { statement };
+	if (o.metric) g.metric = String(o.metric);
+	if (o.better === "higher" || o.better === "lower") g.better = o.better;
+	const lim = (Array.isArray(o.limits) ? o.limits : []).flatMap((x): GoalLimit[] => {
+		const l = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+		const value = Number(l.value), op = String(l.op ?? "<=");
+		return l.metric && Number.isFinite(value) && LIMIT_OPS.has(op) ? [{ metric: String(l.metric), op: op as GoalLimit["op"], value }] : [];
+	});
+	if (lim.length) g.limits = lim;
+	if (o.target != null && Number.isFinite(Number(o.target))) g.target = Number(o.target);
+	return g;
+}
+function dashboardOf(v: unknown): DashTile[] | null {
+	if (!Array.isArray(v)) return null;
+	const out: DashTile[] = [];
+	for (const x of v) {
+		const t = typeof x === "string" ? { tile: x } : (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+		const kind = String((t as Record<string, unknown>).tile ?? "");
+		if (kind === "goal" || kind === "best" || kind === "needs" || kind === "week") out.push({ tile: kind });
+		else if (kind === "metric" && (t as Record<string, unknown>).experiment) {
+			const m = (t as Record<string, unknown>).metric;
+			out.push({ tile: "metric", experiment: String((t as Record<string, unknown>).experiment), ...(m ? { metric: String(m) } : {}) });
+		}
+	}
+	return out;
 }
 
 type Obj = Record<string, unknown>;
@@ -163,7 +217,29 @@ export function readAppSpec(text: string): AppSpec {
 		nodes: list(d.nodes).map((n) => ({ id: s(obj(n).id), title: s(obj(n).title || obj(n).id), parent: s(obj(n).parent) })).filter((n) => n.id),
 		compute: { ...obj(d.compute) } as { site?: string; gpu?: string },
 		data: list(d.data ?? d.datasets).map((x) => (typeof x === "string" ? x : s(obj(x).id))).filter(Boolean),
+		goal: goalOf(d.goal),
+		dashboard: dashboardOf(d.dashboard),
 	};
+}
+
+/** Set (or with null, remove) the app's goal. */
+export function setGoal(text: string, goal: AppGoal | null): string {
+	const d = doc(text);
+	if (!goal || !goal.statement.trim()) { d.delete("goal"); return String(d); }
+	const out: Record<string, unknown> = { statement: goal.statement.trim() };
+	if (goal.metric) out.metric = goal.metric;
+	if (goal.better) out.better = goal.better;
+	if (goal.limits?.length) out.limits = goal.limits.map((l) => ({ metric: l.metric, op: l.op, value: l.value }));
+	if (goal.target != null && Number.isFinite(goal.target)) out.target = goal.target;
+	d.set("goal", d.createNode(out));
+	return String(d);
+}
+
+/** Save the Research tab's tiles (order kept). */
+export function setDashboard(text: string, tiles: DashTile[]): string {
+	const d = doc(text);
+	d.set("dashboard", d.createNode(tiles.map((t) => (t.tile === "metric" ? { tile: "metric", experiment: t.experiment, ...(t.metric ? { metric: t.metric } : {}) } : t.tile))));
+	return String(d);
 }
 
 /** A node id from a title: lower snake case, unique among `taken`. */

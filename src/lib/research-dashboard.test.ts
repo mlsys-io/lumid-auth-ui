@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeExperiment, MeRunRow, MeWorkflowRow } from "@/api/me";
-import { metricText, bestResult, bestResultValue, bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, isYesNoMetric, phoneSummary, researchHeadline, weekSummary, yesNoWords } from "./research-dashboard";
+import { metricText, bestResult, bestResultValue, bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, isYesNoMetric, phoneSummary, researchHeadline, weekSummary, yesNoWords, goalStanding, goalTermsWords } from "./research-dashboard";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -120,6 +120,20 @@ check("a yes/no metric reads as words, never 'Meets constraints yes'", () => {
 	const n = bestResult(exp({ best_variant: "a", variants: { a: { n: 3, mean: 1.42 }, b: { n: 3, mean: 1 } } }))!;
 	eq([n.yesNo, bestResultValue(n)], [undefined, "Sharpe 1.42"]);
 	eq(bestTileLines(n, "1.42 backtest · 1.1 forward"), { metric: "Sharpe", value: "1.42 backtest · 1.1 forward" });
+});
+
+check("goal standing: best on the goal's metric across experiments, toward the target", () => {
+	const e = (id: string, metric: string, variants: Record<string, number>) => ({ id, metric: { name: metric, higher_is_better: true }, n_results: 3,
+		variants: Object.fromEntries(Object.entries(variants).map(([k, v]) => [k, { n: 2, mean: v }])) }) as unknown as MeExperiment;
+	const exps = [e("serve_9_2", "goodput_tok_s", { a: 18, b: 22.4 }), e("edge", "goodput_tok_s", { c: 21 }), e("other", "ttft_ms_p99", { d: 900 })];
+	const g = goalStanding({ metric: "goodput_tok_s", better: "higher", target: 25 }, exps)!;
+	if (Math.abs(g.value - 22.4) > 1e-9 || g.select !== "exp:serve_9_2" || g.tried !== 3) throw new Error(JSON.stringify(g));
+	if (g.reached !== false || !(g.progress! > 0.89 && g.progress! < 0.9)) throw new Error("progress " + g.progress);
+	const low = goalStanding({ metric: "ttft_ms_p99", better: "lower", target: 1000 }, exps)!;
+	if (low.reached !== true || low.progress !== 1) throw new Error("lower is better reached");
+	if (goalStanding({ statement: "x" } as never, exps) !== null || goalStanding({ metric: "nope" }, exps) !== null) throw new Error("null without a metric or results");
+	const words = goalTermsWords({ metric: "goodput_tok_s", better: "higher", target: 25, limits: [{ metric: "ttft_ms_p99", op: "<=", value: 2000 }] });
+	if (!/higher is better/.test(words) || !/aiming for/.test(words) || !/≤/.test(words)) throw new Error(words);
 });
 
 export function run(): number {

@@ -17,6 +17,8 @@ import { ArrowRight, MessagesSquare, Sparkles } from "lucide-react";
 import { appTitle } from "@/components/workflow/AppCard";
 import { useStageHeight } from "@/components/research/stage-height";
 import { openNewWorkflow } from "@/components/research/new-workflow";
+import { GoalTile } from "@/components/research/ResearchDashboard";
+import { useAppGraph } from "@/hooks/useAppGraph";
 
 // Where each step's node sits on the stage (percent): one column per step, left to right,
 // the way the tree grows (app → workflow → its setups → a comparison).
@@ -39,6 +41,9 @@ const curve = (x1: number, y1: number, x2: number, y2: number) => {
 export default function EmptyResearchSpace({ app }: { app: string }) {
 	const { ref: stageRef, height } = useStageHeight();
 	const title = appTitle(app);
+	// The goal comes first on a new app: what it is trying to find out (asked,
+	// optionally, on New app; here it can be added or made measurable in place).
+	const graph = useAppGraph(app);
 	const askNewWorkflow = () => window.dispatchEvent(new CustomEvent("studio:ask", { detail: {
 		prompt: `I'd like to add the first workflow to ${title}. Ask me what it should measure and how a result should be judged, then draft it for me to approve before anything is saved.`,
 		context: { app },
@@ -46,6 +51,11 @@ export default function EmptyResearchSpace({ app }: { app: string }) {
 
 	return (
 		<section aria-label="Research" className="space-y-2">
+			{graph.graph && (
+				<div className="max-w-xl">
+					<GoalTile app={app} goal={graph.graph.spec.goal} exps={[]} editable={graph.graph.editable} bare />
+				</div>
+			)}
 			<div className="flex items-center gap-2 px-0.5">
 				<Sparkles className="h-3.5 w-3.5 text-plum-500" aria-hidden />
 				<h2 className="whitespace-nowrap text-meta font-medium text-ink-800">Research space</h2>
