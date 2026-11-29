@@ -41,9 +41,16 @@ check("a machine's split, one phrase per kind", () => {
 	eq(nodeSplit(n({ cards: 1, advertised: 0, hidden: 1, whole: { total: 0, taken: 0, kai_shared: 0 }, shares: null })),
 		["whole: 0 of 0 cards rented", "1 busy outside Kubernetes"]);
 });
-check("what is free, in words", () => {
-	eq(nodeFree(n({})), "free: 2 whole · 8 shares (~8 GB)");
+check("what is free, in words: whole OR shares, never both", () => {
+	eq(nodeFree(n({})), "free: 2 whole cards (or 8 ~8 GB shares)");
+	eq(nodeFree(n({ whole: { total: 2, taken: 0, kai_shared: 1 }, shares: { label: "", per_card: 4, total: 8, taken: 1, cards_shared: 1 } })),
+		"free: 1 whole card (or 4 ~8 GB shares) · 3 shares on cards already shared");
 	eq(nodeFree(n({ whole: { total: 2, taken: 1, kai_shared: 1 }, shares: { label: "", per_card: 4, total: 8, taken: 4, cards_shared: 1 } })), "nothing free");
+	eq(nodeFree(n({ shares: null, whole: { total: 1, taken: 0, kai_shared: 0 } })), "free: 1 whole card");
+});
+check("a machine that is down or cordoned says so", () => {
+	eq(nodeFree(n({ ready: false })), "offline — nothing can start here");
+	eq(nodeFree(n({ cordoned: true, shares: null })), "free: 2 whole cards — not taking new work");
 });
 check("card names read short", () => {
 	eq(shortCard("NVIDIA GeForce RTX 5090"), "RTX 5090");

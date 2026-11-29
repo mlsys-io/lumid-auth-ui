@@ -31,22 +31,22 @@ function Cells({ n }: { n: GpuMapNode }) {
 	const plain = Math.max(0, n.whole.total - n.whole.kai_shared);
 	for (let i = 0; i < plain; i++) {
 		const taken = i < n.whole.taken;
-		cells.push({ cls: taken ? "bg-plum-500" : "bg-ink-100", title: taken ? "whole card, rented" : "whole card, free" });
+		cells.push({ cls: taken ? "bg-plum-500" : "border border-ink-300 bg-card", title: taken ? "whole card, rented" : "whole card, free" });
 	}
 	if (n.shares && n.whole.kai_shared) {
 		const total = n.whole.kai_shared * n.shares.per_card;
 		for (let i = 0; i < total; i++) {
-			cells.push({ cls: i < n.shares.taken ? "bg-gold-500" : "bg-gold-100", title: i < n.shares.taken ? "share, taken" : "share, free" });
+			cells.push({ cls: i < n.shares.taken ? "bg-gold-500" : "border border-gold-300 bg-gold-50", title: i < n.shares.taken ? "share, taken" : "share, free" });
 		}
 	}
 	for (const s of n.slices) {
 		for (let i = 0; i < s.total; i++) {
-			cells.push({ cls: i < s.taken ? "bg-lagoon-500" : "bg-lagoon-100", title: `MIG ${s.slice}, ${i < s.taken ? "taken" : "free"}` });
+			cells.push({ cls: i < s.taken ? "bg-lagoon-500" : "border border-lagoon-300 bg-lagoon-50", title: `MIG ${s.slice}, ${i < s.taken ? "taken" : "free"}` });
 		}
 	}
 	for (let i = 0; i < n.hidden; i++) cells.push({ cls: "bg-brick-300", title: "busy outside Kubernetes" });
 	return (
-		<div className="flex flex-wrap gap-1" aria-hidden>
+		<div className={cn("flex flex-wrap gap-1", n.ready === false && "opacity-40 grayscale")} aria-hidden>
 			{cells.map((c, i) => <span key={i} title={c.title} className={cn("h-3 w-3 rounded-sm", c.cls)} />)}
 		</div>
 	);
@@ -61,11 +61,17 @@ function MachineRow({ n }: { n: GpuMapNode }) {
 					<span className="text-meta text-ink-700">
 						{n.cards} × {shortCard(n.product)}{n.memory_gb ? ` · ${n.memory_gb} GB` : ""}
 					</span>
+					{n.ready === false && (
+						<span className="rounded-full border border-brick-300 px-2 text-micro text-brick-700">offline</span>
+					)}
+					{n.ready !== false && n.cordoned && (
+						<span className="rounded-full border border-ember-300 px-2 text-micro text-ember-700">not taking new work</span>
+					)}
 					{n.reslice?.changing && (
 						<span className="rounded-full border border-ember-300 px-2 text-micro text-ember-700">re-slicing now</span>
 					)}
 				</div>
-				<span className="text-caption text-ink-600">{nodeFree(n)}</span>
+				<span className={cn("text-caption", n.ready === false ? "text-brick-700" : "text-ink-600")}>{nodeFree(n)}</span>
 			</div>
 			<div className="mt-1.5 flex flex-wrap items-center gap-3">
 				<Cells n={n} />
@@ -155,7 +161,7 @@ export default function GpusTab() {
 					<span className="inline-block h-2.5 w-2.5 rounded-sm bg-plum-500 align-middle" /> rented whole,{" "}
 					<span className="inline-block h-2.5 w-2.5 rounded-sm bg-gold-500 align-middle" /> share taken,{" "}
 					<span className="inline-block h-2.5 w-2.5 rounded-sm bg-lagoon-500 align-middle" /> slice taken,{" "}
-					<span className="inline-block h-2.5 w-2.5 rounded-sm border border-ink-200 bg-ink-100 align-middle" /> free,{" "}
+					<span className="inline-block h-2.5 w-2.5 rounded-sm border border-ink-300 bg-card align-middle" /> free,{" "}
 					<span className="inline-block h-2.5 w-2.5 rounded-sm bg-brick-300 align-middle" /> busy outside Kubernetes.
 				</p>
 				<Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>

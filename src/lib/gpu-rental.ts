@@ -68,6 +68,10 @@ export interface GpuMapRental {
 }
 export interface GpuMapNode {
 	node: string;
+	/** false = the machine is down (its labels and cards still show); absent on servers before 2026-11-29. */
+	ready?: boolean;
+	/** Cordoned: running work continues, nothing new starts. */
+	cordoned?: boolean;
 	product: string | null;
 	memory_gb: number | null;
 	cards: number;
@@ -111,18 +115,28 @@ export function nodeSplit(n: GpuMapNode): string[] {
 	return out;
 }
 
-/** Free capacity in one phrase: what someone deciding where to rent wants to know. */
+/**
+ * Free capacity in one phrase: what someone deciding where to rent wants to know. A free card can be rented whole
+ * OR cut into shares, never both, so the two are said as alternatives; shares left on cards KAI is already sharing
+ * are extra. A machine that is down offers nothing, whatever its labels still say.
+ */
 export function nodeFree(n: GpuMapNode): string {
+	if (n.ready === false) return "offline — nothing can start here";
 	const freeWhole = Math.max(0, n.whole.total - n.whole.kai_shared - n.whole.taken);
 	const parts: string[] = [];
-	if (freeWhole) parts.push(`${freeWhole} whole`);
+	const cards = (k: number) => `${k} whole card${k === 1 ? "" : "s"}`;
+	if (n.shares) {
+		const gb = Math.round((n.memory_gb ?? 0) / n.shares.per_card);
+		const onShared = Math.max(0, n.whole.kai_shared * n.shares.per_card - n.shares.taken);
+		if (freeWhole) parts.push(`${cards(freeWhole)} (or ${freeWhole * n.shares.per_card} ~${gb} GB shares)`);
+		if (onShared) parts.push(`${onShared} share${onShared === 1 ? "" : "s"} on cards already shared`);
+	} else if (freeWhole) {
+		parts.push(cards(freeWhole));
+	}
 	const freeMig = n.slices.reduce((a, s) => a + Math.max(0, s.total - s.taken), 0);
 	if (freeMig) parts.push(`${freeMig} MIG slice${freeMig === 1 ? "" : "s"}`);
-	if (n.shares) {
-		const freeShares = freeWhole * n.shares.per_card + Math.max(0, n.whole.kai_shared * n.shares.per_card - n.shares.taken);
-		if (freeShares) parts.push(`${freeShares} share${freeShares === 1 ? "" : "s"} (~${Math.round((n.memory_gb ?? 0) / n.shares.per_card)} GB)`);
-	}
-	return parts.length ? `free: ${parts.join(" · ")}` : "nothing free";
+	const out = parts.length ? `free: ${parts.join(" · ")}` : "nothing free";
+	return n.cordoned ? `${out} — not taking new work` : out;
 }
 
 /**
