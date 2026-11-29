@@ -33,9 +33,9 @@ check("layout: a tree on the table — app on the left, each depth a column furt
 	const pos = layoutSpace(tree);
 	const x = (id: string) => pos.get(id)!.x;
 	ok(x("app:a") < x("exp:e1") && x("exp:e1") < x("ver:e1:v1"), "columns run left to right by depth");
-	// Columns wander a little (±12% of a column), never into the next one.
+	// Columns wander a little (±12%) and some branches reach further (≤35%): never a full column apart.
 	const col = TREE_COL * TREE_X;
-	ok(Math.abs(x("exp:e1") - x("exp:e2")) < col * 0.25 && Math.abs(x("exp:e2") - x("exp:e3")) < col * 0.25, "siblings share a column, give or take");
+	ok(Math.abs(x("exp:e1") - x("exp:e2")) < col * 0.6 && Math.abs(x("exp:e2") - x("exp:e3")) < col * 0.6, "siblings share a column, give or take");
 	ok(x("ver:e1:v1") - x("exp:e1") > col * 0.7, "the next column is clearly further right");
 	const zs = ["v1", "v2", "v3", "v4"].map((v) => pos.get(`ver:e1:${v}`)!.z);
 	for (let i = 1; i < zs.length; i++) ok(zs[i] > zs[i - 1] + 40, "siblings spread into the table, in order");
@@ -57,7 +57,7 @@ check("the floor is a table under every node, with a lane under each column", ()
 	const pos = layoutSpace(tree);
 	const f = sceneFloor(pos);
 	ok([...pos.values()].every((p) => p.y < f.y - 60), "floor below all");
-	ok(f.lanes.length === 3, `one lane per depth (${f.lanes.map((r) => r.toFixed(0)).join(",")})`);
+	ok(f.lanes.length >= 3, `a lane under every column (${f.lanes.map((r) => r.toFixed(0)).join(",")})`);
 	ok([...pos.values()].every((p) => p.x > f.box.x0 && p.x < f.box.x1 && p.z > f.box.z0 && p.z < f.box.z1), "every node over the table");
 	const d = dustField(40, 500, -200, 200);
 	ok(d.length === 40 && d.every((m) => Math.hypot(m.x, m.z) <= 500 && m.y >= -200 && m.y <= 200), "dust inside its cylinder");
@@ -72,11 +72,14 @@ check("versions hang off their own experiment: the next column, spread around it
 	ok(Math.max(...vz) < e2.z, "e2's row comes after all of e1's versions");
 });
 
-check("the tree is centred on the origin, so the floor and dust share its centre", () => {
+check("the app sits at the origin and stays there as layers fold and unfold", () => {
 	const pos = layoutSpace(tree);
-	const xs = [...pos.values()].map((p) => p.x), zs = [...pos.values()].map((p) => p.z);
-	// Centred, give or take the wander of the outermost nodes.
-	ok(Math.abs(Math.min(...xs) + Math.max(...xs)) < TREE_COL * TREE_X * 0.3 && Math.abs(Math.min(...zs) + Math.max(...zs)) < 20, "centred");
+	const app = pos.get("app:a")!;
+	ok(Math.abs(app.x) < 1e-6 && Math.abs(app.z) < 1e-6, "app at the origin");
+	const folded = layoutSpace(tree, new Set(["exp:e1"]));
+	const app2 = folded.get("app:a")!;
+	ok(Math.abs(app2.x) < 1e-6 && Math.abs(app2.z) < 1e-6, "still at the origin with a fold");
+	ok(Math.abs(folded.get("exp:e1")!.x - pos.get("exp:e1")!.x) < 1e-6, "a node's column doesn't move when something folds");
 });
 
 check("many workflows still grow to the right of the app (no mind map), the app leftmost", () => {

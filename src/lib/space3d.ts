@@ -151,9 +151,11 @@ export function layoutSpace(nodes: MapNode[], collapsed: Set<string> = new Set()
 		let x0 = Infinity, y0 = Infinity, y1 = -Infinity;
 		for (const p of t.pos.values()) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
 		if (!Number.isFinite(x0)) continue;
-		// One-sided: centred on the origin. Two-sided: the app at the origin.
-		const ox = sides.size ? (r?.x ?? x0) : (x0 + Math.max(...[...t.pos.values()].map((p) => p.x))) / 2;
-		const oz = sides.size ? (r?.y ?? (y0 + y1) / 2) : (y0 + y1) / 2;
+		// The app at the origin, always: the tree grows around a fixed root. Centring
+		// on the extent moved everything whenever a layer opened or folded (the
+		// first-view unfold shook the whole map — 2026-11-30).
+		const ox = r?.x ?? x0;
+		const oz = r?.y ?? (y0 + y1) / 2;
 		const dir = g.left ? -1 : 1;
 		for (const n of g.nodes) {
 			if (n === root && g.left) continue; // placed by the right side

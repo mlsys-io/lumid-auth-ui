@@ -219,7 +219,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			if (d + 1 <= maxDepth) return d + 1;
 			try { sessionStorage.setItem(introKey, "1"); } catch { /* private mode */ }
 			return Number.POSITIVE_INFINITY;
-		}), intro === 0 ? 650 : 520);
+		}), intro === 0 ? 600 : 1000);
 		return () => window.clearTimeout(t);
 	}, [intro, maxDepth, introKey]);
 	const collapsed = useMemo(() => {
@@ -245,7 +245,25 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	const toggleFold = (id: string) => setUserFold((m) => new Map(m).set(id, !collapsed.has(id)));
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	const pos = useMemo(() => layoutSpace(shapeNodes.current, collapsed), [shapeKey, foldKey]);
+	// The tree as it will stand once the first-view unfold has finished: the
+	// camera frames it and the floor is laid for it from the start, so neither
+	// moves while layers open (the map shook at every layer — 2026-11-30).
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	const finalPos = useMemo(() => {
+		if (!Number.isFinite(intro)) return pos;
+		const c = defaultCollapsed(shapeNodes.current);
+		for (const [id, f] of userFold) { if (f) c.add(id); else c.delete(id); }
+		if (selected) for (const a of ancestorsOf(shapeNodes.current, selected)) c.delete(a);
+		return layoutSpace(shapeNodes.current, c);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [shapeKey, Number.isFinite(intro) ? "intro" : foldKey, userFold, selected]);
 	const depthOf = useMemo(() => new Map(nodes.map((n) => [n.id, n.depth])), [nodes]);
+	// A node's place among its siblings (the order they leave the parent in).
+	const siblingIdx = useMemo(() => {
+		const m = new Map<string, number>();
+		for (const ks of kidsOf.values()) ks.forEach((k, i) => m.set(k, i));
+		return m;
+	}, [kidsOf]);
 	// The app's x on the table (the floor draws no lane under it).
 	const rootX = useRef<number | null>(null);
 	rootX.current = (() => { const r = nodes.find((n) => n.depth === 0); return r ? pos.get(r.id)?.x ?? null : null; })();
@@ -278,7 +296,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	}, [nodes, evidence]);
 	const particleEls = useRef<Array<SVGCircleElement | null>>([]);
 	// The stage: floor, its rings and spokes, shadows, stems, dust.
-	const floor = useMemo(() => sceneFloor(pos), [pos]);
+	const floor = useMemo(() => sceneFloor(finalPos), [finalPos]);
 	const dust = useMemo(() => dustField(Math.min(90, Math.round(floor.rim / 9)), floor.rim * 1.15, -floor.y - 120, floor.y), [floor]);
 	// What the whole-space view frames: the NODES through a whole turn. Framing
 	// their floor shadows too centred the view between the nodes and the near
@@ -302,10 +320,10 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	// workflows at reading size — not the whole tree (operator, 2026-11-29).
 	const hullPts = useMemo(() => {
 		const ids = new Set(nodes.filter((n) => n.depth <= 2).map((n) => n.id));
-		const pts = [...ids].map((id) => pos.get(id)).filter(Boolean) as NonNullable<ReturnType<typeof pos.get>>[];
-		return pts.length ? pts : [...pos.values()];
+		const pts = [...ids].map((id) => finalPos.get(id)).filter(Boolean) as NonNullable<ReturnType<typeof finalPos.get>>[];
+		return pts.length ? pts : [...finalPos.values()];
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [pos]);
+	}, [finalPos]);
 	const stageEl = useRef<HTMLCanvasElement>(null);
 	const colorProbe = useRef<SVGSVGElement>(null);
 	const uid = useId().replace(/:/g, "");
@@ -482,6 +500,8 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		// the layer under the fold last; unfolding, the first layer comes out first
 		// and each deeper one follows (staggered time constants).
 		const shown = foldAmt.current;
+		// When each waiting node may leave its parent (its turn in the layer).
+		const revealAt = new Map<string, number>();
 		// Text may differ from the last data (counts, "running now"): measure afresh.
 		dotLabels.current.clear();
 		const frame = (t: number) => {
@@ -674,7 +694,13 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			for (const n of nodes) {
 				const p = proj.get(n.id);
 				if (!p) continue;
-				const tx = p.x, ty = p.y;
+				let tx = p.x, ty = p.y;
+				// Not revealed yet (waiting its turn in the layer): it stays tucked in
+				// its parent rather than flying out with the rest.
+				if ((shown.get(n.id) ?? 1) < 0.03 && n.parent) {
+					const ps = springs.current.get(n.parent);
+					if (ps) { tx = ps.x; ty = ps.y; }
+				}
 				// Hovering a node changes THAT node only (2026-11-26): neighbours no
 				// longer lean toward it — other nodes moving under the pointer read as
 				// the whole space reacting.
@@ -687,8 +713,11 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				}
 				if (reduced) { sp.x = tx; sp.y = ty; sp.vx = sp.vy = 0; }
 				else {
-					const k = n.depth <= 0 ? 260 : n.depth === 1 ? 190 : 130;
-					const c = 2 * 0.62 * Math.sqrt(k);
+					// Calmer than before (2026-11-30: the unfold felt "too fast and
+					// unnatural"): softer and better damped — a node glides out of its
+					// parent and settles with a hint of give, no wobble.
+					const k = n.depth <= 0 ? 170 : n.depth === 1 ? 120 : 85;
+					const c = 2 * 0.82 * Math.sqrt(k);
 					sp.vx += (k * (tx - sp.x) - c * sp.vx) * sec;
 					sp.vy += (k * (ty - sp.y) - c * sp.vy) * sec;
 					sp.x += sp.vx * sec; sp.y += sp.vy * sec;
@@ -697,14 +726,21 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			}
 			for (const n of nodes) {
 				const hd = hiddenRef.current.get(n.id);
-				const want = hd ? 0 : 1;
+				let want = hd ? 0 : 1;
 				let cur = shown.get(n.id);
 				if (cur == null) cur = want;
+				// Siblings leave their parent one after another (~70 ms apart, at most
+				// ~0.8 s for a big family), not all at once.
+				if (want === 1 && cur < 0.5 && !reduced) {
+					let at = revealAt.get(n.id);
+					if (at == null) { at = t + Math.min(800, (siblingIdx.get(n.id) ?? 0) * 70); revealAt.set(n.id, at); }
+					if (t < at) want = 0;
+				} else if (want === 0) revealAt.delete(n.id);
 				if (reduced) cur = want;
 				else {
 					const layer = hd ?? (n.depth || 1);
 					// Out: deeper layers lag (each ~110 ms behind). In: deeper layers lead.
-					const tau = want > cur ? 160 + 110 * Math.min(6, layer) : 120 + 90 * Math.max(0, 4 - Math.min(4, layer));
+					const tau = want > cur ? 320 + 40 * Math.min(4, layer) : 140 + 80 * Math.max(0, 4 - Math.min(4, layer));
 					cur += (want - cur) * Math.min(1, st.dt / tau);
 					if (Math.abs(want - cur) < 0.002) cur = want;
 				}
