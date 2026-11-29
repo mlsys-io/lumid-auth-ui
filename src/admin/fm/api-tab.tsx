@@ -49,7 +49,7 @@ export default function ApiTab() {
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<div className="flex items-center gap-2">
 						<Bot className="h-4 w-4 text-plum-700" aria-hidden />
-						<h3 className="text-title font-medium text-ink-900">For agents — a brief to paste into context</h3>
+						<h3 className="text-title font-medium text-ink-900">For AI assistants (Claude, Codex…) — a brief to paste into their context</h3>
 					</div>
 					<button type="button" onClick={() => void copy(agentGuide(site))}
 						className="inline-flex items-center gap-1.5 rounded-md border border-plum-300 bg-plum-50 px-3 py-1 text-caption font-medium text-plum-700 hover:bg-plum-100">
