@@ -234,6 +234,17 @@ const DOCS: DocEntry[] = [
 		companion: { to: '/studio/docs/first-run', label: 'Onboarding' },
 	},
 	{
+		// Lives in its app (src/lib/app-docs.ts): MLSys Research's Guide tab, added 2026-11-29.
+		slug: 'mlsys-research',
+		hidden: true,
+		title: 'MLSys Research guide',
+		description: 'Design how to serve a language model on a real GPU: search on the free simulator, confirm on an RTX 5080 within a GPU budget, calibrate, and get graded on your reasoning.',
+		md: 'mlsys-research.md',
+		group: 'Guides',
+		icon: Cpu,
+		companion: { to: '/studio/apps/mlsys-research', label: 'MLSys Research' },
+	},
+	{
 		slug: 'trading-api',
 		title: 'Trading API',
 		description: 'QuantArena order-submission API reference — auth headers, endpoints, symbols, market hours.',

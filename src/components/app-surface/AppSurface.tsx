@@ -32,6 +32,7 @@ import { usePortalTarget } from "@/hooks/usePortalTarget";
 import { LumidMarkdown } from "./LumidMarkdown";
 import { resolveNativeSurface } from "./native-registry";
 import { InAppSurfaceContext } from "./surfaceContext";
+import { appDocForSurface, fetchAppDoc, type AppDoc } from "@/lib/app-docs";
 
 // Pull a leading "# Title" (+ the first plain paragraph as subtitle) out of
 // a surface markdown. When the top-strip slot is available, that header
@@ -114,6 +115,8 @@ function AppSurfaceImpl({
     error?: string;
     noSurface?: boolean;
     notInstalled?: boolean;
+    // An app guide this install does not have yet, read from the app's published copy (see appDocForSurface).
+    published?: { markdown: string; doc: AppDoc };
   }>({ loading: true });
   const [removing, setRemoving] = useState(false);
 
@@ -145,6 +148,15 @@ function AppSurfaceImpl({
           if (notInstalled) {
             setState({ loading: false, notInstalled: true });
           } else {
+            // An app GUIDE the install predates (it has not pressed Get updates since the guide shipped): show the
+            // published copy right here, in the middle pane — the Guide tab must not leave the app (2026-11-29).
+            const doc = appDocForSurface(app, surface);
+            if (doc) {
+              fetchAppDoc(doc)
+                .then((markdown) => { if (reqRef.current === reqId) setState({ loading: false, published: { markdown, doc } }); })
+                .catch(() => { if (reqRef.current === reqId) setState({ loading: false, noSurface: true }); });
+              return;
+            }
             // No surface yet — show an opt-in empty state. We do NOT auto-
             // generate here: it blocked the whole surface for up to 90s and
             // would clobber a native app's component. Generation is an explicit
@@ -439,6 +451,22 @@ function AppSurfaceImpl({
               Browse the marketplace
             </Link>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (state.published) {
+    const body = embedded ? state.published.markdown.replace(/^\s*# [^\n]*\n+/, "") : state.published.markdown;
+    return (
+      <div className="flex flex-col">
+        {actionBar(false, undefined, stripTitle)}
+        <div className="px-6 py-2">
+          <p className="mb-3 rounded-lg border border-ink-200 bg-ink-50 px-3 py-2 text-caption text-ink-700">
+            This guide was added to {state.published.doc.appTitle} after you installed it. Choose <b>Get updates</b> on the
+            app to keep it with your copy.
+          </p>
+          <LumidMarkdown source={body} params={{}} wide />
         </div>
       </div>
     );

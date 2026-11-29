@@ -25,6 +25,8 @@ export const APP_DOCS: Record<string, AppDoc> = {
 	"lqt-backtest-data": { app: "quant-research", appTitle: "Quant Research", owner: FIRST_PARTY, surface: "guide_backtest_data", file: "ui/guide/backtest-data.md" },
 	"lqt-signals": { app: "quant-research", appTitle: "Quant Research", owner: FIRST_PARTY, surface: "guide_signals", file: "ui/guide/signals.md" },
 	"mbb-consultant": { app: "mbb-consultant", appTitle: "MBB Consultant", owner: FIRST_PARTY, surface: "guide", file: "ui/guide.md" },
+	// Written 2026-11-29 (operator: "add a guide for MLSys Research"); mlsys-research-lumid ui/guide.md, app 0.8.2.
+	"mlsys-research": { app: "mlsys-research", appTitle: "MLSys Research", owner: FIRST_PARTY, surface: "guide", file: "ui/guide.md" },
 };
 
 /** Docs that belong to an app but are served from here, not from its bundle (no copy in the app yet). Listed with
@@ -47,16 +49,24 @@ export function appGuideGroups(): { app: string; appTitle: string; slugs: string
 	return out;
 }
 
-/** The guide an app's tab row should link to when its INSTALLED nav has no guide page: an install from before the
- *  guides moved keeps its old nav until "Get updates" (MBB Consultant on the admin account, 2026-11-29: no Guide tab
- *  though the app has one). null when the nav already has a guide page or the app has none. The link goes to
- *  /studio/docs/<slug>, which renders the app's published copy (or opens the app's page once it has it). */
-export function guideFallbackSlug(app: string, nav: ReadonlyArray<{ surface: string }> | undefined): string | null {
-	const docs = Object.entries(APP_DOCS).filter(([, d]) => d.app === app);
+/** The guide an app's tab row should add when its INSTALLED nav has no guide page: an install from before the guide
+ *  existed keeps its old nav until "Get updates" (MBB Consultant on the admin account, 2026-11-29: no Guide tab though
+ *  the app has one). null when the nav already has a guide page or the app has none. The tab opens the guide INSIDE the
+ *  app (?surface=<surface>): AppSurface renders the published copy there when the install lacks the page — only the
+ *  middle pane changes (operator, 2026-11-29: "when clicking the guide tab, change the middle page only"). */
+export function guideFallback(app: string, nav: ReadonlyArray<{ surface: string }> | undefined): AppDoc | null {
+	const docs = Object.values(APP_DOCS).filter((d) => d.app === app);
 	if (docs.length === 0) return null;
 	const surfaces = new Set((nav ?? []).map((n) => n.surface));
-	if (docs.some(([, d]) => surfaces.has(d.surface)) || [...surfaces].some((s) => /^guide/.test(s))) return null;
-	return docs[0][0];
+	if (docs.some((d) => surfaces.has(d.surface)) || [...surfaces].some((s) => /^guide/.test(s))) return null;
+	return docs[0];
+}
+
+/** The app guide published at (app, surface), if that page is one — for AppSurface to render when the install has
+ *  no such page yet. */
+export function appDocForSurface(app: string, surface: string | undefined): AppDoc | null {
+	if (!surface) return null;
+	return Object.values(APP_DOCS).find((d) => d.app === app && d.surface === surface) ?? null;
 }
 
 /** Where the guide opens inside its app. */
