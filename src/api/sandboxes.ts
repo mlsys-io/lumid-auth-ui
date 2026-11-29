@@ -453,6 +453,8 @@ export interface SiteDockerInfo {
 	/** A GPU Docker box is offered: one whole card cut into these MIG slices (sandbox-control 2026-11-29+). */
 	gpu: boolean;
 	gpu_slices?: Record<string, number> | null;
+	/** The cards a GPU Docker box can be (one per MIG machine), each with its slice shape. */
+	gpu_cards?: { node: string | null; product: string | null; slices: Record<string, number> }[];
 }
 
 const siteDocker = new Map<string, SiteDockerInfo>();

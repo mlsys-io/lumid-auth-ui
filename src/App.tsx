@@ -3,7 +3,7 @@ import { Suspense, useEffect } from "react";
 // chunk its pod does not have. lazyWithReload retries, then reloads once.
 import { lazyWithReload as lazy } from "@/lib/lazy-with-reload";
 import { legacyCycleTarget, legacyWorkflowSlugTarget } from "@/lib/run-routes";
-import { Boxes, Code2, Cpu, HardDrive, ListChecks, TerminalSquare } from "lucide-react";
+import { Boxes, Code2, HardDrive, ListChecks, TerminalSquare } from "lucide-react";
 import { useStudioSurface } from "@/hooks/useStudioSurface";
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -244,8 +244,6 @@ const FmStorageRoute = lazy(() =>
   import("./admin/fm/routes").then((m) => ({ default: m.StorageRoute })),
 );
 const FmApiRoute = lazy(() => import("./admin/fm/api-tab"));
-// Every GPU and who has it, to every signed-in user (2026-11-29). Not gated, like Sandboxes and Storage.
-const FmGpusRoute = lazy(() => import("./admin/fm/gpus-tab"));
 const FmJobsRoute = lazy(() =>
   import("./admin/fm/routes").then((m) => ({ default: m.JobsRoute })),
 );
@@ -777,8 +775,6 @@ export default function App() {
                     // sandbox-control scopes everything to the caller (own
                     // namespace, own quota, own keys, own home).
                     { to: "/studio/research-fleet/sandboxes", label: "Sandboxes", icon: TerminalSquare },
-                    // Every GPU at every site: whole / MIG slices / KAI shares, and every rental. For everyone.
-                    { to: "/studio/research-fleet/gpus", label: "GPUs", icon: Cpu },
                     // Shared folders per cluster (everyone) + your own home / scratch / sandbox-home usage.
                     { to: "/studio/research-fleet/storage", label: "Storage", icon: HardDrive },
                     // The fleet's HTTP API: every endpoint these tabs use, per site, copyable (2026-11-29).
@@ -795,7 +791,8 @@ export default function App() {
               <Route index element={<FmFleetRoute />} />
               <Route path="jobs" element={<FmJobsRoute />} />
               <Route path="sandboxes" element={<FmSandboxesRoute />} />
-              <Route path="gpus" element={<FmGpusRoute />} />
+              {/* GPUs became a section of Sandboxes (2026-11-29); old links land on it. */}
+              <Route path="gpus" element={<Navigate to="/studio/research-fleet/sandboxes#gpus" replace />} />
               <Route path="storage" element={<FmStorageRoute />} />
               <Route path="api" element={<FmApiRoute />} />
               {/* Absorbed into Fleet (vast) and Jobs (ssh, submit) on 2026-09-11.

@@ -67,6 +67,8 @@ check("a GPU Docker box says how the card is cut", () => {
 	eq(gpuDockerLine({ "2g.24gb": 3, "1g.24gb": 1 }).startsWith("One whole card cut into 4 MIG slices (3 × 2g.24gb + 1 × 1g.24gb)."), true);
 	eq(rentalSummary({ site: "nus", mode: "whole", gpus: 1, ttlHours: 4, docker: true, slices: 4 }),
 		"nus · 1 card as 4 slices, Docker inside · 4 h — never stopped for low use");
+	eq(rentalSummary({ site: "nus", mode: "whole", gpus: 1, ttlHours: 4, docker: true, slices: 4, card: "NVIDIA H200 NVL" }),
+		"nus · 1 H200 NVL card as 4 slices, Docker inside · 4 h — never stopped for low use");
 });
 check("card names read short", () => {
 	eq(shortCard("NVIDIA GeForce RTX 5090"), "RTX 5090");
