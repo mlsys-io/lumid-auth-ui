@@ -1,6 +1,6 @@
 // GPU rental words (dedicated vs shared, the low-use rule, the fleet GPU map). Run by scripts/test-workflow.mjs via
 // src/workflow/workflow.test.ts.
-import { dedicatedRule, gpuUseLine, nodeFree, nodeSplit, shortCard, sizesForProduct, type GpuMapNode } from "./gpu-rental";
+import { dedicatedRule, gpuUseLine, nodeFree, nodeSplit, rentalSummary, shortCard, sizesForProduct, type GpuMapNode } from "./gpu-rental";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -51,6 +51,16 @@ check("what is free, in words: whole OR shares, never both", () => {
 check("a machine that is down or cordoned says so", () => {
 	eq(nodeFree(n({ ready: false })), "offline — nothing can start here");
 	eq(nodeFree(n({ cordoned: true, shares: null })), "free: 2 whole cards — not taking new work");
+});
+check("the form says what it is about to rent", () => {
+	const policy = { enabled: true, avg_pct: 10, window_min: 60 };
+	eq(rentalSummary({ site: "home", mode: "cpu", cores: 4, memGi: 16, ttlHours: 8 }), "home · 4 cores · 16 GiB · 8 h");
+	eq(rentalSummary({ site: "home", mode: "cpu", cores: 2, memGi: 8, ttlHours: 48, docker: true }), "home · 2 cores · 8 GiB · Docker inside · 48 h");
+	eq(rentalSummary({ site: "office", mode: "whole", gpus: 1, card: "NVIDIA GeForce RTX 5080", ttlHours: 8, policy }),
+		"office · 1 whole RTX 5080 card · 8 h — stopped if GPU use averages under 10% for 60 min");
+	eq(rentalSummary({ site: "office", mode: "whole", gpus: 2, card: "NVIDIA RTX 6000 Ada Generation", ttlHours: 4 }), "office · 2 whole RTX 6000 Ada cards · 4 h");
+	eq(rentalSummary({ site: "nus", mode: "whole", gpus: 2, ttlHours: 4 }), "nus · 2 whole GPUs · 4 h");
+	eq(rentalSummary({ site: "office", mode: "shared", size: "RTX 5080 share · 8 GB", ttlHours: 8 }), "office · RTX 5080 share · 8 GB · 8 h — never stopped for low use");
 });
 check("card names read short", () => {
 	eq(shortCard("NVIDIA GeForce RTX 5090"), "RTX 5090");

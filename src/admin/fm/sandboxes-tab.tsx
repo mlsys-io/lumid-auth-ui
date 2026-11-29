@@ -25,7 +25,10 @@
 // below; everywhere else a shell is a sandbox.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { dedicatedRule, gpuUseLine, sharedRule } from "../../lib/gpu-rental";
+import { dedicatedRule, gpuUseLine, rentalSummary, sharedRule } from "../../lib/gpu-rental";
+import { Segmented } from "@/components/ui/segmented";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { KeyRound, TerminalSquare } from "lucide-react";
 import { EmptyState } from "../../components/ui/empty-state";
@@ -94,6 +97,33 @@ const EMPTY: FmFanout<FmTask> = { items: [], sites: [] };
 const CUSTOM_IMAGE = "__custom__";
 
 /** Live first — a running shell is the only row anyone is looking for. */
+/** A titled step of the New sandbox form. */
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+	return (
+		<section>
+			<h4 className="eyebrow mb-1.5 text-ink-600">{title}</h4>
+			{children}
+		</section>
+	);
+}
+
+/** A row of choice cards (radio semantics): what a card is, and the one fact that decides it. */
+function Choices({ children, "aria-label": label }: { children: React.ReactNode; "aria-label": string }) {
+	return <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2">{children}</div>;
+}
+function Choice({ selected, onClick, title, detail, disabled }: {
+	selected: boolean; onClick: () => void; title: string; detail?: string; disabled?: boolean;
+}) {
+	return (
+		<button type="button" role="radio" aria-checked={selected} disabled={disabled} onClick={onClick}
+			className={cn("min-w-[8.5rem] rounded-md border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+				selected ? "border-plum-400 bg-plum-50 ring-1 ring-plum-300" : "border-ink-200 bg-card hover:border-ink-300 hover:bg-ink-50")}>
+			<span className={cn("block text-meta font-medium", selected ? "text-plum-700" : "text-ink-900")}>{title}</span>
+			{detail && <span className="block text-caption text-ink-600">{detail}</span>}
+		</button>
+	);
+}
+
 function isLive(r: ComputeShell): boolean {
 	if (r.kind === "sandbox") return r.state === "Running" || r.state === "Queued" || r.state === "Pending";
 	return ["RUNNING", "DISPATCHED", "PENDING", "QUEUED"].includes(r.state);
@@ -580,6 +610,14 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	// Shared sizes on offer at this site: MIG slices (NUS) and KAI shares (office), each naming its card.
 	const gpuSizes = gpuInfo?.slices ?? [];
 	const evictPolicy = gpuEvictForSite(target);
+	// ONE choice instead of three scattered controls (count, Dedicated, Docker): what the box runs on.
+	const runMode: "cpu" | "whole" | "shared" = gpu === 0 ? "cpu" : dedicated ? "whole" : "shared";
+	const setRunMode = (m: "cpu" | "whole" | "shared") => {
+		if (m === "cpu") { setGpu(0); setDedicated(true); return; }
+		setDocker(false);
+		if (m === "whole") { setDedicated(true); setGpu(Math.max(1, gpu)); }
+		else { setDedicated(false); setGpu(1); }
+	};
 	// Leaving Dedicated picks the first size with room; returning to it drops the size. A size that vanished
 	// (site switch, all taken) falls back the same way, so the request never names a size that is not offered.
 	useEffect(() => {
@@ -767,169 +805,96 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				{createOpen && (
 				<div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink-900/40 p-4 sm:p-8"
 					onClick={() => setCreateOpen(false)}>
-				<div className="w-full max-w-2xl rounded-lg border border-ink-200 bg-card p-4 shadow-xl"
+				<div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-ink-200 bg-card p-5 shadow-xl"
 					onClick={(e) => e.stopPropagation()}>
 				<div className="mb-3 flex items-center justify-between">
-					<h3 className="text-sm font-medium text-ink-800">New sandbox on {target}</h3>
+					<h3 className="text-title font-medium text-ink-900">New sandbox</h3>
 					<button onClick={() => setCreateOpen(false)}
 						className="text-ink-600 hover:text-ink-700" aria-label="Close">✕</button>
 				</div>
-				<div className="flex flex-wrap items-end gap-3">
-					{/* Shown whenever the caller has more than one site to choose from --
-					    NOT gated on isAdmin. It used to be `isAdmin &&`, with the reason
-					    "a non-admin has exactly one". That stopped being true when nginx
-					    v67 moved office out of the admin-gated /sbx/ regex: a plain user
-					    now has home AND office (USER_SANDBOX_SITES), so the gate hid the
-					    only control that reaches office's RTX 5080s and left them stuck
-					    on home with no way to say otherwise.
-
-					    Options come from `sites`, not SANDBOX_SITES: the latter includes
-					    NUS, which is deliberately admin-only (USER_GPU_QUOTA=0), and
-					    offering a site the caller cannot use is worse than hiding it. */}
+				{/* THE FORM IN FOUR STEPS (2026-11-29, "improve the selection panel"): where, what it runs on, what it
+				    runs, how you reach it -- then one line saying what you are about to rent, beside the button. Every
+				    control and its state is unchanged; only the grouping is. */}
+				<div className="space-y-4">
 					{sites.length > 1 && (
-						<label className="text-xs text-ink-600">
-							Site
-							<select value={target} onChange={(e) => setTarget(e.target.value)}
-								className="mt-1 block rounded-md border border-ink-300 px-2 py-1 text-sm">
-								{sites.map((s) => <option key={s} value={s}>{s}</option>)}
-							</select>
-						</label>
+						<Section title="Site">
+							<Segmented aria-label="site" value={target} onChange={(v) => setTarget(v)}
+								options={sites.map((x) => ({ value: x, label: x }))} />
+						</Section>
 					)}
-					<label className="text-xs text-ink-600">
-						Name
-						<input value={name} onChange={(e) => setName(e.target.value)}
-							className="mt-1 block w-32 rounded-md border border-ink-300 px-2 py-1 text-sm" />
-					</label>
-					{/* USERNAME. Offered only before the first box at a site that allows choosing, and
-					    fixed once set — the server refuses a second choice, so the field disappears
-					    rather than inviting one. Blank keeps the name the site derived. */}
-					{ident?.can_choose && (
-						<label className="text-xs text-ink-600">
-							Username <span className="text-ink-600">(once)</span>
-							<input value={wantUser} onChange={(e) => setWantUser(e.target.value)}
-								placeholder={ident.user}
-								className="mt-1 block w-36 rounded-md border border-ink-300 px-2 py-1 text-sm font-mono" />
-						</label>
-					)}
-					{ident && !ident.can_choose && (
-						<span className="self-center text-xs text-ink-600">
-							you are <code className="rounded bg-ink-50 px-1">{ident.user}</code> on {target}
-						</span>
-					)}
-					{/* WHICH /home. Only for a host login linked to this account: those homes are
-					    real directories on s0/h0, different per host, and the box runs on that host
-					    as the login's own uid. */}
-					{ident && ident.host_homes.length > 0 && (
-						<label className="text-xs text-ink-600">
-							Home
-							<select value={homeChoice} onChange={(e) => setHomeChoice(e.target.value)}
-								className="mt-1 block rounded-md border border-ink-300 px-2 py-1 text-sm">
-								<option value="">your /home on {ident.host_homes[0]}</option>
-								{ident.host_homes.slice(1).map((h) => (
-									<option key={h} value={h}>your /home on {h}</option>
-								))}
-								<option value="volume">sandbox volume</option>
-							</select>
-						</label>
-					)}
-					<label className="text-xs text-ink-600">
-						GPUs{gpuLabel ? <span className="ml-1 text-ink-600">{gpuLabel}</span> : null}
-						<select value={dedicated ? gpu : (gpu ? 1 : 0)} disabled={docker}
-							onChange={(e) => { const n = Number(e.target.value); setGpu(n); if (n === 0) setDedicated(true); }}
-							title={docker ? "Docker sandboxes are CPU only" : undefined}
-							className="mt-1 block rounded-md border border-ink-300 px-2 py-1 text-sm disabled:opacity-50">
-							{(dedicated ? gpuOptions : [0, 1]).map((n) => (
-								<option key={n} value={n}>{n === 0 ? "none" : dedicated ? n : "1 shared"}</option>
-							))}
-						</select>
-						{gpuBoxSize && <span className="mt-1 block text-xs text-ink-500">with {gpuBoxSize}</span>}
-						{gpu > 0 && dedicated && !gpuSizes.length && (
-							<span className="mt-1 block max-w-[17rem] text-xs text-ink-600">{dedicatedRule(evictPolicy)}</span>
-						)}
-					</label>
-					{gpu > 0 && gpuSizes.length > 0 && (
-						<label className="flex max-w-[19rem] items-start gap-2 text-xs text-ink-600" data-testid="gpu-dedicated">
-							<input type="checkbox" checked={dedicated} className="mt-0.5"
-								onChange={(e) => setDedicated(e.target.checked)} />
-							<span>
-								Dedicated
-								<span className="block text-ink-600">{dedicated ? dedicatedRule(evictPolicy) : sharedRule()}</span>
-							</span>
-						</label>
-					)}
-					{gpu > 0 && !dedicated && gpuSizes.length > 0 && (
-						<label className="text-xs text-ink-600">
-							Size
-							<select value={gpuSlice} onChange={(e) => setGpuSlice(e.target.value)} data-testid="gpu-size"
-								className="mt-1 block max-w-[19rem] rounded-md border border-ink-300 px-2 py-1 text-sm">
-								{gpuSizes.map((z) => (
-									<option key={z.slice} value={z.slice} disabled={!z.free}
-										title={z.kind === "share"
-											? "Its own memory, capped by the driver; compute is shared with the card's other users"
-											: "A hardware-isolated part of one card: its own memory and compute"}>
-										{sliceLabel(z)} ({z.free} of {z.total} free)
-									</option>
-								))}
-							</select>
-						</label>
-					)}
-					{dockerAvailable && (
-						<label className="flex items-start gap-2 text-xs text-ink-600">
-							<input type="checkbox" checked={docker} className="mt-0.5"
-								onChange={(e) => { setDocker(e.target.checked); if (e.target.checked) setGpu(0); }} />
-							<span>
-								Docker inside
-								<span className="block text-ink-500">
-									Run docker, build and compose in this box. CPU only, up to {dockerInfo?.max_disk_gi ?? 50} GiB for
-									images and containers, uses the sandbox home.
-								</span>
-							</span>
-						</label>
-					)}
-					{gpu === 0 && cpuOptions.length > 0 && (
-						<label className="text-xs text-ink-600">
-							CPU cores
-							<select value={cpu} onChange={(e) => setCpu(Number(e.target.value))}
-								className="mt-1 block rounded-md border border-ink-300 px-2 py-1 text-sm">
-								{cpuOptions.map((n) => (
-									<option key={n} value={n}>
-										{n} {n === 1 ? "core" : "cores"} · {memFor(n)} GiB
-									</option>
-								))}
-							</select>
-						</label>
-					)}
-					{/* WHICH CARD. Hidden unless there is a real choice to make: a CPU sandbox has
-					    no card, and a site with one product has nothing to pick — rendering a
-					    one-option select there is a control that can only be set to what it
-					    already says. Home is exactly that case and must stay unchanged.
 
-					    "Any" is the default and is NOT a worse answer: with no card named the
-					    scheduler uses the whole pool, which is what someone who does not care
-					    should get. Naming one narrows within what the caller may already have —
-					    the server resolves it against that same tier, so this can never widen
-					    access. */}
-					{gpu > 0 && dedicated && gpuProducts.length > 1 && (
-						<label className="text-xs text-ink-600">
-							GPU model
-							<select value={gpuProduct} onChange={(e) => setGpuProduct(e.target.value)}
-								className="mt-1 block max-w-[17rem] rounded-md border border-ink-300 px-2 py-1 text-sm">
-								<option value="">any — whichever is free</option>
-								{gpuProducts.map((p) => (
-									<option key={p.product} value={p.product}
-										title={`${p.total} on ${p.nodes} machine(s); up to ${p.max_per_sandbox} per sandbox`}>
-										{shortGpu(p.product)}
-										{p.memory_gb ? ` · ${p.memory_gb} GB` : ""}
-										{` · ${p.max_per_sandbox} max`}
-										{/* Only ever true for an admin — a user's list is filtered
-										    server-side, not marked. It tells an admin which cards
-										    their users cannot see. */}
-										{p.reserved ? " · admin" : ""}
-									</option>
-								))}
-							</select>
-						</label>
-					)}
+					<Section title="Runs on">
+						<Segmented aria-label="runs on" value={runMode} onChange={setRunMode}
+							options={[
+								{ value: "cpu", label: "CPU" },
+								...(gpuCeiling > 0 ? [{ value: "whole" as const, label: "Whole GPU", title: "Dedicated card(s), yours alone" }] : []),
+								...(gpuSizes.length ? [{ value: "shared" as const, label: "Shared GPU", title: "A piece of a card" }] : []),
+							]} />
+						{runMode === "cpu" && (
+							<div className="mt-3 space-y-3">
+								{cpuOptions.length > 0 && (
+									<Choices aria-label="CPU size">
+										{cpuOptions.map((n) => (
+											<Choice key={n} selected={cpu === n} onClick={() => setCpu(n)}
+												title={`${n} ${n === 1 ? "core" : "cores"}`} detail={`${memFor(n)} GiB memory`} />
+										))}
+									</Choices>
+								)}
+								{dockerAvailable && (
+									<label className="flex items-start gap-2 text-xs text-ink-600">
+										<input type="checkbox" checked={docker} className="mt-0.5"
+											onChange={(e) => setDocker(e.target.checked)} />
+										<span>
+											<span className="font-medium text-ink-800">Docker inside</span>
+											<span className="block">
+												Run docker, build and compose in this box. CPU only, up to {dockerInfo?.max_disk_gi ?? 50} GiB for
+												images and containers, uses the sandbox home.
+											</span>
+										</span>
+									</label>
+								)}
+							</div>
+						)}
+						{runMode === "whole" && (
+							<div className="mt-3 space-y-3" data-testid="gpu-whole">
+								{gpuProducts.length > 1 && (
+									<Choices aria-label="GPU model">
+										<Choice selected={!gpuProduct} onClick={() => setGpuProduct("")}
+											title="Any card" detail="whichever is free" />
+										{gpuProducts.map((p) => (
+											<Choice key={p.product} selected={gpuProduct === p.product} onClick={() => setGpuProduct(p.product)}
+												title={shortGpu(p.product)}
+												detail={`${p.memory_gb ? `${p.memory_gb} GB · ` : ""}up to ${p.max_per_sandbox} per box${p.reserved ? " · admin" : ""}`} />
+										))}
+									</Choices>
+								)}
+								<div className="flex flex-wrap items-center gap-3">
+									<span className="text-xs text-ink-600">Cards</span>
+									<Segmented size="sm" aria-label="cards" value={String(Math.max(1, gpu))}
+										onChange={(v) => setGpu(Number(v))}
+										options={gpuOptions.filter((n) => n > 0).map((n) => ({ value: String(n), label: String(n) }))} />
+									{gpuLabel && <span className="text-xs text-ink-600">{gpuLabel}</span>}
+									{gpuBoxSize && <span className="text-xs text-ink-600">with {gpuBoxSize}</span>}
+								</div>
+								<p className="text-xs text-ink-700" data-testid="gpu-dedicated">{dedicatedRule(evictPolicy)}</p>
+							</div>
+						)}
+						{runMode === "shared" && (
+							<div className="mt-3 space-y-2" data-testid="gpu-shared">
+								<Choices aria-label="shared size">
+									{gpuSizes.map((z) => (
+										<Choice key={z.slice} selected={gpuSlice === z.slice} disabled={!z.free}
+											onClick={() => setGpuSlice(z.slice)} title={sliceLabel(z)}
+											detail={`${z.free} of ${z.total} free · ${z.kind === "share" ? "own memory, shared compute" : "own memory and compute (MIG)"}`} />
+									))}
+								</Choices>
+								<p className="text-xs text-ink-700">{sharedRule()}</p>
+							</div>
+						)}
+					</Section>
+
+					<Section title="Software">
+						<div className="flex flex-wrap items-end gap-3">
 					<label className="text-xs text-ink-600">
 						Image
 						<select value={image} onChange={(e) => setImage(e.target.value)}
@@ -969,16 +934,6 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 							</span>
 						</label>
 					)}
-					{/* A DROPDOWN, STILL MULTI-SELECT. Rendered as three stacked rows
-					    this was the tallest thing on the form; collapsed, it costs one
-					    line until you open it. What it must NOT become is a plain
-					    <select>: each source injects its OWN variable, so attaching
-					    several is normal, and a single-select would quietly reinstate
-					    the one-or-nothing picker this replaced.
-
-					    <details> rather than a popover: it is a real disclosure widget,
-					    keyboard-accessible and closable by the browser, with no open/close
-					    state to keep in sync. */}
 					{siteSources.length > 0 && (
 						<details className="text-xs text-ink-600">
 							<summary className="cursor-pointer select-none rounded-md border border-ink-300 bg-card px-2 py-1.5 marker:content-['']">
@@ -1013,12 +968,60 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 							</div>
 						</details>
 					)}
-					{/* PUBLIC PORTS. Only rendered where the site actually publishes a
-					    pool — office has the code but no published pool, and offering a
-					    field there would produce a connect string resolving to nothing.
-					    Free/total is the SITE's, not yours: the pool is shared fleet-wide
-					    because each port costs a capped LB frontend, so a full pool has to
-					    be visible here rather than discovered at the refusal. */}
+						</div>
+						{siteDatasets.length > 0 && (
+							<p className="mt-2 text-xs text-ink-600">
+								Mounted read-only at <code className="rounded bg-ink-50 px-1">/datasets</code>:{" "}
+								{siteDatasets.map((d, i) => (
+									<span key={d.name} title={`${d.note ?? d.name} — ${d.files ?? 0} file(s), ${fmtBytes(d.bytes)}`}>
+										{i ? ", " : ""}{d.name} <span className="text-ink-500">({fmtBytes(d.bytes)})</span>
+									</span>
+								))}
+							</p>
+						)}
+					</Section>
+
+					<Section title="Access">
+						<div className="flex flex-wrap items-end gap-3">
+							<label className="text-xs text-ink-600">
+								Name
+								<input value={name} onChange={(e) => setName(e.target.value)}
+									className="mt-1 block w-32 rounded-md border border-ink-300 px-2 py-1 text-sm" />
+							</label>
+							{/* USERNAME. Offered only before the first box at a site that allows choosing, and
+							    fixed once set — the server refuses a second choice, so the field disappears
+							    rather than inviting one. Blank keeps the name the site derived. */}
+							{ident?.can_choose && (
+								<label className="text-xs text-ink-600">
+									Username <span className="text-ink-600">(once)</span>
+									<input value={wantUser} onChange={(e) => setWantUser(e.target.value)}
+										placeholder={ident.user}
+										className="mt-1 block w-36 rounded-md border border-ink-300 px-2 py-1 text-sm font-mono" />
+								</label>
+							)}
+							{ident && !ident.can_choose && (
+								<span className="self-center text-xs text-ink-600">
+									you are <code className="rounded bg-ink-50 px-1">{ident.user}</code> on {target}
+								</span>
+							)}
+							{/* WHICH /home. Only for a host login linked to this account: those homes are
+							    real directories on s0/h0, different per host, and the box runs on that host
+							    as the login's own uid. */}
+							{ident && ident.host_homes.length > 0 && (
+								<label className="text-xs text-ink-600">
+									Home
+									<select value={homeChoice} onChange={(e) => setHomeChoice(e.target.value)}
+										className="mt-1 block rounded-md border border-ink-300 px-2 py-1 text-sm">
+										<option value="">your /home on {ident.host_homes[0]}</option>
+										{ident.host_homes.slice(1).map((h) => (
+											<option key={h} value={h}>your /home on {h}</option>
+										))}
+										<option value="volume">sandbox volume</option>
+									</select>
+								</label>
+							)}
+						</div>
+						<div className="mt-3">
 					{!pool.enabled && (
 						<p className="text-xs text-ink-600">
 							<span className="font-medium text-ink-700">Public ports</span> — not available at this site. Use the
@@ -1052,33 +1055,29 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 							{portsProblem(ports) && (
 								<p className="mt-1 text-caption text-brick-700" role="alert" data-testid="create-ports-problem">{portsProblem(ports)}</p>
 							)}
-							<p className="mt-1 max-w-xl text-ink-600">
-								<strong>SSH needs no port</strong> — it already works through the gateway below. Type the port a web
+							<details className="mt-1 max-w-xl text-ink-600">
+								<summary className="cursor-pointer select-none text-plum-700">How ports work</summary>
+								<p className="mt-1"><strong>SSH needs no port</strong> — it already works through the gateway below. Type the port a web
 								app, notebook or database listens on inside the sandbox (Jupyter 8888, a web app 8000…). Each gets
 								a public address on {pool.host ?? "lum.id"} that anyone on the internet can reach — put a password
 								or token on the service. You can add, remove or label ports later from the list below.
-							</p>
+								</p>
+							</details>
 						</fieldset>
 					)}
-					{/* Datasets are INFORMATIONAL, not selectable — they are already
-					    mounted read-only in every sandbox here. Rendering them as a
-					    checkbox would imply an opt-in that does not exist. */}
-					{siteDatasets.length > 0 && (
-						<div className="text-xs text-ink-600">
-							<div className="mb-1">
-								Datasets <span className="text-ink-600">at /datasets</span>
-							</div>
-							<div className="flex flex-wrap items-center gap-2">
-								{siteDatasets.map((d) => (
-									<span key={d.name}
-										title={`${d.note ?? d.name} — ${d.files ?? 0} file(s), ${fmtBytes(d.bytes)}`}
-										className="rounded-md border border-ink-200 bg-card px-2 py-1">
-										{d.name} <span className="text-ink-600">{fmtBytes(d.bytes)}</span>
-									</span>
-								))}
-							</div>
 						</div>
-					)}
+					</Section>
+
+					<div className="flex flex-wrap items-end justify-between gap-3 border-t border-ink-200 pt-3">
+						<p className="min-w-0 max-w-md text-meta text-ink-800" data-testid="create-summary">
+							{rentalSummary({
+								site: target, mode: runMode, cores: cpu, memGi: cpuOptions.length ? memFor(cpu) : null, gpus: gpu,
+								card: gpuProduct || (gpuProducts.length === 1 ? gpuProducts[0].product : gpuInfo?.model ?? null),
+								size: (() => { const z = gpuSizes.find((x) => x.slice === gpuSlice); return z ? sliceLabel(z) : null; })(),
+								ttlHours: ttl, docker, policy: evictPolicy,
+							})}
+						</p>
+						<div className="flex items-end gap-3">
 					<label className="text-xs text-ink-600">
 						Expires after
 						<select value={ttl} onChange={(e) => setTtl(Number(e.target.value))}
@@ -1088,10 +1087,11 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 							{ttlOptions.map((h) => <option key={h} value={h}>{h}h</option>)}
 						</select>
 					</label>
-					<button onClick={onCreate} disabled={busy || !name || !!portsProblem(ports)}
-						className="rounded-md border border-plum-300 bg-plum-50 px-3 py-1.5 text-sm font-medium text-plum-700 hover:bg-plum-100 disabled:opacity-50">
-						{busy ? "creating…" : "Create sandbox"}
-					</button>
+							<Button onClick={onCreate} disabled={busy || !name || !!portsProblem(ports)}>
+								{busy ? "creating…" : "Create sandbox"}
+							</Button>
+						</div>
+					</div>
 				</div>
 				{/* CLAIM AN EXISTING HOST LOGIN — the alternative to choosing a name, for someone who
 				    already has an account on this site's hosts. Proof, not a form: the code has to
