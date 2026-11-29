@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { TREE_X, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
+import { TREE_X, branchWidth, taperedBranch, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
 	BOB_UNITS, BoxGrid, LABEL_HIDE_MS, LABEL_KEEP, LABEL_SHOW_MS, boxesOverlap, declutterLabels, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem } from "./space3d";
 import type { MapNode } from "./research-map";
 import { TREE_COL } from "./research-tree";
@@ -79,27 +79,26 @@ check("the tree is centred on the origin, so the floor and dust share its centre
 	ok(Math.abs(Math.min(...xs) + Math.max(...xs)) < TREE_COL * TREE_X * 0.3 && Math.abs(Math.min(...zs) + Math.max(...zs)) < 20, "centred");
 });
 
-check("many workflows grow to both sides of the app (a mind map), about evenly, the app in the middle", () => {
+check("many workflows still grow to the right of the app (no mind map), the app leftmost", () => {
 	const t: MapNode[] = [
 		{ id: "app:q", kind: "app", depth: 0, ref: "q" },
 		...Array.from({ length: 10 }, (_, i) => ({ id: `wf:${i}`, kind: "workflow" as const, depth: 1, ref: `w${i}`, parent: "app:q" })),
 		...Array.from({ length: 20 }, (_, i) => ({ id: `exp:${i}`, kind: "experiment" as const, depth: 2, ref: `e${i}`, parent: `wf:${i % 10}` })),
 	];
 	const pos = layoutSpace(t);
-	const app = pos.get("app:q")!;
-	ok(Math.abs(app.x) < 1e-6 && Math.abs(app.z) < 1e-6, "the app at the origin");
-	const left = t.filter((n) => n.depth > 0 && pos.get(n.id)!.x < -40).length;
-	const right = t.filter((n) => n.depth > 0 && pos.get(n.id)!.x > 40).length;
-	ok(left > 0 && right > 0 && Math.abs(left - right) <= 6, `both sides used about evenly (${left} left, ${right} right)`);
-	for (let i = 0; i < 20; i++) {
-		const e = pos.get(`exp:${i}`)!, w = pos.get(`wf:${i % 10}`)!;
-		ok(Math.sign(e.x) === Math.sign(w.x) && Math.abs(e.x) > Math.abs(w.x), `exp:${i} further out on its workflow's side`);
-	}
-	const zs = [...pos.values()].map((p) => p.z);
-	const oneSided = layoutSpace(t.slice(0, 4));
-	const ox = oneSided.get("app:q")!.x;
-	ok(oneSided.size === 4 && [...oneSided.values()].every((p) => p.x >= ox - 1), "three workflows stay on one side");
-	ok(Math.max(...zs) - Math.min(...zs) < 30 * 70 * 1.6, "the tree is not one tall column");
+	const ax = pos.get("app:q")!.x;
+	ok([...pos.values()].every((p) => p.x >= ax - 1), "nothing left of the app");
+	for (let i = 0; i < 20; i++) ok(pos.get(`exp:${i}`)!.x > pos.get(`wf:${i % 10}`)!.x, `exp:${i} right of its workflow`);
+});
+
+check("tapered branch: a closed outline, wide at the parent, narrow at the child", () => {
+	const d = taperedBranch({ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 100 }, { x: 100, y: 100 }, 8, 2, 10);
+	ok(d.startsWith("M") && d.endsWith("Z"), "closed path");
+	const pts = d.replace(/[MZ]/g, "").split(" L").map((q) => q.trim().split(",").map(Number));
+	ok(pts.length === 22, `two sides of 11 points (${pts.length})`);
+	const widthAt = (i: number) => Math.hypot(pts[i][0] - pts[pts.length - 1 - i][0], pts[i][1] - pts[pts.length - 1 - i][1]);
+	ok(Math.abs(widthAt(0) - 8) < 0.2 && Math.abs(widthAt(10) - 2) < 0.2, `8 at the parent, 2 at the child (${widthAt(0).toFixed(2)}, ${widthAt(10).toFixed(2)})`);
+	ok(branchWidth(0) > branchWidth(1) && branchWidth(1) > branchWidth(2) && branchWidth(9) === branchWidth(3), "thinner each layer out");
 });
 
 check("the camera spring settles on its target, overshoots only a hair, and stops", () => {

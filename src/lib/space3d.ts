@@ -103,10 +103,11 @@ const LIFT: Record<MapNode["kind"], number> = { app: -78, workflow: -56, node: -
 /** Folded nodes (`collapsed`) keep their place; what is under them is laid out
  *  AT them (the nearest drawn ancestor), so a fold animates by springing the
  *  children home and an unfold by springing them back out. */
-/** From this many first-level branches the tree grows to BOTH sides of the
- *  app (a mind map): one tall column of 14 workflows read as "very high and
- *  cluttered" (Quant Research, 2026-11-29). */
-export const TWO_SIDED_FROM = 4;
+/** From this many first-level branches the tree would grow to BOTH sides of
+ *  the app (a mind map). Tried on Quant Research 2026-11-29 and turned down by
+ *  the operator ("two sided not good … root on the left"): off. The tree
+ *  always grows to the right of the app; big trees stay short by folding. */
+export const TWO_SIDED_FROM = Number.POSITIVE_INFINITY;
 
 /** Which side of the app each first-level branch grows on: greedy by height
  *  (the taller side gets the next branch on the other), order kept within a
@@ -162,7 +163,12 @@ export function layoutSpace(nodes: MapNode[], collapsed: Set<string> = new Set()
 			// so a row reads as things hovering, not a printed list. Columns wander a
 			// little (a hand-drawn tree, not a spreadsheet): up to ±12% of a column.
 			const wx = n.depth === 0 ? 0 : jit(n.id, 8) * 0.24 * TREE_COL * TREE_X;
-			pos.set(n.id, v(dir * (p.x - ox) * TREE_X + wx, (LIFT[n.kind] ?? -20) + jit(n.id, 7) * 16, (p.y - oz) * TREE_Z + (n.depth === 0 ? 0 : jit(n.id, 9) * 10)));
+			// Some branches reach further out than others (2026-11-29: "some branches
+			// can stretch outer"): about half the first-level branches lengthen by up
+			// to 35%, seeded by the branch so it never moves between visits.
+			const br = branchOf(n);
+			const stretch = br ? 1 + Math.max(0, hash01(br, 13) - 0.5) * 0.7 : 1;
+			pos.set(n.id, v(dir * (p.x - ox) * TREE_X * stretch + wx, (LIFT[n.kind] ?? -20) + jit(n.id, 7) * 16, (p.y - oz) * TREE_Z + (n.depth === 0 ? 0 : jit(n.id, 9) * 10)));
 		}
 	}
 	// Hidden under a fold: at the nearest drawn ancestor (a little lower, so it
@@ -519,4 +525,49 @@ export function declutterLabels(items: LabelItem[], t: number, grid: BoxGrid, re
 		settleLabel(it.mem, want, t, !!it.now);
 		if (it.mem.shown) grid.add(core);
 	}
+}
+
+// ── tapered branches ──────────────────────────────────────────────────────
+
+type P2 = { x: number; y: number };
+/**
+ * A branch as a filled shape: the cubic a → c1 → c2 → b, `w0` wide where it
+ * leaves its parent and `w1` where it reaches the child (2026-11-30, operator:
+ * "the links need to be designed more carefully"). Organic mind maps taper
+ * their branches from the centre out, and tapered edges are the clearest way
+ * to show which end is the parent (Holten & van Wijk 2009) — no arrowheads.
+ * Siblings start at the same point, so their thick roots read as one trunk
+ * that splits. Returns an SVG path (closed outline), in screen pixels.
+ */
+export function taperedBranch(a: P2, c1: P2, c2: P2, b: P2, w0: number, w1: number, steps = 18): string {
+	const at = (t: number) => {
+		const u = 1 - t;
+		return {
+			x: u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x,
+			y: u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y,
+		};
+	};
+	const tan = (t: number) => {
+		const u = 1 - t;
+		const x = 3 * u * u * (c1.x - a.x) + 6 * u * t * (c2.x - c1.x) + 3 * t * t * (b.x - c2.x);
+		const y = 3 * u * u * (c1.y - a.y) + 6 * u * t * (c2.y - c1.y) + 3 * t * t * (b.y - c2.y);
+		const l = Math.hypot(x, y) || 1;
+		return { x: x / l, y: y / l };
+	};
+	const left: string[] = [], right: string[] = [];
+	for (let i = 0; i <= steps; i++) {
+		const t = i / steps;
+		const p = at(t), d = tan(t);
+		// Ease the taper: most of the narrowing happens early, like a real branch.
+		const hw = (w1 + (w0 - w1) * Math.pow(1 - t, 1.6)) / 2;
+		left.push(`${(p.x - d.y * hw).toFixed(1)},${(p.y + d.x * hw).toFixed(1)}`);
+		right.push(`${(p.x + d.y * hw).toFixed(1)},${(p.y - d.x * hw).toFixed(1)}`);
+	}
+	return `M${left.join(" L")} L${right.reverse().join(" L")} Z`;
+}
+
+/** How wide a branch starts, by its parent's depth: the app's branches are the
+ *  trunk, each layer out thinner. */
+export function branchWidth(parentDepth: number): number {
+	return [7, 4.6, 3.2, 2.4][Math.max(0, Math.min(3, parentDepth))];
 }
