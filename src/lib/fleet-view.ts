@@ -180,6 +180,21 @@ export function workerStatusWords(status?: string | null): string {
 }
 
 /** "cpu_0" → "CPU worker 1", "gpu_1" → "GPU worker 2"; any other name is kept. */
+/** Machines whose hostname is a vendor part number get the short name everyone uses for them. The raw hostname
+ *  stays in the tooltip (callers put it in `title`). Renaming the node itself would mean draining it, and renaming it
+ *  in FlowMesh strands the old row (no node reaper), so the readable name lives here. */
+const MACHINE_NAMES: Record<string, string> = {
+	"as-5126gs-tnrt2": "s0",
+	"ssg-641e-e1cr24l": "storage-head",
+	"luyao-h0": "h0",
+	"luyao-n5-max": "n5max",
+};
+
+export function machineName(name: string | null | undefined): string {
+	const n = String(name ?? "").trim();
+	return MACHINE_NAMES[n.toLowerCase()] ?? n;
+}
+
 export function workerName(name: string): string {
 	const m = /^(cpu|gpu)[_-]?(\d+)$/i.exec(name.trim());
 	return m ? `${m[1].toUpperCase()} worker ${Number(m[2]) + 1}` : name;

@@ -2,7 +2,7 @@
 import type { FleetJob } from "../api/fleet";
 import {
 	FLEET_SETTLE_S, answerTime, countOf, fleetAccessNote, fleetWhen, railAction, railFleetJobs, railToConfirm, runPlace,
-	runSites, sandboxSitesWords, siteAnswerTitle, siteList, siteName, workflowsLine, type FleetFresh, startNowLine, workerName, workerStatusWords,
+	runSites, sandboxSitesWords, siteAnswerTitle, siteList, siteName, workflowsLine, type FleetFresh, startNowLine, workerName, machineName, workerStatusWords,
 } from "./fleet-view";
 
 type Check = { name: string; run: () => void };
@@ -123,6 +123,7 @@ check("the Sandboxes subtitle names every site the person may use", () => {
 check("machines in words, and whether a run can start now", () => {
 	eq([workerStatusWords("IDLE"), workerStatusWords("BUSY"), workerStatusWords(null)], ["free", "busy", "unknown"]);
 	eq([workerName("cpu_0"), workerName("gpu_1"), workerName("wkr-3319")], ["CPU worker 1", "GPU worker 2", "wkr-3319"]);
+	eq([machineName("as-5126gs-tnrt2"), machineName("SSG-641E-E1CR24L"), machineName("luyao-h0"), machineName("luyao4"), machineName(null)], ["s0", "storage-head", "h0", "luyao4", ""]);
 	const w = (status: string, gpu: boolean) => ({ status, gpu });
 	eq(startNowLine([
 		{ site: "home", workers: [w("IDLE", true), w("IDLE", false), w("BUSY", true)] },
