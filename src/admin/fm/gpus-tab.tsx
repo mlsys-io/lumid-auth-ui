@@ -81,7 +81,9 @@ function MachineRow({ n }: { n: GpuMapNode }) {
 type SiteState = { map: GpuMap | null; error: string | null };
 export interface AdminBoxes { items: AdminSandbox[]; sites: { site: string; ok: boolean; error?: string | null }[] }
 
-export default function GpusTab({ admin }: { admin?: AdminBoxes | null }) {
+/** `show` picks one half for pages that place them apart (lum.id/code: machines on Overview, "Who has what" on
+ *  Users / Keys, operator 2026-11-30); the Sandboxes page shows both. */
+export default function GpusTab({ admin, show = "all" }: { admin?: AdminBoxes | null; show?: "all" | "machines" | "rentals" }) {
 	const [state, setState] = useState<Record<string, SiteState>>({});
 	const [loading, setLoading] = useState(true);
 	const [now, setNow] = useState(() => Date.now());
@@ -109,6 +111,7 @@ export default function GpusTab({ admin }: { admin?: AdminBoxes | null }) {
 
 	return (
 		<div className="space-y-4" data-testid="fleet-gpus">
+			{show !== "rentals" && <>
 			<div className="flex flex-wrap items-start justify-between gap-3">
 				<div className="min-w-0 max-w-3xl space-y-1">
 					<h3 className="text-sm font-semibold text-ink-800">GPUs at every site</h3>
@@ -152,8 +155,9 @@ export default function GpusTab({ admin }: { admin?: AdminBoxes | null }) {
 					})}
 				</table>
 			</div>
+			</>}
 
-			<div data-testid="gpu-rentals">
+			{show !== "machines" && <div data-testid="gpu-rentals">
 				<div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
 					<h3 className="text-sm font-semibold text-ink-800">
 						Who has what <span className="font-normal text-ink-600">— {rows.length} {rows.length === 1 ? "rental" : "rentals"}
@@ -204,7 +208,7 @@ export default function GpusTab({ admin }: { admin?: AdminBoxes | null }) {
 						</tbody>
 					</table>
 				</div>
-			</div>
+			</div>}
 		</div>
 	);
 }
