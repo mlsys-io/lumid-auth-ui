@@ -1,5 +1,6 @@
 // "Public ports" words on the Sandboxes page. Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { inUseLine, poolLine, portsButtonLabel, portsNextStep, portsProblem } from "./ports";
+import { sliceLabel } from "../api/sandboxes";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -37,6 +38,10 @@ check("port 22 is refused with the reason; a kept 22 is not", () => {
 	eq(portsProblem(["8888", ""]), null);
 	eq(portsProblem(["70000"]), "Port 70000 is out of range (1–65535).");
 	eq(portsProblem(["8888", "8888"]), "Port 8888 is listed twice.");
+});
+
+check("a MIG slice reads like a card name", () => {
+	eq(sliceLabel({ slice: "2g.24gb", label: "NVIDIA-H100-NVL slice · 24 GB", total: 3, free: 2 }), "H100 NVL slice · 24 GB");
 });
 
 export function run(): number {

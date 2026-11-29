@@ -73,6 +73,8 @@ export interface Sandbox {
 	/** "host:<alias>" = the owner's real /home on that host; "volume" = the sandbox volume. */
 	home?: string | null;
 	gpu: number;
+	/** The MIG slice this box holds ("2g.24gb"), when it has one instead of whole cards. */
+	gpu_slice?: string | null;
 	/** Epoch seconds, as a string — it is a pod annotation. */
 	expires_at?: string | null;
 	/** Epoch seconds (as a string), stamped by sandbox-control each sweep in which
@@ -147,6 +149,21 @@ export interface GpuProfile {
 	drivers?: string[];
 	/** One entry per card the CALLER may rent. Absent on a site not yet serving it. */
 	products?: GpuProduct[];
+	/** MIG slices (hardware-isolated parts of a card) the site offers, with free counts. */
+	slices?: GpuSlice[];
+}
+
+export interface GpuSlice {
+	slice: string;          // MIG profile, e.g. "2g.24gb"
+	label: string;
+	total: number;
+	free: number;
+	memory_gb?: number | null;
+}
+
+/** "NVIDIA-H100-NVL slice · 24 GB" -> "H100 NVL slice · 24 GB". */
+export function sliceLabel(s: GpuSlice): string {
+	return s.label.replace(/^NVIDIA[- ]/, "").replace(/-/g, " ");
 }
 
 /**
@@ -521,6 +538,8 @@ export interface CreateSandboxRequest {
 	 * string would be a product name that matches nothing.
 	 */
 	gpu_product?: string;
+	/** One MIG slice (e.g. "2g.24gb") instead of whole cards. */
+	gpu_slice?: string;
 	ttl_hours?: number;
 	/** Docker inside the box (sysbox). Only where dockerForSite(site)?.enabled; CPU only, volume home. */
 	docker?: boolean;

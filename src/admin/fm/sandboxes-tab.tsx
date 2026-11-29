@@ -48,6 +48,7 @@ import {
 	datasetsWritableForSite,
 	listDatasets,
 	portPoolForSite,
+	sliceLabel,
 	cpuForSite,
 	ttlForSite,
 	dockerForSite,
@@ -238,6 +239,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	// only one of them had an answer before: a mixed site could say "give me 1 GPU" and got
 	// whichever node the scheduler liked, which at office means a 5080 five times in seven.
 	const [gpuProduct, setGpuProduct] = useState("");
+	// A MIG slice (NUS: H100 2g.24gb) instead of whole cards; "" = whole cards (the `gpu` count).
+	const [gpuSlice, setGpuSlice] = useState("");
 	const [ttl, setTtl] = useState(8);
 	// "" means "let the site choose". Kept distinct from a concrete ref so the default
 	// stays the SERVER's to change -- baking today's default in here is how a UI starts
@@ -622,7 +625,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				...(gpu === 0 && cpuOptions.length ? { cpu, memory_gi: cpuMemoryGi } : {}),
 				// Omitted when "any", same rule as `image`: the server reads absent as "no
 				// preference", and "" would be a product name matching no node.
-				gpu_product: gpu > 0 && gpuProduct ? gpuProduct : undefined,
+				gpu_product: gpu > 0 && gpuProduct && !gpuSlice ? gpuProduct : undefined,
+				gpu_slice: gpuSlice || undefined,
 				data_sources: sources.length ? sources : undefined,
 				// Omitted = the server's default (host home when you have one). "volume" opts out;
 				// an alias picks which host's /home — they are different directories.
@@ -813,11 +817,22 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 					)}
 					<label className="text-xs text-ink-600">
 						GPUs{gpuLabel ? <span className="ml-1 text-ink-600">{gpuLabel}</span> : null}
-						<select value={gpu} onChange={(e) => setGpu(Number(e.target.value))} disabled={docker}
+						<select value={gpuSlice ? `slice:${gpuSlice}` : gpu} disabled={docker}
+							onChange={(e) => {
+								const v = e.target.value;
+								if (v.startsWith("slice:")) { setGpuSlice(v.slice(6)); setGpu(1); }
+								else { setGpuSlice(""); setGpu(Number(v)); }
+							}}
 							title={docker ? "Docker sandboxes are CPU only" : undefined}
 							className="mt-1 block rounded-md border border-ink-300 px-2 py-1 text-sm disabled:opacity-50">
 							{gpuOptions.map((n) => (
 								<option key={n} value={n}>{n === 0 ? "none" : n}</option>
+							))}
+							{(gpuInfo?.slices ?? []).map((s) => (
+								<option key={s.slice} value={`slice:${s.slice}`} disabled={!s.free}
+									title="A hardware-isolated part of one card: its own memory and compute">
+									{sliceLabel(s)} ({s.free} of {s.total} free)
+								</option>
 							))}
 						</select>
 						{gpuBoxSize && <span className="mt-1 block text-xs text-ink-500">with {gpuBoxSize}</span>}
@@ -858,7 +873,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 					    should get. Naming one narrows within what the caller may already have —
 					    the server resolves it against that same tier, so this can never widen
 					    access. */}
-					{gpu > 0 && gpuProducts.length > 1 && (
+					{gpu > 0 && !gpuSlice && gpuProducts.length > 1 && (
 						<label className="text-xs text-ink-600">
 							GPU model
 							<select value={gpuProduct} onChange={(e) => setGpuProduct(e.target.value)}
@@ -1333,7 +1348,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 									<div className="font-medium text-ink-900">{r.name}</div>
 									<div className="font-mono text-xs text-ink-600">
 										{r.kind === "sandbox" ? r.sandbox?.pod : "flowmesh ssh task"}
-										{r.gpu ? ` · ${r.gpu} GPU` : ""}
+										{r.sandbox?.gpu_slice ? ` · GPU slice ${r.sandbox.gpu_slice}` : r.gpu ? ` · ${r.gpu} GPU` : ""}
 										{r.node ? ` · ${machineName(r.node)}` : ""}
 									</div>
 								</td>
