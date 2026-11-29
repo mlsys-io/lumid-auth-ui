@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Bot, Copy, KeyRound } from "lucide-react";
-import { FLEET_API, FLEET_SITES, agentGuide, curlFor, fleetBase, type FleetSite } from "../../lib/fleet-api";
+import { FLEET_API, FLEET_SITES, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, type FleetSite } from "../../lib/fleet-api";
 
 const METHOD_TONE: Record<string, string> = {
 	GET: "bg-lagoon-50 text-lagoon-700", POST: "bg-gold-50 text-gold-700",
@@ -95,7 +95,7 @@ export default function ApiTab() {
 			))}
 			<p className="text-caption text-ink-600">
 				More detail — request fields, limits and examples:{" "}
-				<a href="/studio/docs/sandboxes#12-api--rent-query-stop-and-operate" className="text-plum-700 underline">Sandboxes guide §12</a>.
+				<Link to={GUIDE_API_HREF} className="text-plum-700 underline">Sandboxes guide §12</Link>.
 			</p>
 		</div>
 	);

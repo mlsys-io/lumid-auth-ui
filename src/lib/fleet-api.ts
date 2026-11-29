@@ -2,6 +2,8 @@
 // its apis"). Every row is an endpoint the fleet pages themselves call, so the list cannot drift into fiction.
 
 export type FleetSite = "home" | "office" | "nus";
+/** The API tab's "more detail" link: the guide's §12, by the id the docs page gives that heading. */
+export const GUIDE_API_HREF = "/studio/docs/sandboxes#12-api--rent-query-stop-and-operate";
 export const FLEET_SITES: FleetSite[] = ["home", "office", "nus"];
 
 /** Base URL per service and site. Home sandboxes are `/sbx/api`, NOT `/sbx/home/api` (that 404s). */
@@ -35,7 +37,7 @@ export const FLEET_API: FleetApiGroup[] = [
 		endpoints: [
 			{ method: "GET", path: "/nodes", does: "machines at the site, with GPUs and state" },
 			{ method: "GET", path: "/workers", does: "workers and what each one can run" },
-			{ method: "GET", path: "/tasks?limit=50", does: "jobs — yours, or every job for an admin" },
+			{ method: "GET", path: "/tasks?status=running", does: "jobs — yours, or every job for an admin. Always filter (status=, workflow_id=, task_type= or assigned_worker=): an unfiltered list is refused with 400" },
 			{ method: "GET", path: "/results/{task_id}", does: "one job's result" },
 			{ method: "GET", path: "/results/{task_id}/logs", does: "one job's logs" },
 			{ method: "POST", path: "/workflows", does: "submit a workflow (YAML/JSON) to this site", scope: "flowmesh:workflows:write", body: "@workflow.json" },
@@ -53,10 +55,10 @@ export const FLEET_API: FleetApiGroup[] = [
 			{ method: "GET", path: "/storage", does: "the site's shared folders and your own home / scratch usage" },
 			{ method: "GET", path: "/gpu-map", does: "every GPU machine, how its cards are split (whole / MIG slices / shares) and every rental — anyone signed in" },
 			{ method: "GET", path: "/datasets", does: "file datasets mounted read-only at /datasets" },
-			{ method: "PUT", path: "/datasets/{name}/files/{path}", does: "upload a file (request body = the file, up to 1 GB)", scope: "sandbox:sandboxes:write", body: "@file.csv" },
+			{ method: "PUT", path: "/datasets/{name}/files/{path}", does: "upload a file (request body = the file; the cap is limits.max_file_mb in GET /datasets — 1 GB at home and office, 512 MB at NUS)", scope: "sandbox:sandboxes:write", body: "@file.csv" },
 			{ method: "GET", path: "/username", does: "your username at this site, and whether a rename is pending" },
 			{ method: "GET", path: "/whoami", does: "who this site thinks you are" },
-			{ method: "GET", path: "/admin/sandboxes", does: "every user's sandboxes", admin: true },
+			{ method: "GET", path: "/admin/sandboxes", does: "every user's sandboxes (a token needs scope *; a narrower one gets 403 \"operator only\")", scope: "*", admin: true },
 		],
 	},
 	{
@@ -91,6 +93,17 @@ const SANDBOX_HOME: Record<FleetSite, string> = {
 	office: "20 GiB network volume",
 	nus: "100 GiB on the storage array — or, if the account is linked to an h0 login, that raw machine home with the sandbox home at ~/sandbox-home",
 };
+/** Who may rent which cards (GPU_ADMIN_PRODUCTS per site; checked live 2026-11-29). */
+const GPU_ACCESS: Record<FleetSite, string> = {
+	home: "every card (RTX PRO 4000, whole or as ~8 GB shares) is open to everyone",
+	office: "RTX 6000 Ada and RTX 5090 cards (whole or shared) are admin-only — with a token,\n  only one with scope `*`; the RTX 5080 is open to everyone",
+	nus: "whole H100/H200 cards need an admin session or a token with scope `*`\n  (a narrower admin token sees only the MIG slices of an H100)",
+};
+const LIMITS: Record<FleetSite, string> = {
+	home: "3 sandboxes per person; 1 GPU per sandbox",
+	office: "2 sandboxes per person; 1 GPU per sandbox (admins: 2)",
+	nus: "8 sandboxes per admin; up to 4 whole GPUs per sandbox",
+};
 const SCRATCH: Record<FleetSite, string> = {
 	home: "the machine's local disk, 50 GiB per person",
 	office: "the machine's local disk, 50 GiB per person",
@@ -108,7 +121,8 @@ export function agentGuide(site: FleetSite): string {
 - Token: a lum.id personal access token in \`Authorization: Bearer $LUMID_TOKEN\`. Reads work with any token;
   creating/deleting sandboxes or uploading needs scope \`sandbox:sandboxes:write\`; submitting FlowMesh work needs
   \`flowmesh:workflows:write\`. Never print or store the token in files you leave behind.
-- Sandbox API: ${sbx}    Fleet (FlowMesh) API: ${fm}${site === "nus" ? "\n- NUS sandboxes are admin+ (other accounts get 403)." : ""}
+- Sandbox API: ${sbx}    Fleet (FlowMesh) API: ${fm}
+${site === "nus" ? "- NUS is admin+: other accounts get 403 from every call except GET /gpu-map.\n" : ""}- GPUs at this site: ${GPU_ACCESS[site]}.
 - SSH into your sandboxes: \`ssh -p ${gw} gw@lum.id '<command>'\` (your lum.id SSH key picks the sandbox;
   \`scp -O -P ${gw}\` and \`rsync -e 'ssh -p ${gw}'\` work). SSH needs no public port.
 
@@ -136,14 +150,16 @@ Rules: query tables (FinData, Lumid Data) instead of copying them; never put lar
 5. Delete when done (your home is kept):  curl -s -X DELETE ${auth} ${sbx}/sandboxes/job1
 To publish a web app / notebook: PUT ${sbx}/sandboxes/job1/ports  {"ports":[{"port":8888,"label":"jupyter"}]}
 -> the answer's \`connect\` (lum.id:<number>) is public; protect the service with a password/token.
+Docker inside: add "docker":true (its own dockerd, images on a 50 GiB disk)${site === "nus" ? `. Add "gpu":1 as well for
+one whole card cut into MIG slices, one per container: docker run --device nvidia.com/gpu=0 …` : " — CPU only at this site."}
 
 ## Limits
-- ${site === "nus" ? "8 sandboxes per admin; 2 GPUs at the site" : "2 sandboxes per person per site; 1 GPU per sandbox"}; lifetime ≤ 48 h (CPU) / 24 h (GPU).
+- ${LIMITS[site]}; lifetime ≤ 48 h (CPU) / 24 h (GPU).
 - 2 public ports per sandbox from ONE pool of 48 shared by all sites; port 22 is refused.
 - Dataset upload: 1 GB per file.
 - GPUs: DEDICATED ("gpu":N) = whole cards, yours alone — stopped if GPU use averages under 10% over an hour, so keep
   the card busy or use a shared piece. SHARED ("gpu_slice":"<id>" from \`gpu.slices\` in GET /sandboxes: a MIG slice
-  at NUS, a ~8 GB share at office) is never stopped for low use. \`GET ${sbx}/gpu-map\` shows what is free.
+  at NUS, a ~8 GB share at home and office) is never stopped for low use. \`GET ${sbx}/gpu-map\` shows what is free.
 
 ## Errors (handle, don't blindly retry)
 - 401 token missing/expired · 403 token lacks the write scope, or an admin-only resource
