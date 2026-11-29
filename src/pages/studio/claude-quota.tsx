@@ -8,12 +8,10 @@
 // The page auto-refreshes every 2 minutes. Stale/errored accounts show
 // the last known snapshot with a warning badge.
 
-import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { vastCreditLine, type VastBalance } from "../../lib/vast-credit";
-import { siteStatus, boxLine, boxProblems, type SiteStatus } from "../../lib/sandbox-status";
-import { SANDBOX_SITES, listAllSandboxesForSite, getGpuMap, type AdminSandbox } from "../../api/sandboxes";
-import type { GpuMap } from "../../lib/gpu-rental";
-import GpusTab from "../../admin/fm/gpus-tab";
+import { SANDBOX_SITES, listAllSandboxesForSite } from "../../api/sandboxes";
+import GpusTab, { type AdminBoxes } from "../../admin/fm/gpus-tab";
 import { plainCause } from "../../lib/activity";
 import { useAuth } from '../../hooks/useAuth';
 import { StandaloneFrame } from '@/components/studio/StandaloneFrame';
@@ -2702,78 +2700,28 @@ function VastBalancePanel() {
 	);
 }
 
-// SandboxStatusPanel — the research-fleet sandboxes at a glance (2026-11-30, operator: "put sandbox status
-// .../studio/research-fleet/sandboxes on lum.id/code"). One row per site from the same two calls the Sandboxes page
-// makes (admin list + GPU map), then every box that needs a look. Words from lib/sandbox-status.ts (tested).
-const SITE_NAME: Record<string, string> = { home: "Home", office: "Office", nus: "NUS" };
-const SITE_DOT: Record<string, string> = { ok: "bg-gold-500", attention: "bg-ember-500", failing: "bg-brick-500" };
-function SandboxStatusPanel() {
-	const [rows, setRows] = useState<SiteStatus[] | null>(null);
-	const [boxes, setBoxes] = useState<Record<string, AdminSandbox[] | null>>({});
-	const [listErr, setListErr] = useState<Record<string, string>>({});
+// WhoHasWhatPanel — every sandbox at every site and who holds it (operator 2026-11-30: "put sandbox status on
+// lum.id/code", then "who has what move to the other tab"). The same table the Sandboxes page shows an admin, fed
+// the admin box list (GET /api/admin/sandboxes per site); a site that refuses says so in the table header.
+function WhoHasWhatPanel() {
+	const [admin, setAdmin] = useState<AdminBoxes | null>(null);
 	useEffect(() => {
 		let alive = true;
 		const load = async () => {
 			const per = await Promise.all(SANDBOX_SITES.map(async (site) => {
-				const [b, m] = await Promise.allSettled([listAllSandboxesForSite(site), getGpuMap(site)]);
-				const list = b.status === "fulfilled" ? b.value : null;
-				const map: GpuMap | null = m.status === "fulfilled" ? m.value : null;
-				const why = (r: PromiseSettledResult<unknown>) => r.status === "rejected"
-					? plainCause((r.reason as any)?.response?.status ? `HTTP ${(r.reason as any).response.status}` : (r.reason as any)?.message) : "";
-				const err = [why(b) && `boxes: ${why(b)}`, why(m) && `GPU map: ${why(m)}`].filter(Boolean).join(" · ") || undefined;
-				return { site, list, listErr: why(b), status: siteStatus(site, list, map, err) };
+				try { return { site, items: await listAllSandboxesForSite(site), error: null }; }
+				catch (e: any) {
+					return { site, items: [], error: plainCause(e?.response?.status ? `HTTP ${e.response.status}` : e?.message) };
+				}
 			}));
-			if (!alive) return;
-			setRows(per.map((p) => p.status));
-			setBoxes(Object.fromEntries(per.map((p) => [p.site, p.list])));
-			setListErr(Object.fromEntries(per.map((p) => [p.site, p.listErr])));
+			if (alive) setAdmin({ items: per.flatMap((p) => p.items), sites: per.map((p) => ({ site: p.site, ok: !p.error, error: p.error })) });
 		};
 		load();
 		const t = setInterval(load, 120_000);
 		return () => { alive = false; clearInterval(t); };
 	}, []);
-	const problems = boxProblems(boxes);
-	// The full fleet view under the headline: the same GPU tab the Sandboxes page shows an admin (every machine's
-	// cards, then every GPU and CPU box with size, state, GPU use and due time), fed the box list fetched here.
-	const admin = useMemo(() => rows === null ? null : {
-		items: Object.values(boxes).flatMap((b) => b ?? []),
-		sites: SANDBOX_SITES.map((site) => ({ site, ok: boxes[site] != null, error: listErr[site] || null })),
-	}, [rows, boxes, listErr]);
-	return (
-		<section className="space-y-2" data-testid="sandbox-status">
-			<h2 className="text-sm font-medium text-ink-800">
-				Sandboxes
-				<a href="/studio/research-fleet/sandboxes" className="ml-2 text-micro font-normal text-gold-700 hover:underline">open the Sandboxes page</a>
-			</h2>
-			{rows === null ? (
-				<div className="text-micro text-ink-600 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading sandboxes…</div>
-			) : (
-				<div className="rounded-lg border border-ink-200 bg-card divide-y divide-ink-100">
-					{rows.map((r) => (
-						<div key={r.site} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-2 text-micro">
-							<span className={`inline-block h-2 w-2 shrink-0 rounded-full ${SITE_DOT[r.tone]}`} aria-hidden />
-							<span className="w-14 font-medium text-ink-800">{SITE_NAME[r.site] ?? r.site}</span>
-							<span className="text-ink-700">{boxLine(r)}</span>
-							{r.gpus && <span className="text-ink-600">{r.gpus}</span>}
-							{r.machines.length > 0 && <span className="text-ember-700">{r.machines.join(" · ")}</span>}
-							{r.error && <span className="text-brick-700">could not load ({r.error})</span>}
-						</div>
-					))}
-				</div>
-			)}
-			{problems.length > 0 && (
-				<ul className="space-y-0.5 text-micro" data-testid="sandbox-problems">
-					{problems.map((p) => (
-						<li key={`${p.site}/${p.user}/${p.name}`} className="text-ink-700">
-							<span className="font-mono">{p.user}/{p.name}</span>{' '}
-							<span className="text-ink-600">({SITE_NAME[p.site] ?? p.site})</span> — {p.why}
-						</li>
-					))}
-				</ul>
-			)}
-			{admin && <div className="pt-2"><GpusTab admin={admin} /></div>}
-		</section>
-	);
+	if (!admin) return <div className="text-micro text-ink-600 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading sandboxes…</div>;
+	return <GpusTab admin={admin} show="rentals" />;
 }
 
 export default function StudioClaudeQuota() {
@@ -2932,7 +2880,8 @@ export default function StudioClaudeQuota() {
 						<OpenRouterBalancePanel />
 						<VastBalancePanel />
 					</div>
-					<SandboxStatusPanel />
+					{/* Every GPU machine at every site and how its cards are split; who holds them is on Users / Keys. */}
+					<GpusTab show="machines" />
 					<section className="space-y-2">
 						<h2 className="text-sm font-medium text-ink-800">
 							Claude pool accounts
@@ -3005,6 +2954,9 @@ export default function StudioClaudeQuota() {
 
 					{/* Per-field-box traffic + relay health (which box each user's account egresses through). */}
 					<FieldBoxPanel />
+
+					{/* Every sandbox renter at every site (operator 2026-11-30: "who has what move to the other tab"). */}
+					<WhoHasWhatPanel />
 				</>
 			)}
 
