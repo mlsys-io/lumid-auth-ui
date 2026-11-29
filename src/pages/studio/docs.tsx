@@ -32,7 +32,7 @@ import { ErrorState } from '@/components/ui/error-state';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorFrayed, NotFound } from '@/components/illustrations/scenes';
 import { me } from '@/api/me';
-import { APP_DOCS, appDocHref, fetchAppDoc } from '@/lib/app-docs';
+import { APP_DOCS, appDocHref, appGuideGroups, fetchAppDoc } from '@/lib/app-docs';
 import { headingId, nodeText } from '@/lib/heading-id';
 import type { Components } from 'react-markdown';
 
@@ -439,8 +439,39 @@ function DocIndex() {
 			<PageHeader
 				className="pt-2"
 				title="Documentation"
-				subtitle="Guides, contracts, and runbooks for the Lumid platform."
+				subtitle="Guides, contracts, and runbooks for the Lumid platform. Guides for one app live in that app — listed first."
 			/>
+			{/* App guides (2026-11-29). They moved into their apps on 11-28 and simply vanished from this index, so the
+			    first question was "where are they now?". One card per app: its guides open inside the app (or the
+			    published copy, until the app is added or updated), and the app is one click away. */}
+			<section className="mb-8">
+				<h2 className="eyebrow mb-3">App guides</h2>
+				<div className="grid gap-3 sm:grid-cols-2">
+					{appGuideGroups().map((g) => (
+						<div key={g.app} className="flex flex-col rounded-[12px] border border-border bg-card p-4 shadow-e1">
+							<div className="mb-2 flex items-baseline justify-between gap-3">
+								<span className="text-body font-medium text-ink-900">{g.appTitle}</span>
+								<Link to={`/studio/apps/${encodeURIComponent(g.app)}`} className="shrink-0 text-meta text-plum-600 hover:underline">
+									Open the app
+								</Link>
+							</div>
+							<ul className="space-y-1">
+								{g.slugs.map((slug) => {
+									const d = DOCS.find((x) => x.slug === slug);
+									return d ? (
+										<li key={slug}>
+											<Link to={`/studio/docs/${slug}`} className="group flex items-start gap-2 rounded-md px-1.5 py-1 -mx-1.5 hover:bg-ink-50">
+												<d.icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-500 group-hover:text-gold-700" aria-hidden />
+												<span className="text-meta text-ink-800 group-hover:text-ink-900">{d.title}</span>
+											</Link>
+										</li>
+									) : null;
+								})}
+							</ul>
+						</div>
+					))}
+				</div>
+			</section>
 			{GROUPS.filter((g) => visible.some((d) => d.group === g)).map((g) => (
 				<section key={g} className="mb-8">
 					<h2 className="eyebrow mb-3">{g}</h2>
