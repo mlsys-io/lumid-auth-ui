@@ -15,6 +15,7 @@
 import type { MeRunRow, SparkRun } from "@/api/me";
 import { parseScheduledRunId } from "@/lib/run-routes";
 import { isVirtualScope } from "@/lib/chat-scopes";
+import { feedVersionFailure } from "@/lib/version-failure";
 
 export interface FailingStreak {
 	/** Consecutive failed runs, newest first, ending at the latest finished run. */
@@ -46,6 +47,8 @@ export interface WorkflowActivity {
 	typicalS?: number;
 	costCents: number;
 	failing?: FailingStreak;
+	/** Its latest run failed on one experiment version, after a run that worked: that version's result, not a broken workflow. */
+	versionFailed?: { version: string; cause: string; runId: string };
 	/** Runs that finished without doing the work (refused, not measured): not
 	 *  successes, not failures — counted apart ("2 didn't run"). */
 	didntRun: number;
@@ -145,8 +148,12 @@ function summarise(key: string, app: string, loop: string, rowsNewestFirst: MeRu
 	// Skipped runs don't break it (a skip is "nothing to do", not a recovery),
 	// and neither does a run that didn't run: it proves nothing works.
 	let failing: FailingStreak | undefined;
-	const latestDecisive = finished.find((r) => !didntRun(r) && r.state !== "skipped" && r.state !== "canceled");
-	if (latestDecisive?.state === "failed") {
+	const decisive = finished.filter((r) => !didntRun(r) && r.state !== "skipped" && r.state !== "canceled");
+	const latestDecisive = decisive[0];
+	// A failure on one experiment version, after a run that worked, is that
+	// version's result — not a broken workflow (lib/version-failure).
+	const versionFailed = feedVersionFailure(decisive);
+	if (latestDecisive?.state === "failed" && !versionFailed) {
 		let count = 0;
 		let oldest = latestDecisive;
 		let brokeOnSuccess = false;
@@ -172,6 +179,7 @@ function summarise(key: string, app: string, loop: string, rowsNewestFirst: MeRu
 		runs, latestFinished, running, spark, sparkRuns, typicalS,
 		costCents: runs.reduce((s, r) => s + (r.cost_cents || 0), 0),
 		failing,
+		...(versionFailed ? { versionFailed: { version: versionFailed.version!, cause: plainCause(versionFailed.reason), runId: versionFailed.run_id } } : {}),
 		didntRun: finished.filter(didntRun).length,
 	};
 }

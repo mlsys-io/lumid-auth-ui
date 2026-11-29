@@ -3,6 +3,7 @@
 // here, tested, never inline (round 9, 2026-11-27: "simple but informative,
 // control and inspiring" — show progress, not inventory).
 
+import { rowVersionFailure } from "@/lib/version-failure";
 import type { MeExperiment, MeRunRow, MeWorkflowRow } from "@/api/me";
 import { experimentStatus, humanId, versionLabel, type Tone, experimentLabel} from "@/lib/research-map";
 import { fmtMetricValue, humanMetric, isCountKey, isFlagKey } from "@/lib/run-answer";
@@ -134,7 +135,7 @@ export interface FailingWorkflow { id: string; label: string; select: string;
 export function failingWorkflows(rows: Map<string, MeWorkflowRow>, label: (id: string) => string,
 	/** workflow id → why its latest run failed (groupActivity's failing.cause). */
 	causes?: Map<string, string>): FailingWorkflow[] {
-	return [...rows.entries()].filter(([, r]) => r.last_run_ok === false && !r.running)
+	return [...rows.entries()].filter(([, r]) => r.last_run_ok === false && !r.running && !rowVersionFailure(r))
 		.map(([id]) => {
 			const cause = causes?.get(id);
 			return { id, label: label(id), select: `wf:${id}`, ...(cause && cause !== "No reason recorded" ? { cause } : {}) };

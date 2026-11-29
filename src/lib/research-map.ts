@@ -8,6 +8,7 @@
 // No created_at / forked_from is served yet, so the tree is app → experiments
 // → versions, with suggestions as dashed branches off the app.
 
+import { rowVersionFailure } from "@/lib/version-failure";
 import type { MeExperiment, MeWorkflowRow } from "@/api/me";
 import { fmtAgo, plainCause } from "@/lib/activity";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
@@ -663,10 +664,12 @@ export function comparabilityNote(e: MeExperiment): string | null {
 }
 
 /** A workflow's state in words, from its row (no extra request per dot). */
-export function rowStatus(row?: MeWorkflowRow): { text: string; tone: "ok" | "failing" | "running" | "idle" } {
+export function rowStatus(row?: MeWorkflowRow): { text: string; tone: "ok" | "failing" | "running" | "idle" | "attention" } {
 	if (!row) return { text: "Hasn't run yet", tone: "idle" };
 	if (row.running) return { text: "Running now", tone: "running" };
 	if (!row.last_run_ts) return { text: "Hasn't run yet", tone: "idle" };
 	const ago = fmtAgo(row.last_run_ts);
+	const v = rowVersionFailure(row);
+	if (v) return { text: `${humanId(v)} failed ${ago} — that version only`, tone: "attention" };
 	return row.last_run_ok === false ? { text: `Last run failed ${ago}`, tone: "failing" } : { text: `Last run succeeded ${ago}`, tone: "ok" };
 }

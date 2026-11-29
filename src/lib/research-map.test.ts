@@ -1,8 +1,11 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 // Fixtures are trimmed copies of real lum.id experiments (2026-11-24).
-import type { MeExperiment } from "@/api/me";
+import type { MeExperiment, MeWorkflowRow } from "@/api/me";
+import { rowVersionFailure, feedVersionFailure } from "./version-failure";
+import { workflowTone } from "./tones";
+import { failingWorkflows } from "./research-dashboard";
 import { appPages, pageHref } from "./app-pages";
-import { workflowPress, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords } from "./research-map";
+import { workflowPress, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus } from "./research-map";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -24,6 +27,28 @@ const won = { id: "readability_lift", kind: "arms", status: "active", hypothesis
 const fresh = { id: "analyst_local_gpu", kind: "arms", status: "active", hypothesis: "h", n_results: 0, criteria_met: false,
 	arms: [{ id: "a" }, { id: "b" }], variants: {} } as unknown as MeExperiment;
 
+check("a failure on one version is that version's, not the workflow's", () => {
+	const base = { slug: "screen", kind: "scheduled", name: "screen", trigger: "manual", enabled: true, tenant: true, last_run_ts: Date.now() / 1000 - 600 } as MeWorkflowRow;
+	// failed on a version after a run that worked → the version's result
+	const vf = { ...base, last_run_ok: false, last_run_version: "mom_lowvol_rev_t500", run_spark: "oo_ox" };
+	eq(rowVersionFailure(vf), "mom_lowvol_rev_t500");
+	eq(rowStatus(vf).tone, "attention");
+	eq(rowStatus(vf).text.startsWith("Mom lowvol rev t500 failed"), true);
+	eq(workflowTone(vf), "attention");
+	eq(failingWorkflows(new Map([["screen", vf]]), (id) => id).length, 0);
+	// two failures in a row → the workflow is broken, whatever versions they ran
+	const broken = { ...vf, run_spark: "oxx" };
+	eq(rowVersionFailure(broken), null);
+	eq(rowStatus(broken).tone, "failing");
+	eq(failingWorkflows(new Map([["screen", broken]]), (id) => id).length, 1);
+	// a plain run that failed stays the workflow's
+	eq(rowVersionFailure({ ...base, last_run_ok: false, run_spark: "ox" }), null);
+	// the run feed: same rule, newest first
+	const run = (state: string, version?: string) => ({ state, version, run_id: state + (version || ""), reason: "stopped: used more than 6 GiB" });
+	eq(feedVersionFailure([run("failed", "v1"), run("succeeded")])?.version, "v1");
+	eq(feedVersionFailure([run("failed", "v1"), run("failed", "v2")]), null);
+	eq(feedVersionFailure([run("failed")]), null);
+});
 check("an idea with no versions says its cost is not yet a promise", () => {
 	eq(ideaCostWords(40, 0, "Backtest"), "about 40 runs of Backtest, once it has versions — it names none yet");
 	eq(ideaCostWords(40, 3, "Backtest"), "about 40 runs of Backtest");
