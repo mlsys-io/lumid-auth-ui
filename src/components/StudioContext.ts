@@ -153,10 +153,6 @@ export function buildViewingContext(
 	} else if ((m = pathname.match(/^\/studio\/runs\/([^/]+)/))) {
 		ctx.page = 'run-detail';
 		ctx.run_id = decodeURIComponent(m[1]);
-	} else if (pathname.startsWith('/studio/runs')) {
-		ctx.page = 'runs';
-	} else if (pathname.startsWith('/studio/inbox')) {
-		ctx.page = 'inbox';
 	} else if ((m = pathname.match(/^\/studio\/knowledge\/([^/]+)/))) {
 		ctx.page = 'knowledge-agent';
 	} else if (pathname.startsWith('/studio/knowledge')) {

@@ -77,26 +77,10 @@ const PAGE_META: Array<{
 		iconTone: "text-gold-600",
 	},
 	{
-		pattern: /^\/studio\/inbox/,
-		ownHeader: true,
-		icon: InboxIcon,
-		title: "Inbox",
-		subtitle: "Drafts, runs, notices, and the audit trail — in one feed.",
-		iconTone: "text-gold-600",
-	},
-	{
 		pattern: /^\/studio\/runs\/[^/]+/,
 		icon: ActivityIcon,
 		title: "Run",
 		subtitle: "Per-step DAG + timeline.",
-		iconTone: "text-gold-600",
-	},
-	{
-		pattern: /^\/studio\/runs/,
-		ownHeader: true,
-		icon: ActivityIcon,
-		title: "Activity",
-		subtitle: "What's running, what's broken, and how each workflow is doing.",
 		iconTone: "text-gold-600",
 	},
 	{
@@ -195,8 +179,6 @@ function deriveCrumbs(pathname: string): Array<{ label: string; to: string }> {
 	// /studio/apps/:app is the workspace — its in-page AppSwitcher owns the app
 	// identity, so the top bar shows no "My Apps / <app>" crumb (was printed
 	// twice). /apps/all (the grid) keeps no crumb either.
-	const m2 = pathname.match(/^\/studio\/runs\/([^/]+)/);
-	if (m2) return [{ label: "Activity", to: "/studio/runs" }];
 	// Cycle inspector is reached from an app's workflow panel.
 	const m3 = pathname.match(/^\/studio\/(?:intents|today)\/cycle\/([^/]+)\/([^/]+)\/[^/]+/);
 	if (m3) return [{ label: "Your Apps", to: "/studio/apps" }, { label: appTitle(decodeURIComponent(m3[1])), to: workflowPath(decodeURIComponent(m3[1]), decodeURIComponent(m3[2])) }];

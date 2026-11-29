@@ -56,7 +56,6 @@ const ROUTES = [
 	['library-studies', '/studio/library/experiments'],
 	['data', '/studio/data-warehouse'],
 	['fleet', '/studio/research-fleet'],
-	['runs', '/studio/runs', { phone: true }],
 	['knowledge', '/studio/knowledge'],
 	['inbox', '/studio/inbox'],
 	['inbox-needs', '/studio/inbox?view=needs'],

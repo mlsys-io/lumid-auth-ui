@@ -916,7 +916,6 @@ function WorkflowNotFound({ app, loop, runId }: { app: string; loop: string; run
 			<div className="flex gap-3 text-meta">
 				<Link to={`/studio/apps/${encodeURIComponent(app)}`} className="text-ink-700 underline hover:text-ink-900">All workflows</Link>
 				<Link to={`/studio/a/${encodeURIComponent(app)}/manage`} className="text-ink-700 underline hover:text-ink-900">Manage app</Link>
-				<Link to="/studio/runs" className="text-ink-700 underline hover:text-ink-900">Activity</Link>
 			</div>
 		</div>
 	);

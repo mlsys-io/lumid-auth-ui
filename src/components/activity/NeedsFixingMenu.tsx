@@ -44,10 +44,6 @@ export default function NeedsFixingMenu({ app }: { app: string }) {
 			<PopoverContent align="end" sideOffset={6} className="w-[min(26rem,calc(100vw-2rem))] p-0">
 				<div className="flex items-baseline gap-2 px-3 pt-3 pb-2 border-b border-ink-100">
 					<h2 className="eyebrow text-brick-700">Needs fixing · {n}</h2>
-					<Link to={`/studio/runs?app=${encodeURIComponent(app)}`} onClick={() => setOpen(false)}
-						className="ml-auto inline-flex items-center gap-1 text-micro text-ink-700 hover:text-ink-900 hover:underline">
-						All activity <ArrowRight className="w-3 h-3" />
-					</Link>
 				</div>
 				<ul className="max-h-[60vh] overflow-y-auto py-1">
 					{failing.map((wf) => {

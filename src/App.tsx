@@ -58,7 +58,6 @@ const AppPromptsEditor   = lazy(() => import("./components/app-surface/AppPrompt
 // panel); /workflows and /mind redirect there, /workflows/:slug
 // param-redirects into the owning app's panel. Runs stay as the
 // cross-app run index.
-const StudioRuns         = lazy(() => import("./pages/studio/runs"));
 // The caller's own LQT strategies + their runtime cycles, over /lqt/inspect/*.
 const StudioStrategies   = lazy(() => import("./pages/studio/strategies"));
 // Workstream E — skills as a first-class surface (inventory + health + discovery).
@@ -388,21 +387,25 @@ function AgentsToAppsRedirect() {
   return <Navigate to={`/studio/apps/${encodeURIComponent(app)}${loc.search}`} replace />;
 }
 
-// /studio/workflows → /studio/apps, PRESERVING the query. ?compose=1 must reach the composer host, which is the
-// Activity page (/studio/runs reads it) since "My apps & runs" was removed; /studio/apps is StudioWorkspace, which
-// self-redirects and drops the query (see InboxZeroState in pages/studio/inbox.tsx).
+// /studio/workflows → /studio/apps.
 function WorkflowsListRedirect() {
-  const loc = useLocation();
-  const compose = new URLSearchParams(loc.search).get("compose") === "1";
-  return <Navigate to={`${compose ? "/studio/runs" : "/studio/apps"}${loc.search}`} replace />;
+  return <Navigate to="/studio/apps" replace />;
 }
 
-// /studio/apps/all — "My apps & runs" was REMOVED 2026-11-29 (operator): it repeated the sidebar's Your Apps list
-// and the Activity page. The address stays alive for old links: it opens Activity, and ?compose=1 (the New-workflow
-// composer deep link) still opens the composer there.
+// The Activity page (/studio/runs, which was also the Inbox) was REMOVED 2026-11-29 (operator: "isn't useful and
+// is already covered"): each app's home shows its running and failing workflows and its suggestions, the chat rail
+// shows what is running, and the sidebar's app rows carry their counts. Its old addresses — /studio/runs,
+// /studio/inbox, /studio/drafts, /studio/apps/all, /studio/portfolio, /dashboard/loops — land on the app named by
+// ?app=, else on Studio home. A single run (/studio/runs/:run_id) keeps its page.
+function ActivityGone() {
+  const [sp] = useSearchParams();
+  const app = sp.get("app");
+  return <Navigate to={app ? `/studio/apps/${encodeURIComponent(app)}` : "/studio"} replace />;
+}
+
+// /studio/apps/all — "My apps & runs" was REMOVED 2026-11-29 (operator): it repeated the sidebar's Your Apps list.
 function AppsAllRedirect() {
-  const loc = useLocation();
-  return <Navigate to={`/studio/runs${loc.search}`} replace />;
+  return <ActivityGone />;
 }
 
 // /studio/workflows/:slug (slug = "<app>:<loop>") → the workflow page.
@@ -836,11 +839,10 @@ export default function App() {
                 `workflows/market` outranks `workflows/:slug`. */}
             <Route path="workflows/market"             element={<AppWorkflows />} />
 
-            {/* Inbox merged into Activity (2026-11-25): Needs you leads that
-                page. Drafts had merged into the Inbox before (2026-11). */}
-            <Route path="inbox"                        element={<InboxToActivity />} />
-            <Route path="drafts"                       element={<InboxToActivity />} />
-            <Route path="account/inbox"                element={<InboxToActivity />} />
+            {/* The Inbox merged into Activity (2026-11-25), which was removed (2026-11-29). */}
+            <Route path="inbox"                        element={<ActivityGone />} />
+            <Route path="drafts"                       element={<ActivityGone />} />
+            <Route path="account/inbox"                element={<ActivityGone />} />
             {/* lumid-market competition section — now PURE config surfaces.
                 Each route mounts AppSurface with an explicit named surface
                 (declared in the bundle's xpcloud.yaml ui.surfaces); the page
@@ -1003,11 +1005,11 @@ export default function App() {
                 links from chat tools. Their lens-in-Workflows ports
                 land in a follow-up PR; both still work at their
                 original URLs and are just hidden from the sidebar. */}
-            <Route path="runs"                         element={<StudioRuns />} />
+            <Route path="runs"                         element={<ActivityGone />} />
             {/* /studio/portfolio was a second address for the fleet table; the
                 table is gone (apps/all lists each app once, with its 30-day
                 cost) and only FleetTotals remains, embedded there. */}
-            <Route path="portfolio"                    element={<Navigate to="/studio/runs" replace />} />
+            <Route path="portfolio"                    element={<ActivityGone />} />
             <Route path="strategies"                   element={<StudioStrategies />} />
             <Route path="runs/:run_id"                 element={<StudioRunDetail />} />
             {/* Mind folded into each workflow's Insights panel. */}
@@ -1199,7 +1201,7 @@ export default function App() {
           <Route path="/dashboard/marketplace" element={<Navigate to="/studio/library/marketplace" replace />} />
           <Route path="/dashboard/knowledge" element={<Navigate to="/studio/knowledge" replace />} />
           <Route path="/dashboard/results" element={<Navigate to="/studio/apps" replace />} />
-          <Route path="/dashboard/loops" element={<Navigate to="/studio/runs" replace />} />
+          <Route path="/dashboard/loops" element={<ActivityGone />} />
           <Route path="/dashboard/jobs" element={<Navigate to="/studio/apps" replace />} />
           <Route path="/dashboard/billing" element={<Navigate to="/studio/account/billing" replace />} />
           <Route path="/dashboard/profile" element={<Navigate to="/studio/account/profile" replace />} />
@@ -1280,12 +1282,3 @@ export default function App() {
   );
 }
 
-// /studio/inbox → Activity. ?app= carries over; ?view=audit|activity land on
-// that part of the page, anything else on Needs you (the top).
-function InboxToActivity() {
-  const [sp] = useSearchParams();
-  const app = sp.get("app");
-  const v = sp.get("view") || sp.get("filter");
-  const hash = v === "audit" ? "#audit" : v === "activity" ? "#updates" : "#needs";
-  return <Navigate to={`/studio/runs${app ? `?app=${encodeURIComponent(app)}` : ""}${hash}`} replace />;
-}

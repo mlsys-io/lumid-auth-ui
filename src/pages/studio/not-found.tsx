@@ -4,7 +4,7 @@
 // as if it were the page you asked for. Now it says there is no page here and
 // offers the two places people usually meant.
 
-import { Link, useLocation } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { EmptyState } from "@/components/ui/empty-state";
 import { NotFound } from "@/components/illustrations/scenes";
 
@@ -18,9 +18,8 @@ export default function StudioNotFound() {
 				body={
 					<>
 						Nothing in Studio lives at <span className="font-mono text-ink-800 break-all">{pathname}</span>.
-						The link may be old or mistyped. Go to Studio home, or see{" "}
-						<Link to="/studio/runs" className="font-medium text-gold-700 hover:text-gold-800">Activity</Link>{" "}
-						for your runs.
+						The link may be old or mistyped. Go to Studio home, or open an app from
+						Your Apps to see its runs.
 					</>
 				}
 				actionLabel="Studio home"

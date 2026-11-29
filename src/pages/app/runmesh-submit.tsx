@@ -10,7 +10,7 @@ export default function AppRunmeshSubmit() {
 					Published, Rejected). Pick one to run it.
 				</p>
 			</header>
-			<SubmitWorkflow target="runmesh" title="Run workflow" onSuccessPath="/studio/runs" />
+			<SubmitWorkflow target="runmesh" title="Run workflow" onSuccessPath="/studio" />
 		</div>
 	);
 }
