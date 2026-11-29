@@ -216,6 +216,12 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	const pos = useMemo(() => layoutSpace(shapeNodes.current, collapsed), [shapeKey, foldKey]);
 	const depthOf = useMemo(() => new Map(nodes.map((n) => [n.id, n.depth])), [nodes]);
+	// Nodes on the mind map's left side carry their names on their left.
+	const leftSide = useMemo(() => {
+		const root = nodes.find((n) => n.depth === 0);
+		const rx = root ? pos.get(root.id)?.x ?? 0 : 0;
+		return new Set(nodes.filter((n) => n.depth > 0 && (pos.get(n.id)?.x ?? 0) < rx - 40).map((n) => n.id));
+	}, [nodes, pos]);
 	// A fixed order for label priority among equals (see declutter).
 	const nodeIndex = useMemo(() => new Map(nodes.map((n, i) => [n.id, i])), [nodes]);
 	// Particles: fixed offsets per node (seeded by its id, so they don't jump
@@ -254,7 +260,10 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		const p = root ? pos.get(root.id) : undefined;
 		if (!p) return cam;
 		const at = project(p, cam, W, H);
-		return { ...cam, focusX: cam.focusX + (Math.max(70, W * 0.08) - at.x) };
+		// Growing both ways (a mind map), the app sits in the middle; one way, at the left.
+		const twoSided = [...pos.values()].some((q) => q.x < p.x - 40);
+		const wantX = twoSided ? (W - rightRef.current) / 2 : Math.max(70, W * 0.08);
+		return { ...cam, focusX: cam.focusX + (wantX - at.x), focusY: cam.focusY + (H * 0.52 - at.y) };
 	};
 	// Where the space opens (and "back to the start" returns): the app and its
 	// workflows at reading size — not the whole tree (operator, 2026-11-29).
@@ -707,7 +716,9 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				// child's spring velocity so it bends while the tree moves and
 				// straightens as it settles.
 				const v = springs.current.get(e.target);
-				const hx = Math.max(18, (b.x - a.x) * 0.5);
+				// Signed: a left-hand branch (the mind map's other side) runs leftward.
+				const run = (b.x - a.x) * 0.5;
+				const hx = Math.sign(run || 1) * Math.max(18, Math.abs(run));
 				// Each branch takes its own turn (2026-11-29: "the flow is strictly
 				// towards right which is too stubborn; some routes may take some
 				// turn"): it leaves its parent at a seeded angle and arrives at a
@@ -1094,6 +1105,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 						data-kind={n.kind}
 						data-dim={dim ? "" : undefined}
 						data-full={full ? "" : undefined}
+						data-side={leftSide.has(n.id) ? "left" : undefined}
 						className="absolute left-0 top-0 will-change-transform"
 						style={{ opacity: 0 }}
 						onPointerEnter={() => enterNode(n.id)}

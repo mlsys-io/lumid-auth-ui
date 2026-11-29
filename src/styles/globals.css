@@ -1014,6 +1014,10 @@ html[data-surface="studio"] ::selection {
    opens it (2026-11-29: "some nodes are not clickable, like SLA concurrency").
    Only a SHOWN label takes the pointer; a hidden or peeking one stays clear. */
 .space3d .space3d-label[data-label="shown"], .space3d button[aria-pressed="true"] .space3d-label { pointer-events: auto; cursor: pointer; }
+/* The mind map's left side: names (and workflow panels) sit to the LEFT of the
+   dot, right-aligned, so they never run across their own branch. */
+.space3d [data-side="left"] .space3d-label { left: auto; right: 100%; margin-left: 0; margin-right: 0.375rem; align-items: flex-end; text-align: right; }
+.space3d [data-side="left"] .space3d-panel { border-left-width: 1px; border-right-width: 3px; }
 /* The fold button under a node: always there when folded, on hover when open. */
 .space3d .space3d-fold-open { opacity: 0; }
 .space3d [data-kind]:hover .space3d-fold-open, .space3d [data-kind]:focus-within .space3d-fold-open { opacity: 1; }
