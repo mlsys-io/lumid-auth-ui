@@ -129,7 +129,7 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 				row = { node: n, depth, name: f?.name ?? n.ref, sub: f?.sub, status: st, best: f ? familyBestWords(f) || undefined : undefined, match, kids: children };
 			} else if (n.kind === "suggested") {
 				const p = pending.find((x) => x.id === n.ref);
-				ideas.push({ node: n, depth: 1, name: humanId(n.ref), status: { text: "Waiting for you", tone: "attention" }, best: p?.est_runs ? `about ${p.est_runs} runs` : undefined, match: ["all"], kids: [] });
+				ideas.push({ node: n, depth: 1, name: humanId(n.ref), status: { text: "Waiting for you", tone: "attention" }, best: p?.est_runs ? ((p.arms?.length ?? 0) > 0 ? `about ${p.est_runs} runs` : "no versions yet") : undefined, match: ["all"], kids: [] });
 				return;
 			}
 			if (row) out.push(row);
