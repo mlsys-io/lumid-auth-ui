@@ -36,13 +36,26 @@ export function isStaleToken(t: T, nowSec: number): boolean {
 	return idle != null && idle >= STALE_DAYS * DAY;
 }
 
-/** Stale tokens (longest idle first) and the rest (in their given order). */
-export function groupTokens<P extends T>(tokens: P[], nowSec: number): { stale: P[]; rest: P[] } {
+/** Past its expiry. The list endpoint keeps status "active" on a token whose expires_at has passed (it is
+ *  refused at use, not rewritten), so "active" alone overstates it — 4 such rows on one account, 2026-11-29. */
+export function isExpired(t: Pick<PATInfo, "status" | "expires_at">, nowSec: number): boolean {
+	return t.status === "expired" || (t.status === "active" && t.expires_at > 0 && t.expires_at <= nowSec);
+}
+
+/** The status a row should SHOW: "expired" for an active token past expires_at. */
+export function displayStatus(t: Pick<PATInfo, "status" | "expires_at">, nowSec: number): PATInfo["status"] {
+	return isExpired(t, nowSec) ? "expired" : t.status;
+}
+
+/** Expired tokens, stale tokens (longest idle first), and the rest (in their given order). Revoked tokens are
+ *  in `rest`, as before. */
+export function groupTokens<P extends T>(tokens: P[], nowSec: number): { expired: P[]; stale: P[]; rest: P[] } {
+	const expired: P[] = [];
 	const stale: P[] = [];
 	const rest: P[] = [];
-	for (const t of tokens) (isStaleToken(t, nowSec) ? stale : rest).push(t);
+	for (const t of tokens) (isExpired(t, nowSec) ? expired : isStaleToken(t, nowSec) ? stale : rest).push(t);
 	stale.sort((a, b) => (idleSec(b, nowSec) ?? 0) - (idleSec(a, nowSec) ?? 0));
-	return { stale, rest };
+	return { expired, stale, rest };
 }
 
 /** "last used 74 days ago" / "never used — made 90 days ago" / "last used just now". */
@@ -62,6 +75,16 @@ function ago(sec: number): string {
 }
 
 export const STALE_HEADING = `Not used in ${STALE_DAYS}+ days — revoke the ones you don't need`;
+
+/** "3 tokens haven't been used in 60+ days" / "1 token hasn't …". */
+export function staleSummary(n: number): string {
+	return n === 1 ? `1 token hasn't been used in ${STALE_DAYS}+ days` : `${n} tokens haven't been used in ${STALE_DAYS}+ days`;
+}
+
+/** "Expiry passed on 4 tokens" — they no longer work; revoking only tidies the list. */
+export function expiredSummary(n: number): string {
+	return n === 1 ? "1 token has expired" : `${n} tokens have expired`;
+}
 
 /** "Revoke these 12" / "Revoke this one". */
 export function revokeTheseLabel(n: number): string {

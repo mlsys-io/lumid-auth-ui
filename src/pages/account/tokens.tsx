@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, type ReactNode } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -6,7 +6,7 @@ import { Label } from '../../components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { toast } from 'sonner';
 import { deleteSshKey, listSshKeys, uploadSshKey, type SshKey } from '@/api/ssh-keys';
-import { AlertTriangle, Check, Copy, KeyRound, Mail, Plus, Shield, Trash2, Clock, X } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Copy, KeyRound, Mail, Plus, Shield, Trash2, Clock, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import {
 	listPATs,
@@ -33,7 +33,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { updateInvitationCode } from '../../api/auth';
 import {
-	STALE_HEADING, bulkRevokeResult, groupTokens, isAutoMinted, lastUsedWords, powerfulScopes, revokeTheseLabel,
+	bulkRevokeResult, displayStatus, expiredSummary, groupTokens, isAutoMinted, lastUsedWords, powerfulScopes,
+	revokeTheseLabel, staleSummary,
 } from '@/lib/token-hygiene';
 
 /**
@@ -45,29 +46,26 @@ import {
  * foreground the Runmesh-identity framing without screaming it at
  * the user.
  */
-// Tokens the platform mints on the user's behalf (an app intent needing a
-// credential) are named "<purpose> (…, auto)" (lib/token-hygiene isAutoMinted).
-// One account had 98 of them above its 2 hand-made tokens, so the ones the
-// user actually manages were buried. They stay listed — revocable and
-// auditable — behind a fold.
-//
-// Hand-made tokens nobody has used in 60+ days lead the page, grouped, with
-// one button that lists them for confirmation before revoking any.
+// The list, top to bottom (redesigned 2026-11-29: the 60-day group used to be listed in full ABOVE the tokens in
+// use — 22 rows on one account, so the page opened on clutter):
+//   1. tokens you use (hand-made, used within 60 days, or new),
+//   2. one collapsed line for hand-made tokens idle 60+ days, with "Review and revoke",
+//   3. one collapsed line for tokens past their expiry (they no longer work; revoking only tidies the list),
+//   4. tokens the platform minted for your apps ("<purpose> (…, auto)"), folded, never bulk-revoked.
 function TokenList({ tokens, onRevoke, onAudit, onBulkRevoke }: {
 	tokens: PATInfo[];
 	onRevoke: (t: PATInfo) => void;
 	onAudit: (t: PATInfo) => void;
 	onBulkRevoke: (list: PATInfo[]) => void;
 }) {
-	const [showAuto, setShowAuto] = useState(false);
 	const nowSec = Math.floor(Date.now() / 1000);
-	const { stale, rest } = groupTokens(tokens.filter((t) => !isAutoMinted(t)), nowSec);
-	const mine = rest;
+	const { expired, stale, rest } = groupTokens(tokens.filter((t) => !isAutoMinted(t)), nowSec);
 	const auto = tokens.filter(isAutoMinted);
 	const rows = (list: PATInfo[]) => list.map((t, i) => (
 		<TokenRow
 			key={t.id}
 			token={t}
+			nowSec={nowSec}
 			isLast={i === list.length - 1}
 			onRevoke={() => onRevoke(t)}
 			onAudit={() => onAudit(t)}
@@ -75,37 +73,77 @@ function TokenList({ tokens, onRevoke, onAudit, onBulkRevoke }: {
 	));
 	return (
 		<div className="space-y-3">
-			{stale.length > 0 && (
-				<section aria-label={STALE_HEADING} className="border border-ember-200 rounded-xl overflow-hidden bg-card">
-					<div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-ember-50 border-b border-ember-200">
-						<span className="flex items-center gap-1.5 text-meta text-ember-700">
-							<AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden /> {STALE_HEADING}
-						</span>
-						<Button variant="destructive" size="sm" onClick={() => onBulkRevoke(stale)}>
-							<Trash2 className="w-3.5 h-3.5 mr-1" /> {revokeTheseLabel(stale.length)}
-						</Button>
-					</div>
-					{rows(stale)}
-				</section>
+			{rest.length > 0 ? (
+				<div className="border border-ink-200 rounded-xl overflow-hidden bg-card">{rows(rest)}</div>
+			) : (
+				<p className="text-meta text-ink-600 px-1">
+					None of your tokens has been used recently. Mint a fresh one for each place you use LumidOS.
+				</p>
 			)}
-			{mine.length > 0 && (
-				<div className="border border-ink-200 rounded-xl overflow-hidden bg-card">{rows(mine)}</div>
+			{stale.length > 0 && (
+				<Fold
+					tone="ember"
+					title={staleSummary(stale.length)}
+					hint="Each is still a working credential. Revoke the ones you don't recognise."
+					action={{ label: 'Review and revoke', onClick: () => onBulkRevoke(stale) }}
+				>
+					{rows(stale)}
+				</Fold>
+			)}
+			{expired.length > 0 && (
+				<Fold
+					title={expiredSummary(expired.length)}
+					hint="They no longer work. Revoking them only removes them from this list."
+					action={{ label: expired.length === 1 ? 'Clear it' : 'Clear them', onClick: () => onBulkRevoke(expired) }}
+				>
+					{rows(expired)}
+				</Fold>
 			)}
 			{auto.length > 0 && (
-				<div className="border border-ink-200 rounded-xl overflow-hidden bg-card">
-					<button
-						type="button"
-						onClick={() => setShowAuto((v) => !v)}
-						aria-expanded={showAuto}
-						className="w-full flex items-center justify-between px-4 py-2.5 text-sm text-ink-600 hover:bg-ink-50"
-					>
-						<span>Created automatically by your apps ({auto.length})</span>
-						<span className="text-xs text-ink-600">{showAuto ? 'Hide' : 'Show'}</span>
-					</button>
-					{showAuto && <div className="border-t border-ink-100">{rows(auto)}</div>}
-				</div>
+				<Fold title={`Created automatically by your apps (${auto.length})`} hint="Your apps use these. Revoke one only if you've removed its app.">
+					{rows(auto)}
+				</Fold>
 			)}
 		</div>
+	);
+}
+
+/** A collapsed section: one summary line, an optional action, and its rows behind "Show". */
+function Fold({ title, hint, action, tone, children }: {
+	title: string;
+	hint?: string;
+	action?: { label: string; onClick: () => void };
+	tone?: 'ember';
+	children: ReactNode;
+}) {
+	const [open, setOpen] = useState(false);
+	const ember = tone === 'ember';
+	return (
+		<section aria-label={title} className={`border rounded-xl overflow-hidden bg-card ${ember ? 'border-ember-200' : 'border-ink-200'}`}>
+			<div className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 ${ember ? 'bg-ember-50' : ''}`}>
+				<button
+					type="button"
+					onClick={() => setOpen((v) => !v)}
+					aria-expanded={open}
+					className="flex min-w-0 flex-1 items-start gap-2 text-left"
+				>
+					<ChevronDown className={`mt-0.5 h-4 w-4 shrink-0 text-ink-500 transition-transform duration-150 ${open ? '' : '-rotate-90'}`} aria-hidden />
+					<span className="min-w-0">
+						<span className={`flex items-center gap-1.5 text-sm font-medium ${ember ? 'text-ember-800' : 'text-ink-800'}`}>
+							{ember && <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+							{title}
+						</span>
+						{hint && <span className="block text-xs text-ink-600">{hint}</span>}
+					</span>
+				</button>
+				{action && (
+					<Button variant={ember ? 'destructive' : 'outline'} size="sm" onClick={action.onClick} className="ml-auto shrink-0">
+						<Trash2 className="w-3.5 h-3.5 mr-1" /> {action.label}
+					</Button>
+				)}
+			</div>
+			{open && <div className="border-t border-ink-100">{children}</div>}
+		</section>
 	);
 }
 
@@ -239,21 +277,25 @@ export default function TokensPage() {
 
 function TokenRow({
 	token,
+	nowSec,
 	isLast,
 	onRevoke,
 	onAudit,
 }: {
 	token: PATInfo;
+	nowSec: number;
 	isLast: boolean;
 	onRevoke: () => void;
 	onAudit: () => void;
 }) {
+	const status = displayStatus(token, nowSec);
 	const statusColor =
-		token.status === 'active'
+		status === 'active'
 			? 'bg-gold-50 text-gold-700 border-gold-200'
-			: token.status === 'revoked'
+			: status === 'revoked'
 				? 'bg-ink-50 text-ink-600 border-ink-200'
 				: 'bg-ember-50 text-ember-700 border-ember-200';
+	const scopes = token.scopes.join(', ');
 	return (
 		<div
 			className={`px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-2 ${
@@ -264,18 +306,19 @@ function TokenRow({
 				<div className="flex items-center gap-2 flex-wrap">
 					<span className="font-medium truncate">{token.name}</span>
 					<span className={`text-nano font-medium border rounded-full px-2 py-0.5 ${statusColor}`}>
-						{token.status}
+						{status}
 					</span>
 				</div>
 				<div className="text-xs text-ink-600 mt-0.5 flex items-center gap-3 flex-wrap">
 					<code className="font-mono">{token.token_prefix}…</code>
-					<span className="flex items-center gap-1">
-						<Shield className="w-3 h-3" />
-						{token.scopes.join(', ')}
+					{/* A wildcard-heavy token lists a dozen scopes; one line, full list on hover. */}
+					<span className="flex min-w-0 max-w-full items-center gap-1" title={scopes}>
+						<Shield className="w-3 h-3 shrink-0" />
+						<span className="truncate">{scopes}</span>
 					</span>
 					{(token.status === 'active' || token.last_used_at > 0) && (
 						<span className="flex items-center gap-1">
-							<Clock className="w-3 h-3" /> {lastUsedWords(token, Math.floor(Date.now() / 1000))}
+							<Clock className="w-3 h-3" /> {lastUsedWords(token, nowSec)}
 						</span>
 					)}
 				</div>
@@ -445,141 +488,185 @@ function MintDialog({
 		setTimeout(() => setCopied(false), 1500);
 	};
 
+	// Layout (2026-11-29): the dialog used to be one unbounded column pinned to the vertical centre, so the custom
+	// scope table pushed the title above the top of the screen and "Mint token" below the bottom, unreachable.
+	// Now: fixed header, scrolling body, fixed footer (what will be granted + the buttons), capped to the viewport.
+	const presetChoice = mode === 'custom' ? 'custom' : preset;
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="max-w-2xl">
-				<DialogHeader>
+			<DialogContent className="flex max-h-[min(92dvh,880px)] w-[calc(100%-1.5rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0 sm:w-full">
+				<DialogHeader className="shrink-0 border-b border-ink-100 px-5 pt-5 pb-4 pr-12 text-left sm:px-6">
 					<DialogTitle>
-						{minted ? 'Save your new token' : 'New Personal Access Token'}
+						{minted ? 'Save your new token' : 'New personal access token'}
 					</DialogTitle>
 					<DialogDescription>
 						{minted
 							? 'This is the only time the token will be shown. Copy it now.'
-							: 'Name it after where it will run (e.g. "my laptop", "trading bot").'}
+							: 'One token per place it runs, so you can revoke one without breaking the others.'}
 					</DialogDescription>
 				</DialogHeader>
 
 				{minted ? (
-					<MintResult minted={minted} copied={copied} onCopy={copy} onClose={() => onOpenChange(false)} />
-				) : (
-					<div className="space-y-4">
-						<div>
-							<Label>Name</Label>
-							<Input
-								value={name}
-								onChange={(e) => setName(e.target.value)}
-								placeholder="my laptop"
-							/>
-						</div>
-
-						{/* Scope mode switcher */}
-						<div>
-							<Label>Scope</Label>
-							<div className="mt-1 flex items-center gap-3 text-sm">
-								<label className="inline-flex items-center gap-1.5 cursor-pointer">
-									<input
-										type="radio"
-										checked={mode === 'preset'}
-										onChange={() => setMode('preset')}
-									/>
-									<span>Preset</span>
-								</label>
-								<label className="inline-flex items-center gap-1.5 cursor-pointer">
-									<input
-										type="radio"
-										checked={mode === 'custom'}
-										onChange={() => setMode('custom')}
-									/>
-									<span>Custom (per service)</span>
-								</label>
-							</div>
-						</div>
-
-						{mode === 'preset' ? (
-							<div>
-								<Select value={preset} onValueChange={setPreset}>
-									<SelectTrigger className="bg-card">
-										<SelectValue>
-											{SCOPE_PRESETS.find((p) => p.id === preset)?.label ??
-												'Select a scope'}
-										</SelectValue>
-									</SelectTrigger>
-									<SelectContent className="z-[200] bg-card border border-ink-200 shadow-xl">
-										{activePresets.map((p) => {
-											const disabled = 'grantable' in p && p.grantable === false;
-											return (
-												<SelectItem
-													key={p.id}
-													value={p.id}
-													disabled={disabled}
-													textValue={p.label}
-												>
-													<div className="flex flex-col">
-														<span className="font-medium">
-															{p.label}
-															{disabled && (
-																<span className="ml-2 text-xs text-ink-600">
-																	(requires higher access)
-																</span>
-															)}
-														</span>
-														<span className="text-xs text-muted-foreground">
-															{p.description}
-														</span>
-													</div>
-												</SelectItem>
-											);
-										})}
-									</SelectContent>
-								</Select>
-								<p className="mt-2 text-xs text-ink-600">
-									Grants{' '}
-									<span className="font-mono text-ink-700">
-										{scopes.length === 0 ? '—' : scopes.join(' · ')}
-									</span>
-								</p>
-							</div>
-						) : (
-							<CustomScopePicker
-								grantable={grantable}
-								custom={custom}
-								setCustom={setCustom}
-								wildcard={customWildcard}
-								setWildcard={setCustomWildcard}
-								capScopes={capScopes}
-								setCapScopes={setCapScopes}
-								resultingScopes={scopes}
-							/>
-						)}
-
-						<div>
-							<Label>Expiration</Label>
-							<Select value={ttlDays} onValueChange={setTtlDays}>
-								<SelectTrigger className="bg-card">
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent className="z-[200] bg-card border border-ink-200 shadow-xl">
-									<SelectItem value="0">Never expires</SelectItem>
-									<SelectItem value="7">7 days</SelectItem>
-									<SelectItem value="30">30 days</SelectItem>
-									<SelectItem value="90">90 days</SelectItem>
-									<SelectItem value="365">1 year</SelectItem>
-								</SelectContent>
-							</Select>
-						</div>
-
-						<DialogFooter>
-							<Button variant="outline" onClick={() => onOpenChange(false)}>
-								Cancel
-							</Button>
-							<Button onClick={submit} disabled={submitting || !canMint}>
-								{submitting ? 'Minting…' : 'Mint token'}
-							</Button>
-						</DialogFooter>
+					<div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+						<MintResult minted={minted} copied={copied} onCopy={copy} onClose={() => onOpenChange(false)} />
 					</div>
+				) : (
+					<>
+						<div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5 sm:px-6">
+							<div className="space-y-1.5">
+								<Label htmlFor="pat-name">Where will it run?</Label>
+								<Input
+									id="pat-name"
+									autoFocus
+									value={name}
+									onChange={(e) => setName(e.target.value)}
+									onKeyDown={(e) => { if (e.key === 'Enter' && canMint && !submitting) submit(); }}
+									placeholder="my laptop, trading bot, CI…"
+								/>
+							</div>
+
+							<fieldset className="space-y-2">
+								<legend className="text-sm font-medium text-ink-900">What can it do?</legend>
+								<div role="radiogroup" aria-label="Access" className="grid gap-2 sm:grid-cols-2">
+									{activePresets.map((p) => {
+										const disabled = 'grantable' in p && p.grantable === false;
+										return (
+											<ChoiceCard
+												key={p.id}
+												selected={presetChoice === p.id}
+												disabled={disabled}
+												onSelect={() => { setMode('preset'); setPreset(p.id); }}
+												title={p.label}
+												body={disabled ? 'Needs more access than your account has.' : p.description}
+											/>
+										);
+									})}
+									<ChoiceCard
+										selected={presetChoice === 'custom'}
+										onSelect={() => setMode('custom')}
+										title="Choose per service"
+										body="Pick a level for each service, plus extra capabilities."
+									/>
+								</div>
+								{mode === 'custom' && (
+									<div className="pt-2">
+										<CustomScopePicker
+											grantable={grantable}
+											custom={custom}
+											setCustom={setCustom}
+											wildcard={customWildcard}
+											setWildcard={setCustomWildcard}
+											capScopes={capScopes}
+											setCapScopes={setCapScopes}
+										/>
+									</div>
+								)}
+							</fieldset>
+
+							<fieldset className="space-y-2">
+								<legend className="text-sm font-medium text-ink-900">Expires</legend>
+								<Segmented
+									label="Expires"
+									value={ttlDays}
+									onChange={setTtlDays}
+									options={[
+										{ value: '7', label: '7 days' },
+										{ value: '30', label: '30 days' },
+										{ value: '90', label: '90 days' },
+										{ value: '365', label: '1 year' },
+										{ value: '0', label: 'Never' },
+									]}
+								/>
+							</fieldset>
+						</div>
+
+						<div className="shrink-0 space-y-3 border-t border-ink-100 bg-card px-5 py-4 sm:px-6">
+							<p className="line-clamp-2 text-xs text-ink-600" title={scopes.join(' · ')}>
+								{scopes.length === 0 ? (
+									'Grants nothing yet — pick what it can do above.'
+								) : (
+									<>Grants <span className="font-mono text-ink-800">{scopes.join(' · ')}</span></>
+								)}
+							</p>
+							<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+								<Button variant="outline" onClick={() => onOpenChange(false)}>
+									Cancel
+								</Button>
+								<Button onClick={submit} disabled={submitting || !canMint}>
+									{submitting ? 'Minting…' : 'Mint token'}
+								</Button>
+							</div>
+						</div>
+					</>
 				)}
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+/** A selectable card in a radiogroup: title + one line of plain words. */
+function ChoiceCard({ selected, disabled, onSelect, title, body }: {
+	selected: boolean;
+	disabled?: boolean;
+	onSelect: () => void;
+	title: string;
+	body: string;
+}) {
+	return (
+		<button
+			type="button"
+			role="radio"
+			aria-checked={selected}
+			disabled={disabled}
+			onClick={onSelect}
+			className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors duration-120 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-400 ${
+				selected ? 'border-plum-400 bg-plum-50/60' : 'border-ink-200 hover:border-ink-300 hover:bg-ink-50'
+			} ${disabled ? 'cursor-not-allowed opacity-50 hover:border-ink-200 hover:bg-transparent' : ''}`}
+		>
+			<span
+				aria-hidden
+				className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${selected ? 'border-plum-500' : 'border-ink-300'}`}
+			>
+				{selected && <span className="h-2 w-2 rounded-full bg-plum-500" />}
+			</span>
+			<span className="min-w-0">
+				<span className="block text-sm font-medium text-ink-900">{title}</span>
+				<span className="block text-xs text-ink-600">{body}</span>
+			</span>
+		</button>
+	);
+}
+
+/** A row of mutually exclusive buttons (radiogroup); wraps on narrow screens. */
+function Segmented<V extends string>({ label, value, onChange, options, isDisabled }: {
+	label: string;
+	value: V;
+	onChange: (v: V) => void;
+	options: { value: V; label: string }[];
+	isDisabled?: (v: V) => boolean;
+}) {
+	return (
+		<div role="radiogroup" aria-label={label} className="inline-flex flex-wrap gap-1 rounded-lg border border-ink-200 bg-ink-50 p-1">
+			{options.map((o) => {
+				const on = o.value === value;
+				const off = isDisabled?.(o.value) ?? false;
+				return (
+					<button
+						key={o.value}
+						type="button"
+						role="radio"
+						aria-checked={on}
+						disabled={off}
+						onClick={() => onChange(o.value)}
+						className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-120 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-400 ${
+							on ? 'bg-card text-ink-900 shadow-e1' : 'text-ink-600 hover:text-ink-900'
+						} ${off ? 'cursor-not-allowed opacity-40 hover:text-ink-600' : ''}`}
+					>
+						{o.label}
+					</button>
+				);
+			})}
+		</div>
 	);
 }
 
@@ -622,7 +709,6 @@ function CustomScopePicker({
 	setWildcard,
 	capScopes,
 	setCapScopes,
-	resultingScopes,
 }: {
 	grantable: GrantableScopes | null;
 	custom: Record<ScopeService, ScopeLevel>;
@@ -635,73 +721,32 @@ function CustomScopePicker({
 	setWildcard: (v: boolean) => void;
 	capScopes: Set<string>;
 	setCapScopes: (v: Set<string>) => void;
-	resultingScopes: Scope[];
 }) {
 	return (
-		<div className="space-y-3">
-			<div className="rounded-lg border border-ink-200 overflow-hidden">
-				<table className="w-full text-sm">
-					<thead className="bg-ink-50 text-xs text-ink-600 uppercase tracking-wide">
-						<tr>
-							<th className="text-left py-2 px-3">Service</th>
-							{LEVELS.map((l) => (
-								<th key={l} className="text-center py-2 px-3 font-medium">
-									{l}
-								</th>
-							))}
-						</tr>
-					</thead>
-					<tbody>
-						{/* Render the SERVER's service list, not the local SCOPE_SERVICES
-						    mirror, falling back to the mirror only until the fetch lands.
-						    The two drift: `findata` was added to identity's accessServices
-						    on 2026-08-24 and the server offered it immediately
-						    (grantable-scopes -> services + matrix), while this table showed
-						    six rows and no way to mint findata:read at all. That is the same
-						    failure that left lqt:strategy required-but-unobtainable — a
-						    scope the backend accepts and the UI gives you no way to ask
-						    for. Reading the server's list means the next service added
-						    appears here on its own. */}
-						{(grantable?.services ?? SCOPE_SERVICES).map((svc) => {
-							const have = grantable?.matrix[svc] ?? 'none';
-							return (
-								<tr key={svc} className="border-t border-ink-100">
-									<td className="py-2 px-3">
-										<div className="font-medium">{svc}</div>
-										<div className="text-micro text-ink-600">
-											you have: <span className="font-mono">{have}</span>
-										</div>
-									</td>
-									{LEVELS.map((l) => {
-										const disabled =
-											l !== 'none' && grantable !== null && !levelSatisfies(have, l);
-										// `?? 'none'`: `custom` is seeded from the local
-									// SCOPE_SERVICES mirror, so a service the SERVER knows
-									// about but the mirror does not has no entry yet. Without
-									// the default, that row renders with NO level selected —
-									// not even "none" — which reads as a broken control.
-									const checked = (custom[svc] ?? 'none') === l;
-										return (
-											<td key={l} className="text-center py-2 px-3">
-												<input
-													type="radio"
-													name={`scope-${svc}`}
-													disabled={disabled}
-													checked={checked}
-													onChange={() =>
-														setCustom((old) => ({ ...old, [svc]: l }))
-													}
-												/>
-											</td>
-										);
-									})}
-								</tr>
-							);
-						})}
-					</tbody>
-				</table>
+		<div className="space-y-4">
+			<div className="divide-y divide-ink-100 rounded-lg border border-ink-200">
+				{/* One row per service, from the SERVER's list (see the comment that used to sit on the table: a local
+				    mirror is how findata and lqt:strategy became unmintable). Segmented buttons, not a 4-column radio
+				    table: the table was the widest thing in the dialog and unusable on a phone. */}
+				{(grantable?.services ?? SCOPE_SERVICES).map((svc) => {
+					const have = grantable?.matrix[svc] ?? 'none';
+					return (
+						<div key={svc} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2">
+							<div className="min-w-0">
+								<div className="text-sm font-medium text-ink-900">{svc}</div>
+								<div className="text-micro text-ink-600">you have <span className="font-mono">{have}</span></div>
+							</div>
+							<Segmented
+								label={`${svc} access`}
+								value={custom[svc] ?? 'none'}
+								onChange={(l) => setCustom((old) => ({ ...old, [svc]: l }))}
+								options={LEVELS.map((l) => ({ value: l, label: l }))}
+								isDisabled={(l) => l !== 'none' && grantable !== null && !levelSatisfies(have, l)}
+							/>
+						</div>
+					);
+				})}
 			</div>
-
 			{/* Global wildcard — admin only */}
 			<label
 				className={`inline-flex items-center gap-2 text-sm ${
@@ -729,32 +774,12 @@ function CustomScopePicker({
 			    these are the ONLY way to ask for a multi-colon scope: parseScope
 			    splits on the first colon, so the service x level matrix above
 			    structurally cannot produce `flowmesh:workflows:write`. */}
-			<div className="space-y-1.5">
-				<p className="text-xs font-medium text-ink-600 uppercase tracking-wide">
-					Capability scopes
-				</p>
-				{(grantable?.capabilities?.map((c) => ({ id: c.scope, label: c.label, desc: c.desc }))
-					?? CAP_SCOPES_FALLBACK.map((c) => ({ id: c.id as string, label: c.label, desc: c.desc }))
-				).map(({ id, label, desc }) => (
-					<label key={id} className="flex items-start gap-2 cursor-pointer">
-						<input
-							type="checkbox"
-							className="mt-0.5"
-							checked={capScopes.has(id)}
-							onChange={(e) => {
-								const next = new Set(capScopes);
-								e.target.checked ? next.add(id) : next.delete(id);
-								setCapScopes(next);
-							}}
-						/>
-						<span>
-							<span className="text-sm font-medium">{label}</span>
-							<span className="ml-1 font-mono text-xs text-ink-600">{id}</span>
-							<p className="text-xs text-ink-600">{desc}</p>
-						</span>
-					</label>
-				))}
-			</div>
+			<CapabilityList
+				items={grantable?.capabilities?.map((c) => ({ id: c.scope, label: c.label, desc: c.desc }))
+					?? CAP_SCOPES_FALLBACK.map((c) => ({ id: c.id as string, label: c.label, desc: c.desc }))}
+				selected={capScopes}
+				onChange={setCapScopes}
+			/>
 
 			{/* Claude pool overrides — only pools the caller belongs to besides
 			    their primary. The primary pool is already what an unscoped
@@ -795,12 +820,58 @@ function CustomScopePicker({
 				</div>
 			)}
 
-			<p className="text-xs text-ink-600">
-				Grants{' '}
-				<span className="font-mono text-ink-700">
-					{resultingScopes.length === 0 ? '—' : resultingScopes.join(' · ')}
+		</div>
+	);
+}
+
+/** Capability scopes (SERVED by identity, see above), folded: there are a dozen-plus and most tokens need none.
+ *  Opens by itself while any is picked, so a choice is never hidden. Label on its own line, the scope id under it —
+ *  inline, the id broke every label mid-phrase at phone width. */
+function CapabilityList({ items, selected, onChange }: {
+	items: { id: string; label: string; desc: string }[];
+	selected: Set<string>;
+	onChange: (v: Set<string>) => void;
+}) {
+	const picked = items.filter((c) => selected.has(c.id)).length;
+	const [open, setOpen] = useState(picked > 0);
+	if (items.length === 0) return null;
+	return (
+		<div className="rounded-lg border border-ink-200">
+			<button
+				type="button"
+				onClick={() => setOpen((v) => !v)}
+				aria-expanded={open || picked > 0}
+				className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink-800"
+			>
+				<ChevronDown className={`h-4 w-4 shrink-0 text-ink-500 transition-transform duration-150 ${open || picked > 0 ? '' : '-rotate-90'}`} aria-hidden />
+				<span className="font-medium">Extra capabilities</span>
+				<span className="text-xs text-ink-600">
+					{picked > 0 ? `${picked} of ${items.length} picked` : `${items.length} available — most tokens need none`}
 				</span>
-			</p>
+			</button>
+			{(open || picked > 0) && (
+				<div className="divide-y divide-ink-100 border-t border-ink-100">
+					{items.map(({ id, label, desc }) => (
+						<label key={id} className="flex cursor-pointer items-start gap-2.5 px-3 py-2 hover:bg-ink-50">
+							<input
+								type="checkbox"
+								className="mt-1 shrink-0"
+								checked={selected.has(id)}
+								onChange={(e) => {
+									const next = new Set(selected);
+									e.target.checked ? next.add(id) : next.delete(id);
+									onChange(next);
+								}}
+							/>
+							<span className="min-w-0">
+								<span className="block text-sm font-medium text-ink-900">{label}</span>
+								<span className="block break-all font-mono text-micro text-ink-600">{id}</span>
+								<span className="block text-xs text-ink-600">{desc}</span>
+							</span>
+						</label>
+					))}
+				</div>
+			)}
 		</div>
 	);
 }
