@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { Copy, KeyRound } from "lucide-react";
-import { FLEET_API, FLEET_SITES, curlFor, fleetBase, type FleetSite } from "../../lib/fleet-api";
+import { Bot, Copy, KeyRound } from "lucide-react";
+import { FLEET_API, FLEET_SITES, agentGuide, curlFor, fleetBase, type FleetSite } from "../../lib/fleet-api";
 
 const METHOD_TONE: Record<string, string> = {
 	GET: "bg-lagoon-50 text-lagoon-700", POST: "bg-gold-50 text-gold-700",
@@ -43,6 +43,25 @@ export default function ApiTab() {
 						<code className="font-mono">{fleetBase("sandboxes", site)}</code>
 					</span>
 				</div>
+			</section>
+
+			<section className="rounded-lg border border-plum-200 bg-card p-4" data-testid="agent-guide">
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<div className="flex items-center gap-2">
+						<Bot className="h-4 w-4 text-plum-700" aria-hidden />
+						<h3 className="text-title font-medium text-ink-900">For agents — a brief to paste into context</h3>
+					</div>
+					<button type="button" onClick={() => void copy(agentGuide(site))}
+						className="inline-flex items-center gap-1.5 rounded-md border border-plum-300 bg-plum-50 px-3 py-1 text-caption font-medium text-plum-700 hover:bg-plum-100">
+						<Copy className="h-3.5 w-3.5" aria-hidden /> Copy brief ({site})
+					</button>
+				</div>
+				<p className="mt-1 max-w-3xl text-caption text-ink-600">
+					Where files go (homes, <code className="font-mono">/scratch</code>, the shared <code className="font-mono">/mnt/*</code> stores and their
+					writable <code className="font-mono">shared/</code> folders), a run-it recipe, the limits and what each error means — for the site picked above.
+					It holds <code className="font-mono">$LUMID_TOKEN</code>, never a real token.
+				</p>
+				<pre className="mt-3 max-h-96 min-w-0 overflow-auto whitespace-pre rounded bg-ink-50 px-3 py-2 font-mono text-caption text-ink-800">{agentGuide(site)}</pre>
 			</section>
 
 			{FLEET_API.map((g) => (

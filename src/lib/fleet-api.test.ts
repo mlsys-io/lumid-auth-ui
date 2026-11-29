@@ -1,5 +1,5 @@
 // Research Fleet API reference. Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { FLEET_API, curlFor, fleetBase } from "./fleet-api";
+import { FLEET_API, agentGuide, curlFor, fleetBase } from "./fleet-api";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -25,6 +25,15 @@ check("curl lines carry a token VARIABLE, the method and the body", () => {
 check("every write names the token scope it needs (or is identity's own)", () => {
 	for (const g of FLEET_API) for (const e of g.endpoints)
 		if (e.method !== "GET" && g.id !== "identity" && e.path !== "/keys/sync") eq(!!e.scope, true, `${e.method} ${e.path}`);
+});
+
+check("agent brief: per-site base, gateway, storage rules, never a real token", () => {
+	const g = agentGuide("office");
+	eq(g.includes("https://lum.id/sbx/office/api") && g.includes("ssh -p 31226 gw@lum.id"), true);
+	eq(g.includes("/mnt/datasets") && g.includes("shared/") && g.includes("500 GiB"), true);
+	eq(/lm_pat_live_[A-Za-z0-9]/.test(g), false);
+	eq(agentGuide("nus").includes("/models") && agentGuide("nus").includes("31222"), true);
+	eq(agentGuide("home").includes("https://lum.id/sbx/api/sandboxes"), true);
 });
 
 export function run(): number {
