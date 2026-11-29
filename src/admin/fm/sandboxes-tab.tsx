@@ -32,7 +32,6 @@ import { cn } from "@/lib/utils";
 import GpusTab from "./gpus-tab";
 import { toast } from "sonner";
 import { KeyRound, TerminalSquare } from "lucide-react";
-import { EmptyState } from "../../components/ui/empty-state";
 import { sandboxSitesWords } from "../../lib/fleet-view";
 import {
 	PUBLIC_SANDBOX_SITE,
@@ -1407,18 +1406,20 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 			{/* No sandboxes: say what one is and how to get one, instead of a bare
 			    table header cut off at 390 px (2026-11-28 sweep). */}
 			{!rows.length && !boxes.loading ? (
-				<EmptyState
-					icon={TerminalSquare}
-					title="No sandboxes yet"
-					body={<>A sandbox is your own Linux machine on the fleet: a shell with CPUs or a GPU, and a{" "}
-						<code className="rounded bg-card px-1">/home</code> that is kept when you delete it.{" "}
+				<div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-ink-300 bg-card px-4 py-3"
+					data-testid="sandboxes-empty">
+					<p className="min-w-0 max-w-2xl text-meta text-ink-700">
+						<TerminalSquare className="mr-1.5 inline h-4 w-4 align-text-bottom text-ink-600" aria-hidden />
+						<span className="font-medium text-ink-900">No sandboxes yet.</span>{" "}
 						{keys && keys.length === 0
 							? "Add an SSH key first — it is how you log in — then press New sandbox."
-							: "Press New sandbox, pick a site and a size, then connect with SSH."}</>}
-					actionLabel={keys && keys.length === 0 ? "Add an SSH key" : "New sandbox"}
-					onAction={keys && keys.length === 0 ? () => setKeysOpen(true) : () => setCreateOpen(true)}
-					size="sm"
-				/>
+							: "Your own Linux machine on the fleet, with a /home that is kept when you delete it."}
+					</p>
+					<Button size="sm" variant="secondary"
+						onClick={keys && keys.length === 0 ? () => setKeysOpen(true) : () => setCreateOpen(true)}>
+						{keys && keys.length === 0 ? "Add an SSH key" : "New sandbox"}
+					</Button>
+				</div>
 			) : (
 			<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
 				<table className="w-full text-sm">
@@ -1545,71 +1546,10 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 
 			{/* GPUs AT EVERY SITE (2026-11-29, operator: "research-fleet/gpus merge into research-fleet/sandboxes"): every
 			    card, how it is split (whole / MIG slices / shares) and who has it -- for everyone, where renting happens. */}
-			<section id="gpus" className="mt-6 scroll-mt-4" data-testid="sandboxes-gpus">
-				<h3 className="mb-2 text-sm font-semibold text-ink-800">
-					GPUs <span className="font-normal text-ink-600">— every card at every site, how it is split, and who has it</span>
-				</h3>
-				<GpusTab />
+			<section id="gpus" className="mt-8 scroll-mt-4" data-testid="sandboxes-gpus">
+				<GpusTab admin={isAdmin ? { items: everyone.data?.items ?? [], sites: everyone.data?.sites ?? [] } : null} />
 			</section>
 
-			{isAdmin && (
-				<div className="mt-6">
-					<div className="mb-2 flex items-baseline justify-between">
-						<h3 className="text-sm font-semibold text-ink-800">
-							All sandboxes <span className="font-normal text-ink-600">— every user, every site (admin+)</span>
-						</h3>
-						<span className="text-xs text-ink-600">
-							{(everyone.data?.items ?? []).length} running or queued
-							{(everyone.data?.sites ?? []).filter((x) => !x.ok).map((x) => (
-								<span key={x.site} className="ml-2 text-ember-700" title={x.error ?? undefined}>{x.site}: unreadable</span>
-							))}
-						</span>
-					</div>
-					<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
-						<table className="w-full text-sm">
-							<thead className="bg-ink-50 text-left text-xs uppercase text-ink-600">
-								<tr>
-									<th className="px-3 py-2">Site</th>
-									<th className="px-3 py-2">Rented by</th>
-									<th className="px-3 py-2">Sandbox</th>
-									<th className="px-3 py-2">State</th>
-									<th className="px-3 py-2">Size</th>
-									<th className="px-3 py-2">Expires in</th>
-								</tr>
-							</thead>
-							<tbody className="divide-y divide-ink-100">
-								{(everyone.data?.items ?? []).map((b) => (
-									<tr key={`${b.site}/${b.namespace}/${b.pod}`} className="hover:bg-ink-50">
-										<td className="px-3 py-2"><SiteBadge site={b.site ?? ""} /></td>
-										<td className="px-3 py-2">
-											<div className="text-ink-900">{b.email ?? <span className="text-ink-600">unknown</span>}</div>
-											<div className="font-mono text-xs text-ink-600">{b.user}</div>
-										</td>
-										<td className="px-3 py-2">
-											<div className="font-medium text-ink-900">{b.name}</div>
-											<div className="font-mono text-xs text-ink-600">{b.node ?? "unscheduled"}</div>
-										</td>
-										<td className="px-3 py-2 text-xs text-ink-700">{b.phase}</td>
-										<td className="px-3 py-2 text-xs text-ink-700">
-											{b.cpu ?? "?"} CPU · {b.memory ?? "?"}{b.gpu ? ` · ${b.gpu} GPU` : ""}
-										</td>
-										<td className="px-3 py-2 text-xs text-ink-600">
-											{expiresIn(b.expires_at ? Number(b.expires_at) * 1000 : null)}
-										</td>
-									</tr>
-								))}
-								{!(everyone.data?.items ?? []).length && !everyone.loading && (
-									<tr>
-										<td colSpan={6} className="px-3 py-6 text-center text-sm text-ink-600">
-											No sandboxes on any site right now.
-										</td>
-									</tr>
-								)}
-							</tbody>
-						</table>
-					</div>
-				</div>
-			)}
 		</TabShell>
 	);
 }
