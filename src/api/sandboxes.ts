@@ -1005,3 +1005,28 @@ export async function getSandboxWhy(site: string, name: string): Promise<WhyRepo
 export async function extendSandbox(site: string, name: string, hours: number): Promise<{ expires_at: string; extended_by_h: number }> {
 	return (await sbx.post(sbxUrl(site, `/api/sandboxes/${encodeURIComponent(name)}/extend`), { hours })).data;
 }
+
+// ---- Saved images (sandbox-control 2026-11-29: B1) ---------------------------------------------------------
+export interface SavedImage {
+	repo: string;
+	tags: string[];
+	digest: string | null;
+	size: number | null;
+	pushed_at: string | null;
+	pulled_at: string | null;
+	/** What to put in "image" to start a box from it. */
+	ref: string;
+}
+export interface MyImages { project: string; images: SavedImage[]; runs_at: string[]; max_gb: number }
+
+/** Your saved images (the same registry serves home and office; NUS answers 501). */
+export async function listMyImages(site: string): Promise<MyImages> {
+	return (await sbx.get<MyImages>(sbxUrl(site, "/api/images"))).data;
+}
+export async function deleteMyImage(site: string, repo: string, reference: string): Promise<void> {
+	await sbx.delete(sbxUrl(site, `/api/images/${encodeURIComponent(repo)}/${encodeURIComponent(reference)}`));
+}
+/** Commit a running box and push it to your registry project (home and office; up to the site's size cap). */
+export async function saveSandbox(site: string, name: string, image: string, tag: string): Promise<{ job?: string; ref?: string }> {
+	return (await sbx.post(sbxUrl(site, `/api/sandboxes/${encodeURIComponent(name)}/save`), { image, tag })).data;
+}

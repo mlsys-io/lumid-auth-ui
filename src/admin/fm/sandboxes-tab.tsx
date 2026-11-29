@@ -50,6 +50,10 @@ import {
 	endedForSite,
 	extendSandbox,
 	getSandboxWhy,
+	listMyImages,
+	deleteMyImage,
+	saveSandbox,
+	type MyImages,
 	type WhyReport,
 	dataSourcesForSite,
 	datasetsForSite,
@@ -88,7 +92,7 @@ import UsernameCard from "./username-card";
 import PortsEditor from "./ports-editor";
 import { portNote } from "../../lib/username";
 import { machineName } from "../../lib/fleet-view";
-import { containerLine, endedLine, extendChoices } from "../../lib/sandbox-life";
+import { containerLine, endedLine, extendChoices, imageLine, saveDefaults } from "../../lib/sandbox-life";
 import { httpsUrl, inUseLine, poolLine, portsButtonLabel, portsNextStep, portsProblem } from "../../lib/ports";
 import { PUBLIC_SITE } from "./fleet-tab";
 
@@ -320,6 +324,17 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	// "Public ports" sits in the toolbar so it is findable with no sandbox running — before 2026-11-28 it lived only
 	// inside the create form and on a running row, and a user with neither open saw no port control at all.
 	const [portsOpen, setPortsOpen] = useState(false);
+	// B1 (2026-11-29): saved images. One registry serves home and office, so ask home (office if home is down).
+	const [imagesOpen, setImagesOpen] = useState(false);
+	const [myImages, setMyImages] = useState<MyImages | null>(null);
+	const [imagesErr, setImagesErr] = useState<string | null>(null);
+	const IMAGE_SITES = ["home", "office"];
+	async function loadImages() {
+		setImagesErr(null);
+		for (const site of IMAGE_SITES) {
+			try { setMyImages(await listMyImages(site)); return; } catch (e: any) { setImagesErr(e?.response?.data?.detail ?? "the registry did not answer"); }
+		}
+	}
 	const [dsBusy, setDsBusy] = useState(false);
 	const [dsName, setDsName] = useState("");
 	const [dsNote, setDsNote] = useState("");
@@ -842,6 +857,11 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 						className={`rounded-md border px-3 py-1.5 text-sm ${portsOpen ? "border-plum-300 bg-plum-50 text-plum-700" : "border-ink-300 bg-card text-ink-700 hover:bg-ink-50"}`}>
 						{portsButtonLabel(target, portPoolForSite(target))}
 					</button>
+					<button onClick={() => { const v = !imagesOpen; setImagesOpen(v); if (v) void loadImages(); }} data-testid="images-toggle"
+						title="Images you saved from your sandboxes: start a new box from one, or delete it"
+						className={`rounded-md border px-3 py-1.5 text-sm ${imagesOpen ? "border-plum-300 bg-plum-50 text-plum-700" : "border-ink-300 bg-card text-ink-700 hover:bg-ink-50"}`}>
+						My images{myImages ? ` · ${myImages.images.length}` : ""}
+					</button>
 					<button onClick={() => setDsOpen((v) => !v)}
 						title={`Publish, add to or remove file datasets on ${target} — mounted read-only at /datasets in every sandbox there`}
 						className="ml-auto rounded-md border border-ink-300 bg-card px-3 py-1.5 text-sm text-ink-700 hover:bg-ink-50">
@@ -1221,6 +1241,42 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				</div>
 				)}
 
+				{imagesOpen && (
+					<div className="mt-3 rounded-md border border-ink-200 bg-card p-3" data-testid="images-panel">
+						<div className="text-sm font-medium text-ink-800">My images</div>
+						<p className="mt-1 max-w-3xl text-xs text-ink-600">
+							Save a running sandbox with <strong>Save image</strong> on its row (home and office, up to {myImages?.max_gb ?? 20} GB):
+							everything you installed comes back the next time you start a box from it. Images are private to you and
+							run at home and office; NUS cannot use them yet.
+						</p>
+						{imagesErr && !myImages && <p className="mt-2 text-xs text-brick-700">{imagesErr}</p>}
+						{myImages && !myImages.images.length && <p className="mt-2 text-xs text-ink-600">No saved images yet.</p>}
+						{!!myImages?.images.length && (
+							<ul className="mt-2 divide-y divide-ink-100 text-xs">
+								{myImages.images.map((im) => (
+									<li key={`${im.repo}@${im.digest}`} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+										<span className="min-w-0 font-mono text-ink-800" title={im.ref}>{imageLine(im)}</span>
+										<span className="flex gap-1.5">
+											<button className="rounded-md border border-ink-200 px-2 py-0.5 text-ink-700 hover:bg-ink-50"
+												onClick={() => { setTarget(IMAGE_SITES.includes(target) ? target : "home"); setImage(CUSTOM_IMAGE); setCustomImage(im.ref); setImagesOpen(false); setCreateOpen(true); }}>
+												New box from it
+											</button>
+											<button className="rounded-md border border-ink-200 px-2 py-0.5 text-ink-600 hover:bg-brick-50 hover:text-brick-700"
+												onClick={async () => {
+													const ref = im.tags[0] ?? im.digest ?? "";
+													if (!ref || !confirm(`Delete the image ${im.repo}:${ref}? Boxes already running from it keep running.`)) return;
+													try { await deleteMyImage("home", im.repo, ref); toast.success(`deleted ${im.repo}:${ref}`); void loadImages(); }
+													catch (e: any) { toast.error(e?.response?.data?.detail ?? "could not delete"); }
+												}}>
+												Delete
+											</button>
+										</span>
+									</li>
+								))}
+							</ul>
+						)}
+					</div>
+				)}
 				{portsOpen && (() => {
 					const live = rows.filter((r) => r.kind === "sandbox" && r.state === "Running" && portPoolForSite(r.site).enabled);
 					return (
@@ -1577,6 +1633,23 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 												</select>
 											) : null;
 										})()}
+										{r.state === "Running" && IMAGE_SITES.includes(r.site) && (
+											<button data-testid="save-image" title="Save this box as an image you can start new boxes from"
+												onClick={async () => {
+													const d = saveDefaults(r.name);
+													const name = prompt(`Save ${r.name} as an image. Name (lowercase letters, digits, dashes):`, d.image);
+													if (!name) return;
+													const tag = prompt("Tag:", d.tag);
+													if (!tag) return;
+													try {
+														await saveSandbox(r.site, r.name, name.trim(), tag.trim());
+														toast.success(`saving ${r.name} as ${name}:${tag} — it takes a few minutes, then it is under My images`);
+													} catch (e: any) { toast.error(e?.response?.data?.detail ?? "could not save"); }
+												}}
+												className="rounded-md border border-ink-200 px-2 py-1 text-xs text-ink-600 hover:bg-ink-50">
+												Save image
+											</button>
+										)}
 										<button onClick={() => void onWhy(r)} data-testid="why-button"
 											title="Why is it stuck, failing or slow? State, events, crashes and the last log lines."
 											className={`rounded-md border px-2 py-1 text-xs ${r.sandbox?.reason ? "border-ember-300 text-ember-700 hover:bg-ember-50" : "border-ink-200 text-ink-600 hover:bg-ink-50"}`}>
