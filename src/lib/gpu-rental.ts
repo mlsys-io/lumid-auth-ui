@@ -148,3 +148,21 @@ export function sizesForProduct<T extends { product?: string | null }>(slices: T
 	const f = (s: string | null | undefined) => String(s ?? "").replace(/-/g, " ").toLowerCase().trim();
 	return slices.filter((s) => f(s.product) === f(product));
 }
+
+/** What the New sandbox form is about to rent, in one line above the Create button. */
+export function rentalSummary(o: {
+	site: string; mode: "cpu" | "whole" | "shared"; cores?: number; memGi?: number | null; gpus?: number;
+	card?: string | null; size?: string | null; ttlHours: number; docker?: boolean; policy?: GpuEvictPolicy | null;
+}): string {
+	const life = `${o.ttlHours} h`;
+	if (o.mode === "cpu") {
+		const box = `${o.cores ?? "?"} ${o.cores === 1 ? "core" : "cores"}${o.memGi ? ` · ${o.memGi} GiB` : ""}`;
+		return `${o.site} · ${box}${o.docker ? " · Docker inside" : ""} · ${life}`;
+	}
+	if (o.mode === "shared") return `${o.site} · ${o.size ?? "a shared GPU"} · ${life} — never stopped for low use`;
+	const n = o.gpus ?? 1;
+	const card = o.card ? shortCard(o.card) : null;
+	const what = card ? `${n} whole ${card} card${n > 1 ? "s" : ""}` : `${n} whole GPU${n > 1 ? "s" : ""}`;
+	const rule = o.policy?.enabled ? ` — stopped if GPU use averages under ${o.policy.avg_pct}% for ${o.policy.window_min} min` : "";
+	return `${o.site} · ${what} · ${life}${rule}`;
+}
