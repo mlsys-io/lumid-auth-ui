@@ -311,11 +311,10 @@ await section('research map', async () => {
 	await exps.first().waitFor({ timeout: 15000 });
 	const n = await exps.count();
 	assert(n > 0 && await map.locator('.space3d [data-kind="version"], .space3d [data-kind="family"]').count() > 0, `the research tree shows experiments (${n}) and their versions`);
-	// A flat map: it holds still (no turning), and the app sits left of its workflows.
-	const layer = map.locator('.research-tree-layer');
-	const t0 = await layer.evaluate((el) => el.style.transform);
-	await page.waitForTimeout(2000);
-	assert(t0 === await layer.evaluate((el) => el.style.transform), 'the map holds still on its own');
+	// A tree in 3D: it never turns on its own, and the app sits left of its workflows.
+	await page.waitForTimeout(2500);
+	assert(await map.locator('.space3d').first().getAttribute('data-turning') === '0', 'the tree never turns on its own');
+	assert(await map.locator('.space3d-edge-stream').count() > 0, 'edges carry a flow from parent to child');
 	const xs = await map.evaluate((el) => {
 		const x = (k) => el.querySelector(`.space3d [data-kind="${k}"]`)?.getBoundingClientRect().left ?? NaN;
 		return { app: x('app'), wf: x('workflow'), exp: x('experiment') };

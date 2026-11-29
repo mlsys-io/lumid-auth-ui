@@ -1,12 +1,12 @@
 // ResearchMap — the app home's answer to "what is this app exploring, what
 // came from what, and what should it try next?"
 //
-// A flat tree you move around like a map (ResearchTree, layout in
-// lib/research-tree.ts; 2026-11-29 it replaced the rotating 3D space): the app
-// on the left, then its workflows, their experiments and versions in columns
-// to the right, suggestions dashed beside what they extend. Nothing moves on
-// its own; clicking a dot glides to its path, dims the rest and opens its
-// story in the panel.
+// A tree in 3D (Space3D, layout in lib/space3d.ts + lib/research-tree.ts;
+// 2026-11-29 the rotating rings became a tree on a table): the app on the
+// left, then its workflows, their experiments and versions in columns to the
+// right, each floating over its shadow; suggestions dashed beside what they
+// extend. It never turns on its own; clicking a dot glides to its path, dims
+// the rest and opens its story in the panel.
 //
 // Novix's look and motion (their exploration space, rebuilt — not copied),
 // Lumid's clarity: readable cards with a status in words, no modes, no
@@ -33,7 +33,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { useWorkflowColors, type WfSwatch } from "@/hooks/useWorkflowColors";
 import { useStageHeight } from "@/components/research/stage-height";
 import EmptyResearchSpace from "@/components/research/EmptyResearchSpace";
-import ResearchTree from "@/components/research/ResearchTree";
+import Space3D from "@/components/research/Space3D";
 import RunVersions from "@/components/research/RunVersions";
 import EvidenceGrid from "@/components/research/EvidenceGrid";
 import PairedDelta from "@/components/research/PairedDelta";
@@ -366,7 +366,8 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	}
 	return (
 		<div>
-			<ResearchTree nodes={tree.nodes} edges={tree.edges} renderDot={renderDot} describe={describe} edgeClass={edgeClass}
+			<Space3D nodes={tree.nodes} edges={tree.edges} renderDot={renderDot} describe={describe} edgeClass={edgeClass}
+				hoverCard={() => false}
 				selected={shown} lit={lit} grow={grow} order={order} height={height} insetRight={insetRight}
 				reselect={shown !== selected ? shown : null}
 				onSelect={onSelect} />

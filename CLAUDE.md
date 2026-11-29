@@ -141,7 +141,7 @@ simplicity — label it.
 | App home band (Activity page removed 2026-11-29) | Is anything running? Is anything broken? | `components/activity/`, `lib/activity.ts` |
 | Workflow header | When does it run? Run it now. (⋯ = "This workflow" / "This app") | `ScheduleChip.tsx`, `WorkflowObservabilityPanel.tsx` |
 | Run page | Did it work? If not, where and why? | `RunAnswerCard.tsx` + `lib/run-answer.ts`, `RunTimeline.tsx` + `lib/run-timeline.ts` |
-| Research map (app home) | What is it exploring, what came from what, what's next? | `components/research/` (`ResearchTree.tsx`, layout in `lib/research-tree.ts`), `lib/research-map.ts` |
+| Research map (app home) | What is it exploring, what came from what, what's next? | `components/research/` (`Space3D.tsx`, geometry `lib/space3d.ts`, tree layout `lib/research-tree.ts`), `lib/research-map.ts` |
 | Compute (retired from the app home 2026-11-25; component unmounted) | Where are my runs, and how busy are the machines? | `components/compute/ComputePanel.tsx`, `lib/compute.ts` |
 | Experiment detail / evolution chart | Which version wins? Can I trust it yet? Is it improving? | `ResearchMap.tsx` `ExperimentDetail`, `EvolutionChart.tsx` |
 
@@ -173,18 +173,21 @@ Every research app does the same thing: **experiment → runs on compute → fee
 next experiment.** Compute is limited, so runs wait; every result should say what it was measured
 on. (Simulator vs real GPU, backtest vs forward test are app details, not UI structure.)
 
-- **Research tree** (`ResearchTree`, layout `lib/research-tree.ts`; replaced the rotating 3D space
-  2026-11-29, operator: "a clear tree structure, displayed as if scrolling a map, not spinning"). App
-  on the left; workflows, experiments, versions in columns to the right (tidy tree: parents centred on
-  their children). **Nothing moves on its own.** Drag or scroll/two-finger swipe moves; ⌘/ctrl-scroll
-  or pinch zooms; arrows, +/−, 0 (back to the start), Esc. Opens at reading size from the app
-  (`openingView`), "Show everything" fits all. Picking a node glides it a third in, beside the panel
-  (`focusView`), dims the rest and lights its path. Experiments with > 8 versions start folded ("+12";
-  a node's fold button sits under its dot). Pan/zoom write one transform to the layer (a ref), so
-  moving never re-renders nodes; the dot grid moves with it. Labels knock out edges (an edge reads as
-  leaving its parent's name). Version nodes show their value ("22.4 tok/s · winning"). Test hooks:
-  `.space3d` root, `.research-tree-layer`, `[data-kind]`, `[data-dim]`, `aria-pressed`, `aria-label`
-  from `describe` — e2e clicks a node directly (`el.click()`), since it may be off screen.
+- **Research map = a tree in 3D** (`Space3D`, geometry `lib/space3d.ts`, tidy layout `lib/research-tree.ts`).
+  2026-11-29 the rotating rings became a tree on a table (operator: "not spinning … a clear tree
+  structure"; then "3D, with shadow, like before … leafs and nodes should move, sink and flow").
+  The app on the left, workflows / experiments / versions in columns to the right, siblings spread
+  into the table; each node floats over its shadow, bobs on its own period (the shadow gathers and
+  spreads), rides a spring (lags a move, settles), and edges are S-shaped branches carrying a flow of
+  light parent → child (`.space3d-edge-stream`, delayed by depth). **It never turns on its own.**
+  Drag / two fingers move it; wheel or pinch zooms; right- or shift-drag tilts and turns; arrows move,
+  shift+arrows tilt. It opens on the app and its workflows (not the whole tree); ⟲ goes back there.
+  **Folds**: experiments with > 8 versions start folded; any node folds/unfolds from the pill under
+  its dot ("+N"), children springing into / out of the parent layer by layer (staggered per depth).
+  A shown name or panel is clickable (only the dot used to be). Perspective is long (FOCAL 2000 /
+  DISTANCE 2900) so a long tree doesn't blow up near rows. The space ignores reduced motion except the
+  CSS flows (operator decision 2026-11-27). Test hooks: `.space3d` (`data-turning`), `[data-kind]`,
+  `[data-dim]`, `aria-pressed`, `aria-label` from `describe`; e2e clicks nodes directly (`el.click()`).
 - **Compute panel**: machines from `GET /me/compute` (identity, counts only), the app's queue from
   `GET /me/apps/:app/queue` (scheduler `queue_read`), running/finished from the runs feed. **Not on the
   app home** (2026-11-25: unwanted beside the map when the chat rail is hidden — running work lives
