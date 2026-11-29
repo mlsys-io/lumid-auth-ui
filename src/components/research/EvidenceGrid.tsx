@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { estimateThrough } from "@/lib/run-through";
 import { pressWords } from "@/lib/spend";
 import { useAppUsage } from "@/components/research/SpendLine";
-import { bestWords, cellValue, cellWords, evidenceOf, middleEllipsis, nextWords, stopReasons, runningVersions, stepFootWords, stepPassWords, type CellState, type Evidence, type EvidenceNext, type EvidenceStepSpec } from "@/lib/evidence";
+import { bestWords, cellValue, cellWords, evidenceOf, nextWords, stopReasons, runningVersions, stepFootWords, stepPassWords, type CellState, type Evidence, type EvidenceNext, type EvidenceStepSpec } from "@/lib/evidence";
 import { batchProgress, experimentLoop, humanId, versionsOf, type BatchProgress, experimentLabel} from "@/lib/research-map";
 import type { QueueRow } from "@/lib/compute";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
@@ -65,6 +65,8 @@ export function EvidenceTable({ ev, onPick, picked, action }: {
 								<th key={s.step} scope="col" title={s.gateText} className="min-w-[4.5rem] px-1 pb-1 text-left align-bottom font-medium">
 									<div className="text-micro leading-tight text-ink-800">{one ? s.metricLabel || s.label : s.label}</div>
 									{!one && <div className="text-nano font-normal leading-tight text-ink-600">{stepPassWords(s) || (s.gated ? "has a pass rule" : s.metricLabel || "measures")}</div>}
+									{/* What its numbers are: "✗ 0.448" alone read as a good score that failed. */}
+									{!one && s.gated && !s.flag && s.metricLabel && <div className="max-w-[8rem] truncate text-nano font-normal leading-tight text-ink-600" title={s.metricLabel}>{s.metricLabel}</div>}
 									{one && !s.higherIsBetter && <div className="text-nano font-normal text-ink-600">lower is better</div>}
 								</th>
 							))}
@@ -76,9 +78,11 @@ export function EvidenceTable({ ev, onPick, picked, action }: {
 							const on = picked === v.id;
 							return (
 								<tr key={v.id} className={cn("group", on && "[&>*]:bg-plum-50")}>
-									<th scope="row" className="sticky left-0 z-[1] max-w-[7.5rem] border-t border-ink-100 bg-card px-1 py-1 text-left font-normal group-hover:bg-ink-50">
+									{/* Two lines of the whole name: cut to one line, six versions read
+									    "Time-series m…" alike (2026-11-29). */}
+									<th scope="row" className="sticky left-0 z-[1] w-[9rem] min-w-[7.5rem] max-w-[9rem] border-t border-ink-100 bg-card px-1 py-1 text-left align-top font-normal group-hover:bg-ink-50">
 										<button type="button" onClick={() => onPick?.(v.id)} disabled={!onPick} aria-pressed={on}
-											className={cn("block w-full truncate text-left font-medium text-ink-900", onPick && "hover:underline")} title={v.label}>{middleEllipsis(v.label)}</button>
+											className={cn("line-clamp-2 w-full break-words text-left font-medium leading-snug text-ink-900", onPick && "hover:underline")} title={v.label}>{v.label}</button>
 									</th>
 									{ev.steps.map((s) => {
 										const c = cells.get(s.step)!;
