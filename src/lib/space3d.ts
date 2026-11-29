@@ -103,10 +103,11 @@ const LIFT: Record<MapNode["kind"], number> = { app: -78, workflow: -56, node: -
 /** Folded nodes (`collapsed`) keep their place; what is under them is laid out
  *  AT them (the nearest drawn ancestor), so a fold animates by springing the
  *  children home and an unfold by springing them back out. */
-/** From this many first-level branches the tree grows to BOTH sides of the
- *  app (a mind map): one tall column of 14 workflows read as "very high and
- *  cluttered" (Quant Research, 2026-11-29). */
-export const TWO_SIDED_FROM = 4;
+/** From this many first-level branches the tree would grow to BOTH sides of
+ *  the app (a mind map). Tried on Quant Research 2026-11-29 and turned down by
+ *  the operator ("two sided not good … root on the left"): off. The tree
+ *  always grows to the right of the app; big trees stay short by folding. */
+export const TWO_SIDED_FROM = Number.POSITIVE_INFINITY;
 
 /** Which side of the app each first-level branch grows on: greedy by height
  *  (the taller side gets the next branch on the other), order kept within a
@@ -162,7 +163,12 @@ export function layoutSpace(nodes: MapNode[], collapsed: Set<string> = new Set()
 			// so a row reads as things hovering, not a printed list. Columns wander a
 			// little (a hand-drawn tree, not a spreadsheet): up to ±12% of a column.
 			const wx = n.depth === 0 ? 0 : jit(n.id, 8) * 0.24 * TREE_COL * TREE_X;
-			pos.set(n.id, v(dir * (p.x - ox) * TREE_X + wx, (LIFT[n.kind] ?? -20) + jit(n.id, 7) * 16, (p.y - oz) * TREE_Z + (n.depth === 0 ? 0 : jit(n.id, 9) * 10)));
+			// Some branches reach further out than others (2026-11-29: "some branches
+			// can stretch outer"): about half the first-level branches lengthen by up
+			// to 35%, seeded by the branch so it never moves between visits.
+			const br = branchOf(n);
+			const stretch = br ? 1 + Math.max(0, hash01(br, 13) - 0.5) * 0.7 : 1;
+			pos.set(n.id, v(dir * (p.x - ox) * TREE_X * stretch + wx, (LIFT[n.kind] ?? -20) + jit(n.id, 7) * 16, (p.y - oz) * TREE_Z + (n.depth === 0 ? 0 : jit(n.id, 9) * 10)));
 		}
 	}
 	// Hidden under a fold: at the nearest drawn ancestor (a little lower, so it

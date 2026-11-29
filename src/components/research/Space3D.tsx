@@ -77,7 +77,8 @@ export interface Space3DProps {
 const HINT_KEY = "space3d_hint_seen_v1";
 /** A branch's seeded turn: how far (as a share of its run) it bows on leaving
  *  its parent and on reaching its child; stable per edge id. */
-const edgeTurn = (id: string): [number, number] => [(hash01(id, 11) - 0.5) * 1.1, (hash01(id, 12) - 0.5) * 0.7];
+// Gentle (2026-11-29: "links less curve"): a slight bow, not a swing.
+const edgeTurn = (id: string): [number, number] => [(hash01(id, 11) - 0.5) * 0.45, (hash01(id, 12) - 0.5) * 0.28];
 /** How big dots, labels and lines draw for a box this size: 1 at 900×560,
  *  growing with the box's area (square root) between 0.9 and 1.35 — a fixed
  *  pixel size read tiny on a big screen and crowded on a small one. */

@@ -79,27 +79,16 @@ check("the tree is centred on the origin, so the floor and dust share its centre
 	ok(Math.abs(Math.min(...xs) + Math.max(...xs)) < TREE_COL * TREE_X * 0.3 && Math.abs(Math.min(...zs) + Math.max(...zs)) < 20, "centred");
 });
 
-check("many workflows grow to both sides of the app (a mind map), about evenly, the app in the middle", () => {
+check("many workflows still grow to the right of the app (no mind map), the app leftmost", () => {
 	const t: MapNode[] = [
 		{ id: "app:q", kind: "app", depth: 0, ref: "q" },
 		...Array.from({ length: 10 }, (_, i) => ({ id: `wf:${i}`, kind: "workflow" as const, depth: 1, ref: `w${i}`, parent: "app:q" })),
 		...Array.from({ length: 20 }, (_, i) => ({ id: `exp:${i}`, kind: "experiment" as const, depth: 2, ref: `e${i}`, parent: `wf:${i % 10}` })),
 	];
 	const pos = layoutSpace(t);
-	const app = pos.get("app:q")!;
-	ok(Math.abs(app.x) < 1e-6 && Math.abs(app.z) < 1e-6, "the app at the origin");
-	const left = t.filter((n) => n.depth > 0 && pos.get(n.id)!.x < -40).length;
-	const right = t.filter((n) => n.depth > 0 && pos.get(n.id)!.x > 40).length;
-	ok(left > 0 && right > 0 && Math.abs(left - right) <= 6, `both sides used about evenly (${left} left, ${right} right)`);
-	for (let i = 0; i < 20; i++) {
-		const e = pos.get(`exp:${i}`)!, w = pos.get(`wf:${i % 10}`)!;
-		ok(Math.sign(e.x) === Math.sign(w.x) && Math.abs(e.x) > Math.abs(w.x), `exp:${i} further out on its workflow's side`);
-	}
-	const zs = [...pos.values()].map((p) => p.z);
-	const oneSided = layoutSpace(t.slice(0, 4));
-	const ox = oneSided.get("app:q")!.x;
-	ok(oneSided.size === 4 && [...oneSided.values()].every((p) => p.x >= ox - 1), "three workflows stay on one side");
-	ok(Math.max(...zs) - Math.min(...zs) < 30 * 70 * 1.6, "the tree is not one tall column");
+	const ax = pos.get("app:q")!.x;
+	ok([...pos.values()].every((p) => p.x >= ax - 1), "nothing left of the app");
+	for (let i = 0; i < 20; i++) ok(pos.get(`exp:${i}`)!.x > pos.get(`wf:${i % 10}`)!.x, `exp:${i} right of its workflow`);
 });
 
 check("the camera spring settles on its target, overshoots only a hair, and stops", () => {
