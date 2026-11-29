@@ -6,26 +6,35 @@
 // nothing is there", user 2026-11-27).
 //
 // Same stage and height as the map, so the page keeps its shape when the first
-// workflow lands. It draws what WILL grow there — the app at the centre, faint
-// dashed branches where workflows, setups and comparisons appear — and labels
-// each with the step that makes it real. Two ways to start: describe it in the
-// chat (it drafts the workflow for approval; nothing is saved without a press)
-// or build it step by step (the New workflow sheet, opened by the map around
-// this — openNewWorkflow).
+// workflow lands. It draws what WILL grow there in the map's own shape (a flat
+// tree, 2026-11-29): the app on the left, then faint dashed nodes for a
+// workflow, its setups and a comparison, each labelled with the step that
+// makes it real. Two ways to start: describe it in the chat (it drafts the
+// workflow for approval; nothing is saved without a press) or build it step by
+// step (the New workflow sheet, opened by the map around this — openNewWorkflow).
 
 import { ArrowRight, MessagesSquare, Sparkles } from "lucide-react";
 import { appTitle } from "@/components/workflow/AppCard";
 import { useStageHeight } from "@/components/research/stage-height";
 import { openNewWorkflow } from "@/components/research/new-workflow";
 
+// Where each step's node sits on the stage (percent): one column per step, left to right,
+// the way the tree grows (app → workflow → its setups → a comparison).
 const STEPS = [
-	{ n: 1, title: "Add a workflow", text: "What to measure, and how a result is judged.", x: 20, y: 18 },
-	{ n: 2, title: "Try setups", text: "Run it with a few inputs; each setup becomes a dot, coloured by how it did.", x: 80, y: 22 },
-	{ n: 3, title: "Compare and decide", text: "Pick two dots to see which is ahead, then ask what to run next.", x: 78, y: 58 },
+	{ n: 1, title: "Add a workflow", text: "What to measure, and how a result is judged.", x: 30, y: 34 },
+	{ n: 2, title: "Try setups", text: "Run it with a few inputs; each setup becomes a dot, coloured by how it did.", x: 54, y: 34 },
+	{ n: 3, title: "Compare and decide", text: "Pick two dots to see which is ahead, then ask what to run next.", x: 78, y: 34 },
 ] as const;
+// The setups fan out from the workflow: three faint dots in step 2's column.
+const SETUP_YS = [20, 34, 48] as const;
 
-// The app sits here (percent of the stage); branches run from it to each step.
-const CX = 46, CY = 40;
+// The app sits on the left, on the row the tree grows along.
+const CX = 8, CY = 34;
+// A soft S from one node to the next, horizontal at both ends (the map's edges).
+const curve = (x1: number, y1: number, x2: number, y2: number) => {
+	const c = (x2 - x1) / 2;
+	return `M ${x1} ${y1} C ${x1 + c} ${y1}, ${x2 - c} ${y2}, ${x2} ${y2}`;
+};
 
 export default function EmptyResearchSpace({ app }: { app: string }) {
 	const { ref: stageRef, height } = useStageHeight();
@@ -43,47 +52,40 @@ export default function EmptyResearchSpace({ app }: { app: string }) {
 				<span className="ml-auto whitespace-nowrap font-mono text-nano uppercase tracking-wider text-ink-600">Nothing here yet</span>
 			</div>
 			<div ref={stageRef} data-empty-space style={{ height }}
-				className="relative overflow-hidden rounded-xl border border-ink-200 bg-card">
-				{/* The space, drawn faintly: rings in perspective, the app at the centre,
-				    and a dashed branch to where each step will put something. */}
+				className="space3d research-tree relative overflow-hidden rounded-xl border border-ink-200">
+				{/* The tree to come, drawn faintly: the app, then a dashed branch through
+				    a workflow to its setups and on to a comparison. */}
 				<svg aria-hidden className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
-					<defs>
-						<radialGradient id="empty-space-glow" cx={`${CX}%`} cy={`${CY}%`} r="45%" className="text-plum-100">
-							<stop offset="0%" stopColor="currentColor" stopOpacity="0.9" />
-							<stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-						</radialGradient>
-					</defs>
-					<rect x="0" y="0" width="100" height="100" fill="url(#empty-space-glow)" />
-					{[12, 22, 33, 45].map((r) => (
-						<ellipse key={r} cx={CX} cy={CY} rx={r} ry={r * 0.42} fill="none"
-							className="stroke-ink-200" strokeWidth="0.25" vectorEffect="non-scaling-stroke" />
+					<path d={curve(CX, CY, STEPS[0].x, STEPS[0].y)} fill="none" className="stroke-plum-300" strokeWidth="1.2" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
+					{SETUP_YS.map((y) => (
+						<g key={y}>
+							<path d={curve(STEPS[0].x, STEPS[0].y, STEPS[1].x, y)} fill="none" className="stroke-plum-300" strokeWidth="1.2" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
+							<path d={curve(STEPS[1].x, y, STEPS[2].x, STEPS[2].y)} fill="none" className="stroke-plum-200" strokeWidth="1" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
+						</g>
 					))}
-					{STEPS.map((s) => {
-						const mx = (CX + s.x) / 2, my = Math.min(CY, s.y) - 6;
-						return (
-							<path key={s.n} d={`M ${CX} ${CY} Q ${mx} ${my} ${s.x} ${s.y}`} fill="none"
-								className="stroke-plum-300" strokeWidth="1.2" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
-						);
-					})}
 				</svg>
+				{/* The setups' dots (the middle one carries step 2's label below). */}
+				{SETUP_YS.filter((y) => y !== STEPS[1].y).map((y) => (
+					<span key={y} aria-hidden className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-dashed border-plum-400 bg-card"
+						style={{ left: `${STEPS[1].x}%`, top: `${y}%` }} />
+				))}
 
 				{/* The app — the root every branch grows from. */}
-				<div className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1.5" style={{ left: `${CX}%`, top: `${CY}%` }}>
-					<span className="relative flex h-12 w-12 items-center justify-center" aria-hidden>
-						<span className="absolute h-12 w-12 rounded-full border border-plum-300 space3d-ping" />
-						<span className="absolute h-8 w-8 rounded-full bg-plum-100" />
-						<span className="relative h-4 w-4 rounded-full bg-plum-600 ring-[3px] ring-plum-300" />
+				<div className="absolute flex -translate-y-1/2 items-center gap-2" style={{ left: `${CX}%`, top: `${CY}%`, marginLeft: "-0.75rem" }}>
+					<span className="relative flex h-6 w-6 items-center justify-center" aria-hidden>
+						<span className="absolute h-6 w-6 rounded-full border border-plum-300 space3d-ping" />
+						<span className="relative h-4 w-4 rounded-full bg-plum-600 ring-[3px] ring-plum-200" />
 					</span>
-					<span className="whitespace-nowrap text-caption font-medium text-ink-800">{title}</span>
+					<span className="whitespace-nowrap rounded bg-ink-50 px-1 text-caption font-medium text-ink-800">{title}</span>
 				</div>
 
 				{/* Where each step's work will appear. */}
 				{STEPS.map((s) => (
-					<div key={s.n} data-empty-step={s.n} className="absolute hidden w-[min(15rem,40%)] md:block"
-						style={{ left: `${s.x}%`, top: `${s.y}%`, transform: `translate(${s.x > 60 ? "-100%" : "-0.5rem"}, -50%)` }}>
-						<div className={`flex items-start gap-2 ${s.x > 60 ? "flex-row-reverse text-right" : ""}`}>
-							<span className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border border-dashed border-plum-400 bg-card text-micro font-medium text-plum-700">{s.n}</span>
-							<span className="min-w-0">
+					<div key={s.n} data-empty-step={s.n} className="absolute hidden w-[min(13rem,22%)] md:block"
+						style={{ left: `${s.x}%`, top: `${s.y}%`, transform: "translate(-0.625rem, -0.625rem)" }}>
+						<div className="flex items-start gap-2">
+							<span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border border-dashed border-plum-400 bg-card text-micro font-medium text-plum-700">{s.n}</span>
+							<span className="min-w-0 rounded bg-ink-50 px-1">
 								<span className="block text-caption font-medium text-ink-800">{s.title}</span>
 								<span className="block text-micro leading-snug text-ink-600">{s.text}</span>
 							</span>
