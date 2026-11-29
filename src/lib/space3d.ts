@@ -526,3 +526,48 @@ export function declutterLabels(items: LabelItem[], t: number, grid: BoxGrid, re
 		if (it.mem.shown) grid.add(core);
 	}
 }
+
+// ── tapered branches ──────────────────────────────────────────────────────
+
+type P2 = { x: number; y: number };
+/**
+ * A branch as a filled shape: the cubic a → c1 → c2 → b, `w0` wide where it
+ * leaves its parent and `w1` where it reaches the child (2026-11-30, operator:
+ * "the links need to be designed more carefully"). Organic mind maps taper
+ * their branches from the centre out, and tapered edges are the clearest way
+ * to show which end is the parent (Holten & van Wijk 2009) — no arrowheads.
+ * Siblings start at the same point, so their thick roots read as one trunk
+ * that splits. Returns an SVG path (closed outline), in screen pixels.
+ */
+export function taperedBranch(a: P2, c1: P2, c2: P2, b: P2, w0: number, w1: number, steps = 18): string {
+	const at = (t: number) => {
+		const u = 1 - t;
+		return {
+			x: u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x,
+			y: u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y,
+		};
+	};
+	const tan = (t: number) => {
+		const u = 1 - t;
+		const x = 3 * u * u * (c1.x - a.x) + 6 * u * t * (c2.x - c1.x) + 3 * t * t * (b.x - c2.x);
+		const y = 3 * u * u * (c1.y - a.y) + 6 * u * t * (c2.y - c1.y) + 3 * t * t * (b.y - c2.y);
+		const l = Math.hypot(x, y) || 1;
+		return { x: x / l, y: y / l };
+	};
+	const left: string[] = [], right: string[] = [];
+	for (let i = 0; i <= steps; i++) {
+		const t = i / steps;
+		const p = at(t), d = tan(t);
+		// Ease the taper: most of the narrowing happens early, like a real branch.
+		const hw = (w1 + (w0 - w1) * Math.pow(1 - t, 1.6)) / 2;
+		left.push(`${(p.x - d.y * hw).toFixed(1)},${(p.y + d.x * hw).toFixed(1)}`);
+		right.push(`${(p.x + d.y * hw).toFixed(1)},${(p.y - d.x * hw).toFixed(1)}`);
+	}
+	return `M${left.join(" L")} L${right.reverse().join(" L")} Z`;
+}
+
+/** How wide a branch starts, by its parent's depth: the app's branches are the
+ *  trunk, each layer out thinner. */
+export function branchWidth(parentDepth: number): number {
+	return [7, 4.6, 3.2, 2.4][Math.max(0, Math.min(3, parentDepth))];
+}

@@ -29,7 +29,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import type { MapEdge, MapNode } from "@/lib/research-map";
 import {
-	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, HOME, PITCH_LIMIT, depthCue, dustField, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
+	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, branchWidth, taperedBranch, HOME, PITCH_LIMIT, depthCue, dustField, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
 	type Camera, BOB_UNITS, SWAY_UNITS, BoxGrid, declutterLabels, driftEnvelope, labelBox, labelRank, type Box, type LabelItem, type LabelMemory, type LabelMetrics,
 } from "@/lib/space3d";
 import { ancestorsOf, childrenOf, defaultCollapsed } from "@/lib/research-tree";
@@ -75,6 +75,9 @@ export interface Space3DProps {
 }
 
 const HINT_KEY = "space3d_hint_seen_v1";
+/** The old first-view entrance (each node fading in by creation order) — off:
+ *  the layer-by-layer unfold replaced it (2026-11-29). */
+const fadeByOrder = false;
 /** A branch's seeded turn: how far (as a share of its run) it bows on leaving
  *  its parent and on reaching its child; stable per edge id. */
 // Gentle (2026-11-29: "links less curve"): a slight bow, not a swing.
@@ -159,6 +162,9 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	// Flow (2026-11-29, operator: "show flow-like motion from parent to leaf
 	// nodes"): a stream of light along every edge, parent → child.
 	const streamEls = useRef(new Map<string, SVGPathElement>());
+	// A branch's fill colour, read once per class from its stroke colour (the
+	// palette classes set stroke; a tapered branch is a filled shape).
+	const fillOf = useRef(new Map<string, string>());
 	const foldAmt = useRef(new Map<string, number>());
 	// Every node rides a damped spring toward where the camera puts it: the
 	// space lags a touch behind a drag, overshoots and settles; a new node
@@ -195,13 +201,36 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	// your own folds win; the selected node's ancestors are always open.
 	const [userFold, setUserFold] = useState<Map<string, boolean>>(() => new Map());
 	const kidsOf = useMemo(() => childrenOf(nodes).kids, [shapeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+	// First view this session (operator, 2026-11-29: "when showing on the first
+	// glance, can gradually unfold by layer"): the tree starts as the app alone
+	// and opens one layer at a time — workflows, then experiments, then versions
+	// — through the same spring-out as an unfold. `intro` is the deepest layer
+	// shown so far; Infinity once it has finished (or when not growing).
+	// Once per app per browser session, marked seen only when the unfold has
+	// finished (a remount while data loads must not skip it).
+	const introKey = `space3d_intro:${nodes.find((n) => n.depth === 0)?.id ?? ""}`;
+	const [intro, setIntro] = useState(() => {
+		try { return sessionStorage.getItem(introKey) ? Number.POSITIVE_INFINITY : 0; } catch { return Number.POSITIVE_INFINITY; }
+	});
+	const maxDepth = useMemo(() => nodes.reduce((m, n) => Math.max(m, n.depth), 0), [shapeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+	useEffect(() => {
+		if (!Number.isFinite(intro)) return;
+		const t = window.setTimeout(() => setIntro((d) => {
+			if (d + 1 <= maxDepth) return d + 1;
+			try { sessionStorage.setItem(introKey, "1"); } catch { /* private mode */ }
+			return Number.POSITIVE_INFINITY;
+		}), intro === 0 ? 650 : 520);
+		return () => window.clearTimeout(t);
+	}, [intro, maxDepth, introKey]);
 	const collapsed = useMemo(() => {
 		const c = defaultCollapsed(shapeNodes.current);
 		for (const [id, f] of userFold) { if (f) c.add(id); else c.delete(id); }
 		if (selected) for (const a of ancestorsOf(shapeNodes.current, selected)) c.delete(a);
+		// Still opening: everything at the current layer stays folded for now.
+		if (Number.isFinite(intro)) for (const n of shapeNodes.current) if (n.depth >= intro && (kidsOf.get(n.id)?.length ?? 0) > 0) c.add(n.id);
 		return c;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [shapeKey, userFold, selected]);
+	}, [shapeKey, userFold, selected, intro]);
 	const foldKey = [...collapsed].sort().join(",");
 	// What is hidden under a fold (and how many layers below the fold it sits).
 	const hiddenDepth = useMemo(() => {
@@ -564,7 +593,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const ox = now.x - tgt.x, oy = now.y - tgt.y;
 				const fx = f.x + ox * 0.5, fyS = f.y + oy * 0.5;
 				const dim = !!lit && !lit.has(n.id);
-				const born = grow && !reduced ? Math.max(0, Math.min(1, (t - st.bornAt - (order?.get(n.id) ?? 0) * 70) / 380)) : 1;
+				const born = fadeByOrder && grow && !reduced ? Math.max(0, Math.min(1, (t - st.bornAt - (order?.get(n.id) ?? 0) * 70) / 380)) : 1;
 				if (f.visible) {
 					const R = (n.depth === 0 ? 22 : n.kind === "version" ? 8 : 13) * (f.scale / base) * uiScale(W, H);
 					// Higher above the floor → a wider, fainter shadow; and as a dot
@@ -688,7 +717,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				if (!el || !p) continue;
 				const cue = depthCue(p.scale, cam.zoom);
 				const dim = !!lit && !lit.has(n.id);
-				const born = grow && !reduced ? Math.max(0, Math.min(1, (t - st.bornAt - (order?.get(n.id) ?? 0) * 70) / 380)) : 1;
+				const born = fadeByOrder && grow && !reduced ? Math.max(0, Math.min(1, (t - st.bornAt - (order?.get(n.id) ?? 0) * 70) / 380)) : 1;
 				// The selected card comes forward larger (Novix grows the picked label);
 				// everything off its path all but disappears.
 				const pick = n.id === selected ? 1.15 : 1;
@@ -740,17 +769,28 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const c2x = b.x - hx * 0.9 - (v ? v.vx * 0.05 : 0), c2y = b.y + tv * hx - (v ? v.vy * 0.05 : 0);
 				const d = `M${a.x.toFixed(1)},${a.y.toFixed(1)} C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`;
 				const mx = (a.x + 3 * c1x + 3 * c2x + b.x) / 8, my = (a.y + 3 * c1y + 3 * c2y + b.y) / 8;
-				setA(ln, "d", d);
 				const onPath = !!lit && lit.has(e.source) && lit.has(e.target);
-				const born = grow && !reduced ? Math.max(0, Math.min(1, (t - st.bornAt - (order?.get(e.target) ?? 0) * 70 + 120) / 380)) : 1;
+				// The branch itself: a tapered, filled shape (thick at the parent, thin
+				// at the child, each layer out thinner) in the branch's colour; dashed
+				// links (suggestions) stay hairlines.
+				if (!e.dashed) {
+					const near = depthCue(Math.min(a.scale, b.scale), cam.zoom).near;
+					const w0 = branchWidth(depthOf.get(e.source) ?? 1) * ui * (0.75 + 0.35 * near) * (onPath ? 1.2 : 1);
+					setA(ln, "d", taperedBranch(a, { x: c1x, y: c1y }, { x: c2x, y: c2y }, b, w0, Math.max(1, w0 * 0.3)));
+					const cls = ln.getAttribute("class") || "";
+					let fill = fillOf.current.get(cls);
+					// Read with no inline stroke (we set it to "none" below).
+					if (!fill) { ln.style.stroke = ""; fill = getComputedStyle(ln).stroke || "currentColor"; fillOf.current.set(cls, fill); }
+					if (ln.style.fill !== fill) { ln.style.fill = fill; ln.style.stroke = "none"; }
+				} else setA(ln, "d", d);
+				const born = fadeByOrder && grow && !reduced ? Math.max(0, Math.min(1, (t - st.bornAt - (order?.get(e.target) ?? 0) * 70 + 120) / 380)) : 1;
 				const cue = depthCue(Math.min(a.scale, b.scale), cam.zoom);
 				const out = Math.min(shown.get(e.target) ?? 1, shown.get(e.source) ?? 1);
 				setS(ln, "opacity", String(((lit ? (onPath ? 1 : 0.3) : 0.55 + 0.4 * cue.near) * born * out).toFixed(3)));
 				const sm = streamEls.current.get(e.id);
-				if (sm) { setA(sm, "d", d); setS(sm, "opacity", String(((lit ? (onPath ? 0 : 0.15) : 0.5 + 0.4 * cue.near) * born * out).toFixed(3))); sm.style.strokeWidth = ((1.6 + 0.8 * cue.near) * ui).toFixed(2); }
-				// Hairlines at the back, a little heavier in front.
-				// Hairlines at the back, heavier in front; all scaled with the box.
-				ln.style.strokeWidth = ((onPath ? 2 : 1.1 + 0.6 * cue.near) * ui).toFixed(2);
+				// The flow runs down the branch's centre (on the selected path too).
+				if (sm) { setA(sm, "d", d); setS(sm, "opacity", String(((lit ? (onPath ? 0.95 : 0.12) : 0.55 + 0.4 * cue.near) * born * out).toFixed(3))); sm.style.strokeWidth = ((1.4 + 0.7 * cue.near) * ui).toFixed(2); }
+				if (e.dashed) ln.style.strokeWidth = ((onPath ? 2 : 1.1 + 0.6 * cue.near) * ui).toFixed(2);
 				const halo = haloEls.current.get(e.id);
 				if (halo) { setA(halo, "d", d); setS(halo, "opacity", String((0.55 * born).toFixed(3))); }
 				const lb = labelEls.current.get(e.id);
@@ -767,7 +807,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const q = now ? { ...q0, x: q0.x + (now.x - tgt.x), y: q0.y + (now.y - tgt.y) } : q0;
 				const cue = depthCue(q.scale, cam.zoom);
 				const dimP = !!lit && !lit.has(pt.node);
-				const bornP = grow && !reduced ? Math.max(0, Math.min(1, (t - st.bornAt - (order?.get(pt.node) ?? 0) * 70 - 300) / 500)) : 1;
+				const bornP = fadeByOrder && grow && !reduced ? Math.max(0, Math.min(1, (t - st.bornAt - (order?.get(pt.node) ?? 0) * 70 - 300) / 500)) : 1;
 				setA(c, "cx", q.x.toFixed(1)); setA(c, "cy", q.y.toFixed(1));
 				setA(c, "r", Math.min(1.6, Math.max(0.5, 0.9 * ui * q.scale / (FOCAL / DISTANCE))).toFixed(2));
 				setS(c, "opacity", String((q.visible ? (dimP ? 0.03 : 0.16 + 0.38 * cue.near) * bornP : 0).toFixed(3)));

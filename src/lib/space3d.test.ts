@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { TREE_X, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
+import { TREE_X, branchWidth, taperedBranch, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
 	BOB_UNITS, BoxGrid, LABEL_HIDE_MS, LABEL_KEEP, LABEL_SHOW_MS, boxesOverlap, declutterLabels, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem } from "./space3d";
 import type { MapNode } from "./research-map";
 import { TREE_COL } from "./research-tree";
@@ -89,6 +89,16 @@ check("many workflows still grow to the right of the app (no mind map), the app 
 	const ax = pos.get("app:q")!.x;
 	ok([...pos.values()].every((p) => p.x >= ax - 1), "nothing left of the app");
 	for (let i = 0; i < 20; i++) ok(pos.get(`exp:${i}`)!.x > pos.get(`wf:${i % 10}`)!.x, `exp:${i} right of its workflow`);
+});
+
+check("tapered branch: a closed outline, wide at the parent, narrow at the child", () => {
+	const d = taperedBranch({ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 100 }, { x: 100, y: 100 }, 8, 2, 10);
+	ok(d.startsWith("M") && d.endsWith("Z"), "closed path");
+	const pts = d.replace(/[MZ]/g, "").split(" L").map((q) => q.trim().split(",").map(Number));
+	ok(pts.length === 22, `two sides of 11 points (${pts.length})`);
+	const widthAt = (i: number) => Math.hypot(pts[i][0] - pts[pts.length - 1 - i][0], pts[i][1] - pts[pts.length - 1 - i][1]);
+	ok(Math.abs(widthAt(0) - 8) < 0.2 && Math.abs(widthAt(10) - 2) < 0.2, `8 at the parent, 2 at the child (${widthAt(0).toFixed(2)}, ${widthAt(10).toFixed(2)})`);
+	ok(branchWidth(0) > branchWidth(1) && branchWidth(1) > branchWidth(2) && branchWidth(9) === branchWidth(3), "thinner each layer out");
 });
 
 check("the camera spring settles on its target, overshoots only a hair, and stops", () => {
