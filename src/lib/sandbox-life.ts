@@ -39,3 +39,23 @@ export function containerLine(c: WhyContainer): string {
 	if (c.restarts) parts.push(`restarted ${c.restarts}×`);
 	return `${who}: ${parts.join(" · ")}`;
 }
+
+/** "812 MB", "2.3 GB". */
+export function sizeWords(bytes: number | null | undefined): string {
+	if (!bytes) return "size unknown";
+	return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+}
+
+/** One saved image in a line: "my-env:v1 · 2.3 GB · saved 3 h ago". */
+export function imageLine(im: { repo: string; tags: string[]; size: number | null; pushed_at: string | null }, now: number = Date.now()): string {
+	const name = `${im.repo}${im.tags[0] ? `:${im.tags[0]}` : ""}${im.tags.length > 1 ? ` (+${im.tags.length - 1} tags)` : ""}`;
+	const when = im.pushed_at ? ` · saved ${ago(Date.parse(im.pushed_at), now)}` : "";
+	return `${name} · ${sizeWords(im.size)}${when}`;
+}
+
+/** Default image name and tag for saving a box: its name, and today's date. */
+export function saveDefaults(box: string, now: Date = new Date()): { image: string; tag: string } {
+	const image = box.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/^[^a-z]+/, "") || "my-env";
+	const tag = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+	return { image, tag };
+}

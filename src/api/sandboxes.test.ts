@@ -1,7 +1,7 @@
 // A sandbox that is not working says why. Run by scripts/test-workflow.mjs via
 // src/workflow/workflow.test.ts (the repo has no standalone test runner).
 import { sandboxDetail, sandboxToShell, type Sandbox } from "./sandboxes";
-import { ago, containerLine, endedLine, extendChoices } from "../lib/sandbox-life";
+import { ago, containerLine, endedLine, extendChoices, imageLine, saveDefaults, sizeWords } from "../lib/sandbox-life";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -53,6 +53,16 @@ check("a container in a line: now, before the last restart, restarts; setup step
 		before: { state: "ended", reason: "OOMKilled", exit_code: 137 } }), "sandbox: running · before: ended: OOMKilled, exit 137 · restarted 2×");
 	eq(containerLine({ name: "init-scratch", init: true, ready: false, restarts: 0,
 		now: { state: "waiting", reason: "ImagePullBackOff" } }), "setup step init-scratch: waiting: ImagePullBackOff");
+});
+
+check("saved images in words, and save defaults", () => {
+	const now = Date.parse("2026-11-29T13:00:00Z");
+	eq(imageLine({ repo: "my-env", tags: ["v1", "latest"], size: 2.34e9, pushed_at: "2026-11-29T10:00:00Z" }, now),
+		"my-env:v1 (+1 tags) · 2.3 GB · saved 3 h ago");
+	eq(sizeWords(812e6), "812 MB");
+	eq(sizeWords(null), "size unknown");
+	eq(JSON.stringify(saveDefaults("MLE_a", new Date(2026, 10, 29))), JSON.stringify({ image: "mle-a", tag: "20261129" }));
+	eq(saveDefaults("2fast", new Date(2026, 10, 29)).image, "fast");
 });
 
 export function run(): number {
