@@ -14,7 +14,7 @@
 // table. The camera looks down at it and never turns on its own.
 
 import type { MapNode } from "./research-map";
-import { layoutTree } from "./research-tree";
+import { layoutTree, TREE_COL } from "./research-tree";
 
 export type Vec3 = { x: number; y: number; z: number };
 export interface Camera { yaw: number; pitch: number; zoom: number; focusX: number; focusY: number }
@@ -93,7 +93,7 @@ const jit = (id: string, salt: number) => hash01(id, salt) - 0.5;
 /** Layout px → space units: across (columns) and into the table (rows; the
  *  pitch foreshortens depth, so rows are spread further than columns). */
 export const TREE_X = 1.45;
-export const TREE_Z = 1.35;
+export const TREE_Z = 1.6;
 /** How high each kind floats above its row (negative y is up): the app and
  *  workflows ride highest, versions lowest — height you can read on the floor. */
 const LIFT: Record<MapNode["kind"], number> = { app: -78, workflow: -56, node: -48, experiment: -40, family: -26, suggested: -22, version: -18 };
@@ -115,7 +115,10 @@ export function layoutSpace(nodes: MapNode[], collapsed: Set<string> = new Set()
 		if (!p) continue;
 		// A little seeded height per node: neighbours float at different heights,
 		// so a row reads as things hovering, not a printed list.
-		pos.set(n.id, v((p.x - cx) * TREE_X, (LIFT[n.kind] ?? -20) + jit(n.id, 7) * 16, (p.y - cz) * TREE_Z));
+		// Columns wander a little (a hand-drawn tree, not a spreadsheet): each node
+		// sits up to ±12% of a column off its line, and a hair off its row.
+		const wx = n.depth === 0 ? 0 : jit(n.id, 8) * 0.24 * TREE_COL * TREE_X;
+		pos.set(n.id, v((p.x - cx) * TREE_X + wx, (LIFT[n.kind] ?? -20) + jit(n.id, 7) * 16, (p.y - cz) * TREE_Z + jit(n.id, 9) * 10));
 	}
 	// Hidden under a fold: at the nearest drawn ancestor (a little lower, so it
 	// sinks into it).

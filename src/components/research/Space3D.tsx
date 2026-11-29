@@ -29,7 +29,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import type { MapEdge, MapNode } from "@/lib/research-map";
 import {
-	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, HOME, PITCH_LIMIT, depthCue, dustField, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
+	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, HOME, PITCH_LIMIT, depthCue, dustField, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
 	type Camera, BOB_UNITS, SWAY_UNITS, BoxGrid, declutterLabels, driftEnvelope, labelBox, labelRank, type Box, type LabelItem, type LabelMemory, type LabelMetrics,
 } from "@/lib/space3d";
 import { ancestorsOf, childrenOf, defaultCollapsed } from "@/lib/research-tree";
@@ -75,6 +75,9 @@ export interface Space3DProps {
 }
 
 const HINT_KEY = "space3d_hint_seen_v1";
+/** A branch's seeded turn: how far (as a share of its run) it bows on leaving
+ *  its parent and on reaching its child; stable per edge id. */
+const edgeTurn = (id: string): [number, number] => [(hash01(id, 11) - 0.5) * 1.1, (hash01(id, 12) - 0.5) * 0.7];
 /** How big dots, labels and lines draw for a box this size: 1 at 900×560,
  *  growing with the box's area (square root) between 0.9 and 1.35 — a fixed
  *  pixel size read tiny on a big screen and crowded on a small one. */
@@ -243,10 +246,20 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	// edge of an empty floor, so the space sat crowded at the top with the lower
 	// half bare (2026-11-26, "should be more balanced"). HOME_BOX leaves the
 	// bottom band for the floor instead.
+	// The tree grows to the right, so the app opens near the LEFT edge and the
+	// branches fill the width (2026-11-29: "root is too right, leaving left area
+	// empty"). Shifts a framed camera so the app's dot sits ~a tenth in.
+	const openOnApp = (cam: Camera, W: number, H: number): Camera => {
+		const root = nodes.find((n) => n.depth === 0);
+		const p = root ? pos.get(root.id) : undefined;
+		if (!p) return cam;
+		const at = project(p, cam, W, H);
+		return { ...cam, focusX: cam.focusX + (Math.max(70, W * 0.08) - at.x) };
+	};
 	// Where the space opens (and "back to the start" returns): the app and its
 	// workflows at reading size — not the whole tree (operator, 2026-11-29).
 	const hullPts = useMemo(() => {
-		const ids = new Set(nodes.filter((n) => n.depth <= 1).map((n) => n.id));
+		const ids = new Set(nodes.filter((n) => n.depth <= 2).map((n) => n.id));
 		const pts = [...ids].map((id) => pos.get(id)).filter(Boolean) as NonNullable<ReturnType<typeof pos.get>>[];
 		return pts.length ? pts : [...pos.values()];
 		// eslint-disable-next-line react-hooks/exhaustive-deps
@@ -381,7 +394,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			// Beside the panel: room for the labels right of the outermost dots.
 			? frameCamera(pts, facing, W, H, boxAbove({ top: 56, bottom: 0.9, margin: side ? 70 : 110 }, H, insetRef.current, side ? rightRef.current + 110 : 0))
 			: (() => {
-				const home = frameCamera(hullPts, { ...cam }, W, H, boxAbove(HOME_BOX, H, insetRef.current, rightRef.current));
+				const home = openOnApp(frameCamera(hullPts, { ...cam }, W, H, boxAbove(HOME_BOX, H, insetRef.current, rightRef.current)), W, H);
 				s.current.homeZoom = home.zoom; // the overview's zoom: zooming back to it un-parks
 				return home;
 			})();
@@ -695,8 +708,13 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				// straightens as it settles.
 				const v = springs.current.get(e.target);
 				const hx = Math.max(18, (b.x - a.x) * 0.5);
-				const c1x = a.x + hx, c1y = a.y;
-				const c2x = b.x - hx - (v ? v.vx * 0.05 : 0), c2y = b.y - (v ? v.vy * 0.05 : 0);
+				// Each branch takes its own turn (2026-11-29: "the flow is strictly
+				// towards right which is too stubborn; some routes may take some
+				// turn"): it leaves its parent at a seeded angle and arrives at a
+				// seeded angle, so neighbours bow differently instead of marching.
+				const [tu, tv] = edgeTurn(e.id);
+				const c1x = a.x + hx * 0.9, c1y = a.y + tu * hx;
+				const c2x = b.x - hx * 0.9 - (v ? v.vx * 0.05 : 0), c2y = b.y + tv * hx - (v ? v.vy * 0.05 : 0);
 				const d = `M${a.x.toFixed(1)},${a.y.toFixed(1)} C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`;
 				const mx = (a.x + 3 * c1x + 3 * c2x + b.x) / 8, my = (a.y + 3 * c1y + 3 * c2y + b.y) / 8;
 				setA(ln, "d", d);
@@ -885,7 +903,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	};
 	const reset = () => {
 		const st = s.current;
-		const to = frameCamera(hullPts, HOME, st.W, st.H, boxAbove(HOME_BOX, st.H, insetRef.current, rightRef.current));
+		const to = openOnApp(frameCamera(hullPts, HOME, st.W, st.H, boxAbove(HOME_BOX, st.H, insetRef.current, rightRef.current)), st.W, st.H);
 		st.homeZoom = to.zoom;
 		st.parked = false;
 		if (reduced) st.cam = to; else springTo(to);
