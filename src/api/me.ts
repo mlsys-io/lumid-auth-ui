@@ -1240,6 +1240,8 @@ export interface MeWorkflowRow {
   showcase?: boolean;
   last_run_ts?: number;
   last_run_ok?: boolean;
+  /** The experiment version the last run ran, when it ran one (identity v0.5.536+). */
+  last_run_version?: string;
   next_run_ts?: number;
   description?: string;
   engine?: string;
@@ -1657,6 +1659,8 @@ export interface MeRunRow {
   started_iso?: string;
   duration_s?: number;
   reason?: string;
+  /** The experiment version this run ran (identity v0.5.536+). */
+  version?: string;
   cost_cents?: number;
   cycle_dir?: string;
   /** Where the row opens in Studio, when run_id alone doesn't say (jobs). */

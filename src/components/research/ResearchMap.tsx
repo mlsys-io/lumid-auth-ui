@@ -393,7 +393,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			const panel = (
 				<>
 					<span className="max-w-[12rem] truncate whitespace-nowrap text-caption font-medium text-ink-900">{w ? wfLabel(w) : n.ref}</span>
-					<span className={cn("max-w-[12rem] truncate whitespace-nowrap text-nano", st.tone === "running" ? "text-lagoon-700" : st.tone === "failing" ? "text-brick-700" : st.tone === "ok" ? "text-gold-700" : "text-ink-600")}>{st.text}</span>
+					<span className={cn("max-w-[12rem] truncate whitespace-nowrap text-nano", st.tone === "running" ? "text-lagoon-700" : st.tone === "failing" ? "text-brick-700" : st.tone === "attention" ? "text-ember-700" : st.tone === "ok" ? "text-gold-700" : "text-ink-600")}>{st.text}</span>
 					{(fb || ne || nv) ? (
 						<span className="mt-0.5 max-w-[12rem] truncate whitespace-nowrap font-mono text-nano text-ink-600">
 							{[fb, ne ? `${ne} experiment${ne === 1 ? "" : "s"}` : "", nv ? `${nv} variant${nv === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}
