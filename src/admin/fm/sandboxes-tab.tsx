@@ -1093,7 +1093,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 								A public port gives a service inside your sandbox an address on the internet, like{" "}
 								<code className="rounded bg-ink-50 px-1">lum.id:31234</code>. Anyone can reach it — put a password
 								or token on the service. Up to {portPoolForSite(target).max_per_sandbox ?? 2} per sandbox; ports are
-								shared by everyone at a site. <strong>Not for SSH</strong> — every sandbox is already reachable
+								one pool shared by every site (home, office and NUS). <strong>Not for SSH</strong> — every sandbox is already reachable
 								through the site's SSH gateway, so port 22 is refused.
 							</p>
 							<p className="mt-1 text-xs text-ink-700">{sites.map((s) => poolLine(s, portPoolForSite(s))).join(" · ")}</p>

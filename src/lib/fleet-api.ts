@@ -138,7 +138,7 @@ To publish a web app / notebook: PUT ${sbx}/sandboxes/job1/ports  {"ports":[{"po
 
 ## Limits
 - ${site === "nus" ? "8 sandboxes per admin; 2 GPUs at the site" : "2 sandboxes per person per site; 1 GPU per sandbox"}; lifetime ≤ 48 h (CPU) / 24 h (GPU).
-- 2 public ports per sandbox from a site-wide pool of 16; port 22 is refused.
+- 2 public ports per sandbox from ONE pool of 48 shared by all sites; port 22 is refused.
 - Dataset upload: 1 GB per file.
 
 ## Errors (handle, don't blindly retry)

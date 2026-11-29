@@ -335,7 +335,9 @@ Ports  [8888] [6006]        →  lum.id:31501 → 8888
                                lum.id:31502 → 6006
 ```
 
-Pools: `home` 31501-31516, `office` 31523-31538.
+**One pool for every site** (since 2026-11-29): 48 ports — 31501-31516, 31523-31538 and 31560-31575 — shared by
+home, office and NUS. Any site can get any free number; `lum.id:<port>` is routed to whichever site holds it. Port 22
+is refused (SSH already works through the gateway).
 
 **The pool is shared across the site, not per user.** Sixteen ports means eight
 sandboxes publishing two each, fleet-wide. Each one costs a load-balancer
@@ -607,9 +609,9 @@ Per user, per site: **2 sandboxes**, up to **48h** for a CPU sandbox and **24h**
 **2 public ports** per sandbox, **20 GB** per saved image, **50 GiB** of local disk
 (`/scratch`) per person per machine at the office (none at home, uncapped at NUS).
 
-The port pool is **shared across the whole site**, not per user — 16 ports, so
-8 sandboxes can publish 2 each at any one time. Every published port costs a
-load-balancer frontend against a hard cap, which is why it is a pool and why a
+The port pool is **one pool shared by every site** (home, office and NUS), not per user — 48 ports, so
+24 sandboxes can publish 2 each at any one time. Every published port costs a
+load-balancer frontend against a hard cap of 100, which is why it is a pool and why a
 full one is refused rather than queued. The home directory has no enforced quota today — the PVC size is a
 label, not a ceiling — so be considerate: one user filling the array takes down
 everyone's home at that site.
