@@ -27,6 +27,38 @@ export const APP_DOCS: Record<string, AppDoc> = {
 	"mbb-consultant": { app: "mbb-consultant", appTitle: "MBB Consultant", owner: FIRST_PARTY, surface: "guide", file: "ui/guide.md" },
 };
 
+/** Docs that belong to an app but are served from here, not from its bundle (no copy in the app yet). Listed with
+ *  the app's guides so the docs index and the app agree on where they are. */
+const SERVED_HERE: Record<string, { app: string; appTitle: string }> = {
+	"trading-api": { app: "quant-research", appTitle: "Quant Research" },
+};
+
+/** Each app with guides, its guide slugs in reading order (the app's own first, then any served from here).
+ *  Used by the docs index's "App guides" section (2026-11-29, operator: "app related docs — where are they now?"). */
+export function appGuideGroups(): { app: string; appTitle: string; slugs: string[] }[] {
+	const out: { app: string; appTitle: string; slugs: string[] }[] = [];
+	const add = (slug: string, app: string, appTitle: string) => {
+		let g = out.find((x) => x.app === app);
+		if (!g) out.push((g = { app, appTitle, slugs: [] }));
+		g.slugs.push(slug);
+	};
+	for (const [slug, d] of Object.entries(APP_DOCS)) add(slug, d.app, d.appTitle);
+	for (const [slug, d] of Object.entries(SERVED_HERE)) add(slug, d.app, d.appTitle);
+	return out;
+}
+
+/** The guide an app's tab row should link to when its INSTALLED nav has no guide page: an install from before the
+ *  guides moved keeps its old nav until "Get updates" (MBB Consultant on the admin account, 2026-11-29: no Guide tab
+ *  though the app has one). null when the nav already has a guide page or the app has none. The link goes to
+ *  /studio/docs/<slug>, which renders the app's published copy (or opens the app's page once it has it). */
+export function guideFallbackSlug(app: string, nav: ReadonlyArray<{ surface: string }> | undefined): string | null {
+	const docs = Object.entries(APP_DOCS).filter(([, d]) => d.app === app);
+	if (docs.length === 0) return null;
+	const surfaces = new Set((nav ?? []).map((n) => n.surface));
+	if (docs.some(([, d]) => surfaces.has(d.surface)) || [...surfaces].some((s) => /^guide/.test(s))) return null;
+	return docs[0][0];
+}
+
 /** Where the guide opens inside its app. */
 export function appDocHref(d: AppDoc): string {
 	return `/studio/apps/${encodeURIComponent(d.app)}?surface=${encodeURIComponent(d.surface)}`;
