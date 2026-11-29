@@ -110,7 +110,8 @@ page.on('request', (r) => {
 		runRequests.push({ at: Date.now(), url: u, app, body: body.slice(0, 300), followUp, pressed: Date.now() - pressedAt < 4000 });
 	}
 });
-const press = async (loc) => { pressedAt = Date.now(); await loc.click(); };
+// A research-tree node can sit off screen until the map is moved: fall back to a direct click.
+const press = async (loc) => { pressedAt = Date.now(); await loc.click({ timeout: 8000 }).catch(() => loc.evaluate((el) => el.click())); };
 
 async function step(name, fn) {
 	stepName = name;

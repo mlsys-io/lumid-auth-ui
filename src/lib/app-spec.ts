@@ -186,7 +186,13 @@ function doc(text: string): Document.Parsed {
 
 function seqAt(d: Document.Parsed, key: string): YAMLSeq {
 	const cur = d.get(key, true);
-	if (isSeq(cur)) return cur as YAMLSeq;
+	if (isSeq(cur)) {
+		// A new app's starter writes `workflows: []`: the first entry must open it
+		// as a block list, not grow a one-line `[ { id: …, steps: … } ]`.
+		const sq = cur as YAMLSeq;
+		if (sq.flow && sq.items.length === 0) sq.flow = false;
+		return sq;
+	}
 	const seq = new YAMLSeq();
 	d.set(key, seq);
 	return seq;
