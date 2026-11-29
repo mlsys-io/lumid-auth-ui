@@ -33,6 +33,14 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorFrayed, NotFound } from '@/components/illustrations/scenes';
 import { me } from '@/api/me';
 import { APP_DOCS, appDocHref, fetchAppDoc } from '@/lib/app-docs';
+import { headingId, nodeText } from '@/lib/heading-id';
+import type { Components } from 'react-markdown';
+
+// Headings carry GitHub-style ids so a `#section` link lands on its heading (until 2026-11-29 they had none,
+// and every deep link into a guide opened at the top).
+const heading = (Tag: 'h1' | 'h2' | 'h3' | 'h4') => ({ children }: { children?: React.ReactNode }) =>
+	<Tag id={headingId(nodeText(children))}>{children}</Tag>;
+const HEADINGS: Components = { h1: heading('h1'), h2: heading('h2'), h3: heading('h3'), h4: heading('h4') };
 
 interface DocEntry {
 	slug: string;
@@ -513,6 +521,17 @@ function DocReader({ doc }: { doc: DocEntry }) {
 		read.then(setMarkdown).catch((e) => setError(String(e)));
 	}, [doc.md, appDoc, hasApp, attempt]);
 
+	// A #section link: scroll to it once the doc is on screen, and again as images above it load and push it down.
+	useEffect(() => {
+		const id = decodeURIComponent(window.location.hash.slice(1));
+		if (!markdown || !id) return;
+		const aim = () => document.getElementById(id)?.scrollIntoView({ block: 'start' });
+		const timers = [0, 300, 1000].map((ms) => setTimeout(aim, ms));
+		const stop = () => timers.forEach(clearTimeout);
+		window.addEventListener('wheel', stop, { once: true, passive: true });
+		return () => { stop(); window.removeEventListener('wheel', stop); };
+	}, [markdown]);
+
 	if (appDoc && hasApp) return <Navigate to={appDocHref(appDoc)} replace />;
 
 	return (
@@ -572,7 +591,7 @@ function DocReader({ doc }: { doc: DocEntry }) {
 							border-radius: 6px;
 						}
 					`}</style>
-					<ReactMarkdown remarkPlugins={[remarkGfm]}>{markdown}</ReactMarkdown>
+					<ReactMarkdown remarkPlugins={[remarkGfm]} components={HEADINGS}>{markdown}</ReactMarkdown>
 				</article>
 			)}
 		</div>

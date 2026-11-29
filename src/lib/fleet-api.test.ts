@@ -1,5 +1,6 @@
 // Research Fleet API reference. Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { FLEET_API, agentGuide, curlFor, fleetBase } from "./fleet-api";
+import { FLEET_API, GUIDE_API_HREF, agentGuide, curlFor, fleetBase } from "./fleet-api";
+import { headingId } from "./heading-id";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -34,6 +35,29 @@ check("agent brief: per-site base, gateway, storage rules, never a real token", 
 	eq(/lm_pat_live_[A-Za-z0-9]/.test(g), false);
 	eq(agentGuide("nus").includes("/models") && agentGuide("nus").includes("31222"), true);
 	eq(agentGuide("home").includes("https://lum.id/sbx/api/sandboxes"), true);
+});
+
+check("audit 2026-11-29: what the live sites actually do", () => {
+	const fm = FLEET_API.find((g) => g.id === "fleet")!;
+	// FlowMesh refuses an unfiltered task list (400 unfiltered_task_list) — every task line must carry a filter.
+	for (const e of fm.endpoints) if (e.path.startsWith("/tasks")) eq(/[?&](status|workflow_id|task_type|assigned_worker)=/.test(e.path), true, e.path);
+	const admin = FLEET_API.find((g) => g.id === "sandboxes")!.endpoints.find((e) => e.path === "/admin/sandboxes")!;
+	eq(admin.scope, "*");
+	eq(agentGuide("home").includes("3 sandboxes per person"), true);
+	eq(agentGuide("office").includes("2 sandboxes per person"), true);
+	eq(agentGuide("nus").includes("8 sandboxes per admin"), true);
+	// nginx gates /sbx/nus/ to admins (fleet admin check) except GET /gpu-map.
+	eq(agentGuide("nus").includes("NUS is admin+") && !agentGuide("office").includes("admin+:"), true);
+	eq(agentGuide("nus").includes("scope `*`"), true);
+	eq(agentGuide("home").includes("share at home and office"), true);
+	eq(agentGuide("nus").includes("nvidia.com/gpu=0") && !agentGuide("office").includes("nvidia.com/gpu=0"), true);
+});
+
+check("the guide link lands on §12: the docs page's heading id matches the link's hash", () => {
+	eq("#" + headingId("12. API — rent, query, stop and operate"), GUIDE_API_HREF.slice(GUIDE_API_HREF.indexOf("#")));
+	eq(headingId("11. NUS — the H100 site (admin+)"), "11-nus--the-h100-site-admin");
+	eq(headingId("Limits"), "limits");
+	eq(headingId("`/scratch` and *you*"), "scratch-and-you");
 });
 
 export function run(): number {

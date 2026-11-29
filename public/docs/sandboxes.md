@@ -91,7 +91,7 @@ that machine.** The site total is not the limit.
 |---|---|---|
 | **home** | 5 × RTX PRO 4000 Blackwell 24 GB | **1** — one per mini |
 | **office** | 3 × RTX 5080 16 GB (+ 2 × RTX 6000 Ada 48 GB, admin+) | **1** (admins: 2 — one box holds both Adas) |
-| **nus** (admin+) | 2 × H100 NVL 94 GB, in one machine (`h0`) | **2** — see §11 |
+| **nus** (admin+) | 2 × H100 NVL 94 GB (`h0`) + 4 × H200 NVL 141 GB (`s0`) | **4** — see §11 |
 
 So "5 GPUs free on home" and "at most 1 per sandbox" are both true. The form
 only offers what the site can actually place; asking for more is refused with
@@ -200,7 +200,7 @@ files. It appears in every sandbox on that site immediately — no restart, no
 re-create, and no NAS access needed. You may delete or add to anything you
 published; datasets an operator published show as read-only to you.
 
-Limits per dataset: **512 MB** a file, **50 GB** total, **10 datasets** each. For
+Limits per dataset: **1 GB** a file at home and office (**512 MB** at NUS), **50 GB** total, **10 datasets** each. For
 a bulk corpus, `scp` to the NAS instead — the browser path goes through a single
 pod.
 
@@ -244,7 +244,7 @@ credential at **Account → FinData SQL**.
 | Path inside a sandbox | home | office | NUS |
 |---|---|---|---|
 | `/home/<you>` — keep your work here | network storage (n5-max), survives delete | network storage (luyao4's SSD), survives delete | 100 GiB on the storage array, survives delete — **or, if you also have a login on the machine, your raw machine home**, with the sandbox home inside it at `~/sandbox-home` (§11) |
-| `/scratch` — fast, temporary | **none at home** | the machine's local disk, 50 GiB per person | the machine's local NVMe, no cap |
+| `/scratch` — fast, temporary | the machine's local disk, 50 GiB per person | the machine's local disk, 50 GiB per person | the machine's local NVMe, no cap |
 | `/datasets` — published files, read-only | yes | yes | — |
 | `/models` — shared model weights, read-only | — | — | yes |
 | `$HOME` = `/root` | **gone on delete** | **gone on delete** | **gone on delete** |
@@ -429,7 +429,7 @@ and the GPU quota for other users is zero.
 | **Models** | `/models` — the shared model store, **read-only**, mounted in every box. Load weights from here instead of downloading them again. |
 | **Scratch** | `/scratch` — fast local NVMe on the machine the box runs on, per user, no cap, *not* backed up. It stays on that machine after a delete; a box on another machine starts with an empty one. |
 | **Images** | `harbor.lum.id/…` references work unchanged; the site pulls them from its own replica. NUS also has its own registry, **`registry.lum.id`** — see below. |
-| **Limits** | 2 GPUs (all the site has) and 8 sandboxes per admin; 48h for a CPU box, 24h with a GPU. |
+| **Limits** | Up to 4 whole GPUs in one box and 8 sandboxes per admin; 48h for a CPU box, 24h with a GPU. Whole H100/H200 cards need a Studio session or a token with scope `*`. |
 
 **Getting a shell — `ssh -p 31222 gw@lum.id`.** Same key rules as the other sites (§1): your lum.id
 key, pushed to NUS when you create a sandbox there or with `POST /sbx/nus/api/keys/sync`. The NUS
@@ -647,7 +647,7 @@ with your token.
 
 ## Limits
 
-Per user, per site: **2 sandboxes**, up to **48h** for a CPU sandbox and **24h** with a GPU,
+Per user, per site: **2 sandboxes** (3 at home; 8 per admin at NUS), up to **48h** for a CPU sandbox and **24h** with a GPU,
 **1 GPU** per sandbox (office admins: 2), CPU sandboxes of **1 / 2 / 4 / 8** cores,
 **2 public ports** per sandbox, **20 GB** per saved image, **50 GiB** of local disk
 (`/scratch`) per person per machine at home and the office, and **200 GB** at NUS (storage-head today;
