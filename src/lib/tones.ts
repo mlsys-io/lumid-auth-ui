@@ -119,6 +119,7 @@ export function workflowTone(wf: {
 	last_run_recovered?: boolean;
 	last_run_version?: string;
 	run_spark?: string;
+	prev_run_ok?: boolean;
 }): ToneKey {
 	if (wf.running) return "running";
 	if (wf.last_run_recovered) return "attention";

@@ -41,6 +41,10 @@ check("a failure on one version is that version's, not the workflow's", () => {
 	eq(rowVersionFailure(broken), null);
 	eq(rowStatus(broken).tone, "failing");
 	eq(failingWorkflows(new Map([["screen", broken]]), (id) => id).length, 1);
+	// a cloud install: no spark, the store's prev_run_ok decides
+	eq(rowVersionFailure({ ...vf, run_spark: undefined, prev_run_ok: true }), "mom_lowvol_rev_t500");
+	eq(rowVersionFailure({ ...vf, run_spark: undefined, prev_run_ok: false }), null);
+	eq(rowVersionFailure({ ...vf, run_spark: undefined }), null);
 	// a plain run that failed stays the workflow's
 	eq(rowVersionFailure({ ...base, last_run_ok: false, run_spark: "ox" }), null);
 	// the run feed: same rule, newest first

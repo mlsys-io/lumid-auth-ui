@@ -17,10 +17,12 @@ function previousDecisive(spark: string | undefined): string | undefined {
 }
 
 /** For a workflow row: its last run failed on a version, and the run before succeeded. */
-export function rowVersionFailure(row: { last_run_ok?: boolean | null; last_run_version?: string; run_spark?: string } | undefined): string | null {
+export function rowVersionFailure(row: { last_run_ok?: boolean | null; last_run_version?: string; run_spark?: string; prev_run_ok?: boolean } | undefined): string | null {
 	if (!row || row.last_run_ok !== false || !row.last_run_version) return null;
+	// The spark when there is one; a cloud install has none, only prev_run_ok.
 	const prev = previousDecisive(row.run_spark);
-	return prev === "o" || prev === "r" ? row.last_run_version : null;
+	const prevOk = prev ? prev === "o" || prev === "r" : row.prev_run_ok === true;
+	return prevOk ? row.last_run_version : null;
 }
 
 /** For a run feed, newest first: the latest decisive run failed on a version and the one before succeeded. */
