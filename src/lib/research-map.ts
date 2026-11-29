@@ -631,7 +631,7 @@ export function pathTo(nodes: MapNode[], id: string): Set<string> {
 }
 
 /** The map's status line, in words. */
-export function mapSummary(exps: MeExperiment[], proposals: Proposal[], workflows: GraphWorkflow[] = []): string {
+export function mapSummary(exps: MeExperiment[], proposals: Proposal[], workflows: GraphWorkflow[] = [], expsFailed = false): string {
 	if (workflows.length) {
 		const main = workflows.filter((w) => !w.helper);
 		const variants = main.filter((w) => w.parent).length;
@@ -639,7 +639,8 @@ export function mapSummary(exps: MeExperiment[], proposals: Proposal[], workflow
 		const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
 		const parts = [n(main.length - variants, "workflow")];
 		if (variants) parts.push(n(variants, "variant"));
-		parts.push(n(exps.length, "experiment"));
+		// A failed read is not "0 experiments".
+		parts.push(expsFailed ? "experiments didn't load" : n(exps.length, "experiment"));
 		if (sug) parts.push(`${sug} suggested`);
 		return parts.join(" · ");
 	}
