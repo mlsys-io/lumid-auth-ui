@@ -1242,6 +1242,8 @@ export interface MeWorkflowRow {
   last_run_ok?: boolean;
   /** The experiment version the last run ran, when it ran one (identity v0.5.536+). */
   last_run_version?: string;
+  /** Did the run before the last succeed (identity v0.5.537+; a cloud install has no run_spark). */
+  prev_run_ok?: boolean;
   next_run_ts?: number;
   description?: string;
   engine?: string;
