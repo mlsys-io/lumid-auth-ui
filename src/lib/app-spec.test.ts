@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { readAppSpec, setGoal, setDashboard, DEFAULT_TILES, addWorkflows, setWorkflowNode, addNode, renameNode, moveNode, removeNode, setFeedback, nodeIdFrom, chainStages, addVersions, parseNewVersions, versionInputs, versionIds, versionTemplate } from "./app-spec";
+import { readAppSpec, setGoal, setDashboard, DEFAULT_TILES, addData, dataIdFrom, addWorkflows, setWorkflowNode, addNode, renameNode, moveNode, removeNode, setFeedback, nodeIdFrom, chainStages, addVersions, parseNewVersions, versionInputs, versionIds, versionTemplate } from "./app-spec";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -68,6 +68,19 @@ experiments:
     workflow: screen
     arms: [{id: a}]
 `;
+check("data: a new app's empty list takes its first entry as a block; entries read back in full", () => {
+	const base = "name: lab\n# keep\ndata: []\nworkflows: []\n";
+	const out = addData(base, { id: "mlsys_exercises", source: "path:data/sets/mlsys_exercises.json", description: "The three exercises", copied_from: "mlsys-research/data/seed/templates.json" });
+	eq(/data:\s*\[/.test(out), false, "block list");
+	eq(readAppSpec(out).dataEntries, [{ id: "mlsys_exercises", source: "path:data/sets/mlsys_exercises.json", description: "The three exercises", copied_from: "mlsys-research/data/seed/templates.json" }], "full entry");
+	eq(readAppSpec(out).data, ["mlsys_exercises"], "ids too");
+	eq(out.includes("# keep"), true, "comments kept");
+	throws(() => addData(out, { id: "mlsys_exercises" }), /already/);
+	throws(() => addData(base, { id: "Bad Id" }), /can't be a data id/);
+	eq(dataIdFrom("MLSys exercises (v1.21)", ["mlsys_exercises_v1_21"]), "mlsys_exercises_v1_21_2", "unique id from a name");
+	eq(readAppSpec("data: [cases_v1, {id: x, source: 'repo:a/b'}]\n").dataEntries, [{ id: "cases_v1" }, { id: "x", source: "repo:a/b" }], "short and long forms");
+});
+
 check("goal: a sentence first, then made measurable; round-trips; removable", () => {
 	const base = "name: lab\n# keep me\nworkflows: []\n";
 	eq(readAppSpec(base).goal, null, "no goal yet");

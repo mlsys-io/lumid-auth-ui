@@ -74,9 +74,20 @@ export interface AppGoal {
 }
 /** One tile on the Research tab (`dashboard:` in the spec; order = order shown). */
 export type DashTile =
-	| { tile: "goal" | "best" | "needs" | "week" }
+	| { tile: "goal" | "best" | "needs" | "week" | "data" }
 	| { tile: "metric"; experiment: string; metric?: string };
 export const DEFAULT_TILES: DashTile[] = [{ tile: "goal" }, { tile: "best" }, { tile: "needs" }, { tile: "week" }];
+
+/** One entry of the app's `data:` — what a workflow reads (Studio "Add data"). */
+export interface DataEntry {
+	id: string;
+	/** "path:data/sets/x.json" (a file in the app), "repo:…", "warehouse:…". */
+	source?: string;
+	description?: string;
+	version?: string;
+	/** Where a copied file came from ("mlsys-research/data/seed/templates.json"). */
+	copied_from?: string;
+}
 
 export interface AppSpec {
 	title?: string;
@@ -84,6 +95,8 @@ export interface AppSpec {
 	nodes: SpecNode[];
 	compute: { site?: string; gpu?: string };
 	data: string[];
+	/** The data entries in full (id, source, description …). */
+	dataEntries: DataEntry[];
 	goal: AppGoal | null;
 	/** The Research tab's tiles, as saved; null = the default set. */
 	dashboard: DashTile[] | null;
@@ -113,7 +126,7 @@ function dashboardOf(v: unknown): DashTile[] | null {
 	for (const x of v) {
 		const t = typeof x === "string" ? { tile: x } : (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
 		const kind = String((t as Record<string, unknown>).tile ?? "");
-		if (kind === "goal" || kind === "best" || kind === "needs" || kind === "week") out.push({ tile: kind });
+		if (kind === "goal" || kind === "best" || kind === "needs" || kind === "week" || kind === "data") out.push({ tile: kind });
 		else if (kind === "metric" && (t as Record<string, unknown>).experiment) {
 			const m = (t as Record<string, unknown>).metric;
 			out.push({ tile: "metric", experiment: String((t as Record<string, unknown>).experiment), ...(m ? { metric: String(m) } : {}) });
@@ -217,6 +230,14 @@ export function readAppSpec(text: string): AppSpec {
 		nodes: list(d.nodes).map((n) => ({ id: s(obj(n).id), title: s(obj(n).title || obj(n).id), parent: s(obj(n).parent) })).filter((n) => n.id),
 		compute: { ...obj(d.compute) } as { site?: string; gpu?: string },
 		data: list(d.data ?? d.datasets).map((x) => (typeof x === "string" ? x : s(obj(x).id))).filter(Boolean),
+		dataEntries: list(d.data ?? d.datasets).flatMap((x): DataEntry[] => {
+			if (typeof x === "string") return x ? [{ id: x }] : [];
+			const o = obj(x);
+			if (!s(o.id)) return [];
+			const e: DataEntry = { id: s(o.id) };
+			for (const k of ["source", "description", "version", "copied_from"] as const) if (o[k] != null && s(o[k])) e[k] = s(o[k]);
+			return [e];
+		}),
 		goal: goalOf(d.goal),
 		dashboard: dashboardOf(d.dashboard),
 	};
@@ -232,6 +253,26 @@ export function setGoal(text: string, goal: AppGoal | null): string {
 	if (goal.limits?.length) out.limits = goal.limits.map((l) => ({ metric: l.metric, op: l.op, value: l.value }));
 	if (goal.target != null && Number.isFinite(goal.target)) out.target = goal.target;
 	d.set("goal", d.createNode(out));
+	return String(d);
+}
+
+/** A data id from a name: lower snake case, unique among `taken`. */
+export function dataIdFrom(name: string, taken: Iterable<string>): string {
+	const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "data";
+	const used = new Set(taken);
+	let id = base, i = 2;
+	while (used.has(id)) id = `${base}_${i++}`;
+	return id;
+}
+
+/** Add one entry to the app's `data:` (a new app's `data: []` opens as a block list). */
+export function addData(text: string, entry: DataEntry): string {
+	if (!/^[a-z][a-z0-9_]{0,47}$/.test(entry.id)) throw new Error(`"${entry.id}" can't be a data id: use lower-case letters, digits and _`);
+	if (readAppSpec(text).dataEntries.some((e) => e.id === entry.id)) throw new Error(`There is already data called "${entry.id}"`);
+	const d = doc(text);
+	const out: Record<string, unknown> = { id: entry.id };
+	for (const k of ["source", "version", "description", "copied_from"] as const) if (entry[k]) out[k] = entry[k];
+	seqAt(d, "data").add(d.createNode(out));
 	return String(d);
 }
 
