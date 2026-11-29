@@ -77,6 +77,7 @@ import { SiteBadge, SiteStrip, TabShell, shortGpu, useFanout } from "./shared";
 import UsernameCard from "./username-card";
 import PortsEditor from "./ports-editor";
 import { portNote } from "../../lib/username";
+import { machineName } from "../../lib/fleet-view";
 import { inUseLine, poolLine, portsButtonLabel, portsNextStep, portsProblem } from "../../lib/ports";
 import { PUBLIC_SITE } from "./fleet-tab";
 
@@ -1333,7 +1334,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 									<div className="font-mono text-xs text-ink-600">
 										{r.kind === "sandbox" ? r.sandbox?.pod : "flowmesh ssh task"}
 										{r.gpu ? ` · ${r.gpu} GPU` : ""}
-										{r.node ? ` · ${r.node}` : ""}
+										{r.node ? ` · ${machineName(r.node)}` : ""}
 									</div>
 								</td>
 								<td className="px-3 py-2">

@@ -14,6 +14,7 @@ import {
 import { TONES } from "../../lib/tones";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
+import { machineName } from "../../lib/fleet-view";
 
 const SITE_LABEL: Record<string, string> = { home: "Home", office: "Office", nus: "NUS" };
 
@@ -119,7 +120,7 @@ function SiteCard({ site, st, error, isAdmin }: { site: string; st: StorageStatu
 					)}
 					{pub.nodes.some((n) => !n.ok) && (
 						<p className={cn("text-caption", TONES.attention.text)}>
-							Usage not read from: {pub.nodes.filter((n) => !n.ok).map((n) => n.node).join(", ")}
+							Usage not read from: {pub.nodes.filter((n) => !n.ok).map((n) => machineName(n.node)).join(", ")}
 						</p>
 					)}
 				</div>

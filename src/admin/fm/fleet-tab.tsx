@@ -20,7 +20,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { fleet, type FleetJob } from "../../api/fleet";
 import { USER_SANDBOX_SITES } from "../../api/sandboxes";
-import { countOf, fleetAccessNote, startNowLine, workerName, workerStatusWords } from "../../lib/fleet-view";
+import { countOf, fleetAccessNote, startNowLine, machineName, workerName, workerStatusWords } from "../../lib/fleet-view";
 import {
 	FM_DEFAULT_COST_PER_HOUR,
 	fanoutForSites,
@@ -249,8 +249,8 @@ export default function FleetTab({ isAdmin }: { isAdmin: boolean }) {
 											className={`flex flex-col rounded-md border bg-card p-3 text-sm shadow-e1 ${nodeLive ? "border-ink-200" : "border-ember-200/70 opacity-75"}`}
 										>
 											<div className="flex items-baseline justify-between gap-2">
-												<span className="truncate font-medium text-ink-900" title={`node ${e.node.id}`}>
-													{e.node.alias && e.node.alias !== "node" ? e.node.alias : `Machine ${e.node.id.replace(/^nde-/, "")}`}
+												<span className="truncate font-medium text-ink-900" title={`${e.node.alias ?? ""} · node ${e.node.id}`}>
+													{e.node.alias && e.node.alias !== "node" ? machineName(e.node.alias) : `Machine ${e.node.id.replace(/^nde-/, "")}`}
 												</span>
 												<span className="shrink-0 text-caption text-ink-600">
 													<Age seconds={secondsSince(e.node.last_seen)} />
