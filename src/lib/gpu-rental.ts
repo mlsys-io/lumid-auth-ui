@@ -65,6 +65,8 @@ export interface GpuMapRental {
 	since: string | null;
 	gpu_use_avg?: number | null;
 	stop_at?: number | null;
+	/** When the box is due, epoch SECONDS as a string (sandbox-control 2026-11-29+); absent on older servers. */
+	expires_at?: string | null;
 }
 export interface GpuMapNode {
 	node: string;
@@ -179,4 +181,113 @@ export function rentalSummary(o: {
 	const what = card ? `${n} whole ${card} card${n > 1 ? "s" : ""}` : `${n} whole GPU${n > 1 ? "s" : ""}`;
 	const rule = o.policy?.enabled ? ` — stopped if GPU use averages under ${o.policy.avg_pct}% for ${o.policy.window_min} min` : "";
 	return `${o.site} · ${what} · ${life}${rule}`;
+}
+
+// ---- "Who has what": one list of every rental at every site (2026-11-29, operator: "consolidate and optimize this
+// page" + "not showing due"). GPU rentals come from each site's /api/gpu-map (everyone sees them); an admin's list
+// also brings every CPU box and the renter's email from /api/admin/sandboxes, so one table replaces the per-machine
+// tables and the separate "All sandboxes" table.
+
+/** The few fields of an admin sandbox row this list needs (api/sandboxes AdminSandbox satisfies it). */
+export interface AdminBoxLike {
+	site?: string | null;
+	user: string;
+	name: string;
+	email: string | null;
+	node?: string | null;
+	phase: string;
+	cpu: string | null;
+	memory: string | null;
+	gpu: number;
+	expires_at?: string | null;
+}
+
+export interface RentalRow {
+	key: string;
+	site: string;
+	machine: string | null;
+	user: string | null;
+	email: string | null;
+	sandbox: string;
+	kind: GpuMapRental["kind"] | "cpu";
+	what: string;
+	phase: string;
+	/** GPU use in words: "84%", "84% — stops 14:20", "measuring", "not limited", or "—". */
+	use: string;
+	useWarn: boolean;
+	/** Due time, epoch ms; null when nobody said. */
+	due: number | null;
+}
+
+function hhmm(sec: number): string {
+	const d = new Date(sec * 1000);
+	return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+function epochMs(v: string | number | null | undefined): number | null {
+	const n = Number(v);
+	return v == null || v === "" || !Number.isFinite(n) || n <= 0 ? null : n * 1000;
+}
+
+/** Every rental, one row each, sorted by site (in `siteOrder`), machine, then renter. A queued box is listed by the
+ *  server under every machine it may land on; here it is one row with no machine. */
+export function rentalRows(maps: { site: string; map: GpuMap | null }[], admin: AdminBoxLike[] = [],
+	siteOrder: string[] = maps.map((m) => m.site)): RentalRow[] {
+	const rows = new Map<string, RentalRow>();
+	for (const { site, map } of maps) {
+		for (const n of map?.nodes ?? []) {
+			for (const r of n.rentals) {
+				const key = `${site}/${r.user ?? ""}/${r.sandbox}`;
+				const queued = r.phase === "Queued";
+				if (rows.has(key)) continue;
+				const use = r.kind === "system" ? "—" : r.kind !== "dedicated" ? "not limited"
+					: r.gpu_use_avg == null ? "measuring"
+					: `${Math.round(r.gpu_use_avg)}%${r.stop_at ? ` — stops ${hhmm(r.stop_at)}` : ""}`;
+				rows.set(key, {
+					key, site, machine: queued ? null : n.node, user: r.user, email: null, sandbox: r.sandbox,
+					kind: r.kind, what: r.what, phase: r.phase, use, useWarn: !!r.stop_at, due: epochMs(r.expires_at),
+				});
+			}
+		}
+	}
+	for (const b of admin) {
+		const site = b.site ?? "";
+		const key = `${site}/${b.user}/${b.name}`;
+		const hit = rows.get(key);
+		if (hit) {
+			hit.email = b.email;
+			if (hit.due == null) hit.due = epochMs(b.expires_at);
+			continue;
+		}
+		const size = `${b.cpu ?? "?"} CPU · ${b.memory ?? "?"}`;
+		rows.set(key, {
+			key, site, machine: b.node ?? null, user: b.user, email: b.email, sandbox: b.name,
+			kind: b.gpu ? "dedicated" : "cpu", what: b.gpu ? `${size} · ${b.gpu} GPU` : size, phase: b.phase,
+			use: b.gpu ? "measuring" : "—", useWarn: false, due: epochMs(b.expires_at),
+		});
+	}
+	const rank = (s: string) => { const i = siteOrder.indexOf(s); return i < 0 ? siteOrder.length : i; };
+	return [...rows.values()].sort((a, b) => rank(a.site) - rank(b.site)
+		|| (a.machine ?? "~").localeCompare(b.machine ?? "~") || (a.user ?? "~").localeCompare(b.user ?? "~")
+		|| a.sandbox.localeCompare(b.sandbox));
+}
+
+/** "in 2 d 4 h", "in 3 h 10 min", "in 12 min", "overdue", "—". */
+export function dueIn(ms: number | null, now: number = Date.now()): string {
+	if (ms == null) return "—";
+	const mins = Math.floor((ms - now) / 60_000);
+	if (mins < 0) return "overdue";
+	if (mins < 60) return `in ${Math.max(1, mins)} min`;
+	const h = Math.floor(mins / 60), d = Math.floor(h / 24);
+	if (d >= 1) return `in ${d} d${h % 24 ? ` ${h % 24} h` : ""}`;
+	return `in ${h} h${mins % 60 ? ` ${mins % 60} min` : ""}`;
+}
+
+/** The one policy line for the whole section (the same rule at every site, said once). */
+export function policyLine(maps: { map: GpuMap | null }[]): string {
+	const m = maps.find((x) => x.map)?.map;
+	if (!m) return "";
+	const gb = maps.map((x) => x.map?.policy.share_gb).find((v) => !!v);
+	const share = gb ? ` Shares (~${gb} GB pieces of a card) and MIG slices are never stopped for low use.`
+		: " MIG slices are never stopped for low use.";
+	return `Dedicated: ${dedicatedRule(m.policy.dedicated_evict).replace(/^The whole card is yours — /, "")}${share}`;
 }

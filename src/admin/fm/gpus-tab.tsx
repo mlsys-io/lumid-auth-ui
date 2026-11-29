@@ -1,31 +1,30 @@
-// Research Fleet → GPUs: every GPU machine at every site, how its cards are split (whole / MIG slices / KAI
-// shares) and every rental on them — for every signed-in user (operator 2026-11-29: "the fleet page shows clearly
-// the sharing and slicing status for all rentals, to all users"). Data: sandbox-control GET /api/gpu-map per site.
-// Words come from lib/gpu-rental.ts (tested).
-import { useCallback, useEffect, useState } from "react";
-import { Cpu, RefreshCw } from "lucide-react";
+// The GPU half of the Sandboxes page: every GPU machine at every site, how its cards are split (whole / MIG slices /
+// KAI shares), and ONE list of who has what, with when each rental is due. For every signed-in user (operator
+// 2026-11-29: "the fleet page shows clearly the sharing and slicing status for all rentals, to all users"); an admin's
+// list also carries every CPU box and the renter's email, so it replaces the old per-machine tables AND the separate
+// "All sandboxes" table (operator: "consolidate and optimize this page", "not showing due").
+// Data: sandbox-control GET /api/gpu-map per site (+ /api/admin/sandboxes for admins). Words: lib/gpu-rental.ts (tested).
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { getGpuMap, SANDBOX_SITES } from "../../api/sandboxes";
+import { getGpuMap, SANDBOX_SITES, type AdminSandbox } from "../../api/sandboxes";
 import { machineName } from "../../lib/fleet-view";
 import {
-	RENTAL_KIND_WORD, dedicatedRule, nodeFree, nodeSplit, shortCard,
-	type GpuMap, type GpuMapNode, type GpuMapRental,
+	RENTAL_KIND_WORD, dueIn, nodeFree, nodeSplit, policyLine, rentalRows, shortCard,
+	type GpuMap, type GpuMapNode, type RentalRow,
 } from "../../lib/gpu-rental";
 
-const KIND_TONE: Record<GpuMapRental["kind"], string> = {
+const KIND_TONE: Record<RentalRow["kind"], string> = {
 	dedicated: "border-plum-300 bg-plum-50 text-plum-700",
 	share: "border-gold-300 bg-gold-50 text-gold-700",
 	slice: "border-lagoon-300 bg-lagoon-50 text-lagoon-700",
 	system: "border-ink-300 bg-ink-50 text-ink-700",
+	cpu: "border-ink-300 bg-card text-ink-700",
 };
+const KIND_WORD: Record<RentalRow["kind"], string> = { ...RENTAL_KIND_WORD, cpu: "CPU" };
 
-function clock(sec: number): string {
-	const d = new Date(sec * 1000);
-	return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-
-/** One cell per unit of the machine: whole cards, then the shares or slices they are cut into. Legend below. */
+/** One cell per unit of the machine: whole cards, then the shares or slices they are cut into. Legend in the header. */
 function Cells({ n }: { n: GpuMapNode }) {
 	const cells: { cls: string; title: string }[] = [];
 	const plain = Math.max(0, n.whole.total - n.whole.kai_shared);
@@ -52,89 +51,40 @@ function Cells({ n }: { n: GpuMapNode }) {
 	);
 }
 
+function Swatch({ cls, label }: { cls: string; label: string }) {
+	return <span className="whitespace-nowrap"><span className={cn("mr-1 inline-block h-2.5 w-2.5 rounded-sm align-middle", cls)} />{label}</span>;
+}
+
 function MachineRow({ n }: { n: GpuMapNode }) {
 	return (
-		<li className="py-3" data-testid={`gpu-node-${n.node}`}>
-			<div className="flex flex-wrap items-baseline justify-between gap-2">
-				<div className="flex flex-wrap items-baseline gap-2">
-					<span className="font-medium text-ink-900">{machineName(n.node)}</span>
-					<span className="text-meta text-ink-700">
-						{n.cards} × {shortCard(n.product)}{n.memory_gb ? ` · ${n.memory_gb} GB` : ""}
-					</span>
-					{n.ready === false && (
-						<span className="rounded-full border border-brick-300 px-2 text-micro text-brick-700">offline</span>
-					)}
-					{n.ready !== false && n.cordoned && (
-						<span className="rounded-full border border-ember-300 px-2 text-micro text-ember-700">not taking new work</span>
-					)}
-					{n.reslice?.changing && (
-						<span className="rounded-full border border-ember-300 px-2 text-micro text-ember-700">re-slicing now</span>
-					)}
+		<tr className="align-top" data-testid={`gpu-node-${n.node}`}>
+			<td className="py-1.5 pl-3 pr-3">
+				<span className="font-medium text-ink-900">{machineName(n.node)}</span>
+				{n.ready === false && <span className="ml-1.5 rounded-full border border-brick-300 px-1.5 text-micro text-brick-700">offline</span>}
+				{n.ready !== false && n.cordoned && <span className="ml-1.5 rounded-full border border-ember-300 px-1.5 text-micro text-ember-700">not taking new work</span>}
+				{n.reslice?.changing && <span className="ml-1.5 rounded-full border border-ember-300 px-1.5 text-micro text-ember-700">re-slicing now</span>}
+			</td>
+			<td className="whitespace-nowrap py-1.5 pr-3 text-ink-700">
+				{n.cards} × {shortCard(n.product)}{n.memory_gb ? ` · ${n.memory_gb} GB` : ""}
+			</td>
+			<td className="py-1.5 pr-3">
+				<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+					<Cells n={n} />
+					<span className="text-ink-600">{nodeSplit(n).join(" · ")}</span>
 				</div>
-				<span className={cn("text-caption", n.ready === false ? "text-brick-700" : "text-ink-600")}>{nodeFree(n)}</span>
-			</div>
-			<div className="mt-1.5 flex flex-wrap items-center gap-3">
-				<Cells n={n} />
-				<span className="text-caption text-ink-700">{nodeSplit(n).join(" · ")}</span>
-			</div>
-			{n.rentals.length > 0 && (
-				<div className="mt-2 overflow-x-auto">
-					<table className="w-full min-w-[36rem] text-caption">
-						<thead className="text-left text-micro uppercase text-ink-600">
-							<tr>
-								<th className="py-1 pr-3 font-medium">Who</th><th className="py-1 pr-3 font-medium">Sandbox</th>
-								<th className="py-1 pr-3 font-medium">Kind</th><th className="py-1 pr-3 font-medium">Size</th>
-								<th className="py-1 pr-3 font-medium">State</th><th className="py-1 pr-3 font-medium">GPU use, last hour</th>
-							</tr>
-						</thead>
-						<tbody className="divide-y divide-ink-100">
-							{n.rentals.map((r, i) => (
-								<tr key={`${r.sandbox}-${i}`}>
-									<td className="py-1 pr-3 text-ink-900">{r.user ?? "—"}</td>
-									<td className="py-1 pr-3 font-mono text-ink-700">{r.sandbox}</td>
-									<td className="py-1 pr-3">
-										<span className={cn("rounded-full border px-2 text-micro", KIND_TONE[r.kind])}>{RENTAL_KIND_WORD[r.kind]}</span>
-									</td>
-									<td className="py-1 pr-3 text-ink-700">{r.what}</td>
-									<td className="py-1 pr-3 text-ink-700">{r.phase}</td>
-									<td className={cn("py-1 pr-3", r.stop_at ? "text-ember-700" : "text-ink-700")}>
-										{r.kind !== "dedicated" ? "not limited" : r.gpu_use_avg == null ? "measuring"
-											: `${Math.round(r.gpu_use_avg)}%${r.stop_at ? ` — stops ${clock(r.stop_at)}` : ""}`}
-									</td>
-								</tr>
-							))}
-						</tbody>
-					</table>
-				</div>
-			)}
-		</li>
+			</td>
+			<td className={cn("py-1.5 pr-3", n.ready === false ? "text-brick-700" : "text-ink-700")}>{nodeFree(n)}</td>
+		</tr>
 	);
 }
 
-function SiteSection({ site, map, error }: { site: string; map: GpuMap | null; error: string | null }) {
-	return (
-		<section className="rounded-lg border border-ink-200 bg-card p-4" data-testid={`gpu-site-${site}`}>
-			<div className="flex flex-wrap items-baseline justify-between gap-2">
-				<h3 className="text-title font-medium capitalize text-ink-900">{site}</h3>
-				{map && (
-					<span className="max-w-2xl text-caption text-ink-600">
-						Dedicated: {dedicatedRule(map.policy.dedicated_evict).replace(/^The whole card is yours — /, "").replace(/^The whole card is yours /, "")}
-						{map.policy.share_gb ? ` Shares: ~${map.policy.share_gb} GB pieces of a card, never stopped for low use.` : ""}
-					</span>
-				)}
-			</div>
-			{error && <p className="mt-2 text-caption text-brick-700">This site did not answer ({error}).</p>}
-			{!error && !map && <p className="mt-2 text-caption text-ink-600">Loading…</p>}
-			{map && (map.nodes.length
-				? <ul className="divide-y divide-ink-100">{map.nodes.map((n) => <MachineRow key={n.node} n={n} />)}</ul>
-				: <p className="mt-2 text-caption text-ink-600">No GPU machines.</p>)}
-		</section>
-	);
-}
+type SiteState = { map: GpuMap | null; error: string | null };
+export interface AdminBoxes { items: AdminSandbox[]; sites: { site: string; ok: boolean; error?: string | null }[] }
 
-export default function GpusTab() {
-	const [state, setState] = useState<Record<string, { map: GpuMap | null; error: string | null }>>({});
+export default function GpusTab({ admin }: { admin?: AdminBoxes | null }) {
+	const [state, setState] = useState<Record<string, SiteState>>({});
 	const [loading, setLoading] = useState(true);
+	const [now, setNow] = useState(() => Date.now());
 	const load = useCallback(async () => {
 		setLoading(true);
 		const res = await Promise.all(SANDBOX_SITES.map(async (s) => {
@@ -144,31 +94,117 @@ export default function GpusTab() {
 				return [s, { map: null, error: code ? `HTTP ${code}` : "no answer" }] as const;
 			}
 		}));
-		setState(Object.fromEntries(res)); setLoading(false);
+		setState(Object.fromEntries(res)); setLoading(false); setNow(Date.now());
 	}, []);
 	useEffect(() => {
 		void load();
 		const t = setInterval(() => void load(), 30_000);
 		return () => clearInterval(t);
 	}, [load]);
+
+	const maps = useMemo(() => SANDBOX_SITES.map((site) => ({ site, map: state[site]?.map ?? null })), [state]);
+	const rows = useMemo(() => rentalRows(maps, admin?.items ?? [], SANDBOX_SITES), [maps, admin]);
+	const policy = policyLine(maps);
+	const unreadable = (admin?.sites ?? []).filter((x) => !x.ok);
+
 	return (
 		<div className="space-y-4" data-testid="fleet-gpus">
-			<div className="flex flex-wrap items-center justify-between gap-3">
-				<p className="max-w-3xl text-meta text-ink-700">
-					<Cpu className="mr-1 inline h-4 w-4 align-text-bottom text-ink-600" aria-hidden />
-					Every GPU and who has it. A card is rented <b>whole</b> (dedicated), cut into <b>MIG slices</b> (NUS H100s),
-					or split into <b>shares</b> (office). Each square below is a card, a slice or a share:{" "}
-					<span className="inline-block h-2.5 w-2.5 rounded-sm bg-plum-500 align-middle" /> rented whole,{" "}
-					<span className="inline-block h-2.5 w-2.5 rounded-sm bg-gold-500 align-middle" /> share taken,{" "}
-					<span className="inline-block h-2.5 w-2.5 rounded-sm bg-lagoon-500 align-middle" /> slice taken,{" "}
-					<span className="inline-block h-2.5 w-2.5 rounded-sm border border-ink-300 bg-card align-middle" /> free,{" "}
-					<span className="inline-block h-2.5 w-2.5 rounded-sm bg-brick-300 align-middle" /> busy outside Kubernetes.
-				</p>
+			<div className="flex flex-wrap items-start justify-between gap-3">
+				<div className="min-w-0 max-w-3xl space-y-1">
+					<h3 className="text-sm font-semibold text-ink-800">GPUs at every site</h3>
+					<p className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-ink-700">
+						<Swatch cls="bg-plum-500" label="rented whole" />
+						<Swatch cls="bg-gold-500" label="share taken" />
+						<Swatch cls="bg-lagoon-500" label="MIG slice taken" />
+						<Swatch cls="border border-ink-300 bg-card" label="free" />
+						<Swatch cls="bg-brick-300" label="busy outside Kubernetes" />
+					</p>
+					{policy && <p className="text-caption text-ink-600">{policy}</p>}
+				</div>
 				<Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
 					<RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", loading && "animate-spin")} aria-hidden /> Refresh
 				</Button>
 			</div>
-			{SANDBOX_SITES.map((s) => <SiteSection key={s} site={s} map={state[s]?.map ?? null} error={state[s]?.error ?? null} />)}
+
+			<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
+				<table className="w-full min-w-[40rem] text-caption">
+					<thead className="bg-ink-50 text-left text-micro uppercase text-ink-600">
+						<tr>
+							<th className="py-1.5 pl-3 pr-3 font-medium">Machine</th><th className="py-1.5 pr-3 font-medium">GPUs</th>
+							<th className="py-1.5 pr-3 font-medium">How it is split</th><th className="py-1.5 pr-3 font-medium">Free now</th>
+						</tr>
+					</thead>
+					{SANDBOX_SITES.map((site) => {
+						const st = state[site];
+						return (
+							<tbody key={site} className="divide-y divide-ink-100 border-t border-ink-200" data-testid={`gpu-site-${site}`}>
+								<tr className="bg-ink-50/40">
+									<td colSpan={4} className="py-1 pl-3 pr-3 text-micro font-semibold uppercase tracking-wide text-ink-700">
+										{site}
+										{st?.error && <span className="ml-2 font-normal normal-case tracking-normal text-brick-700">did not answer ({st.error})</span>}
+										{!st && <span className="ml-2 font-normal normal-case tracking-normal text-ink-600">loading…</span>}
+										{st?.map && !st.map.nodes.length && <span className="ml-2 font-normal normal-case tracking-normal text-ink-600">no GPU machines</span>}
+									</td>
+								</tr>
+								{st?.map?.nodes.map((n) => <MachineRow key={n.node} n={n} />)}
+							</tbody>
+						);
+					})}
+				</table>
+			</div>
+
+			<div data-testid="gpu-rentals">
+				<div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+					<h3 className="text-sm font-semibold text-ink-800">
+						Who has what <span className="font-normal text-ink-600">— {rows.length} {rows.length === 1 ? "rental" : "rentals"}
+							{admin ? ", every GPU and CPU sandbox (admin view)" : ", every GPU rental at every site"}</span>
+					</h3>
+					{unreadable.length > 0 && (
+						<span className="text-caption text-ember-700">
+							{unreadable.map((x) => <span key={x.site} className="ml-2" title={x.error ?? undefined}>{x.site}: CPU boxes unreadable</span>)}
+						</span>
+					)}
+				</div>
+				<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
+					<table className="w-full min-w-[48rem] text-caption">
+						<thead className="bg-ink-50 text-left text-micro uppercase text-ink-600">
+							<tr>
+								<th className="py-1.5 pl-3 pr-3 font-medium">Who</th><th className="py-1.5 pr-3 font-medium">Sandbox</th>
+								<th className="py-1.5 pr-3 font-medium">Where</th><th className="py-1.5 pr-3 font-medium">Kind</th>
+								<th className="py-1.5 pr-3 font-medium">Size</th><th className="py-1.5 pr-3 font-medium">State</th>
+								<th className="py-1.5 pr-3 font-medium">GPU use, last hour</th><th className="py-1.5 pr-3 font-medium">Due</th>
+							</tr>
+						</thead>
+						<tbody className="divide-y divide-ink-100">
+							{rows.map((r) => (
+								<tr key={r.key} className="align-top" data-testid="gpu-rental-row">
+									<td className="py-1.5 pl-3 pr-3">
+										<div className="text-ink-900">{r.user ?? "—"}</div>
+										{r.email && <div className="text-micro text-ink-600">{r.email}</div>}
+									</td>
+									<td className="py-1.5 pr-3 font-mono text-ink-700">{r.sandbox}</td>
+									<td className="whitespace-nowrap py-1.5 pr-3 text-ink-700">
+										{r.site}{r.machine ? ` · ${machineName(r.machine)}` : " · waiting for a machine"}
+									</td>
+									<td className="py-1.5 pr-3">
+										<span className={cn("rounded-full border px-2 text-micro", KIND_TONE[r.kind])}>{KIND_WORD[r.kind]}</span>
+									</td>
+									<td className="py-1.5 pr-3 text-ink-700">{r.what}</td>
+									<td className="py-1.5 pr-3 text-ink-700">{r.phase}</td>
+									<td className={cn("py-1.5 pr-3", r.useWarn ? "text-ember-700" : "text-ink-700")}>{r.use}</td>
+									<td className={cn("whitespace-nowrap py-1.5 pr-3", r.due != null && r.due - now < 3600_000 ? "text-ember-700" : "text-ink-700")}
+										title={r.due != null ? new Date(r.due).toLocaleString() : "no due time reported"} data-testid="gpu-rental-due">
+										{dueIn(r.due, now)}
+									</td>
+								</tr>
+							))}
+							{!rows.length && (
+								<tr><td colSpan={8} className="px-3 py-4 text-center text-ink-600">{loading ? "Loading…" : "Nothing is rented right now."}</td></tr>
+							)}
+						</tbody>
+					</table>
+				</div>
+			</div>
 		</div>
 	);
 }

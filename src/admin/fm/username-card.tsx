@@ -10,6 +10,10 @@ import { TONES } from "../../lib/tones";
 import { USERNAME_RULE, renameNote, usernameProblem } from "../../lib/username";
 import { Button } from "../../components/ui/button";
 
+const ABOUT = "Your login name on every cluster — sandboxes, and the office, home and NUS machines. Pick the name you " +
+	"already use there, if you have one. The clusters switch over to this name in the coming days; until then your current " +
+	"sandbox and machine names keep working.";
+
 export default function UsernameCard({ sites = ["home", "office"] }: { sites?: string[] }) {
 	const [info, setInfo] = useState<UsernameInfo | null>(null);
 	const [editing, setEditing] = useState(false);
@@ -66,11 +70,12 @@ export default function UsernameCard({ sites = ["home", "office"] }: { sites?: s
 		await Promise.all(sites.map((s) => applyOne(s, want)));
 		toast.success(`Your username is now ${want}`);
 	}
+	const quiet = !!current && !editing && Object.keys(progress).length === 0;
 	const tone = (k: SiteRenameState["kind"]) => (k === "done" ? TONES.ok : k === "failed" ? TONES.failing : k === "later" ? TONES.idle : TONES.running);
 	return (
-		<section className="mb-4 rounded-lg border border-ink-200 bg-card p-4" data-testid="username-card">
+		<section className={`mb-4 rounded-lg border border-ink-200 bg-card ${quiet ? "px-4 py-2" : "p-4"}`} data-testid="username-card">
 			<div className="flex flex-wrap items-center justify-between gap-3">
-				<div className="flex items-center gap-2">
+				<div className="flex items-center gap-2" title={quiet ? ABOUT : undefined}>
 					<UserRound className="h-4 w-4 text-ink-600" aria-hidden />
 					<span className="text-meta text-ink-700">Your username</span>
 					<span className="font-mono text-body font-medium text-ink-900">{current ?? "not chosen yet"}</span>
@@ -82,12 +87,13 @@ export default function UsernameCard({ sites = ["home", "office"] }: { sites?: s
 					</Button>
 				)}
 			</div>
-			<p className="mt-2 max-w-3xl text-caption text-ink-600">
-				Your login name on every cluster — sandboxes, and the office, home and NUS machines. Pick the name you
-				already use there, if you have one. The clusters switch over to this name in the coming days; until then
-				your current sandbox and machine names keep working.
-				{info.previous?.length ? ` Earlier names: ${info.previous.join(", ")} (they keep working as links).` : ""}
-			</p>
+			{/* The explanation is for choosing or changing a name; once chosen, one line (it stays in the tooltip). */}
+			{!quiet && (
+				<p className="mt-2 max-w-3xl text-caption text-ink-600">
+					{ABOUT}
+					{info.previous?.length ? ` Earlier names: ${info.previous.join(", ")} (they keep working as links).` : ""}
+				</p>
+			)}
 			{Object.keys(progress).length > 0 && (
 				<ul className="mt-3 space-y-1" data-testid="username-progress">
 					{Object.entries(progress).map(([site, st]) => {

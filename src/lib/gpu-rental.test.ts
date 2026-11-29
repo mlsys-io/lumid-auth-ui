@@ -1,6 +1,6 @@
 // GPU rental words (dedicated vs shared, the low-use rule, the fleet GPU map). Run by scripts/test-workflow.mjs via
 // src/workflow/workflow.test.ts.
-import { dedicatedRule, dockerSlices, gpuDockerLine, gpuUseLine, nodeFree, nodeSplit, rentalSummary, shortCard, sizesForProduct, type GpuMapNode } from "./gpu-rental";
+import { dedicatedRule, dockerSlices, dueIn, policyLine, rentalRows, type GpuMap, gpuDockerLine, gpuUseLine, nodeFree, nodeSplit, rentalSummary, shortCard, sizesForProduct, type GpuMapNode } from "./gpu-rental";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -78,6 +78,53 @@ check("shared sizes follow the chosen card (label value vs display name)", () =>
 	const sl = [{ slice: "share8@nvidia-geforce-rtx-5090", product: "NVIDIA-GeForce-RTX-5090" }, { slice: "2g.24gb", product: "NVIDIA-H100-NVL" }];
 	eq(sizesForProduct(sl, "NVIDIA GeForce RTX 5090").map((s) => s.slice), ["share8@nvidia-geforce-rtx-5090"]);
 	eq(sizesForProduct(sl, "").length, 2);
+});
+
+const pol = { dedicated_evict: { enabled: true, avg_pct: 10, window_min: 60 }, share_gb: 8 };
+const mapOf = (site: string, nodes: Partial<GpuMapNode>[]): GpuMap => ({ site, policy: pol,
+	nodes: nodes.map((n) => ({ node: "n", product: "X", cards: 1, memory_gb: 24, whole: { total: 1, taken: 0, kai_shared: 0 },
+		slices: [], shares: null, hidden: 0, rentals: [], ...n }) as GpuMapNode) });
+check("who has what: one row per rental, due from the server, sorted by site then machine", () => {
+	const home = mapOf("home", [
+		{ node: "luyaomini3", rentals: [{ kind: "share", user: "minhao", sandbox: "mle-b", what: "share · ~8 GB", gpus: 0, phase: "Running", since: null, expires_at: "1796029728" }] },
+		{ node: "luyaomini1", rentals: [{ kind: "share", user: "minhao", sandbox: "mle-a", what: "share · ~8 GB", gpus: 0, phase: "Running", since: null, expires_at: "1796029920" }] },
+	]);
+	const nus = mapOf("nus", [{ node: "s0", rentals: [{ kind: "dedicated", user: "wux", sandbox: "r1a", what: "1 whole card", gpus: 1, phase: "Running", since: null, gpu_use_avg: 84.4 }] }]);
+	const rows = rentalRows([{ site: "nus", map: nus }, { site: "home", map: home }], [], ["home", "office", "nus"]);
+	eq(rows.map((r) => `${r.site}/${r.machine}/${r.sandbox}`), ["home/luyaomini1/mle-a", "home/luyaomini3/mle-b", "nus/s0/r1a"]);
+	eq(rows[0].due, 1796029920000);
+	eq(rows[0].use, "not limited");
+	eq(rows[2].use, "84%");
+	eq(rows[2].due, null);
+});
+check("a queued box listed under every machine it may land on is ONE row with no machine", () => {
+	const q = { kind: "dedicated" as const, user: "cat", sandbox: "q", what: "1 whole card", gpus: 1, phase: "Queued", since: null };
+	const rows = rentalRows([{ site: "office", map: mapOf("office", [{ node: "luyao0", rentals: [q] }, { node: "luyao1", rentals: [q] }]) }]);
+	eq(rows.length, 1);
+	eq(rows[0].machine, null);
+});
+check("admin rows add email + a fallback due to GPU rows, and every CPU box as its own row", () => {
+	const m = mapOf("home", [{ node: "luyaomini1", rentals: [{ kind: "share", user: "minhao", sandbox: "mle-a", what: "share", gpus: 0, phase: "Running", since: null }] }]);
+	const rows = rentalRows([{ site: "home", map: m }], [
+		{ site: "home", user: "minhao", name: "mle-a", email: "m@x.io", node: "luyaomini1", phase: "Running", cpu: "4", memory: "16Gi", gpu: 0, expires_at: "1796029920" },
+		{ site: "office", user: "amy", name: "dev", email: "a@x.io", node: "luyao2", phase: "Running", cpu: "2", memory: "8Gi", gpu: 0, expires_at: null },
+	], ["home", "office"]);
+	eq(rows.map((r) => [r.sandbox, r.email, r.kind, r.due]), [["mle-a", "m@x.io", "share", 1796029920000], ["dev", "a@x.io", "cpu", null]]);
+	eq(rows[1].what, "2 CPU · 8Gi");
+});
+check("due in words", () => {
+	const now = 1_000_000_000_000;
+	eq(dueIn(null, now), "—");
+	eq(dueIn(now - 1, now), "overdue");
+	eq(dueIn(now + 12 * 60_000, now), "in 12 min");
+	eq(dueIn(now + (3 * 60 + 10) * 60_000, now), "in 3 h 10 min");
+	eq(dueIn(now + 52 * 3600_000, now), "in 2 d 4 h");
+	eq(dueIn(now + 48 * 3600_000, now), "in 2 d");
+});
+check("the eviction rule is said once for the whole section", () => {
+	eq(policyLine([{ map: null }, { map: mapOf("home", []) }]),
+		"Dedicated: stopped if its GPU use averages under 10% over an hour. Shares (~8 GB pieces of a card) and MIG slices are never stopped for low use.");
+	eq(policyLine([{ map: null }]), "");
 });
 
 export function run(): number {
