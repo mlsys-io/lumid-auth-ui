@@ -1148,10 +1148,13 @@ export default function ResearchMap({ app }: { app: string }) {
 	// A list shown because the graph doesn't fit takes only the room there is
 	// (a phone held sideways has ~100 px): the graph's minimum would overflow.
 	const workHeight = !stage.fits ? Math.max(96, stage.free) : stage.height;
+	// The list stops short of the panel AND its Wider button (28 px + gaps),
+	// which otherwise sat over the list's last column.
+	const listInset = sidePx + (panel && stage.width > 900 ? 56 : 24);
 	const workArea = (
 		<div className="relative min-w-0" style={{ height: workHeight }}>
 			{listShown ? (
-				<div className="absolute inset-0" style={panelOpen ? { right: sidePx + 24 } : undefined}>
+				<div className="absolute inset-0" style={panelOpen ? { right: listInset } : undefined}>
 					<ResearchTable app={app} exps={exps} pending={pending} workflows={workflows} groups={groups} rows={rows} wfLabel={wfLabel}
 						selected={selected} onSelect={(id) => onSelect(id)}
 						compareHref={(v) => compareHref(app, { versions: v.map((k) => { const i = k.indexOf(":"); return { exp: k.slice(0, i), version: k.slice(i + 1) }; }) })} />
