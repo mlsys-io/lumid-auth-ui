@@ -8,11 +8,12 @@
 // The page auto-refreshes every 2 minutes. Stale/errored accounts show
 // the last known snapshot with a warning badge.
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { vastCreditLine, type VastBalance } from "../../lib/vast-credit";
 import { siteStatus, boxLine, boxProblems, type SiteStatus } from "../../lib/sandbox-status";
 import { SANDBOX_SITES, listAllSandboxesForSite, getGpuMap, type AdminSandbox } from "../../api/sandboxes";
 import type { GpuMap } from "../../lib/gpu-rental";
+import GpusTab from "../../admin/fm/gpus-tab";
 import { plainCause } from "../../lib/activity";
 import { useAuth } from '../../hooks/useAuth';
 import { StandaloneFrame } from '@/components/studio/StandaloneFrame';
@@ -2709,6 +2710,7 @@ const SITE_DOT: Record<string, string> = { ok: "bg-gold-500", attention: "bg-emb
 function SandboxStatusPanel() {
 	const [rows, setRows] = useState<SiteStatus[] | null>(null);
 	const [boxes, setBoxes] = useState<Record<string, AdminSandbox[] | null>>({});
+	const [listErr, setListErr] = useState<Record<string, string>>({});
 	useEffect(() => {
 		let alive = true;
 		const load = async () => {
@@ -2719,17 +2721,24 @@ function SandboxStatusPanel() {
 				const why = (r: PromiseSettledResult<unknown>) => r.status === "rejected"
 					? plainCause((r.reason as any)?.response?.status ? `HTTP ${(r.reason as any).response.status}` : (r.reason as any)?.message) : "";
 				const err = [why(b) && `boxes: ${why(b)}`, why(m) && `GPU map: ${why(m)}`].filter(Boolean).join(" · ") || undefined;
-				return { site, list, status: siteStatus(site, list, map, err) };
+				return { site, list, listErr: why(b), status: siteStatus(site, list, map, err) };
 			}));
 			if (!alive) return;
 			setRows(per.map((p) => p.status));
 			setBoxes(Object.fromEntries(per.map((p) => [p.site, p.list])));
+			setListErr(Object.fromEntries(per.map((p) => [p.site, p.listErr])));
 		};
 		load();
 		const t = setInterval(load, 120_000);
 		return () => { alive = false; clearInterval(t); };
 	}, []);
 	const problems = boxProblems(boxes);
+	// The full fleet view under the headline: the same GPU tab the Sandboxes page shows an admin (every machine's
+	// cards, then every GPU and CPU box with size, state, GPU use and due time), fed the box list fetched here.
+	const admin = useMemo(() => rows === null ? null : {
+		items: Object.values(boxes).flatMap((b) => b ?? []),
+		sites: SANDBOX_SITES.map((site) => ({ site, ok: boxes[site] != null, error: listErr[site] || null })),
+	}, [rows, boxes, listErr]);
 	return (
 		<section className="space-y-2" data-testid="sandbox-status">
 			<h2 className="text-sm font-medium text-ink-800">
@@ -2762,6 +2771,7 @@ function SandboxStatusPanel() {
 					))}
 				</ul>
 			)}
+			{admin && <div className="pt-2"><GpusTab admin={admin} /></div>}
 		</section>
 	);
 }
