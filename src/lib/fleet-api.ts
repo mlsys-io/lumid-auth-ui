@@ -51,6 +51,7 @@ export const FLEET_API: FleetApiGroup[] = [
 			{ method: "PUT", path: "/sandboxes/{name}/ports", does: "set a running sandbox's public ports (not 22 — SSH uses the gateway)", scope: "sandbox:sandboxes:write", body: '{"ports":[{"port":8888,"label":"jupyter"}]}' },
 			{ method: "POST", path: "/keys/sync", does: "push your lum.id SSH keys to this site's gateway" },
 			{ method: "GET", path: "/storage", does: "the site's shared folders and your own home / scratch usage" },
+			{ method: "GET", path: "/gpu-map", does: "every GPU machine, how its cards are split (whole / MIG slices / shares) and every rental — anyone signed in" },
 			{ method: "GET", path: "/datasets", does: "file datasets mounted read-only at /datasets" },
 			{ method: "PUT", path: "/datasets/{name}/files/{path}", does: "upload a file (request body = the file, up to 1 GB)", scope: "sandbox:sandboxes:write", body: "@file.csv" },
 			{ method: "GET", path: "/username", does: "your username at this site, and whether a rename is pending" },
@@ -140,6 +141,9 @@ To publish a web app / notebook: PUT ${sbx}/sandboxes/job1/ports  {"ports":[{"po
 - ${site === "nus" ? "8 sandboxes per admin; 2 GPUs at the site" : "2 sandboxes per person per site; 1 GPU per sandbox"}; lifetime ≤ 48 h (CPU) / 24 h (GPU).
 - 2 public ports per sandbox from ONE pool of 48 shared by all sites; port 22 is refused.
 - Dataset upload: 1 GB per file.
+- GPUs: DEDICATED ("gpu":N) = whole cards, yours alone — stopped if GPU use averages under 10% over an hour, so keep
+  the card busy or use a shared piece. SHARED ("gpu_slice":"<id>" from \`gpu.slices\` in GET /sandboxes: a MIG slice
+  at NUS, a ~8 GB share at office) is never stopped for low use. \`GET ${sbx}/gpu-map\` shows what is free.
 
 ## Errors (handle, don't blindly retry)
 - 401 token missing/expired · 403 token lacks the write scope, or an admin-only resource

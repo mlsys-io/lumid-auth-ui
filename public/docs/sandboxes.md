@@ -109,6 +109,29 @@ multi-node work needs a scheduler, not an SSH session.
 
 `nvidia-smi` inside the sandbox shows exactly the GPU you were given.
 
+### Dedicated or shared
+
+The form asks one question once you pick a GPU: **Dedicated?**
+
+| | Dedicated (ticked) | Shared (unticked) |
+|---|---|---|
+| what you get | whole card(s), yours alone | a piece of one card |
+| office | any card, whole | a **~8 GB share**: RTX 5080 → 2 per card, RTX 5090 → 4, RTX 6000 Ada → 6 |
+| nus | whole H100 / H200 | an H100 **MIG slice** (24 GB) |
+| low GPU use | **stopped** if GPU use averages **under 10% over an hour** | never stopped for low use |
+| lifetime | 24 h max | 24 h max |
+
+**Only dedicated cards are stopped for low use**, and only by GPU use — an open terminal does not
+keep a whole card. Each dedicated sandbox shows its last-hour GPU use under its state, and, while it
+is under the line, the time it will be stopped. Nothing is stopped on missing data: the hour has to
+be at least 80% measured. If your work is bursty, use a share or a slice.
+
+A **share** has its own memory, capped by the driver (a 5080 share sees 8 GB and is refused past it),
+and shares its card's compute with the other shares on it. A **MIG slice** is hardware-isolated: its
+own memory and its own compute. Neither can be combined into a bigger GPU — two slices are two devices.
+
+Who has which card, and what is free, is on **Research Fleet → GPUs** — every site, for everyone.
+
 ---
 
 ## 5. Data — query it, do not copy it
@@ -514,6 +537,10 @@ curl -s -X POST -H "$H" -H 'content-type: application/json' $SBX/sandboxes \
 curl -s -X POST -H "$H" -H 'content-type: application/json' $SBX/sandboxes \
   -d '{"name":"train","gpu":1,"gpu_product":"NVIDIA GeForce RTX 5080",
        "data_sources":["findata"],"ports":[8888],"ttl_hours":4}'
+
+# SHARED: a ~8 GB share of an RTX 5090 (office) -- ids are in gpu.slices of GET /sandboxes
+curl -s -X POST -H "$H" -H 'content-type: application/json' $SBX/sandboxes \
+  -d '{"name":"nb","gpu_slice":"share8@nvidia-geforce-rtx-5090","ttl_hours":8}'
 ```
 
 | field | default | notes |
@@ -523,6 +550,7 @@ curl -s -X POST -H "$H" -H 'content-type: application/json' $SBX/sandboxes \
 | `memory_gi` | `8` | the page sends 4 × cores |
 | `gpu` | `0` | at most the card's `max_per_sandbox` |
 | `gpu_product` | any | a `gpu.products[].product`; omit for "any card I may have" |
+| `gpu_slice` | — | SHARED instead of whole cards: a `gpu.slices[].slice` (MIG slice or KAI share); replaces `gpu`/`gpu_product` |
 | `image` | site default | any reference, including `harbor.lum.id/…` (§8) |
 | `ttl_hours` | `8` | max 24 |
 | `data_sources` | `[]` | ids from `data_sources` |
@@ -607,7 +635,9 @@ with your token.
 Per user, per site: **2 sandboxes**, up to **48h** for a CPU sandbox and **24h** with a GPU,
 **1 GPU** per sandbox (office admins: 2), CPU sandboxes of **1 / 2 / 4 / 8** cores,
 **2 public ports** per sandbox, **20 GB** per saved image, **50 GiB** of local disk
-(`/scratch`) per person per machine at the office (none at home, uncapped at NUS).
+(`/scratch`) per person per machine at home and the office, and **200 GB** at NUS (storage-head today;
+s0 and h0 once their disks are remounted with quotas). A **dedicated** GPU is stopped after an hour
+averaging under 10% GPU use (§4).
 
 The port pool is **one pool shared by every site** (home, office and NUS), not per user — 48 ports, so
 24 sandboxes can publish 2 each at any one time. Every published port costs a
