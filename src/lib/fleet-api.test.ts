@@ -63,7 +63,7 @@ check("the guide link lands on §12: the docs page's heading id matches the link
 check("the API page covers what the sites serve (2026-11-29 review): lifecycle, images, datasets, keys, tokens, specs", () => {
 	const all = FLEET_API.flatMap((g) => g.endpoints.map((e) => `${e.method} ${e.path}`));
 	for (const want of ["POST /sandboxes/{name}/extend", "GET /sandboxes/{name}/why", "POST /sandboxes/{name}/save",
-		"GET /quota", "POST /datasets", "DELETE /datasets/{name}", "POST /workflows/{workflow_id}/cancel",
+		"GET /quota", "GET /images", "DELETE /images/{repo}/{reference}", "POST /datasets", "DELETE /datasets/{name}", "POST /workflows/{workflow_id}/cancel",
 		"POST /tasks/{task_id}/stop", "POST /api/v1/user/ssh-keys", "POST /api/v1/identity/personal-access-tokens"])
 		eq(all.includes(want), true, want);
 	eq(specUrls("home").sandboxes, "https://lum.id/sbx/api/openapi.json");

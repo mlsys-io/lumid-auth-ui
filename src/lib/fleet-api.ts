@@ -63,6 +63,8 @@ export const FLEET_API: FleetApiGroup[] = [
 			{ method: "GET", path: "/sandboxes/{name}/why", does: "why it is stuck, failing or gone: state, crashes, events, last log lines, and how it ended" },
 			{ method: "POST", path: "/sandboxes/{name}/save", does: "save the box as an image in your registry project (home and office; up to 20 GB)", scope: "sandbox:sandboxes:write", body: '{"image":"my-env","tag":"v1"}' },
 			{ method: "GET", path: "/sandboxes/{name}/save", does: "how that save is going" },
+			{ method: "GET", path: "/images", does: "your saved images (one registry for home and office): tags, size, when saved, and the reference to start a box from" },
+			{ method: "DELETE", path: "/images/{repo}/{reference}", does: "delete one of your saved images (a tag, or its sha256 digest)", scope: "sandbox:sandboxes:write" },
 			{ method: "GET", path: "/quota", does: "your limits and what you are using at this site" },
 			{ method: "PUT", path: "/sandboxes/{name}/ports", does: "set a running sandbox's public ports (not 22 — SSH uses the gateway)", scope: "sandbox:sandboxes:write", body: '{"ports":[{"port":8888,"label":"jupyter"}]}' },
 			{ method: "POST", path: "/keys/sync", does: "push your lum.id SSH keys to this site's gateway" },
