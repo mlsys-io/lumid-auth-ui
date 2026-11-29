@@ -1,5 +1,5 @@
 // "Public ports" words on the Sandboxes page. Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { inUseLine, poolLine, portsButtonLabel, portsNextStep, portsProblem } from "./ports";
+import { httpsUrl, inUseLine, poolLine, portsButtonLabel, portsNextStep, portsProblem } from "./ports";
 import { sliceLabel } from "../api/sandboxes";
 
 type Check = { name: string; run: () => void };
@@ -9,6 +9,15 @@ function eq(actual: unknown, expected: unknown, what = "") {
 	const a = JSON.stringify(actual), e = JSON.stringify(expected);
 	if (a !== e) throw new Error(`${what || "value"}: expected ${e}, got ${a}`);
 }
+check("HTTPS address: pool ports only (home, office, nus ranges)", () => {
+	eq(httpsUrl(31504), "https://31504.sbx.lum.id/");
+	eq(httpsUrl(31501), "https://31501.sbx.lum.id/");
+	eq(httpsUrl(31538), "https://31538.sbx.lum.id/");
+	eq(httpsUrl(31575), "https://31575.sbx.lum.id/");
+	eq(httpsUrl(31517), null);
+	eq(httpsUrl(31222), null);
+	eq(httpsUrl(undefined), null);
+});
 check("each site's pool in words", () => {
 	eq(poolLine("home", { enabled: true, pool_size: 16, free: 10 }), "home: 10 of 16 free");
 	eq(poolLine("office", { enabled: true, pool_size: 16, free: 0 }), "office: full (16 in use)");

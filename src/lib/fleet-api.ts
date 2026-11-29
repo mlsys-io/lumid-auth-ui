@@ -149,7 +149,8 @@ Rules: query tables (FinData, Lumid Data) instead of copying them; never put lar
 4. Collect: scp -O -P ${gw} gw@lum.id:/home/<you>/run.log .
 5. Delete when done (your home is kept):  curl -s -X DELETE ${auth} ${sbx}/sandboxes/job1
 To publish a web app / notebook: PUT ${sbx}/sandboxes/job1/ports  {"ports":[{"port":8888,"label":"jupyter"}]}
--> the answer's \`connect\` (lum.id:<number>) is public; protect the service with a password/token.
+-> the answer's \`connect\` (lum.id:<number>) is public, and the same port is HTTPS at https://<number>.sbx.lum.id/
+   (web apps and notebooks; your lum.id login is never forwarded to it). Protect the service with a password/token.
 Docker inside: add "docker":true (its own dockerd, images on a 50 GiB disk)${site === "nus" ? `. Add "gpu":1 as well for
 one whole card cut into MIG slices, one per container: docker run --device nvidia.com/gpu=0 …` : " — CPU only at this site."}
 

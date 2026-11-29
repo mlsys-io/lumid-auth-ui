@@ -22,6 +22,15 @@ export function portsNextStep(running: number): string {
 		: "Pick a running sandbox below, type the port your service listens on inside it (Jupyter 8888, a web app 8000…) and an optional label. SSH needs no port.";
 }
 
+/** The HTTPS address of a public port (2026-11-29): https://<port>.sbx.lum.id/ — the edge terminates TLS and strips
+ *  the lum.id login cookie before the request reaches the box. Only the shared pool has one; null for anything else.
+ *  The plain lum.id:<port> address keeps working, and is the only way to a service that does not speak HTTP. */
+export function httpsUrl(nodePort: number | null | undefined): string | null {
+	const p = Number(nodePort);
+	const inPool = (p >= 31501 && p <= 31516) || (p >= 31523 && p <= 31538) || (p >= 31560 && p <= 31575);
+	return inPool ? `https://${p}.sbx.lum.id/` : null;
+}
+
 /** One taken port in words: yours say what they are, others only that they are taken (admins: whose). */
 export function inUseLine(p: PortInUse): string {
 	if (p.mine) return `${p.connect} → your ${p.sandbox ?? "sandbox"}:${p.container_port ?? "?"}${p.label ? ` (${p.label})` : ""}`;

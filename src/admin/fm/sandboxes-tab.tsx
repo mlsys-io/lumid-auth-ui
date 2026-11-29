@@ -85,7 +85,7 @@ import UsernameCard from "./username-card";
 import PortsEditor from "./ports-editor";
 import { portNote } from "../../lib/username";
 import { machineName } from "../../lib/fleet-view";
-import { inUseLine, poolLine, portsButtonLabel, portsNextStep, portsProblem } from "../../lib/ports";
+import { httpsUrl, inUseLine, poolLine, portsButtonLabel, portsNextStep, portsProblem } from "../../lib/ports";
 import { PUBLIC_SITE } from "./fleet-tab";
 
 /** Sites whose shells come from FlowMesh rather than sandbox-control. Admin-only:
@@ -1233,6 +1233,10 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 												{r.ports?.map((p) => (
 													<span key={p.node_port} className="ml-2 font-mono text-ink-700">
 														{p.connect ?? `:${p.node_port}`} → {p.container_port}{p.label ? ` · ${p.label}` : ""}
+														{httpsUrl(p.node_port) && (
+															<a href={httpsUrl(p.node_port)!} target="_blank" rel="noopener noreferrer"
+																className="ml-1.5 text-plum-700 underline">{httpsUrl(p.node_port)!.replace(/\/$/, "")}</a>
+														)}
 													</span>
 												))}
 											</div>
@@ -1476,6 +1480,13 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 											{p.connect ?? `:${p.node_port}`}
 											<span className="text-ink-600"> → {p.container_port}</span>
 											{p.label && <span className="ml-1 font-sans text-ink-700">· {p.label}</span>}
+											{httpsUrl(p.node_port) && (
+												<a href={httpsUrl(p.node_port)!} target="_blank" rel="noopener noreferrer" data-testid="port-https"
+													className="block font-sans text-plum-700 underline"
+													title="The same service over HTTPS (web apps and notebooks). Your lum.id login is never sent to it.">
+													{httpsUrl(p.node_port)!.replace(/\/$/, "")}
+												</a>
+											)}
 										</span>
 									))}
 									{r.kind === "sandbox" && r.state === "Running" && portPoolForSite(r.site).enabled && (

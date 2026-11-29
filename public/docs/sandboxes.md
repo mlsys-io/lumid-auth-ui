@@ -377,6 +377,13 @@ Ports  [8888] [6006]        →  lum.id:31501 → 8888
 home, office and NUS. Any site can get any free number; `lum.id:<port>` is routed to whichever site holds it. Port 22
 is refused (SSH already works through the gateway).
 
+**HTTPS** (since 2026-11-29): every pool port is also served at **`https://<port>.sbx.lum.id/`** — e.g.
+`https://31501.sbx.lum.id/` for the notebook above. Use it for web apps and notebooks: browsers trust it (a real
+certificate), WebSockets and 1 GB uploads work, and connections may stay open up to an hour. Your service still
+speaks plain HTTP inside the box; TLS ends at lum.id's edge. Your **lum.id login is never forwarded** to the box,
+and cookies your service sets stay on its own `<port>.sbx.lum.id` address. `lum.id:<port>` keeps working and is
+the only way to a service that is not HTTP (a database, your own sshd).
+
 **The pool is shared across the site, not per user.** Sixteen ports means eight
 sandboxes publishing two each, fleet-wide. Each one costs a load-balancer
 frontend against a hard cap of 100, which is why it is a fixed pool — a full
