@@ -507,6 +507,12 @@ export interface OpenRouterBalanceResp {
 	error?: string;
 }
 
+/** Vast.ai prepaid credit, what is burning and the runway (identity >= v0.5.540). */
+export async function fetchVastBalance(): Promise<import("../lib/vast-credit").VastBalance> {
+	const r = await apiClient.get<DataResponse<import("../lib/vast-credit").VastBalance>>('/api/v1/admin/vast-balance');
+	return r.data.data;
+}
+
 export async function fetchOpenRouterBalance(): Promise<OpenRouterBalanceResp> {
 	const r = await apiClient.get<DataResponse<OpenRouterBalanceResp>>('/api/v1/admin/openrouter-balance');
 	return r.data.data;

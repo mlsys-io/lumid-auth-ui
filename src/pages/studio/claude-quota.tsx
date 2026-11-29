@@ -9,6 +9,7 @@
 // the last known snapshot with a warning badge.
 
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { vastCreditLine, type VastBalance } from "../../lib/vast-credit";
 import { plainCause } from "../../lib/activity";
 import { useAuth } from '../../hooks/useAuth';
 import { StandaloneFrame } from '@/components/studio/StandaloneFrame';
@@ -35,6 +36,7 @@ import {
 	adminSetClaudePoolManager,
 	fetchClaudeFieldBoxes,
 	fetchOpenRouterBalance,
+	fetchVastBalance,
 	fetchSocKeys,
 	adminAddSocKey,
 	adminDeleteSocKey,
@@ -2662,19 +2664,36 @@ function OpenRouterBalancePanel() {
 	);
 }
 
-function SummaryBar({ accounts }: { accounts: ClaudeQuotaAccount[] }) {
-	const critical = accounts.filter((a) => a.severity === 'critical').length;
-	const warning  = accounts.filter((a) => a.severity === 'warning').length;
-	const healthy  = accounts.length - critical - warning;
+// VastBalancePanel — the prepaid GPU side (2026-11-29, operator: "lum.id/code shows vast credit balance, replaced
+// the 'pooled accounts' tab"). Vast stops every instance when the credit is gone, so it says what is left, what is
+// burning and how long that lasts. Words from lib/vast-credit.ts (tested); the key never leaves identity.
+const VAST_TONE: Record<string, string> = {
+	ok: "border-gold-200 bg-gold-50/50", attention: "border-ember-300 bg-ember-50/60", failing: "border-brick-300 bg-brick-50/60",
+};
+const VAST_TEXT: Record<string, string> = { ok: "text-ink-600", attention: "text-ember-700", failing: "text-brick-700" };
+function VastBalancePanel() {
+	const [data, setData] = useState<VastBalance | null>(null);
+	useEffect(() => {
+		let alive = true;
+		const load = () => fetchVastBalance().then((d) => { if (alive) setData(d); }).catch(() => { /* panel stays blank */ });
+		load();
+		const t = setInterval(load, 120_000);
+		return () => { alive = false; clearInterval(t); };
+	}, []);
+	if (!data) return null;
+	const line = vastCreditLine(data);
 	return (
-		<div className="rounded-lg border border-ink-200 bg-card px-3 py-2">
-			<div className="text-xs font-medium text-ink-700">Pooled accounts</div>
-			<div className="flex items-center gap-4 text-xs text-ink-600 mt-0.5">
-				{critical > 0 && <span className="text-brick-600 font-medium">{critical} critical</span>}
-				{warning  > 0 && <span className="text-ember-600 font-medium">{warning} warning</span>}
-				<span className="text-gold-700">{healthy} healthy</span>
-				<span className="text-ink-600">/ {accounts.length} total</span>
+		<div className={`rounded-lg border px-3 py-2 ${VAST_TONE[line.tone]}`} data-testid="vast-balance">
+			<div className="flex items-center gap-2">
+				<span className="text-xs font-medium text-ink-700">Vast credit</span>
+				<span className="ml-auto shrink-0 font-mono text-xs text-ink-900">
+					{data.available ? <>${data.credit_usd.toFixed(2)} <span className="text-ink-600 font-normal">left</span></> : null}
+				</span>
 			</div>
+			<p className={`mt-1 text-nano ${VAST_TEXT[line.tone]}`}>{line.text}</p>
+			{data.available && data.total_spend_usd > 0 && (
+				<p className="text-nano text-ink-600">${data.total_spend_usd.toFixed(0)} spent on Vast so far</p>
+			)}
 		</div>
 	);
 }
@@ -2830,10 +2849,10 @@ export default function StudioClaudeQuota() {
 
 			{tab === 'overview' && (
 				<>
-					{/* One-glance status: OpenRouter credit + pooled-account health side by side. */}
+					{/* One-glance status: the two metered balances side by side -- OpenRouter (pay per use) and Vast (prepaid GPUs). */}
 					<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
 						<OpenRouterBalancePanel />
-						{accounts && accounts.length > 0 && <SummaryBar accounts={accounts} />}
+						<VastBalancePanel />
 					</div>
 					<section className="space-y-2">
 						<h2 className="text-sm font-medium text-ink-800">
