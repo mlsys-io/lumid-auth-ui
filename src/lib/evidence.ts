@@ -78,16 +78,41 @@ export function ruleInWords(expr: string): string {
 	const t = (expr || "").trim().replace(/-?\d+\.\d{4,}/g, (x) => String(Number(Number(x).toPrecision(3))));
 	if (!t) return "";
 	let first = true;
-	const out = t.replace(/[A-Za-z_][A-Za-z0-9_.]*|>=|<=|==|!=/g, (tok) => {
+	// "a - b" between two names is a difference: "a minus b".
+	const out = t.replace(/(?<=[A-Za-z0-9_])\s+-\s+(?=[A-Za-z_])/g, " minus ").replace(/[A-Za-z_][A-Za-z0-9_.]*|>=|<=|==|!=/g, (tok) => {
 		if (OPS[tok]) return OPS[tok];
-		if (KEYWORDS.has(tok.toLowerCase())) { first = false; return tok.toLowerCase(); }
-		const label = humanMetric(tok).label;
+		if (KEYWORDS.has(tok.toLowerCase()) || tok === "minus") { first = false; return tok.toLowerCase(); }
+		// "_is" closing a stat is in-sample ("sharpe_is"), not the word "is".
+		const label = humanMetric(tok.replace(/_is(?=_|$)/g, "_in_sample")).label;
 		// Keep an acronym's case ("SLA", "P99"); lower an ordinary word mid-sentence.
 		const keep = first || /^[A-Z0-9]{2,}/.test(label);
 		first = false;
 		return keep ? label : label.charAt(0).toLowerCase() + label.slice(1);
 	});
 	return out.charAt(0).toUpperCase() + out.slice(1);
+}
+
+/** An engine's "why it didn't pass" in words. The chain engine writes each
+ *  failed clause as `<expression> <value> <op> <bound>` — the fact that broke
+ *  the rule ("sharpe_is - bench_sharpe_is -0.0277 < 0.1, trades 11 < 30").
+ *  Read back as what it was and what it needed: "Sharpe in sample minus bench
+ *  sharpe in sample −0.0277, needs ≥ 0.1; trades 11, needs ≥ 30". Anything else
+ *  falls back to ruleInWords. */
+const NEEDS: Record<string, string> = { "<": "≥", "<=": ">", ">": "≤", ">=": "<", "==": "≠", "!=": "=" };
+export function reasonInWords(reason: string): string {
+	const body = (reason || "").trim().replace(/^filtered:\s*/i, "");
+	if (!body) return "";
+	const clauses = body.split(/\s*[,;]\s*|\s+and\s+/);
+	const re = /^(.+?)\s+(-?\d+(?:\.\d+)?(?:e-?\d+)?)\s*(<=|>=|==|!=|<|>)\s*(-?\d+(?:\.\d+)?)$/i;
+	// Prose ("no data for SPY") stays as written; only a rule is reworded.
+	if (!/(<=|>=|==|!=|<|>)/.test(body)) return body.charAt(0).toUpperCase() + body.slice(1);
+	if (!clauses.every((c) => re.test(c))) return ruleInWords(body);
+	return clauses.map((c, i) => {
+		const [, lhs, v, op, bound] = c.match(re)!;
+		const words = ruleInWords(lhs);
+		const num = String(Number(Number(v).toPrecision(3))).replace(/^-/, "−");
+		return `${i ? words.charAt(0).toLowerCase() + words.slice(1) : words} ${num}, needs ${NEEDS[op]} ${bound}`;
+	}).join("; ");
 }
 
 /** A long label cut in the MIDDLE, so both the model and the setting stay
@@ -158,6 +183,9 @@ export interface EvidenceStep {
 	duration_s: number;
 	n_passed?: number;
 	n_failed?: number;
+	/** A pass/fail check: gated, and every number it reported is 0 or 1
+	 *  ("data_ok"). Its cells show the mark alone, and it never names a best. */
+	flag?: boolean;
 	/** The step's other declared metrics with a declared direction — what
 	 *  decides when its key metric ties. */
 	tieBreakers?: Array<{ name: string; label: string; unit: string; higherIsBetter: boolean }>;
@@ -336,7 +364,7 @@ export function evidenceOf(input: {
 			if (last) {
 				const ok = rowPassed(last);
 				state = last.dims?.[AGG] ? "measured" : st.gated ? (ok ? "passed" : "failed") : ok ? "measured" : "failed";
-				if (state === "failed") reason = ruleInWords(String(last.dims?.reason ?? "")) || "Didn't pass — no reason recorded";
+				if (state === "failed") reason = reasonInWords(String(last.dims?.reason ?? "")) || "Didn't pass — no reason recorded";
 			} else {
 				state = open && running.has(v.id) ? "running" : "not run";
 			}
@@ -350,10 +378,19 @@ export function evidenceOf(input: {
 		});
 		cells.set(v.id, row);
 	}
+	// A gated step whose every number is 0 or 1 is a check ("data_ok"): "✓ 1"
+	// said nothing, and "6 versions tie at Data ok 1" (cross_asset_trend,
+	// 2026-11-29) blamed the metric for a pass/fail test doing its job.
+	for (const st of steps) {
+		if (!st.gated) continue;
+		const vals = versions.map((v) => cells.get(v.id)!.get(st.step)!.value).filter((x): x is number => x != null);
+		if (vals.length && vals.every((x) => x === 0 || x === 1)) st.flag = true;
+	}
 
 	let best: Evidence["best"] = null;
 	for (let k = steps.length - 1; k >= 0 && !best; k--) {
 		const st = steps[k];
+		if (st.flag) continue;
 		for (const v of versions) {
 			const c = cells.get(v.id)!.get(st.step)!;
 			if (c.value == null || c.state === "failed") continue;
@@ -406,13 +443,14 @@ export function evidenceOf(input: {
 
 /** A cell's number as written: "1.42", "812 ms", "—". */
 export function cellValue(c: EvidenceCell, s: EvidenceStep): string {
+	if (s.flag) return "";
 	return c.value == null ? "—" : fmtMetricValue(c.value, s.unit, s.metric);
 }
 
 /** A cell in a sentence (its tooltip and aria-label): "Full run: didn't pass —
  *  Score 0.21 < 0.5", "Sandbox: not run yet". */
 export function cellWords(c: EvidenceCell, s: EvidenceStep): string {
-	const num = c.value != null && s.metricLabel ? `${s.metricLabel} ${cellValue(c, s)}` : "";
+	const num = c.value != null && s.metricLabel && !s.flag ? `${s.metricLabel} ${cellValue(c, s)}` : "";
 	const runs = c.n > 1 ? ` (${c.n} results)` : "";
 	switch (c.state) {
 		case "passed": return `${s.label}: passed${num ? ` — ${num}` : ""}${runs}`;

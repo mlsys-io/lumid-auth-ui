@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
 import { readAppSpec } from "./app-spec";
-import { versionProgress, middleEllipsis, stopReasons, bestWords, cellWords, evidenceOf, experimentSteps, gatesFromText, nextWords, ruleInWords, runningVersions, stepFootWords, stepPassWords, usd, type EvidenceStepSpec } from "./evidence";
+import { versionProgress, middleEllipsis, stopReasons, bestWords, cellValue, cellWords, reasonInWords, evidenceOf, experimentSteps, gatesFromText, nextWords, ruleInWords, runningVersions, stepFootWords, stepPassWords, usd, type EvidenceStepSpec } from "./evidence";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -44,7 +44,7 @@ check("three gated steps: pass, fail with a reason in words, not run", () => {
 		["failed", "not run", "not run"],
 		["not run", "not run", "not run"],
 	]);
-	eq(ev.cells.get("b")!.get("full_run")!.reason, "Score 0.21 < 0.5");
+	eq(ev.cells.get("b")!.get("full_run")!.reason, "Score 0.21, needs ≥ 0.5");
 	eq(ev.steps.map((s) => [s.label, s.runs, s.n_passed, s.n_failed]), [["Quick check", 4, 3, 1], ["Full run", 3, 2, 1], ["Stress test", 1, 1, 0]]);
 	eq(ev.steps.map(stepPassWords), ["3 of 4 passed", "2 of 3 passed", "1 of 1 passed"]);
 	eq(usd(ev.cost_usd), "$2.14");
@@ -88,7 +88,7 @@ check("simulate → sandbox (gate on the first only): measured, then ready", () 
 	];
 	const ev = evidenceOf({ steps, versions: [{ id: "x" }, { id: "y" }, { id: "z" }], rows });
 	eq(["x", "y", "z"].map((v) => steps.map((s) => ev.cells.get(v)!.get(s.step)!.state)), [["passed", "measured"], ["failed", "not run"], ["passed", "not run"]]);
-	eq(ev.cells.get("y")!.get("simulate")!.reason, "Goodput 700 < 900");
+	eq(ev.cells.get("y")!.get("simulate")!.reason, "Goodput 700, needs ≥ 900");
 	eq(ev.steps.map((s) => [s.gated, s.metric, s.higherIsBetter]), [[true, "goodput_tok_s", true], [false, "ttft_ms_p99", false]]);
 	eq(cellWords(ev.cells.get("x")!.get("sandbox")!, ev.steps[1]), "Sandbox: TTFT p99 812 ms");
 	eq(ev.best, { version: "x", step: "sandbox", metric: "ttft_ms_p99", value: 812 });
@@ -184,6 +184,27 @@ check("gates from the spec (read defensively) and from its text", () => {
 	const e = { id: "search", loops: ["screen"], dispatch: { loop: "screen" } } as unknown as MeExperiment;
 	eq(experimentSteps(readAppSpec(text), e, text).map((s) => [s.step, s.gate ?? null]), [["quick_check", "coverage_ok >= 1"], ["full_run", null]]);
 	eq(experimentSteps(readAppSpec(text), { ...e, loops: ["quick_check"], dispatch: {} } as MeExperiment), []);
+});
+check("a failed gate reads as what it was and what it needed", () => {
+	eq(reasonInWords("filtered: sharpe_is_phase_mean - bench_sharpe_is -0.0277 < 0.1, trades 11 < 30"),
+		"Sharpe in sample phase (average) minus bench sharpe in sample −0.0277, needs ≥ 0.1; trades 11, needs ≥ 30");
+	eq(reasonInWords("dsr_p 0.151779 >= 0.05"), "DSR p 0.152, needs < 0.05");
+	eq(reasonInWords("no data for SPY"), "No data for SPY");
+	eq(reasonInWords(""), "");
+});
+check("a pass/fail check shows its mark alone and never names a best", () => {
+	// Every version passes the data check and fails the backtest: no best, no "tie".
+	const rows = ["a", "b", "c"].flatMap((v) => [
+		row(v, "quick_check", 1, true, { coverage_ok: 1 }),
+		row(v, "full_run", 2, false, { score: 0.4, trades: 12 }, "score 0.4 < 0.5"),
+	]);
+	const ev = evidenceOf({ steps: THREE, versions: ["a", "b", "c"].map((id) => ({ id })), rows });
+	eq(ev.steps.map((s) => !!s.flag), [true, false, false]);
+	eq(ev.best, null);
+	eq(bestWords(ev), "");
+	eq(cellValue(ev.cells.get("a")!.get("quick_check")!, ev.steps[0]), "");
+	eq(cellWords(ev.cells.get("a")!.get("quick_check")!, ev.steps[0]), "Quick check: passed");
+	eq(cellValue(ev.cells.get("a")!.get("full_run")!, ev.steps[1]), "0.4");
 });
 check("words: rules, money, the queue", () => {
 	eq(ruleInWords("p_value < 0.05 and held_out_score > 0"), "P value < 0.05 and held out score > 0");
