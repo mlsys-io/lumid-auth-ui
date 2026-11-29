@@ -244,7 +244,7 @@ credential at **Account → FinData SQL**.
 | Path inside a sandbox | home | office | NUS |
 |---|---|---|---|
 | `/home/<you>` — keep your work here | network storage (n5-max), survives delete | network storage (luyao4's SSD), survives delete | 100 GiB on the storage array, survives delete — **or, if you also have a login on the machine, your raw machine home**, with the sandbox home inside it at `~/sandbox-home` (§11) |
-| `/scratch` — fast, temporary | the machine's local disk, 50 GiB per person | the machine's local disk, 50 GiB per person | the machine's local NVMe, no cap |
+| `/scratch` — fast, temporary | the machine's local disk, 50 GiB per person | the machine's local disk, 50 GiB per person | the machine's local NVMe, 200 GiB per person |
 | `/datasets` — published files, read-only | yes | yes | — |
 | `/models` — shared model weights, read-only | — | — | yes |
 | `$HOME` = `/root` | **gone on delete** | **gone on delete** | **gone on delete** |
@@ -434,7 +434,7 @@ and the GPU quota for other users is zero.
 | **Account** | **Automatic, and you can pick the name.** Before your first sandbox, choose your NUS user name in the create dialog (or `POST /sbx/nus/api/username {"name": "ada"}`). It is fixed once set. If you don't choose, you get one derived from your email (e.g. `alice@x.com` → `alice`, with a short suffix if taken). No name can be one of the campus logins on s0/h0. `GET /sbx/nus/api/username` shows your name and what you can still change. **Already have a login on s0/h0?** Use it instead: in the dialog, **Already have a login…? Use it instead** (or `POST /sbx/nus/api/username/claim {"name": "<login>"}`) gives you a one-line command. Run it on s0 or h0 while logged in as that login, then press **Verify** (`POST …/claim/verify`). |
 | **Home** | `/home/<you>` — 100 GiB on the NUS storage array, survives delete like everywhere else. **If your account is linked to an s0/h0 login** (claimed, or mapped by an operator), your box uses your **real host `/home`** instead: the one you see when you SSH to that host — and your 100 GiB sandbox home is mounted inside it at **`~/sandbox-home`** (since 2026-11-29), so both are in one box. s0 and h0 have *different* homes; boxes now run on h0, so this means your **h0** login's home (`"host": "h0"`, dialog: **Home**; SSH: `ctl new NAME --host h0`). An s0-home box (`--host s0`) is no longer schedulable. Such a box runs on that host **as your own login**, not root: no `apt install`, same as your normal login there. `"home": "volume"` (or `--home volume`) gives you the 100 GiB volume instead. |
 | **Models** | `/models` — the shared model store, **read-only**, mounted in every box. Load weights from here instead of downloading them again. |
-| **Scratch** | `/scratch` — fast local NVMe on the machine the box runs on, per user, no cap, *not* backed up. It stays on that machine after a delete; a box on another machine starts with an empty one. |
+| **Scratch** | `/scratch` — fast local NVMe on the machine the box runs on, per user, capped at 200 GiB per person (writes are refused above it), *not* backed up. It stays on that machine after a delete; a box on another machine starts with an empty one. |
 | **Images** | `harbor.lum.id/…` references work unchanged; the site pulls them from its own replica. NUS also has its own registry, **`registry.lum.id`** — see below. |
 | **Limits** | Up to 4 whole GPUs in one box and 8 sandboxes per admin; 48h for a CPU box, 24h with a GPU. Whole H100/H200 cards need a Studio session or a token with scope `*`. |
 
