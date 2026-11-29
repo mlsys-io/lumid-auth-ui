@@ -37,6 +37,15 @@ export function humanId(id: string): string {
 	return humanMetric(decimals).label.split(P).join(".").replace(/\b(\d+(?:\.\d+)?)b\b/g, "$1B");
 }
 
+/** An idea's cost line. An idea that names no versions can't run yet, so its
+ *  planner's estimate is what it would cost once it has them — not a promise
+ *  (round 11: four ideas said "about 40 runs" with no versions at all). */
+export function ideaCostWords(estRuns: number | undefined, nVersions: number, of = ""): string {
+	const runs = estRuns ? `about ${estRuns} runs${of ? ` of ${of}` : ""}` : "not estimated";
+	if (nVersions > 0) return runs;
+	return estRuns ? `${runs}, once it has versions — it names none yet` : "not estimated — it names no versions yet";
+}
+
 export interface Proposal {
 	id: string;
 	hypothesis?: string;

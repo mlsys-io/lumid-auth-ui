@@ -11,7 +11,7 @@ import { AlarmClock, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Mes
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { me, MeApiError } from "@/api/me";
-import { criteriaInWords, humanId, proposalCheck, type Proposal } from "@/lib/research-map";
+import { criteriaInWords, humanId, ideaCostWords, proposalCheck, type Proposal } from "@/lib/research-map";
 import { loopLabel } from "@/lib/workflow-names";
 import { appTitle } from "@/components/workflow/AppCard";
 import { StrandAvatar } from "@/components/illustrations/StrandAvatar";
@@ -144,7 +144,7 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 					)}
 					<div className="flex flex-wrap items-baseline gap-x-1">
 						<dt className="inline font-semibold text-plum-700">Cost: </dt>
-						<dd className="inline text-ink-800">{estRuns ? `about ${estRuns} runs` : "not estimated"}{loop ? ` of ${loopLabel("", loop)}` : ""}{edited ? " (edited)" : ""}</dd>
+						<dd className="inline text-ink-800">{ideaCostWords(estRuns, allArms.length, loop ? loopLabel("", loop) : "")}{edited ? " (edited)" : ""}</dd>
 						{(allArms.length > 0 || p.min_samples) && (
 							<button type="button" onClick={() => setEditing((v) => !v)} aria-expanded={editing}
 								className="ml-auto text-micro text-ink-700 underline decoration-dotted hover:text-ink-900">{editing ? "Done editing" : "Edit what it runs"}</button>
