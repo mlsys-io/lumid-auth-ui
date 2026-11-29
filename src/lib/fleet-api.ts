@@ -40,7 +40,16 @@ export const FLEET_API: FleetApiGroup[] = [
 			{ method: "GET", path: "/tasks?status=running", does: "jobs — yours, or every job for an admin. Always filter (status=, workflow_id=, task_type= or assigned_worker=): an unfiltered list is refused with 400" },
 			{ method: "GET", path: "/results/{task_id}", does: "one job's result" },
 			{ method: "GET", path: "/results/{task_id}/logs", does: "one job's logs" },
+			{ method: "GET", path: "/results/{task_id}/files/{filename}", does: "one file a job produced (…/bundle = all of them)" },
+			{ method: "GET", path: "/tasks/{task_id}", does: "one job's state" },
+			{ method: "GET", path: "/tasks/{task_id}/logs/stream", does: "a job's log as it is written (server-sent events)" },
+			{ method: "POST", path: "/tasks/{task_id}/stop", does: "stop one job", scope: "flowmesh:workflows:write" },
+			{ method: "POST", path: "/workflows/validate", does: "check a workflow before submitting it", scope: "flowmesh:workflows:write", body: "@workflow.json" },
 			{ method: "POST", path: "/workflows", does: "submit a workflow (YAML/JSON) to this site", scope: "flowmesh:workflows:write", body: "@workflow.json" },
+			{ method: "GET", path: "/workflows?limit=20", does: "your newest workflows" },
+			{ method: "GET", path: "/workflows/{workflow_id}", does: "one workflow and its jobs" },
+			{ method: "GET", path: "/workflows/{workflow_id}/logs/stream", does: "every job's log in one stream (server-sent events)" },
+			{ method: "POST", path: "/workflows/{workflow_id}/cancel", does: "cancel a workflow", scope: "flowmesh:workflows:write" },
 		],
 	},
 	{
@@ -50,27 +59,48 @@ export const FLEET_API: FleetApiGroup[] = [
 			{ method: "GET", path: "/sandboxes", does: "your sandboxes, plus the site's GPUs, sizes, images, port pool and ports in use" },
 			{ method: "POST", path: "/sandboxes", does: "create one", scope: "sandbox:sandboxes:write", body: '{"name":"dev","cpu":4,"memory_gi":16,"ttl_hours":8,"ports":[8888]}' },
 			{ method: "DELETE", path: "/sandboxes/{name}", does: "delete one — /home/<you> is kept", scope: "sandbox:sandboxes:write" },
+			{ method: "POST", path: "/sandboxes/{name}/extend", does: "keep it N more hours from now (up to 24 h with a GPU, 48 h without; never shortens; a GPU box not while others wait for a GPU)", scope: "sandbox:sandboxes:write", body: '{"hours":8}' },
+			{ method: "GET", path: "/sandboxes/{name}/why", does: "why it is stuck, failing or gone: state, crashes, events, last log lines, and how it ended" },
+			{ method: "POST", path: "/sandboxes/{name}/save", does: "save the box as an image in your registry project (home and office; up to 20 GB)", scope: "sandbox:sandboxes:write", body: '{"image":"my-env","tag":"v1"}' },
+			{ method: "GET", path: "/sandboxes/{name}/save", does: "how that save is going" },
+			{ method: "GET", path: "/quota", does: "your limits and what you are using at this site" },
 			{ method: "PUT", path: "/sandboxes/{name}/ports", does: "set a running sandbox's public ports (not 22 — SSH uses the gateway)", scope: "sandbox:sandboxes:write", body: '{"ports":[{"port":8888,"label":"jupyter"}]}' },
 			{ method: "POST", path: "/keys/sync", does: "push your lum.id SSH keys to this site's gateway" },
 			{ method: "GET", path: "/storage", does: "the site's shared folders and your own home / scratch usage" },
 			{ method: "GET", path: "/gpu-map", does: "every GPU machine, how its cards are split (whole / MIG slices / shares) and every rental — anyone signed in" },
 			{ method: "GET", path: "/datasets", does: "file datasets mounted read-only at /datasets" },
+			{ method: "POST", path: "/datasets", does: "create an empty dataset", scope: "sandbox:sandboxes:write", body: '{"name":"my-data","note":"what it is"}' },
 			{ method: "PUT", path: "/datasets/{name}/files/{path}", does: "upload a file (request body = the file; the cap is limits.max_file_mb in GET /datasets — 1 GB at home and office, 512 MB at NUS)", scope: "sandbox:sandboxes:write", body: "@file.csv" },
+			{ method: "DELETE", path: "/datasets/{name}/files/{path}", does: "delete one file of your dataset", scope: "sandbox:sandboxes:write" },
+			{ method: "DELETE", path: "/datasets/{name}", does: "delete your dataset", scope: "sandbox:sandboxes:write" },
 			{ method: "GET", path: "/username", does: "your username at this site, and whether a rename is pending" },
+			{ method: "POST", path: "/username/claim", does: "NUS: start linking an existing s0/h0 login (returns a code to put in that login's home)", scope: "sandbox:sandboxes:write", body: '{"name":"<login>"}' },
+			{ method: "POST", path: "/username/claim/verify", does: "NUS: finish linking it", scope: "sandbox:sandboxes:write", body: '{"name":"<login>"}' },
 			{ method: "GET", path: "/whoami", does: "who this site thinks you are" },
 			{ method: "GET", path: "/admin/sandboxes", does: "every user's sandboxes (a token needs scope *; a narrower one gets 403 \"operator only\")", scope: "*", admin: true },
 		],
 	},
 	{
-		id: "identity", title: "Your username (lum.id)", service: "identity",
-		intro: "One login name and one numeric id on every cluster.",
+		id: "identity", title: "Your account (lum.id): username, SSH keys, tokens", service: "identity",
+		intro: "One login name and one numeric id on every cluster; the SSH keys every site's gateway trusts; and the tokens these calls use.",
 		endpoints: [
 			{ method: "GET", path: "/api/v1/user/username", does: "your name, id and earlier names" },
 			{ method: "GET", path: "/api/v1/user/username/check?name=ada", does: "would this name be accepted? (taken, reserved, shape)" },
 			{ method: "PUT", path: "/api/v1/user/username", does: "choose or change your name", body: '{"username":"ada"}' },
+			{ method: "GET", path: "/api/v1/user/ssh-keys", does: "your SSH public keys" },
+			{ method: "POST", path: "/api/v1/user/ssh-keys", does: "add one (then POST /keys/sync at a site, or just log in a minute later)", body: '{"title":"laptop","public_key":"ssh-ed25519 AAAA…"}' },
+			{ method: "DELETE", path: "/api/v1/user/ssh-keys/{id}", does: "remove one" },
+			{ method: "GET", path: "/api/v1/identity/personal-access-tokens", does: "your tokens (never their secret)" },
+			{ method: "POST", path: "/api/v1/identity/personal-access-tokens", does: "make a token — the secret is shown ONCE; ask only for the scopes you need", body: '{"name":"my-agent","scopes":["sandbox:sandboxes:write"],"ttl_days":30}' },
+			{ method: "DELETE", path: "/api/v1/identity/personal-access-tokens/{id}", does: "revoke one" },
 		],
 	},
 ];
+
+/** The machine-readable specs (OpenAPI) for one site — give these to an agent instead of a hand-written list. */
+export function specUrls(site: FleetSite): { sandboxes: string; fleet: string } {
+	return { sandboxes: `${fleetBase("sandboxes", site)}/openapi.json`, fleet: `https://lum.id/fm/${site}/openapi.json` };
+}
 
 /** A copy-paste curl line for one endpoint at one site. `$LUMID_TOKEN` stays a variable — never a real token. */
 export function curlFor(g: FleetApiGroup, e: FleetEndpoint, site: FleetSite): string {
@@ -161,6 +191,12 @@ one whole card cut into MIG slices, one per container: docker run --device nvidi
 - GPUs: DEDICATED ("gpu":N) = whole cards, yours alone — stopped if GPU use averages under 10% over an hour, so keep
   the card busy or use a shared piece. SHARED ("gpu_slice":"<id>" from \`gpu.slices\` in GET /sandboxes: a MIG slice
   at NUS, a ~8 GB share at home and office) is never stopped for low use. \`GET ${sbx}/gpu-map\` shows what is free.
+
+## Keeping a box, and when something is wrong
+- Running out of time? POST ${sbx}/sandboxes/<name>/extend {"hours":8} (a GPU box: not while others wait for a GPU).
+- Stuck, crashed or gone? GET ${sbx}/sandboxes/<name>/why — state, crashes (OOMKilled = out of memory: ask for
+  more memory), the scheduler's reason, the last log lines, and why a deleted box ended.
+- Full machine-readable API: ${specUrls(site).sandboxes} and ${specUrls(site).fleet}
 
 ## Errors (handle, don't blindly retry)
 - 401 token missing/expired · 403 token lacks the write scope, or an admin-only resource

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Bot, Copy, KeyRound } from "lucide-react";
-import { FLEET_API, FLEET_SITES, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, type FleetSite } from "../../lib/fleet-api";
+import { FLEET_API, FLEET_SITES, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls, type FleetSite } from "../../lib/fleet-api";
 
 const METHOD_TONE: Record<string, string> = {
 	GET: "bg-lagoon-50 text-lagoon-700", POST: "bg-gold-50 text-gold-700",
@@ -42,6 +42,13 @@ export default function ApiTab() {
 						fleet <code className="font-mono">{fleetBase("fleet", site)}</code> · sandboxes{" "}
 						<code className="font-mono">{fleetBase("sandboxes", site)}</code>
 					</span>
+				</div>
+				<div className="mt-2 text-caption text-ink-700" data-testid="api-specs">
+					Machine-readable (OpenAPI), for code and AI assistants:{" "}
+					<a className="font-mono text-plum-700 underline" href={specUrls(site).sandboxes} target="_blank" rel="noreferrer">sandboxes</a>
+					{" · "}
+					<a className="font-mono text-plum-700 underline" href={specUrls(site).fleet} target="_blank" rel="noreferrer">FlowMesh</a>
+					<span className="text-ink-600"> (send your token; every route there, including ones not listed below)</span>
 				</div>
 			</section>
 

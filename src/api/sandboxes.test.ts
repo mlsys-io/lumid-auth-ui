@@ -1,6 +1,7 @@
 // A sandbox that is not working says why. Run by scripts/test-workflow.mjs via
 // src/workflow/workflow.test.ts (the repo has no standalone test runner).
 import { sandboxDetail, sandboxToShell, type Sandbox } from "./sandboxes";
+import { ago, containerLine, endedLine, extendChoices } from "../lib/sandbox-life";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -31,6 +32,27 @@ check("shell row carries the detail and the full sandbox for the disclosure", ()
 	eq(r.state, "Failed");
 	eq(r.detail, "OOMKilled - ran out of memory");
 	eq(r.sandbox?.events?.length, 1);
+});
+
+check("extend choices: inside the box's maximum, and only longer than it already lasts", () => {
+	const now = 1_000_000_000_000, ttl = { cpu_max_hours: 48, gpu_max_hours: 24 };
+	eq(JSON.stringify(extendChoices(false, ttl, now + 3 * 3_600_000, now)), JSON.stringify([4, 8, 12, 24, 48]));
+	eq(JSON.stringify(extendChoices(true, ttl, now + 3 * 3_600_000, now)), JSON.stringify([4, 8, 12, 24]));
+	eq(JSON.stringify(extendChoices(true, ttl, now + 30 * 3_600_000, now)), JSON.stringify([]));
+});
+check("an ended box in a line, with the last state when the reason does not already say it", () => {
+	const now = 1_000_000_000_000;
+	eq(endedLine({ name: "dev", ended_at: (now - 3 * 3_600_000) / 1000, why: "reached its time limit", by: "expiry" }, now),
+		"dev — reached its time limit · 3 h ago");
+	eq(endedLine({ name: "g", ended_at: now / 1000, why: "you deleted it", by: "owner", last_state: { reason: "OOMKilled" } }, now),
+		"g — you deleted it · just now (last state: OOMKilled)");
+	eq(ago(now - 3 * 86_400_000, now), "3 days ago");
+});
+check("a container in a line: now, before the last restart, restarts; setup steps named as such", () => {
+	eq(containerLine({ name: "sandbox", init: false, ready: true, restarts: 2, now: { state: "running" },
+		before: { state: "ended", reason: "OOMKilled", exit_code: 137 } }), "sandbox: running · before: ended: OOMKilled, exit 137 · restarted 2×");
+	eq(containerLine({ name: "init-scratch", init: true, ready: false, restarts: 0,
+		now: { state: "waiting", reason: "ImagePullBackOff" } }), "setup step init-scratch: waiting: ImagePullBackOff");
 });
 
 export function run(): number {
