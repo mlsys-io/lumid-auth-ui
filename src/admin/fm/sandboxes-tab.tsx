@@ -25,6 +25,7 @@
 // below; everywhere else a shell is a sandbox.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { dedicatedRule, gpuUseLine, sharedRule } from "../../lib/gpu-rental";
 import { toast } from "sonner";
 import { KeyRound, TerminalSquare } from "lucide-react";
 import { EmptyState } from "../../components/ui/empty-state";
@@ -54,6 +55,7 @@ import {
 	dockerForSite,
 	sizeDefaultsForSite,
 	gpuProfileForSite,
+	gpuEvictForSite,
 	imagesForSite,
 	isSshTaskActive,
 	listSandboxesForSite,
@@ -239,8 +241,11 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	// only one of them had an answer before: a mixed site could say "give me 1 GPU" and got
 	// whichever node the scheduler liked, which at office means a 5080 five times in seven.
 	const [gpuProduct, setGpuProduct] = useState("");
-	// A MIG slice (NUS: H100 2g.24gb) instead of whole cards; "" = whole cards (the `gpu` count).
+	// A MIG slice (NUS: H100 2g.24gb) or a KAI share (office: ~8 GB of a card) instead of whole cards; "" = whole cards.
 	const [gpuSlice, setGpuSlice] = useState("");
+	// DEDICATED = whole card(s), yours alone, and the only kind stopped for low GPU use (operator 2026-11-29:
+	// "put a checkbox for dedicated. only that applies the eviction"). Unticked = a shared piece (slice/share).
+	const [dedicated, setDedicated] = useState(true);
 	const [ttl, setTtl] = useState(8);
 	// "" means "let the site choose". Kept distinct from a concrete ref so the default
 	// stays the SERVER's to change -- baking today's default in here is how a UI starts
@@ -572,6 +577,18 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 			? `${shortGpu(gpuInfo.model)}${gpuInfo.memory_gb ? ` · ${gpuInfo.memory_gb} GB` : ""}`
 			: "";
 
+	// Shared sizes on offer at this site: MIG slices (NUS) and KAI shares (office), each naming its card.
+	const gpuSizes = gpuInfo?.slices ?? [];
+	const evictPolicy = gpuEvictForSite(target);
+	// Leaving Dedicated picks the first size with room; returning to it drops the size. A size that vanished
+	// (site switch, all taken) falls back the same way, so the request never names a size that is not offered.
+	useEffect(() => {
+		if (dedicated) { if (gpuSlice) setGpuSlice(""); return; }
+		if (!gpuSizes.length) { setDedicated(true); return; }
+		if (!gpuSizes.some((z) => z.slice === gpuSlice)) setGpuSlice((gpuSizes.find((z) => z.free > 0) ?? gpuSizes[0]).slice);
+		if (gpu !== 1) setGpu(1);
+	}, [dedicated, gpuSizes, gpuSlice, gpu]);
+
 	const reloadIdent = useCallback(async () => {
 		try { setIdent(await getUsername(target)); } catch { setIdent(null); }
 	}, [target]);
@@ -625,8 +642,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				...(gpu === 0 && cpuOptions.length ? { cpu, memory_gi: cpuMemoryGi } : {}),
 				// Omitted when "any", same rule as `image`: the server reads absent as "no
 				// preference", and "" would be a product name matching no node.
-				gpu_product: gpu > 0 && gpuProduct && !gpuSlice ? gpuProduct : undefined,
-				gpu_slice: gpuSlice || undefined,
+				gpu_product: gpu > 0 && gpuProduct && dedicated ? gpuProduct : undefined,
+				gpu_slice: gpu > 0 && !dedicated && gpuSlice ? gpuSlice : undefined,
 				data_sources: sources.length ? sources : undefined,
 				// Omitted = the server's default (host home when you have one). "volume" opts out;
 				// an alias picks which host's /home — they are different directories.
@@ -817,26 +834,45 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 					)}
 					<label className="text-xs text-ink-600">
 						GPUs{gpuLabel ? <span className="ml-1 text-ink-600">{gpuLabel}</span> : null}
-						<select value={gpuSlice ? `slice:${gpuSlice}` : gpu} disabled={docker}
-							onChange={(e) => {
-								const v = e.target.value;
-								if (v.startsWith("slice:")) { setGpuSlice(v.slice(6)); setGpu(1); }
-								else { setGpuSlice(""); setGpu(Number(v)); }
-							}}
+						<select value={dedicated ? gpu : (gpu ? 1 : 0)} disabled={docker}
+							onChange={(e) => { const n = Number(e.target.value); setGpu(n); if (n === 0) setDedicated(true); }}
 							title={docker ? "Docker sandboxes are CPU only" : undefined}
 							className="mt-1 block rounded-md border border-ink-300 px-2 py-1 text-sm disabled:opacity-50">
-							{gpuOptions.map((n) => (
-								<option key={n} value={n}>{n === 0 ? "none" : n}</option>
-							))}
-							{(gpuInfo?.slices ?? []).map((s) => (
-								<option key={s.slice} value={`slice:${s.slice}`} disabled={!s.free}
-									title="A hardware-isolated part of one card: its own memory and compute">
-									{sliceLabel(s)} ({s.free} of {s.total} free)
-								</option>
+							{(dedicated ? gpuOptions : [0, 1]).map((n) => (
+								<option key={n} value={n}>{n === 0 ? "none" : dedicated ? n : "1 shared"}</option>
 							))}
 						</select>
 						{gpuBoxSize && <span className="mt-1 block text-xs text-ink-500">with {gpuBoxSize}</span>}
+						{gpu > 0 && dedicated && !gpuSizes.length && (
+							<span className="mt-1 block max-w-[17rem] text-xs text-ink-600">{dedicatedRule(evictPolicy)}</span>
+						)}
 					</label>
+					{gpu > 0 && gpuSizes.length > 0 && (
+						<label className="flex max-w-[19rem] items-start gap-2 text-xs text-ink-600" data-testid="gpu-dedicated">
+							<input type="checkbox" checked={dedicated} className="mt-0.5"
+								onChange={(e) => setDedicated(e.target.checked)} />
+							<span>
+								Dedicated
+								<span className="block text-ink-600">{dedicated ? dedicatedRule(evictPolicy) : sharedRule()}</span>
+							</span>
+						</label>
+					)}
+					{gpu > 0 && !dedicated && gpuSizes.length > 0 && (
+						<label className="text-xs text-ink-600">
+							Size
+							<select value={gpuSlice} onChange={(e) => setGpuSlice(e.target.value)} data-testid="gpu-size"
+								className="mt-1 block max-w-[19rem] rounded-md border border-ink-300 px-2 py-1 text-sm">
+								{gpuSizes.map((z) => (
+									<option key={z.slice} value={z.slice} disabled={!z.free}
+										title={z.kind === "share"
+											? "Its own memory, capped by the driver; compute is shared with the card's other users"
+											: "A hardware-isolated part of one card: its own memory and compute"}>
+										{sliceLabel(z)} ({z.free} of {z.total} free)
+									</option>
+								))}
+							</select>
+						</label>
+					)}
 					{dockerAvailable && (
 						<label className="flex items-start gap-2 text-xs text-ink-600">
 							<input type="checkbox" checked={docker} className="mt-0.5"
@@ -873,7 +909,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 					    should get. Naming one narrows within what the caller may already have —
 					    the server resolves it against that same tier, so this can never widen
 					    access. */}
-					{gpu > 0 && !gpuSlice && gpuProducts.length > 1 && (
+					{gpu > 0 && dedicated && gpuProducts.length > 1 && (
 						<label className="text-xs text-ink-600">
 							GPU model
 							<select value={gpuProduct} onChange={(e) => setGpuProduct(e.target.value)}
@@ -1348,7 +1384,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 									<div className="font-medium text-ink-900">{r.name}</div>
 									<div className="font-mono text-xs text-ink-600">
 										{r.kind === "sandbox" ? r.sandbox?.pod : "flowmesh ssh task"}
-										{r.sandbox?.gpu_slice ? ` · GPU slice ${r.sandbox.gpu_slice}` : r.gpu ? ` · ${r.gpu} GPU` : ""}
+										{r.sandbox?.gpu_slice
+											? ` · ${r.sandbox.gpu_slice_label ?? `GPU slice ${r.sandbox.gpu_slice}`}`
+											: r.gpu ? ` · ${r.gpu} dedicated GPU${r.gpu > 1 ? "s" : ""}` : ""}
 										{r.node ? ` · ${machineName(r.node)}` : ""}
 									</div>
 								</td>
@@ -1364,6 +1402,14 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 									    raw kubelet message sits in a disclosure: it is evidence, and
 									    long. */}
 									{r.kind === "sandbox" && r.sandbox?.reason && <FailureNote s={r.sandbox} />}
+									{/* A dedicated box says how busy its card was over the last hour and, while it is under the
+									    line, when it will be stopped -- the rule is never a surprise. */}
+									{r.kind === "sandbox" && r.sandbox?.gpu_use && (
+										<div className={`mt-0.5 max-w-xs text-xs ${r.sandbox.gpu_use.stop_at && r.sandbox.gpu_use.enforced !== false ? "text-ember-700" : "text-ink-600"}`}
+											data-testid="gpu-use">
+											{gpuUseLine(r.sandbox.gpu_use)}
+										</div>
+									)}
 								</td>
 								<td className="px-3 py-2 font-mono text-xs text-ink-700">
 									{r.connect ?? "—"}

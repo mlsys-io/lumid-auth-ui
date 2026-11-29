@@ -73,8 +73,14 @@ export interface Sandbox {
 	/** "host:<alias>" = the owner's real /home on that host; "volume" = the sandbox volume. */
 	home?: string | null;
 	gpu: number;
-	/** The MIG slice this box holds ("2g.24gb"), when it has one instead of whole cards. */
+	/** The MIG slice ("2g.24gb") or KAI share id ("share8@nvidia-geforce-rtx-5090") this box holds, if not whole cards. */
 	gpu_slice?: string | null;
+	/** Readable name of `gpu_slice` ("GeForce RTX 5090 share · ~8 GB"). */
+	gpu_slice_label?: string | null;
+	/** Whole cards, yours alone — the only boxes stopped for low GPU use (sandbox-control 2026-11-29+). */
+	gpu_dedicated?: boolean;
+	/** A dedicated box's last-hour GPU use and when it will be stopped if it stays under the line. */
+	gpu_use?: import("../lib/gpu-rental").GpuUse | null;
 	/** Epoch seconds, as a string — it is a pod annotation. */
 	expires_at?: string | null;
 	/** Epoch seconds (as a string), stamped by sandbox-control each sweep in which
@@ -154,16 +160,21 @@ export interface GpuProfile {
 }
 
 export interface GpuSlice {
-	slice: string;          // MIG profile, e.g. "2g.24gb"
+	slice: string;          // MIG profile ("2g.24gb") or KAI share id ("share8@nvidia-geforce-rtx-5090")
 	label: string;
 	total: number;
 	free: number;
 	memory_gb?: number | null;
+	/** "share" = a KAI share (memory-capped piece, compute shared); absent = a MIG slice (hardware-isolated). */
+	kind?: "share" | "mig";
+	/** The card model, as a label value ("NVIDIA-GeForce-RTX-5090"). */
+	product?: string | null;
+	per_card?: number;
 }
 
-/** "NVIDIA-H100-NVL slice · 24 GB" -> "H100 NVL slice · 24 GB". */
+/** "NVIDIA-H100-NVL slice · 24 GB" -> "H100 NVL slice · 24 GB"; "NVIDIA GeForce RTX 5090 share · 8 GB" -> "RTX 5090 share · 8 GB". */
 export function sliceLabel(s: GpuSlice): string {
-	return s.label.replace(/^NVIDIA[- ]/, "").replace(/-/g, " ");
+	return s.label.replace(/^NVIDIA[- ]/, "").replace(/-/g, " ").replace(/^GeForce /, "");
 }
 
 /**
@@ -311,6 +322,8 @@ export interface SandboxList {
 	ttl?: SiteTtlInfo;
 	/** Docker inside a sandbox; absent on servers without Docker mode. See SiteDockerInfo. */
 	docker?: SiteDockerInfo;
+	/** The rule for dedicated cards; absent on servers older than 2026-11-29. */
+	gpu_evict?: import("../lib/gpu-rental").GpuEvictPolicy;
 }
 
 // ---------------------------------------------------------------------------
@@ -326,6 +339,18 @@ const gpuProfiles = new Map<string, SiteGpuInfo>();
 
 export function gpuProfileForSite(site: string): SiteGpuInfo | undefined {
 	return gpuProfiles.get(site);
+}
+
+const siteGpuEvict = new Map<string, import("../lib/gpu-rental").GpuEvictPolicy>();
+/** The site's rule for dedicated cards, from the list envelope; undefined until the site has answered. */
+export function gpuEvictForSite(site: string): import("../lib/gpu-rental").GpuEvictPolicy | undefined {
+	return siteGpuEvict.get(site);
+}
+
+/** Every GPU machine at a site, how its cards are split and every rental — readable by every signed-in user. */
+export async function getGpuMap(site: string): Promise<import("../lib/gpu-rental").GpuMap> {
+	const r = await sbx.get<import("../lib/gpu-rental").GpuMap>(sbxUrl(site, "/api/gpu-map"));
+	return r.data;
 }
 
 /**
@@ -695,6 +720,7 @@ export async function listSandboxesForSite(site: string): Promise<Sandbox[]> {
 	if (r.data?.size_defaults) siteSizeDefaults.set(site, r.data.size_defaults);
 	if (r.data?.ttl && typeof r.data.ttl.cpu_max_hours === "number") siteTtl.set(site, r.data.ttl);
 	if (r.data?.docker && typeof r.data.docker.enabled === "boolean") siteDocker.set(site, r.data.docker);
+	if (r.data?.gpu_evict && typeof r.data.gpu_evict.enabled === "boolean") siteGpuEvict.set(site, r.data.gpu_evict);
 	return (r.data?.sandboxes ?? []).map((s) => ({ ...s, site, gpus_free: s.gpus_free ?? gpusFree }));
 }
 

@@ -29,6 +29,9 @@ export default mergeConfig(
         "/dataapp-proxy": to,
         "/market": to,
         "/docs": to,
+        // Research Fleet: sandbox-control per site and FlowMesh (2026-11-29, to preview the GPUs tab).
+        "/sbx": to,
+        "/fm": to,
         // Static brand assets the code references by their prod path.
         "^/auth/.*\\.(png|svg|ico|md)$": to,
       },

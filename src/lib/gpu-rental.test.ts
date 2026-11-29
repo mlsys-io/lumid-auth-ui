@@ -1,0 +1,69 @@
+// GPU rental words (dedicated vs shared, the low-use rule, the fleet GPU map). Run by scripts/test-workflow.mjs via
+// src/workflow/workflow.test.ts.
+import { dedicatedRule, gpuUseLine, nodeFree, nodeSplit, shortCard, sizesForProduct, type GpuMapNode } from "./gpu-rental";
+
+type Check = { name: string; run: () => void };
+const checks: Check[] = [];
+const check = (name: string, run: () => void) => checks.push({ name, run });
+function eq(actual: unknown, expected: unknown, what = "") {
+	const a = JSON.stringify(actual), e = JSON.stringify(expected);
+	if (a !== e) throw new Error(`${what || "value"}: expected ${e}, got ${a}`);
+}
+
+check("the dedicated rule says the numbers the site serves", () => {
+	eq(dedicatedRule({ enabled: true, avg_pct: 10, window_min: 60 }),
+		"The whole card is yours — stopped if its GPU use averages under 10% over an hour.");
+	eq(dedicatedRule({ enabled: false, avg_pct: 10, window_min: 60 }), "The whole card is yours for the sandbox's lifetime.");
+	eq(dedicatedRule(null), "The whole card is yours for the sandbox's lifetime.");
+});
+
+check("GPU use line: measuring, busy, idle with a stop time, idle about to stop", () => {
+	const base = { measured_min: 60, window_min: 60, threshold_pct: 10, evict: false, enforced: true };
+	eq(gpuUseLine({ ...base, avg_pct: null, stop_at: null }), "GPU use: measuring (no reading yet)");
+	eq(gpuUseLine({ ...base, avg_pct: 54.2, stop_at: null }), "GPU use, last hour: 54%");
+	eq(gpuUseLine({ ...base, avg_pct: 3, measured_min: 20, stop_at: 10_000 }, 9_000)?.includes("(20 of 60 min measured) — under 10%"), true);
+	eq(gpuUseLine({ ...base, avg_pct: 3, stop_at: 9_000, evict: true }, 9_000)?.endsWith("stops at the next check unless use rises"), true);
+	eq(gpuUseLine({ ...base, avg_pct: 3, stop_at: 9_000, enforced: false }, 9_000), "GPU use, last hour: 3%");
+	eq(gpuUseLine(null), null);
+});
+
+const n = (o: Partial<GpuMapNode>): GpuMapNode => ({
+	node: "luyao1", product: "NVIDIA GeForce RTX 5090", memory_gb: 32, cards: 2, advertised: 2, hidden: 0,
+	whole: { total: 2, taken: 0, kai_shared: 0 }, slices: [], shares: { label: "RTX 5090 share · 8 GB", per_card: 4, total: 8, taken: 0, cards_shared: 0 },
+	reslice: null, rentals: [], ...o,
+});
+check("a machine's split, one phrase per kind", () => {
+	eq(nodeSplit(n({ whole: { total: 2, taken: 1, kai_shared: 1 }, shares: { label: "", per_card: 4, total: 8, taken: 3, cards_shared: 1 } })),
+		["shared: 3 of 4 shares taken on 1 card", "whole: 1 of 1 card rented"]);
+	eq(nodeSplit(n({ product: "NVIDIA H100 NVL", whole: { total: 1, taken: 0, kai_shared: 0 }, shares: null,
+		slices: [{ slice: "2g.24gb", label: null, total: 3, taken: 1 }, { slice: "1g.24gb", label: null, total: 1, taken: 0 }] })),
+		["MIG: 1 of 4 slices taken", "whole: 0 of 1 card rented"]);
+	eq(nodeSplit(n({ cards: 1, advertised: 0, hidden: 1, whole: { total: 0, taken: 0, kai_shared: 0 }, shares: null })),
+		["whole: 0 of 0 cards rented", "1 busy outside Kubernetes"]);
+});
+check("what is free, in words", () => {
+	eq(nodeFree(n({})), "free: 2 whole · 8 shares (~8 GB)");
+	eq(nodeFree(n({ whole: { total: 2, taken: 1, kai_shared: 1 }, shares: { label: "", per_card: 4, total: 8, taken: 4, cards_shared: 1 } })), "nothing free");
+});
+check("card names read short", () => {
+	eq(shortCard("NVIDIA GeForce RTX 5090"), "RTX 5090");
+	eq(shortCard("NVIDIA RTX 6000 Ada Generation"), "RTX 6000 Ada");
+});
+check("shared sizes follow the chosen card (label value vs display name)", () => {
+	const sl = [{ slice: "share8@nvidia-geforce-rtx-5090", product: "NVIDIA-GeForce-RTX-5090" }, { slice: "2g.24gb", product: "NVIDIA-H100-NVL" }];
+	eq(sizesForProduct(sl, "NVIDIA GeForce RTX 5090").map((s) => s.slice), ["share8@nvidia-geforce-rtx-5090"]);
+	eq(sizesForProduct(sl, "").length, 2);
+});
+
+export function run(): number {
+	let failed = 0;
+	for (const c of checks) {
+		try { c.run(); } catch (e) {
+			failed++;
+			// eslint-disable-next-line no-console
+			console.error(`  ✗ ${c.name}\n      ${(e as Error).message}`);
+		}
+	}
+	return failed;
+}
+export const caseCount = checks.length;
