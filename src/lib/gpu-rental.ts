@@ -173,7 +173,7 @@ export function rentalSummary(o: {
 		return `${o.site} · ${box}${o.docker ? " · Docker inside" : ""} · ${life}`;
 	}
 	if (o.mode === "shared") return `${o.site} · ${o.size ?? "a shared GPU"} · ${life} — never stopped for low use`;
-	if (o.docker) return `${o.site} · 1 card as ${o.slices ?? "MIG"} slices, Docker inside · ${life} — never stopped for low use`;
+	if (o.docker) return `${o.site} · 1 ${o.card ? `${shortCard(o.card)} ` : ""}card as ${o.slices ?? "MIG"} slices, Docker inside · ${life} — never stopped for low use`;
 	const n = o.gpus ?? 1;
 	const card = o.card ? shortCard(o.card) : null;
 	const what = card ? `${n} whole ${card} card${n > 1 ? "s" : ""}` : `${n} whole GPU${n > 1 ? "s" : ""}`;

@@ -29,6 +29,7 @@ import { dedicatedRule, dockerSlices, gpuDockerLine, gpuUseLine, rentalSummary, 
 import { Segmented } from "@/components/ui/segmented";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import GpusTab from "./gpus-tab";
 import { toast } from "sonner";
 import { KeyRound, TerminalSquare } from "lucide-react";
 import { EmptyState } from "../../components/ui/empty-state";
@@ -532,9 +533,12 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	// switch names nothing and would be sent as a product the target site would 400. Drop it
 	// whenever it stops matching something on offer — that covers the site switch and a card
 	// that goes away mid-session (a node drained, a driver skew taking it out of the pool).
+	// A GPU Docker box picks from its own list (one card model per MIG machine), which can name a card that is not
+	// free as a whole one right now (all four H200s rented), so in Docker mode that list is what counts.
 	useEffect(() => {
-		if (gpuProduct && !gpuProducts.some((p) => p.product === gpuProduct)) setGpuProduct("");
-	}, [gpuProduct, gpuProducts]);
+		const offered = docker ? (dockerForSite(target)?.gpu_cards ?? []).map((c) => c.product ?? "") : gpuProducts.map((p) => p.product);
+		if (gpuProduct && !offered.includes(gpuProduct)) setGpuProduct("");
+	}, [gpuProduct, gpuProducts, docker, target]);
 
 	// The catalog is served per-site (see imagesForSite). Offer only entries matching the
 	// CPU/GPU choice: a CUDA image on a CPU sandbox is several GB of pull for libraries that
@@ -551,6 +555,32 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	// clears the GPU choice, and the GPU menu is locked while it is ticked.
 	const dockerInfo = dockerForSite(target);
 	const dockerAvailable = Boolean(dockerInfo?.enabled);
+	// GPU Docker box: one card model per MIG machine (H100 on h0, H200 on s0); the chosen one rides in gpu_product.
+	const dockerCards = dockerInfo?.gpu_cards ?? [];
+	const dockerCard = dockerCards.find((c) => (c.product ?? "") === gpuProduct) ?? dockerCards[0];
+	// Old /research-fleet/gpus links land on #gpus; scroll there once the section exists.
+	useEffect(() => {
+		if (window.location.hash !== "#gpus") return;
+		// The create panel above fills in as its data arrives: first too short to scroll at all, then pushing the
+		// section down. So keep re-aiming until the section has sat at the top for three ticks (or 15 s pass).
+		// Any scroll of the user's own ends it at once.
+		let n = 0, still = 0, last = NaN;
+		const stop = () => { clearInterval(t); for (const e of ["wheel", "touchstart", "keydown"]) window.removeEventListener(e, stop); };
+		for (const e of ["wheel", "touchstart", "keydown"]) window.addEventListener(e, stop, { passive: true });
+		const t = setInterval(() => {
+			const el = document.getElementById("gpus");
+			if (el) {
+				const top = Math.round(el.getBoundingClientRect().top);
+				// "At the top" leaves room for the shell's sticky strip (the section lands ~72 px down).
+				still = top < 120 && Math.abs(top - last) < 2 ? still + 1 : 0;
+				last = top;
+				if (top >= 120) el.scrollIntoView({ block: "start" });
+				if (still >= 3) return stop();
+			}
+			if (++n > 75) stop();
+		}, 200);
+		return stop;
+	}, []);
 	useEffect(() => {
 		if (docker && !dockerAvailable) setDocker(false);
 	}, [docker, dockerAvailable]);
@@ -680,7 +710,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				...(gpu === 0 && cpuOptions.length ? { cpu, memory_gi: cpuMemoryGi } : {}),
 				// Omitted when "any", same rule as `image`: the server reads absent as "no
 				// preference", and "" would be a product name matching no node.
-				gpu_product: gpu > 0 && gpuProduct && dedicated && !docker ? gpuProduct : undefined,
+				gpu_product: gpu > 0 && gpuProduct && dedicated ? gpuProduct : undefined,
 				gpu_slice: gpu > 0 && !dedicated && gpuSlice ? gpuSlice : undefined,
 				data_sources: sources.length ? sources : undefined,
 				// Omitted = the server's default (host home when you have one). "volume" opts out;
@@ -882,12 +912,21 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 								{dockerInfo?.gpu && (
 									<label className="flex max-w-xl items-start gap-2 text-xs text-ink-600" data-testid="gpu-docker">
 										<input type="checkbox" checked={docker} className="mt-0.5"
-											onChange={(e) => { setDocker(e.target.checked); if (e.target.checked) { setGpu(1); setGpuProduct(""); } }} />
+											onChange={(e) => { setDocker(e.target.checked); if (e.target.checked) { setGpu(1); setGpuProduct(dockerCards[0]?.product ?? ""); } }} />
 										<span>
 											<span className="font-medium text-ink-800">Docker inside, card cut into slices</span>
-											<span className="block">{gpuDockerLine(dockerInfo.gpu_slices)}</span>
+											<span className="block">{gpuDockerLine(dockerCard?.slices ?? dockerInfo.gpu_slices)}</span>
 										</span>
 									</label>
+								)}
+								{docker && dockerCards.length > 1 && (
+									<Choices aria-label="Docker GPU card">
+										{dockerCards.map((c) => (
+											<Choice key={c.product ?? c.node ?? ""} selected={gpuProduct === (c.product ?? "")}
+												onClick={() => setGpuProduct(c.product ?? "")} title={shortGpu(c.product ?? "GPU")}
+												detail={dockerSlices(c.slices).text} />
+										))}
+									</Choices>
 								)}
 								{!docker && <p className="text-xs text-ink-700" data-testid="gpu-dedicated">{dedicatedRule(evictPolicy)}</p>}
 							</div>
@@ -1085,9 +1124,10 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 						<p className="min-w-0 max-w-md text-meta text-ink-800" data-testid="create-summary">
 							{rentalSummary({
 								site: target, mode: runMode, cores: cpu, memGi: cpuOptions.length ? memFor(cpu) : null, gpus: gpu,
-								card: gpuProduct || (gpuProducts.length === 1 ? gpuProducts[0].product : gpuInfo?.model ?? null),
+								card: docker && runMode === "whole" ? dockerCard?.product ?? null
+									: gpuProduct || (gpuProducts.length === 1 ? gpuProducts[0].product : gpuInfo?.model ?? null),
 								size: (() => { const z = gpuSizes.find((x) => x.slice === gpuSlice); return z ? sliceLabel(z) : null; })(),
-								ttlHours: ttl, docker, policy: evictPolicy, slices: dockerSlices(dockerInfo?.gpu_slices).n || undefined,
+								ttlHours: ttl, docker, policy: evictPolicy, slices: dockerSlices(dockerCard?.slices ?? dockerInfo?.gpu_slices).n || undefined,
 							})}
 						</p>
 						<div className="flex items-end gap-3">
@@ -1491,6 +1531,15 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				</table>
 			</div>
 			)}
+
+			{/* GPUs AT EVERY SITE (2026-11-29, operator: "research-fleet/gpus merge into research-fleet/sandboxes"): every
+			    card, how it is split (whole / MIG slices / shares) and who has it -- for everyone, where renting happens. */}
+			<section id="gpus" className="mt-6 scroll-mt-4" data-testid="sandboxes-gpus">
+				<h3 className="mb-2 text-sm font-semibold text-ink-800">
+					GPUs <span className="font-normal text-ink-600">— every card at every site, how it is split, and who has it</span>
+				</h3>
+				<GpusTab />
+			</section>
 
 			{isAdmin && (
 				<div className="mt-6">
