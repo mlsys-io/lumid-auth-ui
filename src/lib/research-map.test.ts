@@ -53,6 +53,11 @@ check("a failure on one version is that version's, not the workflow's", () => {
 	eq(feedVersionFailure([run("failed", "v1"), run("failed", "v2")]), null);
 	eq(feedVersionFailure([run("failed")]), null);
 });
+check("a failed experiments read is said, never counted as 0", () => {
+	const wf = [{ id: "screen" }] as unknown as Parameters<typeof mapSummary>[2];
+	eq(mapSummary([], [], wf, true), "1 workflow · experiments didn't load");
+	eq(mapSummary([], [], wf), "1 workflow · 0 experiments");
+});
 check("an idea with no versions says its cost is not yet a promise", () => {
 	eq(ideaCostWords(40, 0, "Backtest"), "about 40 runs of Backtest, once it has versions — it names none yet");
 	eq(ideaCostWords(40, 3, "Backtest"), "about 40 runs of Backtest");

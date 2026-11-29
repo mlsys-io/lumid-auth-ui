@@ -75,26 +75,37 @@ const dot = (t: Tone) => cn("w-1.5 h-1.5 rounded-full flex-shrink-0", TONES[t].d
 
 // ── data ──────────────────────────────────────────────────────────────────
 
-interface MapData { exps: MeExperiment[]; proposals: Proposal[]; asOf: number }
+/** `expsFailed`: the experiments request failed and nothing was cached to show
+ *  instead — say so, never "0 experiments" (round 11: a page opened during an
+ *  identity rollout read "0 EXPERIMENTS · No leader yet" for an app with 11). */
+interface MapData { exps: MeExperiment[]; proposals: Proposal[]; asOf: number; expsFailed?: boolean }
 const cache = new Map<string, MapData>();
 
 function useResearchData(app: string) {
 	const [data, setData] = useState<MapData | null>(() => cache.get(app) ?? null);
+	const retries = useRef(0);
 	const load = useCallback(async () => {
 		const [ex, pr] = await Promise.allSettled([
 			me.experiments(app),
 			// An app's own tool: absent on most apps, which is "no suggestions".
 			apiClient.get(`/api/v1/me/apps/${encodeURIComponent(app)}/data?tool=proposals`),
 		]);
-		const exps = ex.status === "fulfilled" ? (ex.value.experiments || []) : (cache.get(app)?.exps ?? []);
+		const cached = cache.get(app);
+		const expsFailed = ex.status === "rejected" && !(cached && !cached.expsFailed);
+		const exps = ex.status === "fulfilled" ? (ex.value.experiments || []) : (cached?.exps ?? []);
 		const raw = pr.status === "fulfilled" ? (pr.value.data?.data?.proposals ?? pr.value.data?.proposals) : null;
 		// A failed request keeps the last list; only an answer can empty it.
 		const proposals: Proposal[] = pr.status === "rejected"
 			? (cache.get(app)?.proposals ?? [])
 			: Array.isArray(raw) ? raw.filter((p: Proposal) => p && typeof p.id === "string") : [];
-		const d = { exps, proposals, asOf: Date.now() };
+		const d: MapData = { exps, proposals, asOf: Date.now(), ...(expsFailed ? { expsFailed } : {}) };
 		cache.set(app, d);
 		setData(d);
+		// A failed read is usually a release rolling: try again a few times.
+		if (expsFailed && retries.current < 3) {
+			retries.current += 1;
+			window.setTimeout(() => { void load(); }, 4000 * retries.current);
+		} else if (!expsFailed) retries.current = 0;
 	}, [app]);
 	useEffect(() => { setData(cache.get(app) ?? null); void load(); }, [app, load]);
 	useStudioRefetch(["experiments", "runs"], load);
@@ -1097,7 +1108,7 @@ export default function ResearchMap({ app }: { app: string }) {
 					<button type="button" onClick={close} aria-label="Close" className="ml-auto inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-600 hover:bg-ink-100"><X className="h-3.5 w-3.5" /></button>
 				</div>
 				<div className="text-title font-semibold text-ink-900">{appTitle(app)}</div>
-				<div className="text-caption text-ink-700">{mapSummary(exps, pending, workflows)}</div>
+				<div className="text-caption text-ink-700">{mapSummary(exps, pending, workflows, !!data?.expsFailed)}</div>
 			</div>
 			<div className="scrollbar-hide min-h-0 flex-1 space-y-4 overflow-y-auto px-3.5 py-3">
 				<section className="space-y-1.5">
@@ -1185,6 +1196,12 @@ export default function ResearchMap({ app }: { app: string }) {
 
 	return (
 		<section aria-label="Research" className={cn("space-y-2.5", grow && "lumen-hero-in")}>
+			{data?.expsFailed && (
+				<p role="status" className="flex items-center gap-1.5 text-caption text-ember-700">
+					<span className="h-1.5 w-1.5 rounded-full bg-ember-500" aria-hidden />
+					This app's experiments didn't load (the server didn't answer) — trying again. Results below may be missing.
+				</p>
+			)}
 			<ResearchDashboard app={app} exps={exps} pending={pending} rows={rows}
 				label={(id) => { const w = workflows.find((x) => x.id === id); return w ? wfLabel(w) : humanId(id); }}
 				onSelect={(id) => onSelect(id)} />
@@ -1221,7 +1238,7 @@ export default function ResearchMap({ app }: { app: string }) {
 						))}
 					</DropdownMenuContent>
 				</DropdownMenu>
-				<span className="ml-auto min-w-0 truncate whitespace-nowrap font-mono text-nano uppercase tracking-wider text-ink-600">{mapSummary(exps, pending, workflows)}</span>
+				<span className="ml-auto min-w-0 truncate whitespace-nowrap font-mono text-nano uppercase tracking-wider text-ink-600">{mapSummary(exps, pending, workflows, !!data?.expsFailed)}</span>
 				<span className="hidden whitespace-nowrap font-mono text-nano text-ink-600 md:inline" title="When this was read">· {updated}</span>
 				<Suspense fallback={null}><NeedsFixingMenu app={app} /></Suspense>
 			</div>
