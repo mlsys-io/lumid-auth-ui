@@ -101,28 +101,70 @@ const LIFT: Record<MapNode["kind"], number> = { app: -78, workflow: -56, node: -
 /** Folded nodes (`collapsed`) keep their place; what is under them is laid out
  *  AT them (the nearest drawn ancestor), so a fold animates by springing the
  *  children home and an unfold by springing them back out. */
+/** From this many first-level branches the tree grows to BOTH sides of the
+ *  app (a mind map): one tall column of 14 workflows read as "very high and
+ *  cluttered" (Quant Research, 2026-11-29). */
+export const TWO_SIDED_FROM = 4;
+
+/** Which side of the app each first-level branch grows on: greedy by height
+ *  (the taller side gets the next branch on the other), order kept within a
+ *  side. Left = true. */
+export function splitSides(nodes: MapNode[], collapsed: Set<string>): Map<string, boolean> {
+	const out = new Map<string, boolean>();
+	const root = nodes.find((n) => n.depth === 0) ?? nodes.find((n) => !n.parent);
+	if (!root) return out;
+	const first = nodes.filter((n) => n.parent === root.id);
+	if (first.length < TWO_SIDED_FROM) return out;
+	const byParent = new Map<string, MapNode[]>();
+	for (const n of nodes) if (n.parent) byParent.set(n.parent, [...(byParent.get(n.parent) ?? []), n]);
+	const sub = (id: string): MapNode[] => { const o: MapNode[] = []; const st = [id]; while (st.length) { const c = st.pop()!; for (const k of byParent.get(c) ?? []) { o.push(k); st.push(k.id); } } return o; };
+	let right = 0, left = 0;
+	for (const b of first) {
+		const h = layoutTree([{ ...b, parent: undefined }, ...sub(b.id)], collapsed).height;
+		if (left < right) { out.set(b.id, true); left += h; } else { out.set(b.id, false); right += h; }
+	}
+	return out;
+}
+
 export function layoutSpace(nodes: MapNode[], collapsed: Set<string> = new Set()): Map<string, Vec3> {
 	const pos = new Map<string, Vec3>();
-	const t = layoutTree(nodes, collapsed);
-	let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-	for (const p of t.pos.values()) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
-	if (!Number.isFinite(x0)) return pos;
-	// Centred on the origin, so the floor, the dust and the camera's turn all
-	// share one centre.
-	const cx = (x0 + x1) / 2, cz = (y0 + y1) / 2;
-	for (const n of nodes) {
-		const p = t.pos.get(n.id);
-		if (!p) continue;
-		// A little seeded height per node: neighbours float at different heights,
-		// so a row reads as things hovering, not a printed list.
-		// Columns wander a little (a hand-drawn tree, not a spreadsheet): each node
-		// sits up to ±12% of a column off its line, and a hair off its row.
-		const wx = n.depth === 0 ? 0 : jit(n.id, 8) * 0.24 * TREE_COL * TREE_X;
-		pos.set(n.id, v((p.x - cx) * TREE_X + wx, (LIFT[n.kind] ?? -20) + jit(n.id, 7) * 16, (p.y - cz) * TREE_Z + jit(n.id, 9) * 10));
+	const byId = new Map(nodes.map((n) => [n.id, n]));
+	const root = nodes.find((n) => n.depth === 0) ?? nodes.find((n) => !n.parent);
+	const sides = splitSides(nodes, collapsed);
+	// Which first-level branch each node hangs from (its side follows it).
+	const branchOf = (n: MapNode): string | undefined => {
+		let cur: MapNode | undefined = n;
+		while (cur && cur.parent && cur.parent !== root?.id) cur = byId.get(cur.parent);
+		return cur && cur.parent === root?.id ? cur.id : undefined;
+	};
+	// Lay each side out as its own tidy tree (with the app as its root), then put
+	// the app at the origin: the right side grows right, the left side mirrored.
+	const groups: Array<{ left: boolean; nodes: MapNode[] }> = sides.size
+		? [false, true].map((left) => ({ left, nodes: nodes.filter((n) => n === root || sides.get(branchOf(n) ?? "") === left) }))
+		: [{ left: false, nodes }];
+	for (const g of groups) {
+		const t = layoutTree(g.nodes, collapsed);
+		const r = root ? t.pos.get(root.id) : undefined;
+		let x0 = Infinity, y0 = Infinity, y1 = -Infinity;
+		for (const p of t.pos.values()) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+		if (!Number.isFinite(x0)) continue;
+		// One-sided: centred on the origin. Two-sided: the app at the origin.
+		const ox = sides.size ? (r?.x ?? x0) : (x0 + Math.max(...[...t.pos.values()].map((p) => p.x))) / 2;
+		const oz = sides.size ? (r?.y ?? (y0 + y1) / 2) : (y0 + y1) / 2;
+		const dir = g.left ? -1 : 1;
+		for (const n of g.nodes) {
+			if (n === root && g.left) continue; // placed by the right side
+			const p = t.pos.get(n.id);
+			if (!p) continue;
+			// A little seeded height per node: neighbours float at different heights,
+			// so a row reads as things hovering, not a printed list. Columns wander a
+			// little (a hand-drawn tree, not a spreadsheet): up to ±12% of a column.
+			const wx = n.depth === 0 ? 0 : jit(n.id, 8) * 0.24 * TREE_COL * TREE_X;
+			pos.set(n.id, v(dir * (p.x - ox) * TREE_X + wx, (LIFT[n.kind] ?? -20) + jit(n.id, 7) * 16, (p.y - oz) * TREE_Z + (n.depth === 0 ? 0 : jit(n.id, 9) * 10)));
+		}
 	}
 	// Hidden under a fold: at the nearest drawn ancestor (a little lower, so it
 	// sinks into it).
-	const byId = new Map(nodes.map((n) => [n.id, n]));
 	for (const n of nodes) {
 		if (pos.has(n.id)) continue;
 		let a = n.parent ? byId.get(n.parent) : undefined;
@@ -161,7 +203,10 @@ export function sceneFloor(pos: Map<string, Vec3>): SceneFloor {
 	xs.sort((a, b) => a - b);
 	const lanes: number[] = [];
 	for (const x of xs) if (!lanes.length || x - lanes[lanes.length - 1] > STEP * 0.5) lanes.push(x);
-	const box = { x0: x0 - 220, x1: x1 + 360, z0: z0 - 200, z1: z1 + 200 };
+	// The table reaches well past the tree on every side, so its rim is never on
+	// screen — a rim beside the app read as a stray edge (2026-11-29: "very left
+	// there is an edge"); the light pool still fades out towards it.
+	const box = { x0: x0 - 1600, x1: x1 + 1600, z0: z0 - 1400, z1: z1 + 1400 };
 	return { y: Math.max(0, maxY) + 110, box, lanes, rim: Math.max(260, Math.hypot(box.x1 - box.x0, box.z1 - box.z0) / 2) };
 }
 

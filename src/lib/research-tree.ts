@@ -34,8 +34,9 @@ export function rowHeight(kind: MapNode["kind"]): number {
 	switch (kind) {
 		// Two-line names (a version's value and tag under its name) need ~46 px
 		// on the table, or neighbours' labels collide and one is hidden.
-		case "app": return 76;
-		case "workflow": return 70;
+		// A workflow carries a three-line overview panel (~50 px on screen).
+		case "app": return 80;
+		case "workflow": return 96;
 		case "node": case "experiment": case "family": return 54;
 		default: return 48;
 	}
@@ -59,6 +60,10 @@ export function childrenOf(nodes: MapNode[]): { kids: Map<string, string[]>; roo
  *  versions under it — twelve near-identical rows bury the rest of the map. */
 export function defaultCollapsed(nodes: MapNode[], max = 8): Set<string> {
 	const { kids } = childrenOf(nodes);
+	// A big tree starts with its experiments folded (more than 3 versions):
+	// the first view is the app's workflows and experiments, not a wall of
+	// leaves (Quant Research: 74 nodes read "very high and cluttered").
+	if (nodes.length > 50) max = Math.min(max, 3);
 	const byId = new Map(nodes.map((n) => [n.id, n]));
 	const out = new Set<string>();
 	for (const [id, ks] of kids) {
