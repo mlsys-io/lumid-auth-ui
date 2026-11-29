@@ -25,7 +25,7 @@
 // below; everywhere else a shell is a sandbox.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { dedicatedRule, gpuUseLine, rentalSummary, sharedRule } from "../../lib/gpu-rental";
+import { dedicatedRule, dockerSlices, gpuDockerLine, gpuUseLine, rentalSummary, sharedRule } from "../../lib/gpu-rental";
 import { Segmented } from "@/components/ui/segmented";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -680,7 +680,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				...(gpu === 0 && cpuOptions.length ? { cpu, memory_gi: cpuMemoryGi } : {}),
 				// Omitted when "any", same rule as `image`: the server reads absent as "no
 				// preference", and "" would be a product name matching no node.
-				gpu_product: gpu > 0 && gpuProduct && dedicated ? gpuProduct : undefined,
+				gpu_product: gpu > 0 && gpuProduct && dedicated && !docker ? gpuProduct : undefined,
 				gpu_slice: gpu > 0 && !dedicated && gpuSlice ? gpuSlice : undefined,
 				data_sources: sources.length ? sources : undefined,
 				// Omitted = the server's default (host home when you have one). "volume" opts out;
@@ -849,6 +849,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 											<span className="block">
 												Run docker, build and compose in this box. CPU only, up to {dockerInfo?.max_disk_gi ?? 50} GiB for
 												images and containers, uses the sandbox home.
+												{dockerInfo?.gpu && " For GPUs in your containers, choose Whole GPU and tick Docker inside."}
 											</span>
 										</span>
 									</label>
@@ -857,7 +858,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 						)}
 						{runMode === "whole" && (
 							<div className="mt-3 space-y-3" data-testid="gpu-whole">
-								{gpuProducts.length > 1 && (
+								{gpuProducts.length > 1 && !docker && (
 									<Choices aria-label="GPU model">
 										<Choice selected={!gpuProduct} onClick={() => setGpuProduct("")}
 											title="Any card" detail="whichever is free" />
@@ -868,15 +869,27 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 										))}
 									</Choices>
 								)}
-								<div className="flex flex-wrap items-center gap-3">
+								{!docker && <div className="flex flex-wrap items-center gap-3">
 									<span className="text-xs text-ink-600">Cards</span>
 									<Segmented size="sm" aria-label="cards" value={String(Math.max(1, gpu))}
 										onChange={(v) => setGpu(Number(v))}
 										options={gpuOptions.filter((n) => n > 0).map((n) => ({ value: String(n), label: String(n) }))} />
 									{gpuLabel && <span className="text-xs text-ink-600">{gpuLabel}</span>}
 									{gpuBoxSize && <span className="text-xs text-ink-600">with {gpuBoxSize}</span>}
-								</div>
-								<p className="text-xs text-ink-700" data-testid="gpu-dedicated">{dedicatedRule(evictPolicy)}</p>
+								</div>}
+								{/* GPU DOCKER BOX (2026-11-29): a whole card cut into MIG slices, one per inner container. Only where
+								    the site offers it (NUS H100s); one card, so the model and count choices step aside. */}
+								{dockerInfo?.gpu && (
+									<label className="flex max-w-xl items-start gap-2 text-xs text-ink-600" data-testid="gpu-docker">
+										<input type="checkbox" checked={docker} className="mt-0.5"
+											onChange={(e) => { setDocker(e.target.checked); if (e.target.checked) { setGpu(1); setGpuProduct(""); } }} />
+										<span>
+											<span className="font-medium text-ink-800">Docker inside, card cut into slices</span>
+											<span className="block">{gpuDockerLine(dockerInfo.gpu_slices)}</span>
+										</span>
+									</label>
+								)}
+								{!docker && <p className="text-xs text-ink-700" data-testid="gpu-dedicated">{dedicatedRule(evictPolicy)}</p>}
 							</div>
 						)}
 						{runMode === "shared" && (
@@ -1074,7 +1087,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 								site: target, mode: runMode, cores: cpu, memGi: cpuOptions.length ? memFor(cpu) : null, gpus: gpu,
 								card: gpuProduct || (gpuProducts.length === 1 ? gpuProducts[0].product : gpuInfo?.model ?? null),
 								size: (() => { const z = gpuSizes.find((x) => x.slice === gpuSlice); return z ? sliceLabel(z) : null; })(),
-								ttlHours: ttl, docker, policy: evictPolicy,
+								ttlHours: ttl, docker, policy: evictPolicy, slices: dockerSlices(dockerInfo?.gpu_slices).n || undefined,
 							})}
 						</p>
 						<div className="flex items-end gap-3">
