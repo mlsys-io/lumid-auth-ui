@@ -189,6 +189,8 @@ check("a failed gate reads as what it was and what it needed", () => {
 	eq(reasonInWords("filtered: sharpe_is_phase_mean - bench_sharpe_is -0.0277 < 0.1, trades 11 < 30"),
 		"Sharpe in sample phase (average) minus bench sharpe in sample −0.0277, needs ≥ 0.1; trades 11, needs ≥ 30");
 	eq(reasonInWords("dsr_p 0.151779 >= 0.05"), "DSR p 0.152, needs < 0.05");
+	const ev = evidenceOf({ steps: [{ step: "bar_backtest", gate: "sharpe_is >= 0.5", metrics: [{ name: "sharpe_is" }] }], versions: [{ id: "a" }], rows: [row("a", "bar_backtest", 1, true, { sharpe_is: 0.7 })] });
+	eq(ev.steps[0].metricLabel, "Sharpe in sample");
 	eq(reasonInWords("no data for SPY"), "No data for SPY");
 	eq(reasonInWords(""), "");
 });

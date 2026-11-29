@@ -70,6 +70,11 @@ export function experimentSteps(spec: AppSpec | null | undefined, e: MeExperimen
 const OPS: Record<string, string> = { ">=": "≥", "<=": "≤", "==": "=", "!=": "≠" };
 const KEYWORDS = new Set(["and", "or", "not", "true", "false", "in", "is"]);
 
+/** "_is" closing a stat is in-sample ("sharpe_is" → "Sharpe in sample"), not the word "is". */
+function inSampleName(name: string): string {
+	return name.replace(/_is(?=_|$)/g, "_in_sample");
+}
+
 /** A gate or a reason in words: "score >= 0.5 and trades >= 30" →
  *  "Score ≥ 0.5 and trades ≥ 30"; names become labels, never snake_case. */
 export function ruleInWords(expr: string): string {
@@ -83,7 +88,7 @@ export function ruleInWords(expr: string): string {
 		if (OPS[tok]) return OPS[tok];
 		if (KEYWORDS.has(tok.toLowerCase()) || tok === "minus") { first = false; return tok.toLowerCase(); }
 		// "_is" closing a stat is in-sample ("sharpe_is"), not the word "is".
-		const label = humanMetric(tok.replace(/_is(?=_|$)/g, "_in_sample")).label;
+		const label = humanMetric(inSampleName(tok)).label;
 		// Keep an acronym's case ("SLA", "P99"); lower an ordinary word mid-sentence.
 		const keep = first || /^[A-Z0-9]{2,}/.test(label);
 		first = false;
@@ -328,12 +333,12 @@ export function evidenceOf(input: {
 	const steps: EvidenceStep[] = specSteps.map((s, k) => {
 		const metric = keyMetric(s, k);
 		const declared = s.metrics.find((m) => m.name === metric);
-		const h = metric ? humanMetric(metric) : { label: "", unit: "" };
+		const h = metric ? humanMetric(inSampleName(metric)) : { label: "", unit: "" };
 		const gate = gateOf(s);
 		const higher = declared?.better ? declared.better !== "lower" : metric === input.metric ? input.higherIsBetter ?? true : true;
 		const tieBreakers = s.metrics
 			.filter((m) => m.name && m.name !== metric && (m.better === "higher" || m.better === "lower"))
-			.map((m) => { const hm = humanMetric(m.name); return { name: m.name, label: hm.label, unit: hm.unit, higherIsBetter: m.better !== "lower" }; });
+			.map((m) => { const hm = humanMetric(inSampleName(m.name)); return { name: m.name, label: hm.label, unit: hm.unit, higherIsBetter: m.better !== "lower" }; });
 		return {
 			step: s.step, label: input.steps.length ? humanId(s.step) : h.label || "Result", gated: !!gate,
 			...(gate ? { gateText: `Passes when ${ruleInWords(gate).replace(/^./, (c) => c.toLowerCase())}` } : {}),
