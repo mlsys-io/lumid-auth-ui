@@ -44,7 +44,6 @@ function XpioRedirect() {
   return null;
 }
 // Phase S3-C — app editor (lean v1).
-const StudioApps         = lazy(() => import("./pages/studio/apps"));
 const NewAppPage         = lazy(() => import("./pages/studio/new-app"));
 const StudioWorkspace    = lazy(() => import("./pages/studio/StudioWorkspace"));
 // App-defined UI surface (runtime-loaded markdown / native escape-hatch) at /studio/a/:app
@@ -389,14 +388,21 @@ function AgentsToAppsRedirect() {
   return <Navigate to={`/studio/apps/${encodeURIComponent(app)}${loc.search}`} replace />;
 }
 
-// /studio/workflows → /studio/apps, PRESERVING the query. ?compose=1 must
-// reach the composer host, which is /studio/apps/all (apps.tsx reads it);
-// /studio/apps is StudioWorkspace, which self-redirects and drops the query
-// (see InboxZeroState in pages/studio/inbox.tsx).
+// /studio/workflows → /studio/apps, PRESERVING the query. ?compose=1 must reach the composer host, which is the
+// Activity page (/studio/runs reads it) since "My apps & runs" was removed; /studio/apps is StudioWorkspace, which
+// self-redirects and drops the query (see InboxZeroState in pages/studio/inbox.tsx).
 function WorkflowsListRedirect() {
   const loc = useLocation();
   const compose = new URLSearchParams(loc.search).get("compose") === "1";
-  return <Navigate to={`/studio/apps${compose ? "/all" : ""}${loc.search}`} replace />;
+  return <Navigate to={`${compose ? "/studio/runs" : "/studio/apps"}${loc.search}`} replace />;
+}
+
+// /studio/apps/all — "My apps & runs" was REMOVED 2026-11-29 (operator): it repeated the sidebar's Your Apps list
+// and the Activity page. The address stays alive for old links: it opens Activity, and ?compose=1 (the New-workflow
+// composer deep link) still opens the composer there.
+function AppsAllRedirect() {
+  const loc = useLocation();
+  return <Navigate to={`/studio/runs${loc.search}`} replace />;
 }
 
 // /studio/workflows/:slug (slug = "<app>:<loop>") → the workflow page.
@@ -918,8 +924,8 @@ export default function App() {
                 the word a role=user reaches for (and old links carry), and the
                 default AdminGuard fallback bounced them to the chat home — which
                 read as a broken page. A non-admin lands on the thing they CAN
-                manage: their apps ("My apps & runs", /studio/apps/all). */}
-            <Route path="manage" element={<AdminGuard fallback="/studio/apps/all"><AdminOverview /></AdminGuard>} />
+                manage: their apps (the sidebar's Your Apps; /studio/apps/all now redirects to Activity). */}
+            <Route path="manage" element={<AdminGuard fallback="/studio/apps"><AdminOverview /></AdminGuard>} />
             <Route path="admin-overview" element={<AdminGuard><AdminOverview /></AdminGuard>} />
             <Route path="admin/apps/:app/insights" element={<AdminGuard><AppInsights /></AdminGuard>} />
             {/* Sidebar consolidation 2026-05-25: skills merged into the
@@ -965,11 +971,10 @@ export default function App() {
             <Route path="knowledge/:agent"             element={<StudioKnowledge />} />
             {/* The Apps experience is the workspace (one featured app + switcher
                 + grounded chat), NOT a grid. /apps opens the last-featured app;
-                /apps/all is the full installed-app inventory (reached from the
-                user menu's "Manage apps"). */}
+                /apps/all (the old "My apps & runs" inventory) redirects to Activity. */}
             <Route path="apps"                         element={<StudioWorkspace />} />
             <Route path="apps/new"                     element={<NewAppPage />} />
-            <Route path="apps/all"                     element={<StudioApps />} />
+            <Route path="apps/all"                     element={<AppsAllRedirect />} />
             <Route path="apps/:app"                    element={<StudioWorkspace />} />
             {/* A workflow and one of its runs are ADDRESSES (lib/run-routes.ts):
                 the run page, the expanded step and its pane all live in the URL,
@@ -987,7 +992,7 @@ export default function App() {
                 incrementally. (Reverse /apps→/agents 301 is the eventual end
                 state once all internal links use /agents.) */}
             <Route path="agents"                       element={<Navigate to="/studio/apps" replace />} />
-            <Route path="agents/all"                   element={<Navigate to="/studio/apps/all" replace />} />
+            <Route path="agents/all"                   element={<Navigate to="/studio/apps" replace />} />
             <Route path="agents/:app"                  element={<AgentsToAppsRedirect />} />
             {/* Workflows folded into the per-app overview; list redirects,
                 detail pages stay reachable via deep-link. The only `workflows`
@@ -1002,7 +1007,7 @@ export default function App() {
             {/* /studio/portfolio was a second address for the fleet table; the
                 table is gone (apps/all lists each app once, with its 30-day
                 cost) and only FleetTotals remains, embedded there. */}
-            <Route path="portfolio"                    element={<Navigate to="/studio/apps/all" replace />} />
+            <Route path="portfolio"                    element={<Navigate to="/studio/runs" replace />} />
             <Route path="strategies"                   element={<StudioStrategies />} />
             <Route path="runs/:run_id"                 element={<StudioRunDetail />} />
             {/* Mind folded into each workflow's Insights panel. */}

@@ -973,7 +973,7 @@ export function StudioShell() {
 				    (13 for quant-research), which must not push the account menu
 				    off the bottom. */}
 				<div className="px-2 max-h-[52vh] overflow-y-auto overscroll-contain flex-shrink-0">
-					{appNav.length > 0 && (
+					{(
 						<div>
 							{/* Rule + "Your Apps" heading. Both live INSIDE the
 							    appNav.length guard so an empty app list doesn't leave a
@@ -985,7 +985,20 @@ export function StudioShell() {
 							    just get a named boundary now that separates them from the
 							    scrolling nav above.) */}
 							<div className="-mx-2 border-t border-sidebar-border" />
-							<SectionLabel>Your Apps</SectionLabel>
+							{/* "+" = New app (2026-11-29): its only link lived on "My apps & runs", which was removed. Shown
+							    even with no apps, so a new account has a way in; the starters are on that page too. */}
+							<div className="flex items-center justify-between pr-1">
+								<SectionLabel>Your Apps</SectionLabel>
+								<Link to="/studio/apps/new" aria-label="New app" title="New app"
+									className="mt-3 flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
+									<Plus className="h-3.5 w-3.5" />
+								</Link>
+							</div>
+							{appNav.length === 0 && (
+								<Link to="/studio/apps/new" className="flex items-center gap-2.5 rounded-md px-3 py-1.5 text-body text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground">
+									<Plus className="h-4 w-4" /> New app
+								</Link>
+							)}
 							{/* Still no disclosure control: a collapse toggle on a
 							    four-item list only offers to hide the thing you came for.
 							    The rail is for getting BACK to something, not browsing an
@@ -1050,12 +1063,6 @@ export function StudioShell() {
 
 					{menuOpen && (
 						<div className="absolute left-3 right-3 bottom-full mb-1.5 rounded-xl border border-border bg-popover shadow-e2 p-1 z-30 animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-1 duration-150 origin-bottom">
-							<Link to="/studio/apps/all"
-								onClick={() => setMenuOpen(false)}
-								className="flex items-center gap-2.5 px-2.5 py-2 rounded-md text-body text-ink-800 hover:bg-ink-100/70 hover:text-ink-900 transition-colors duration-120">
-								<Boxes className="w-4 h-4 text-ink-500" />
-								My apps &amp; runs
-							</Link>
 							<Link to="/studio/settings"
 								onClick={() => setMenuOpen(false)}
 								className="flex items-center gap-2.5 px-2.5 py-2 rounded-md text-body text-ink-800 hover:bg-ink-100/70 hover:text-ink-900 transition-colors duration-120">

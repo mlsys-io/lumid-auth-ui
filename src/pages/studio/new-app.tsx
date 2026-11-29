@@ -11,6 +11,7 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { me, waitForIntent } from "@/api/me";
 import { PageHeader } from "@/components/ui/page-header";
+import { QuickStarters } from "@/components/studio/QuickStarters";
 import { Button } from "@/components/ui/button";
 import { plainCause } from "@/lib/activity";
 import { appNameFrom, newAppProblems } from "@/lib/new-app";
@@ -85,6 +86,11 @@ export default function NewAppPage() {
 					<Button type="button" variant="secondary" asChild><Link to="/studio/apps">Cancel</Link></Button>
 				</div>
 			</form>
+			{/* Starters (2026-11-29): they lived on "My apps & runs" (/studio/apps/all), the only place a returning user
+			    could reach them; that page was removed, so they live where people start something new. */}
+			<div className="mt-10 border-t border-ink-100 pt-6">
+				<QuickStarters heading="Or start from a ready-made app" />
+			</div>
 		</div>
 	);
 }

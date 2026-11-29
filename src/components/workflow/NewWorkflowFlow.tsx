@@ -24,6 +24,7 @@
 // pipeline complete), which is the closest existing signal.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import {
 	X, Loader2, Check, Sparkles, Target, Database, Plus, Trash2,
@@ -178,13 +179,17 @@ export function NewWorkflowFlow({ open, onClose }: Props) {
 	const idx = STEPS.findIndex((s) => s.key === step);
 	const busy = creating || composing;
 
-	return (
+	// Portalled to <body> (2026-11-29): `fixed` resolves against the nearest transformed/filtered ancestor, so inside
+	// a page with an entry animation (Activity, its host since "My apps & runs" went) the backdrop covered the column
+	// while the card sat centred halfway down the page, off-screen. The shared Dialog portals for the same reason.
+	return createPortal(
 		<div className="fixed inset-0 z-40 flex items-center justify-center p-4">
 			<div className="absolute inset-0 bg-ink-900/40 backdrop-blur-sm" onClick={() => !busy && onClose()} />
-			<div className="relative bg-card rounded-2xl shadow-2xl border border-ink-200 w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
+			<div role="dialog" aria-modal="true" aria-labelledby="new-workflow-title"
+				className="relative bg-card rounded-2xl shadow-2xl border border-ink-200 w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
 				<header className="flex items-center justify-between px-5 py-3.5 border-b border-ink-200">
 					<div>
-						<h2 className="font-semibold text-ink-900">New workflow</h2>
+						<h2 id="new-workflow-title" className="font-semibold text-ink-900">New workflow</h2>
 						<p className="text-xs text-ink-600">State the goal, point at your data, and we assemble the workflow.</p>
 					</div>
 					<button onClick={() => !busy && onClose()} className="p-1.5 text-ink-600 hover:text-ink-700 rounded">
@@ -239,7 +244,8 @@ export function NewWorkflowFlow({ open, onClose }: Props) {
 					</footer>
 				)}
 			</div>
-		</div>
+		</div>,
+		document.body,
 	);
 }
 
