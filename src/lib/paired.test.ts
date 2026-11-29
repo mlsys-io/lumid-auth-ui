@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeExperimentRow } from "@/api/me";
-import { pairedHeadline, pairedSteps, pairedWords, verdictOf } from "./paired";
+import { pairedByRun, pairedHeadline, pairedSteps, pairedWords, verdictOf } from "./paired";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -37,6 +37,25 @@ check("one result per version per step, latest row wins, baseline and plain rows
 	eq(pairedWords(out[0].results[1]), "−2.0 (interval −4.0 to −0.5). Worse than the baseline.");
 });
 
+check("versions measured in the same run on the same subject are compared pair by pair", () => {
+	// kol_alpha's shape: each run replays one symbol with and without the tweet lean.
+	const rows: MeExperimentRow[] = [];
+	const pnl = (base: number, kol: number, i: number, sym: string) => {
+		rows.push({ ts: `t${i}a`, cycle_ts: `c${i}`, variant_id: "current", metrics: { realized_pnl_ticks: base }, dims: { symbol: sym, claim_id: `x${i}` } });
+		rows.push({ ts: `t${i}b`, cycle_ts: `c${i}`, variant_id: "musk_v1", metrics: { realized_pnl_ticks: kol }, dims: { symbol: sym, claim_id: `y${i}` } });
+	};
+	// Big spread across symbols, a steady loss within each pair.
+	[[1000, 900], [50000, 49000], [-20000, -21000], [300000, 299500], [7000, 6000], [0, 0], [120000, 119000]].forEach(([b, k], i) => pnl(b, k, i, `S${i}`));
+	const out = pairedByRun({ rows, metric: "realized_pnl_ticks", label: "Realized PnL" });
+	eq(out.length, 1);
+	eq(out[0].baseline, "current");
+	const r = out[0].results[0];
+	eq([r.version, r.n, r.wins, r.losses, r.ties, r.verdict], ["musk_v1", 7, 0, 6, 1, "loss"]);
+	// Rows from different runs are never paired; too few pairs shows nothing.
+	eq(pairedByRun({ rows: rows.map((x, i) => ({ ...x, cycle_ts: `c${i}` })), metric: "realized_pnl_ticks", label: "x" }), []);
+	// Lower is better flips the sign.
+	eq(pairedByRun({ rows, metric: "realized_pnl_ticks", higherIsBetter: false, label: "x" })[0].results[0].verdict, "gain");
+});
 check("headline in words", () => {
 	const s = pairedSteps({ steps, rows: [row("a", "quick", { paired_delta: 3, paired_ci_low: 1, paired_ci_high: 5 }), row("b", "quick", { paired_delta: 1, paired_ci_low: -1, paired_ci_high: 3 })], stepLabel: () => "Quick" })[0];
 	eq(pairedHeadline(s, (v) => v.toUpperCase()), { text: "1 of 2 versions are a real gain at Quick; best A, +3.0", tone: "ok" });

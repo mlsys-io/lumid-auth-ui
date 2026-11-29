@@ -637,7 +637,8 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 			<EvidenceGrid app={app} e={e} steps={steps} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />
 			{/* Is a version really better than the baseline on the same items? Renders only when a step reports paired_delta (consulting session). */}
 			<PairedDelta steps={steps} rows={expRows} label={labelOf}
-				baseline={typeof e.baseline === "string" ? e.baseline : (e.baseline as { arm?: string } | null)?.arm ?? null} />
+				baseline={typeof e.baseline === "string" ? e.baseline : (e.baseline as { arm?: string } | null)?.arm ?? null}
+				metric={metric || undefined} metricLabel={m?.label} higherIsBetter={!(e.higher_is_better === false || e.metric?.higher_is_better === false)} />
 			{/* What it cost, was it worth it, does the cheap step predict the next (MLSys session, PR 324). */}
 			<ExperimentSpend app={app} e={e} steps={steps} rows={expRows ?? undefined} />
 			{/* Which step may read held-out data, who has, and how many trials (MLSys session, PR 329). */}
