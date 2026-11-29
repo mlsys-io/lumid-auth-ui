@@ -382,17 +382,21 @@ export function marginWords(m: Margin, valueOf: (v: number) => string): string {
 /**
  * The chain's one-line verdict, when it needs one:
  *   "Tied for best (9 at 22.4 tok/s) — TTFT p99 decides: C16"
- *   "Tied for best (2 at 0.37 J per token) — can't tell apart yet: one result each"
+ *   "Can't tell the top 2 apart (best 0.37 J per token) — one result each can't separate a gap this small"
  *   "Winning: C12 by 0.0029 J per token (0.8%) · 1 result each — can't tell apart yet from C16"
  * "" when the chain says it all already.
  */
 export function chainHeadline(evo: { chain: ChainLink[]; tie?: Tie | null }, labelOf: (arm: string) => string, valueOf: (v: number) => string): string {
 	const tie = evo.tie ?? evo.chain.find((c) => c.tie)?.tie ?? null;
 	if (tie) {
-		const head = `Tied for best (${tie.arms.length} at ${valueOf(tie.value)})`;
+		// The tie is the TOP group the noise can't separate — not one shared value
+		// (kol_alpha: 134,900 / 71,140 / −12,100 read "3 at 134,900").
+		const head = tie.how === "equal"
+			? `Tied for best (${tie.arms.length} at ${valueOf(tie.value)})`
+			: `Can't tell the top ${tie.arms.length} apart yet (best ${valueOf(tie.value)})`;
 		if (tie.decidedBy) return `${head} — ${tie.decidedBy.label} decides: ${labelOf(tie.decidedBy.arm)}`;
-		if (tie.how === "near") return `${head} — can't tell apart yet: one result each can't separate a gap this small`;
-		if (tie.how === "noise") return `${head} — can't tell apart yet: the gaps are within the noise`;
+		if (tie.how === "near") return `${head} — one result each can't separate a gap this small`;
+		if (tie.how === "noise") return `${head} — the gaps are within the noise`;
 		return head;
 	}
 	const w = evo.chain.find((c) => c.state === "winning");

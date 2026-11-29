@@ -46,6 +46,8 @@ export interface PairedStep {
 	results: PairedResult[];
 	/** The widest interval end across versions, for a shared axis. */
 	span: number;
+	/** The version it was paired against, when found from the rows (pairedByRun). */
+	baseline?: string;
 }
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -96,7 +98,7 @@ export function pairedSteps(input: {
 	return out;
 }
 
-const signed = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v) < 10 ? Math.abs(v).toFixed(1) : Math.abs(v).toFixed(0)}`;
+const signed = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v) < 10 ? Math.abs(v).toFixed(1) : Math.round(Math.abs(v)).toLocaleString("en-US")}`;
 
 /** "Better on 9, worse on 3, same on 41: +2.4 (interval +0.6 to +4.1, 7 versions tried). A real gain." */
 export function pairedWords(r: PairedResult, against = "the baseline"): string {
@@ -124,4 +126,84 @@ export function pairedHeadline(s: PairedStep, label: (v: string) => string, agai
 	}
 	if (losses.length === n) return { text: `Every version measured at ${s.label} is worse than ${against}`, tone: "attention" };
 	return { text: `No version at ${s.label} is a clear gain yet${losses.length ? ` (${losses.length} worse)` : ""}`, tone: "idle" };
+}
+
+// ── paired by run ─────────────────────────────────────────────────────────
+//
+// An app that measures several versions IN THE SAME RUN on the same subject
+// has a paired design whether or not it reports paired_* metrics: Quant
+// Research's kol_alpha replays the same Kalshi symbol and tape with and
+// without the tweet lean, two rows per run. Compared unpaired across symbols,
+// the per-symbol spread swamped the effect ("tied — within the noise");
+// paired, Musk v1 was worse in 13 of 25 runs and better in 3 (round 11).
+//
+// A pair: rows of two versions with the same run (cycle_ts) and the same
+// subject (every dim except the bookkeeping ones below).
+
+const NOT_SUBJECT = new Set(["claim_id", "source_user", "run_id", "intent_id", "metered", "discarded", "stage_index", "passed", "reason", "chain"]);
+
+function subjectKey(r: MeExperimentRow): string {
+	const d = r.dims ?? {};
+	return Object.keys(d).filter((k) => !NOT_SUBJECT.has(k)).sort().map((k) => `${k}=${d[k]}`).join("&");
+}
+
+/** Mean and a normal-approximation 95% interval of the mean. */
+function meanCI(xs: number[]): { mean: number; low: number | null; high: number | null } {
+	const n = xs.length;
+	const mean = xs.reduce((a, x) => a + x, 0) / n;
+	if (n < 5) return { mean, low: null, high: null };
+	const sd = Math.sqrt(xs.reduce((a, x) => a + (x - mean) ** 2, 0) / (n - 1));
+	const h = 1.96 * sd / Math.sqrt(n);
+	return { mean, low: mean - h, high: mean + h };
+}
+
+export function pairedByRun(input: {
+	rows: MeExperimentRow[];
+	/** The experiment's metric: what each pair is compared on. */
+	metric: string;
+	higherIsBetter?: boolean;
+	/** The version each other version is paired against; else "current", else the most-paired one. */
+	baseline?: string | null;
+	/** One label for the comparison (a step, or the metric). */
+	label: string;
+	/** Fewest pairs worth showing for a version. */
+	minPairs?: number;
+}): PairedStep[] {
+	const sign = input.higherIsBetter === false ? -1 : 1;
+	const groups = new Map<string, Map<string, number>>();
+	for (const r of input.rows) {
+		const v = r.metrics?.[input.metric];
+		if (!r.cycle_ts || !r.variant_id || typeof v !== "number" || !Number.isFinite(v) || r.dims?.discarded === "1") continue;
+		const k = `${r.cycle_ts}\u0000${subjectKey(r)}`;
+		const g = groups.get(k) ?? new Map<string, number>();
+		g.set(r.variant_id, v); // the run's latest row for the version
+		groups.set(k, g);
+	}
+	const multi = [...groups.values()].filter((g) => g.size > 1);
+	if (!multi.length) return [];
+	const count = new Map<string, number>();
+	for (const g of multi) for (const v of g.keys()) count.set(v, (count.get(v) ?? 0) + 1);
+	const base = input.baseline && count.has(input.baseline) ? input.baseline
+		: count.has("current") ? "current"
+		: [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+	const diffs = new Map<string, number[]>();
+	for (const g of multi) {
+		const b = g.get(base);
+		if (b == null) continue;
+		for (const [v, x] of g) if (v !== base) diffs.set(v, [...(diffs.get(v) ?? []), sign * (x - b)]);
+	}
+	const results: PairedResult[] = [];
+	for (const [v, d] of diffs) {
+		if (d.length < (input.minPairs ?? 5)) continue;
+		const { mean, low, high } = meanCI(d);
+		results.push({
+			version: v, step: "", delta: mean, low, high,
+			wins: d.filter((x) => x > 0).length, losses: d.filter((x) => x < 0).length, ties: d.filter((x) => x === 0).length,
+			n: d.length, trials: null, withheld: low == null, verdict: verdictOf(low, high), ts: "",
+		});
+	}
+	if (!results.length) return [];
+	results.sort((a, b) => b.delta - a.delta || a.version.localeCompare(b.version));
+	const span = Math.max(1e-9, ...results.flatMap((x) => [Math.abs(x.delta), Math.abs(x.low ?? x.delta), Math.abs(x.high ?? x.delta)]));
+	return [{ step: "", label: input.label, results, span, baseline: base }];
 }

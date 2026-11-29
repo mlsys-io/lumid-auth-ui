@@ -137,7 +137,9 @@ check("inside the noise is a tie; one result each under 2% can't be told apart",
 	eq([noisy.tie?.how, noisy.chain.map((c) => c.state)], ["noise", ["tied", "tied"]]);
 	const near = buildEvolution(flat({ c12: [0.366], c16: [0.369] }), { higherIsBetter: false })!;
 	eq(near.tie?.how, "near");
-	ok(chainHeadline(near, (a) => a, (v) => String(v)).includes("can't tell apart yet"), "near words");
+	ok(chainHeadline(near, (a) => a, (v) => String(v)).includes("apart yet (best"), "near words");
+	// a noise tie names the best, not one value for all ("3 at 134,900" read as if all three had it)
+	eq(chainHeadline(noisy, (a) => a, (v) => String(v)).startsWith("Can't tell the top 2 apart yet (best"), true);
 	const apart = buildEvolution(flat({ a: [10, 10, 10], b: [12, 12, 12] }), {})!;
 	eq([apart.tie, apart.chain.map((c) => c.state)], [null, ["trying", "best so far"]]);
 });

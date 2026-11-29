@@ -14,11 +14,11 @@
 import { useMemo } from "react";
 import type { MeExperimentRow } from "@/api/me";
 import type { EvidenceStepSpec } from "@/lib/evidence";
-import { pairedHeadline, pairedSteps, pairedWords, type PairedStep } from "@/lib/paired";
+import { pairedByRun, pairedHeadline, pairedSteps, pairedWords, type PairedStep } from "@/lib/paired";
 import { TONES } from "@/lib/tones";
 import { cn } from "@/lib/utils";
 
-const fmt = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v) < 10 ? Math.abs(v).toFixed(1) : Math.abs(v).toFixed(0)}`;
+const fmt = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v) < 10 ? Math.abs(v).toFixed(1) : Math.round(Math.abs(v)).toLocaleString("en-US")}`;
 
 function Forest({ s, label, against }: { s: PairedStep; label: (v: string) => string; against: string }) {
 	const span = s.span * 1.1;
@@ -53,7 +53,7 @@ function Forest({ s, label, against }: { s: PairedStep; label: (v: string) => st
 	);
 }
 
-export default function PairedDelta({ steps, rows, baseline, label, stepLabel }: {
+export default function PairedDelta({ steps, rows, baseline, label, stepLabel, metric, metricLabel, higherIsBetter }: {
 	steps: EvidenceStepSpec[];
 	/** null / undefined while the ledger loads: renders nothing. */
 	rows: MeExperimentRow[] | null | undefined;
@@ -63,10 +63,22 @@ export default function PairedDelta({ steps, rows, baseline, label, stepLabel }:
 	label: (v: string) => string;
 	/** A step id in words; defaults to the id. */
 	stepLabel?: (step: string) => string;
+	/** The experiment's metric: with it, versions measured in the same run on
+	 *  the same subject are compared pair by pair (lib/paired pairedByRun). */
+	metric?: string;
+	metricLabel?: string;
+	higherIsBetter?: boolean;
 }) {
-	const all = useMemo(() => (rows ? pairedSteps({ steps, rows, baseline, stepLabel }) : []), [rows, steps, baseline, stepLabel]);
+	const all = useMemo(() => {
+		if (!rows) return [];
+		const declared = pairedSteps({ steps, rows, baseline, stepLabel });
+		if (declared.length || !metric) return declared;
+		return pairedByRun({ rows, metric, higherIsBetter, baseline, label: metricLabel || metric });
+	}, [rows, steps, baseline, stepLabel, metric, metricLabel, higherIsBetter]);
 	if (!all.length) return null;
-	const against = baseline ? label(baseline) : "the baseline";
+	const base = all[0].baseline ?? baseline;
+	const against = base ? label(base) : "the baseline";
+	const byRun = !!all[0].baseline;
 	return (
 		<section className="space-y-5" aria-label="Compared on the same items" data-testid="paired-delta">
 			{all.map((s) => {
@@ -74,14 +86,16 @@ export default function PairedDelta({ steps, rows, baseline, label, stepLabel }:
 				const tone = TONES[head.tone];
 				return (
 					<div key={s.step} className="space-y-2">
-						<div className="eyebrow">Compared with {against} on the same items · {s.label}</div>
+						<div className="eyebrow">{byRun ? `Compared with ${against} in the same runs · ${s.label}` : `Compared with ${against} on the same items · ${s.label}`}</div>
 						<p className={cn("flex items-start gap-1.5 text-caption font-medium", tone.text)}>
 							<tone.Icon className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", tone.icon)} aria-hidden />
 							{head.text}
 						</p>
 						<Forest s={s} label={label} against={against} />
 						<p className="text-nano text-ink-600">
-							The dot is the average change per item; the bar is the range it could plausibly be. A bar that crosses the line at 0 can't be told apart from {against} yet.
+							{byRun
+								? `Each pair is one run that measured both versions on the same subject. The dot is the average change per pair; the bar is the range it could plausibly be. A bar that crosses the line at 0 can't be told apart from ${against} yet.`
+								: `The dot is the average change per item; the bar is the range it could plausibly be. A bar that crosses the line at 0 can't be told apart from ${against} yet.`}
 						</p>
 					</div>
 				);
