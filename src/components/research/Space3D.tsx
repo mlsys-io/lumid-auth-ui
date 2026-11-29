@@ -216,6 +216,9 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	const pos = useMemo(() => layoutSpace(shapeNodes.current, collapsed), [shapeKey, foldKey]);
 	const depthOf = useMemo(() => new Map(nodes.map((n) => [n.id, n.depth])), [nodes]);
+	// The app's x on the table (the floor draws no lane under it).
+	const rootX = useRef<number | null>(null);
+	rootX.current = (() => { const r = nodes.find((n) => n.depth === 0); return r ? pos.get(r.id)?.x ?? null : null; })();
 	// Nodes on the mind map's left side carry their names on their left.
 	const leftSide = useMemo(() => {
 		const root = nodes.find((n) => n.depth === 0);
@@ -538,8 +541,11 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 					g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke();
 				}
 			};
+			// Lanes under the workflow / experiment / version columns — not under the
+			// app, where a lone line through the root read as an edge.
 			g.strokeStyle = C.plum300; g.lineWidth = 1;
-			for (const x of floor.lanes) seg(x, B.z0, x, B.z1, SEG, 0.45);
+			const appX = rootX.current;
+			for (const x of floor.lanes) if (appX == null || Math.abs(x - appX) > 60) seg(x, B.z0, x, B.z1, SEG, 0.45);
 			g.strokeStyle = C.ink300; g.lineWidth = 0.6;
 			for (let z = Math.ceil(B.z0 / 240) * 240; z <= B.z1; z += 240) seg(B.x0, z, B.x1, z, SPOKES, 0.3);
 			// Shadows and stems. They follow each node's spring (the node lags

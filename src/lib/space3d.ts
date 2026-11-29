@@ -203,7 +203,10 @@ export function sceneFloor(pos: Map<string, Vec3>): SceneFloor {
 	xs.sort((a, b) => a - b);
 	const lanes: number[] = [];
 	for (const x of xs) if (!lanes.length || x - lanes[lanes.length - 1] > STEP * 0.5) lanes.push(x);
-	const box = { x0: x0 - 220, x1: x1 + 360, z0: z0 - 200, z1: z1 + 200 };
+	// The table reaches well past the tree on every side, so its rim is never on
+	// screen — a rim beside the app read as a stray edge (2026-11-29: "very left
+	// there is an edge"); the light pool still fades out towards it.
+	const box = { x0: x0 - 1600, x1: x1 + 1600, z0: z0 - 1400, z1: z1 + 1400 };
 	return { y: Math.max(0, maxY) + 110, box, lanes, rim: Math.max(260, Math.hypot(box.x1 - box.x0, box.z1 - box.z0) / 2) };
 }
 
