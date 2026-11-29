@@ -18,6 +18,7 @@ import { appTitle } from "@/components/workflow/AppCard";
 import { useStageHeight } from "@/components/research/stage-height";
 import { openNewWorkflow } from "@/components/research/new-workflow";
 import { GoalTile } from "@/components/research/ResearchDashboard";
+import DataCard from "@/components/research/DataCard";
 import { useAppGraph } from "@/hooks/useAppGraph";
 
 // Where each step's node sits on the stage (percent): one column per step, left to right,
@@ -52,8 +53,11 @@ export default function EmptyResearchSpace({ app }: { app: string }) {
 	return (
 		<section aria-label="Research" className="space-y-2">
 			{graph.graph && (
-				<div className="max-w-xl">
+				// The two things a new app needs before a workflow: what it is trying to
+				// find out, and the data it will read.
+				<div className="grid gap-2 md:grid-cols-2">
 					<GoalTile app={app} goal={graph.graph.spec.goal} exps={[]} editable={graph.graph.editable} bare />
+					<DataCard app={app} editable={graph.graph.editable} />
 				</div>
 			)}
 			<div className="flex items-center gap-2 px-0.5">

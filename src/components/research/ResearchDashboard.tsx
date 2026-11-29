@@ -49,10 +49,11 @@ import { lastStepPoints, seriesFromRows, versionStepWords } from "@/lib/evolutio
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
 import { DEFAULT_TILES, setDashboard, setGoal, type AppGoal, type AppSpec, type DashTile, type GoalLimit } from "@/lib/app-spec";
 import { experimentLabel } from "@/lib/research-map";
+import DataCard from "@/components/research/DataCard";
 import { toast } from "sonner";
 
-type TileId = "goal" | "best" | "needs" | "week" | "metric";
-const TILE_TITLE: Record<TileId, string> = { goal: "Goal", best: "Best results", needs: "Needs you", week: "This week", metric: "Metric" };
+type TileId = "goal" | "best" | "needs" | "week" | "metric" | "data";
+const TILE_TITLE: Record<TileId, string> = { goal: "Goal", best: "Best results", needs: "Needs you", week: "This week", metric: "Metric", data: "Data" };
 const tileKey = (t: DashTile) => (t.tile === "metric" ? `metric:${t.experiment}:${t.metric ?? ""}` : t.tile);
 
 const seenKey = (app: string) => `research-leaders-seen:${app}`;
@@ -153,6 +154,7 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 						if (t.tile === "best") return <BestTile key={k} app={app} best={best} spec={spec} onSelect={onSelect} onHide={onHide} />;
 						if (t.tile === "needs") return <NeedsTile key={k} pending={pending} failing={failing} onSelect={onSelect} onHide={onHide} />;
 						if (t.tile === "week") return <WeekTile key={k} app={app} exps={exps} rows={rows} usage={usage} instruments={instruments} onHide={onHide} />;
+						if (t.tile === "data") return <Tile key={k} id="data" onHide={onHide}><DataCard app={app} editable={editable} frame="tile" /></Tile>;
 						if (t.tile !== "metric") return null;
 						const e = exps.find((x) => x.id === t.experiment);
 						const b = best.filter((x) => x.select === `exp:${t.experiment}`);
@@ -522,10 +524,10 @@ function GoalForm({ goal, metrics, onSave, onCancel }: { goal: AppGoal | null; m
  *  order, and metric tiles pinned to an experiment. Every change saves to the
  *  app's spec at once; the tiles below follow without a reload. */
 function CustomizeTiles({ tiles, exps, onChange, onClose }: { tiles: DashTile[]; exps: MeExperiment[]; onChange: (t: DashTile[]) => void; onClose: () => void }) {
-	const fixed: Array<"goal" | "best" | "needs" | "week"> = ["goal", "best", "needs", "week"];
+	const fixed: Array<"goal" | "best" | "needs" | "week" | "data"> = ["goal", "best", "needs", "week", "data"];
 	const has = (k: string) => tiles.some((t) => tileKey(t) === k);
 	const move = (i: number, d: -1 | 1) => { const j = i + d; if (j < 0 || j >= tiles.length) return; const n = [...tiles]; [n[i], n[j]] = [n[j], n[i]]; onChange(n); };
-	const toggle = (k: "goal" | "best" | "needs" | "week") => onChange(has(k) ? tiles.filter((t) => tileKey(t) !== k) : [...tiles, { tile: k }]);
+	const toggle = (k: "goal" | "best" | "needs" | "week" | "data") => onChange(has(k) ? tiles.filter((t) => tileKey(t) !== k) : [...tiles, { tile: k }]);
 	const [pin, setPin] = useState("");
 	const name = (t: DashTile) => (t.tile === "metric" ? `${exps.find((e) => e.id === t.experiment) ? experimentLabel(exps.find((e) => e.id === t.experiment)!) : t.experiment}${t.metric ? ` · ${humanMetric(t.metric).label}` : ""}` : TILE_TITLE[t.tile]);
 	return (
