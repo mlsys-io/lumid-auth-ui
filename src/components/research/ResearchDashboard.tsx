@@ -285,12 +285,11 @@ function WeekTile({ app, exps, rows, usage, instruments, onHide }: { app: string
 	const w = weekSummary(app, runs, rows);
 	return (
 		<Tile id="week" onHide={onHide}>
-			<button type="button" onClick={() => navigate(`/studio/runs?app=${encodeURIComponent(app)}&view=list`)} className="block w-full space-y-1 text-left" title="Open this app's runs">
+			<div className="block w-full space-y-1 text-left">
 				<div className="flex items-baseline gap-1.5 text-caption">
 					<span className="font-semibold text-ink-900">{runs === null ? "…" : `${w.runs} run${w.runs === 1 ? "" : "s"}`}</span>
 					{w.running > 0 && <span className="text-lagoon-700"><CircleDot className="mr-0.5 inline h-3 w-3 -translate-y-px" aria-hidden />{w.running} running</span>}
 					{w.failed > 0 && <span className="text-brick-700">{w.failed} failed</span>}
-					<span className="ml-auto text-micro text-ink-600">›</span>
 				</div>
 				{w.dots.length > 0 && (
 					<div className="flex items-center gap-[3px]" aria-label={`The last ${w.dots.length} runs`}>
@@ -303,7 +302,7 @@ function WeekTile({ app, exps, rows, usage, instruments, onHide }: { app: string
 				{week && <div className="text-micro text-ink-800" data-testid="week-spend">{week}</div>}
 				{budget && <div className="text-micro text-ink-700">{budget}</div>}
 				{!week && !budget && <div className="text-micro text-ink-700">{spend ?? (w.spendCents ? `${dollars(w.spendCents)} spent this month` : weekRows === null ? "…" : "No spend recorded this month")}</div>}
-			</button>
+			</div>
 		</Tile>
 	);
 }

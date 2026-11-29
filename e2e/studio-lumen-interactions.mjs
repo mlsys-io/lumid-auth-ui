@@ -11,12 +11,11 @@
 //   focus     keyboard focus draws the warm ring, not the browser's blue
 //   motion    prefers-reduced-motion: rise/lift stop, loaders become a fade
 //   error     a 500 renders ErrorState; Retry recovers without a reload
-//   activity  /studio/runs: 7-day default, Needs fixing in words, Open run
+//   activity  gone (2026-11-29): its old addresses land on the app or Studio home
 //   wf header schedule chip in words · Run now · ⋯ grouped This workflow / This app
 //   run page  the answer leads (Succeeded in… / Failed after… + reason), no raw codes
 //   research  app map: experiments → versions; click dims the rest and flows the path
 //   motion    reduced motion: nothing runs but the loaders' fade; Go ahead via a fixture
-//   filters   Segmented radios on the Timeline view switch state (aria-checked)
 //   docs      index card -> reader (skeleton -> article) -> back
 //   sessions  /claude-sessions search narrows and clears
 //   chat      send a turn: user bubble, StrandMark thinks, an answer lands
@@ -50,7 +49,7 @@ mkdirSync(SHOTS, { recursive: true });
 // ── nav indicator ────────────────────────────────────────────────────────
 await section('nav indicator', async () => {
 	const page = await desk.ctx.newPage();
-	await page.goto(`${BASE}/studio/runs`, { waitUntil: 'domcontentloaded' });
+	await page.goto(`${BASE}/studio/data-warehouse`, { waitUntil: 'domcontentloaded' });
 	const row = (t) => page.locator('nav [data-nav-item]', { hasText: t }).first();
 	const bar = page.locator('nav > span[aria-hidden].bg-gold-500').first();
 	await page.locator('nav [data-nav-item][aria-current="page"]').first().waitFor({ timeout: 20000 });
@@ -121,7 +120,7 @@ await section('account menu', async () => {
 await section('narrow drawer (390px)', async () => {
 	const phone = await authContext(b, BASE, { viewport: { width: 390, height: 844 } });
 	const page = await phone.ctx.newPage();
-	await page.goto(`${BASE}/studio/runs`, { waitUntil: 'domcontentloaded' });
+	await page.goto(`${BASE}/studio/data-warehouse`, { waitUntil: 'domcontentloaded' });
 	const open = page.locator('button[aria-label="Show sidebar"]');
 	await open.waitFor({ timeout: 20000 });
 	assert(await page.locator('aside').count() === 0, 'sidebar hidden by default on a phone');
@@ -204,53 +203,16 @@ await section('ErrorState retry', async () => {
 	await page.close();
 });
 
-// ── Inbox survives a non-inbox response ──────────────────────────────────
-await section('Inbox: unexpected response', async () => {
+// ── Activity was removed (2026-11-29): old links land somewhere useful ─────
+await section('Activity removed', async () => {
 	const page = await desk.ctx.newPage();
-	// nightly.lum.id does not route /inbox-api: it answers with the SPA's HTML
-	// and a 200. That used to crash the page into the error boundary.
-	await page.route('**/inbox-api/messages*', (route) =>
-		route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body>spa</body></html>' }));
+	const app = process.env.MAP_APP || 'quant-research';
+	await page.goto(`${BASE}/studio/runs?app=${app}`, { waitUntil: 'domcontentloaded' });
+	await page.waitForURL(new RegExp(`/studio/apps/${app}`), { timeout: 20000 });
 	await page.goto(`${BASE}/studio/inbox`, { waitUntil: 'domcontentloaded' });
-	// With nothing else to show it is the full ErrorState; when the workflow
-	// feed (drafts, notices) has items, a one-line notice above them.
-	const alert = page.getByRole('alert').filter({ hasText: /Couldn.t load|isn.t available/ })
-		.or(page.getByText(/Agent messages didn.t load/));
-	const ok = await alert.first().waitFor({ timeout: 20000 }).then(() => true).catch(() => false);
-	const crashed = await page.getByText('This page hit a snag').count();
-	assert(ok && crashed === 0, `HTML-200 from /inbox-api says so (ErrorState or notice), not the crash boundary (crash=${crashed})`);
-	// The Inbox is part of Activity now: one page, one sidebar row.
-	assert(/\/studio\/runs/.test(page.url()), `/studio/inbox opens Activity (${page.url()})`);
-	assert(await page.locator('section[aria-label="Needs you"]').count() === 1, 'Activity leads with Needs you');
-	assert(await page.locator('nav a[data-nav-item][href="/studio/inbox"]').count() === 0, 'no separate Inbox row in the sidebar');
-	await page.close();
-});
-
-// ── Segmented filters ────────────────────────────────────────────────────
-// ── Activity: runs grouped by app, broken workflows first, in words ────────
-await section('Activity', async () => {
-	const page = await desk.ctx.newPage();
-	await page.goto(`${BASE}/studio/runs`, { waitUntil: 'domcontentloaded' });
-	await page.getByRole('heading', { name: 'Activity' }).first().waitFor({ timeout: 20000 });
-	// /me/runs takes ~6 s; wait for the feed (or its empty / error state).
-	await page.locator('section[aria-label="All workflows"]')
-		.or(page.getByText('Nothing ran in this window'))
-		.or(page.locator('[role="alert"]')).first().waitFor({ timeout: 40000 });
-	const win = page.getByRole('radiogroup', { name: 'Time window' });
-	assert(await win.getByRole('radio', { name: '7d' }).getAttribute('aria-checked') === 'true', '7 days is the default window');
-	const fix = page.locator('section[aria-label="Needs fixing"]').first();
-	if (await fix.count()) {
-		assert(await fix.getByRole('link', { name: /Open run/ }).count() > 0, 'each Needs fixing row offers Open run');
-		const body = await fix.innerText();
-		assert(!/_unavailable|Traceback|\{"/.test(body), 'Needs fixing speaks in words, not raw reasons');
-	} else note('nothing failing in this window — Needs fixing not exercised');
-	// The wait above also accepts an alert (a failed feed); only a feed on
-	// screen has a status line, so wait for it before reading.
-	const feedShown = await page.locator('section[aria-label="All workflows"]').waitFor({ timeout: 40000 }).then(() => true).catch(() => false);
-	if (feedShown) {
-		const status = await page.locator('main').innerText();
-		assert(/updated \d{1,2}:\d{2}/.test(status), 'status line says when the feed was updated');
-	} else note('Activity feed did not render (error or empty) — status line not exercised');
+	await page.waitForURL((u) => /\/studio\/?$/.test(new URL(u).pathname), { timeout: 20000 });
+	await page.locator('nav [data-nav-item]').first().waitFor({ timeout: 20000 });
+	assert(await page.locator('nav [data-nav-item]', { hasText: /^Activity/ }).count() === 0, 'no Activity row in the sidebar');
 	await page.close();
 });
 
@@ -481,29 +443,11 @@ await section('app tabs are consistent', async () => {
 	await page.close();
 });
 
-// ── Inbox: app suggestions are answerable where people look ───────────────
-await section('inbox suggestions', async () => {
-	const page = await desk.ctx.newPage();
-	await page.goto(`${BASE}/studio/inbox`, { waitUntil: 'domcontentloaded' });
-	const sec = page.locator('section[aria-label="Suggested experiments"]');
-	try { await sec.waitFor({ timeout: 40000 }); } catch { note('no app suggestions for this account — inbox suggestions not exercised'); await page.close(); return; }
-	const card = sec.locator('section[aria-label="For your approval"]').first();
-	const t = await card.innerText();
-	assert(/suggests/i.test(t) && /Try:/.test(t) && /Cost:/.test(t) && /Go ahead/.test(t), 'inbox shows the same approval card, naming the app');
-	await card.getByText('See it on the map').click();
-	await page.waitForURL(/suggestion=/, { timeout: 15000 });
-	const map = page.locator('section[aria-label="Research"]');
-	await map.waitFor({ timeout: 40000 });
-	await page.waitForTimeout(1200);
-	assert(await map.locator('.space3d [data-kind="suggested"] button[aria-pressed="true"]').count() === 1, 'the map opens on that suggestion');
-	await page.close();
-});
-
 // ── reduced motion: nothing keeps moving except the loaders' slow fade ──────
-await section('reduced motion (Activity + Research map)', async () => {
+await section('reduced motion (Research map)', async () => {
 	const rm = await authContext(b, BASE, { viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 	const page = await rm.ctx.newPage();
-	for (const path of ['/studio/runs', `/studio/apps/${process.env.MAP_APP || 'quant-research'}`]) {
+	for (const path of [`/studio/apps/${process.env.MAP_APP || 'quant-research'}`]) {
 		await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' });
 		await page.waitForTimeout(6000);
 		const moving = await page.evaluate(() => document.getAnimations()
@@ -536,27 +480,6 @@ await section('approval: Go ahead (fixture)', async () => {
 	await page.close();
 });
 
-await section('Runs segmented filters', async () => {
-	const page = await desk.ctx.newPage();
-	// The run-state filter lives in the Timeline view since Activity (11-24).
-	await page.goto(`${BASE}/studio/runs?view=list`, { waitUntil: 'domcontentloaded' });
-	const group = page.getByRole('radiogroup', { name: 'Run state' });
-	await group.waitFor({ timeout: 20000 });
-	const failed = group.getByRole('radio', { name: /^Failed/ });
-	const all = group.getByRole('radio', { name: /^All/ });
-	assert(await all.getAttribute('aria-checked') === 'true', 'All is selected by default');
-	await failed.click();
-	await page.waitForTimeout(300);
-	assert(await failed.getAttribute('aria-checked') === 'true' && await all.getAttribute('aria-checked') === 'false', 'clicking Failed moves the selection');
-	await page.keyboard.press('ArrowRight');
-	await page.waitForTimeout(200);
-	const running = group.getByRole('radio', { name: /^Running/ });
-	assert(await running.getAttribute('aria-checked') === 'true', 'ArrowRight moves the selection (Failed -> Running)');
-	const focusedRunning = await running.evaluate((el) => el === document.activeElement && el.matches(':focus-visible'));
-	const ring = await running.evaluate((el) => getComputedStyle(el).boxShadow);
-	assert(focusedRunning && ring !== 'none', `focus follows the arrow and draws a ring (${ring.slice(0, 50)})`);
-	await page.close();
-});
 
 // ── docs ─────────────────────────────────────────────────────────────────
 await section('docs index -> reader -> back', async () => {

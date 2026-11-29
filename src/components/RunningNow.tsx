@@ -275,7 +275,6 @@ export default function RunningNow({ app, runs = true, jobs = true }: { app?: st
 	const cap = usePoll(() => me.computeSummary(), 30_000, "compute");
 	const total = running.length + activeJobs.length + fleetJobs.length;
 	const now = useNowSec(total > 0);
-	const allHref = "/studio/runs";
 	const [runCollapsed, toggleRun] = useCollapse("studio-rail:running", false);
 
 	// Nothing loaded yet: render nothing, so the rail doesn't flash a state the
@@ -315,10 +314,10 @@ export default function RunningNow({ app, runs = true, jobs = true }: { app?: st
 					{shownJobs.map((j) => <JobTile key={j.job_id} job={j} now={now} />)}
 					{shownFleet.map((j) => <FleetTile key={j.id} job={j} now={now} />)}
 					{overflow && (
-						<Link to={allHref} className={cn("flex flex-col items-center justify-center gap-1 rounded-lg border border-ink-200 bg-muted/40 text-caption text-ink-700 transition-colors hover:bg-muted", TILE_H)}>
+						<div className={cn("flex flex-col items-center justify-center gap-1 rounded-lg border border-ink-200 bg-muted/40 text-caption text-ink-700", TILE_H)}>
 							<span className="font-mono text-title tabular-nums text-ink-900">+{more}</span>
-							<span className="inline-flex items-center gap-1">more running <ArrowRight className="h-3 w-3" /></span>
-						</Link>
+							<span>more running</span>
+						</div>
 					)}
 					{Array.from({ length: freeSlots }, (_, i) => (
 						// The first free slot says what starts next (or that runs start here).

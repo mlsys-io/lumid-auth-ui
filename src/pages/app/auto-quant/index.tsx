@@ -11,7 +11,7 @@
 // Auth: lm_session cookie (AuthGuard at route level).
 
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { RefreshCw, Zap, Activity, DollarSign } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -108,12 +108,6 @@ export default function AutoQuantPage() {
 							)}
 						</>
 					)}
-					<Link
-						to="/studio/runs?app=auto-quant"
-						className="text-xs text-indigo-600 hover:underline"
-					>
-						Activity →
-					</Link>
 					<Button
 						variant="ghost"
 						size="sm"

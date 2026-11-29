@@ -128,9 +128,7 @@ export default function NeedsAttentionRail({ loops }: { loops: LoopHealth[] }) {
 				{rows.slice(0, MAX_ROWS).map((r) => r.node)}
 			</ul>
 			{overflow > 0 && (
-				<Link to="/studio/runs?state=failed" className="block text-[10.5px] text-rose-700 hover:text-rose-900 transition-colors pl-5">
-					+{overflow} more in Activity
-				</Link>
+				<p className="block text-[10.5px] text-rose-700 pl-5">+{overflow} more</p>
 			)}
 		</section>
 	);

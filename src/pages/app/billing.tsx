@@ -9,8 +9,7 @@
 // at list price). Words come from lib/research-usage.ts.
 
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { ArrowRight, Gauge } from "lucide-react";
+import { Gauge } from "lucide-react";
 import { Billing } from "@/runmesh/pages/user/Billing";
 import { me } from "@/api/me";
 import { appTitle } from "@/components/workflow/AppCard";
@@ -81,9 +80,6 @@ function ResearchUsageCard() {
 			)}
 			{u?.today && <p className="mt-3 text-caption text-ink-600">{u.today}</p>}
 			<p className="mt-3 text-caption text-ink-600">{OWNED_MACHINES_NOTE}</p>
-			<Link to="/studio/runs" className="mt-auto inline-flex items-center gap-1 pt-3 text-caption font-medium text-plum-700 hover:underline">
-				See every run in Activity <ArrowRight className="h-3 w-3" aria-hidden />
-			</Link>
 		</section>
 	);
 }

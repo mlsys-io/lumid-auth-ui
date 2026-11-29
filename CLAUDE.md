@@ -138,7 +138,7 @@ simplicity — label it.
 
 | Surface | The question it answers | Where |
 |---|---|---|
-| Activity (`/studio/runs`) + app home band | Is anything running? Is anything broken? | `components/activity/`, `lib/activity.ts` |
+| App home band (Activity page removed 2026-11-29) | Is anything running? Is anything broken? | `components/activity/`, `lib/activity.ts` |
 | Workflow header | When does it run? Run it now. (⋯ = "This workflow" / "This app") | `ScheduleChip.tsx`, `WorkflowObservabilityPanel.tsx` |
 | Run page | Did it work? If not, where and why? | `RunAnswerCard.tsx` + `lib/run-answer.ts`, `RunTimeline.tsx` + `lib/run-timeline.ts` |
 | Research map (app home) | What is it exploring, what came from what, what's next? | `components/research/` (`Space3D.tsx`, geometry in `lib/space3d.ts`), `lib/research-map.ts` |
@@ -268,20 +268,17 @@ and one page set. **This supersedes the round 5–7 notes above where they disag
 
 ### Where runs live
 
-- `/studio/runs` = **Activity**, which **is also the Inbox** (merged 2026-11-25; `/studio/inbox`,
-  `/studio/drafts` redirect to `#needs`/`#updates`/`#audit`): **Needs you** (suggestions, questions,
-  drafts — `NeedsYou` in `pages/account/inbox.tsx`) · Running now · Needs fixing (one row per broken
-  *workflow*, not per failed run) · All workflows grouped by app · What your apps said
-  (`AppUpdates`; admins also get the audit). One sidebar row: the gold count is `useNeedsCount`
-  (the page publishes its exact count via `studio:needs`), the brick pill is failing workflows. `?app=` filters; `?view=list|grid|gantt|calendar`
-  is the Timeline; `?state=` opens the list. Feed: `useRunsFeed` (`/me/runs`, ~0.15 s since
-  identity v0.5.477; 500-row pages read with the keyset `next_cursor` up to `FEED_MAX`;
-  stale-while-revalidate from sessionStorage; `truncated` said in words) + the
-  `/me/runs/stream` SSE.
-- The app home shows the same blocks for that app (`AppActivityBand`, renders nothing when
-  healthy) and the Research map.
-- Sidebar: "N failing" counts failing *workflows*; an app row breathes while it has a run
-  going (`useShellActivity`, one 2-min poll for the shell).
+- **The Activity page (`/studio/runs`, which was also the Inbox) was REMOVED 2026-11-29** (operator:
+  "isn't useful and is already covered"). Its old addresses — `/studio/runs`, `/studio/inbox`,
+  `/studio/drafts`, `/studio/apps/all`, `/studio/portfolio`, `/dashboard/loops` — redirect
+  (`ActivityGone` in `App.tsx`) to the app named by `?app=`, else Studio home. A single run keeps its
+  page (`/studio/runs/:run_id`; its back link names the app). Don't re-add a cross-app runs list
+  without asking.
+- Where it went: each app's home (`AppActivityBand`, renders nothing when healthy; suggestions dock on
+  the Research map), the chat rail's Running panel (`RunningNow`), and the sidebar's app rows (counts;
+  a row breathes while its app runs — `useShellActivity`, one 2-min poll for the shell).
+- Feed: `useRunsFeed` (`/me/runs`, 500-row keyset pages up to `FEED_MAX`, stale-while-revalidate from
+  sessionStorage, `truncated` said in words) + the `/me/runs/stream` SSE.
 
 ## The things that trip people up
 

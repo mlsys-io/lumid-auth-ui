@@ -17,6 +17,7 @@ import { Activity, ArrowLeft, Play, Check, X } from "lucide-react";
 import { toast } from "sonner";
 import { me, MeApiError, type MeRunDetail } from "@/api/me";
 import { setStudioSelection } from "@/components/StudioContext";
+import { appTitle } from "@/components/workflow/AppCard";
 import AskAbout from "@/components/AskAbout";
 import RunDagCanvas from "@/components/workflow/RunDagCanvas";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -169,17 +170,16 @@ function LegacyRunDetail() {
 }
 
 function BackLink({ detail }: { detail?: MeRunDetail | null }) {
-	// Breadcrumb: if the run belongs to a workflow we can link to,
-	// surface both hops so the user can navigate one level up to
-	// the workflow detail page or two levels up to the runs list.
+	// Breadcrumb: back to the app that owns the run (the runs list it used to
+	// name, Activity, was removed 2026-11-29), then its workflow when known.
 	const workflowSlug = detail?.kind === "scheduled" && detail.app && detail.loop
 		? `${detail.app}:${detail.loop}`
 		: undefined;
 	return (
 		<nav className="inline-flex items-center gap-1 text-sm text-ink-600">
-			<Link to="/studio/runs" className="hover:text-ink-900 inline-flex items-center gap-1">
+			<Link to={detail?.app ? `/studio/apps/${encodeURIComponent(detail.app)}` : "/studio/apps"} className="hover:text-ink-900 inline-flex items-center gap-1">
 				<ArrowLeft className="w-3.5 h-3.5" />
-				Runs
+				{detail?.app ? appTitle(detail.app) : "Your Apps"}
 			</Link>
 			{workflowSlug && (
 				<>

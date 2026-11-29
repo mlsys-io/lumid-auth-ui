@@ -30,12 +30,11 @@ import {
 	Loader2,
 	AlertCircle,
 	AlertTriangle,
-	ShieldCheck, Receipt, History, LayoutGrid,} from 'lucide-react';
+	ShieldCheck, Receipt, LayoutGrid,} from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { cn } from '../lib/utils';
 import { me } from '@/api/me';
-import { useNeedsCount } from '@/hooks/useNeedsCount';
 import { useShellActivity } from '@/components/activity/useShellActivity';
 import { StatusDot } from '@/components/ui/status-badge';
 import { useAppNav, iconFor, type AppNavItem } from './useAppNav';
@@ -176,18 +175,11 @@ const TOP_NAV: NavItem[] = [
 	// AreaLink), while the ROUTE is still /studio/compute. Label and heading agree;
 	// the path does not, and that is an accepted, documented gap rather than a
 	// rediscovered bug. Rename the path only together with redirects.
-	//
-	// "Scheduled" (/studio/runs) was removed from the nav here on 2026-09-11 and
-	// restored as "Runs" below on 2026-09-28 (see that row).
 	{ to: '/studio/research-fleet', label: 'Research Fleet', icon: Boxes, title: 'the GPU fleet — sites, nodes and workers across every mesh' },
-	// "Runs" is BACK in the nav (2026-09-28). It was dropped as "Scheduled" on
-	// 2026-09-11 on the theory that the Apps hero and the "Right now" ticker
-	// link into it — but a reader measured on 2026-09-28 could not find it at
-	// all, and it is the one page that lists every run across every workflow.
-	// Its rows open the run page (/studio/apps/:app/w/:loop/r/:runId).
-	{ to: '/studio/runs', label: 'Activity', icon: History, title: "what needs you, what's running, what's broken, and what your apps said" },
-	// NO Inbox row: the Inbox merged into Activity (2026-11-25), whose page
-	// leads with "Needs you". The Activity row carries its count (RunsNavRow).
+	// NO Activity row: the Activity page (which was also the Inbox) was removed
+	// 2026-11-29 (operator: "isn't useful and is already covered") — each app's
+	// home shows its running/failing workflows and suggestions, the chat rail
+	// shows what is running, and the app rows below carry their counts.
 	// NO second row for this surface — what used to be the "Library" row IS the
 	// first row above, now labelled "Marketplace". One row, one destination.
 	// /studio/library* routes are untouched and still carry their own tab bar, so
@@ -201,9 +193,6 @@ const TOP_NAV: NavItem[] = [
 	// mounted — deep links and the docs companion link into it — it just is not
 	// advertised outside the app that owns it.
 ];
-// Jobs/Activity/Inbox are folded into Apps — the Apps hero's "runs today" stat
-// + the top-bar "Right now" ticker link into /studio/runs, so it's no longer a
-// separate top-level destination.
 // Route-chunk prefetch — on hover/focus of a nav item, warm the lazy chunk for
 // its destination so the click navigates with the JS already downloaded (the
 // chunk transfer over the FRP tunnel is the slow part of a first navigation).
@@ -211,7 +200,6 @@ const TOP_NAV: NavItem[] = [
 const ROUTE_PREFETCH: Record<string, () => Promise<unknown>> = {
 	"/studio/library": () => import("@/pages/studio/library-tabs"),
 	"/studio/data-warehouse": () => import("@/pages/studio/data"),
-	"/studio/runs": () => import("@/pages/studio/runs"),
 	// Kept in step with the Compute nav row. Same specifier App.tsx lazy()-loads
 	// for FmSites, so Vite serves one chunk rather than duplicating it.
 	// The Apps row shares the workspace+apps chunks, which the fallback below
@@ -297,46 +285,6 @@ function NavItemView({ to, label, icon: Icon, end, badge, title }: NavItem) {
 				</>
 			)}
 		</NavLink>
-	);
-}
-
-// The Activity row, plus two counts at its right: what needs you (gold — the
-// Inbox's count; the Inbox merged into Activity 2026-11-25) and "N failing"
-// (workflows whose latest run failed, not failed RUNS — "34 failed" used to
-// mean one workflow failing 30 times). Each is its OWN link to its part of the
-// page, beside the row rather than inside it (a link inside a link is invalid
-// markup and reads as one control).
-function RunsNavRow({ item, needs }: { item: NavItem; needs: number }) {
-	const act = useShellActivity();
-	const n = act?.failing ?? 0;
-	return (
-		<div className="relative">
-			<NavItemView {...item} />
-			{(needs > 0 || n > 0) && (
-				<div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
-					{needs > 0 && (
-						<Link
-							to="/studio/runs#needs"
-							className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-gold-100 text-gold-700 text-micro font-semibold tabular-nums hover:bg-gold-200"
-							title={`${needs} waiting for you — see Needs you`}
-							aria-label={`${needs} waiting for you — open Activity`}
-						>
-							{needs}
-						</Link>
-					)}
-					{n > 0 && (
-						<Link
-							to="/studio/runs"
-							className="inline-flex items-center h-[18px] px-1.5 rounded-full bg-brick-50 border border-brick-200 text-brick-700 text-micro font-medium tabular-nums hover:bg-brick-100"
-							title="Workflows whose latest run failed — see Needs fixing"
-							aria-label={`${n} workflow${n === 1 ? '' : 's'} failing — open Activity`}
-						>
-							{n} failing
-						</Link>
-					)}
-				</div>
-			)}
-		</div>
 	);
 }
 
@@ -809,8 +757,6 @@ export function StudioShell() {
 	}, [tickDrafts]);
 	// Chat→page bus: badge updates the moment chat sends/dismisses a draft.
 	useStudioRefetch(["drafts"], tickDrafts);
-	// Beside Activity: everything its "Needs you" lists, not just drafts.
-	const needsCount = useNeedsCount(draftCount);
 
 	useEffect(() => {
 		const onClick = (e: MouseEvent) => {
@@ -946,9 +892,7 @@ export function StudioShell() {
 					</button>
 					{TOP_NAV
 						.filter((item) => !item.adminOnly || isAdmin)
-						.map((item) => item.to === '/studio/runs'
-							? <RunsNavRow key={item.to} item={item} needs={needsCount} />
-							: <NavItemView key={item.to} {...item} />)}
+						.map((item) => <NavItemView key={item.to} {...item} />)}
 					{/* NO Artifacts row here. Artifacts belong to a conversation, so
 					    the trigger lives with the conversation — the icon group at the
 					    top-right of the chatbox (StudioChat's `chromeEl`). In the rail

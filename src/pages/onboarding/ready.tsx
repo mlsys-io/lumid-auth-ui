@@ -1,6 +1,6 @@
 // /onboarding/ready — landing pad after domain pick. Polls for the
 // first cycle artifact for ~3 minutes, then redirects to /studio/apps
-// when it appears. Falls back to /studio/runs if nothing lands by the
+// when it appears. Falls back to the app's page if nothing lands by the
 // deadline so the user has something to look at.
 
 import { useEffect, useState } from "react";
@@ -46,7 +46,7 @@ export default function OnboardingReady() {
   }, [app, loop, stage]);
 
   const goResults = () => navigate("/studio/apps");
-  const goLoops   = () => navigate("/studio/runs");
+  const goLoops   = () => navigate(app ? `/studio/apps/${encodeURIComponent(app)}` : "/studio/apps");
 
   return (
     <div className="min-h-screen grid place-items-center bg-gradient-to-br from-indigo-50 via-white to-purple-50">
