@@ -1,7 +1,7 @@
-// /studio/apps — the Studio spine.
+// The app overview (AppOverview) — mounted by StudioWorkspace and AppWorkflowsSurface. The "My apps & runs" home
+// that used to live here (/studio/apps/all) was removed 2026-11-29 (operator): it repeated the sidebar's app list
+// and the Activity page. /studio/apps/all now redirects to Activity (App.tsx AppsAllRedirect).
 //
-//   /studio/apps        → My Apps home: a grid of app cards (live
-//                         progress) above a "start a new intent" launcher.
 //   /studio/apps/:app   → app overview: the app's workflows, each
 //                         expandable to its observability panel
 //                         (status + insights + suggested improvements).
@@ -13,11 +13,11 @@
 // the panel).
 
 import AppPageTabs from "@/components/AppPageTabs";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { legacyAppQueryTarget, routeLoopMissing, workflowPath } from "@/lib/run-routes";
-import { ChevronRight, ChevronDown, Check, ArrowRight, Boxes, Sparkles, AlertTriangle, Trash2, Loader2, RotateCcw, X, Plus, MoreHorizontal, SlidersHorizontal, Settings, Pencil, Cpu, Cloud, Workflow, Clock, Database, DownloadCloud, UploadCloud, BarChart3, GitBranch, FlaskConical, MessagesSquare } from "lucide-react";
+import { ChevronRight, ChevronDown, Check, ArrowRight, Boxes, AlertTriangle, Trash2, Loader2, Plus, MoreHorizontal, SlidersHorizontal, Settings, Pencil, Cpu, Cloud, Workflow, Clock, Database, DownloadCloud, UploadCloud, BarChart3, GitBranch, FlaskConical, MessagesSquare } from "lucide-react";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -26,10 +26,8 @@ import {
 	DropdownMenuLabel,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { SpiralOverlay } from "@/components/BrandLoader";
 import { toast } from "sonner";
 import { me, type MeWorkflowRow, type MeAppCard } from "@/api/me";
-import { takePendingCustomize } from "@/lib/just-installed";
 import apiClient from "@/api/client";
 import { iconFor, APP_NAV_INVALIDATE } from "@/components/useAppNav";
 import { updateWords } from "@/lib/app-update";
@@ -39,19 +37,12 @@ import { useAuth } from "@/hooks/useAuth";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { TONES, workflowTone } from "@/lib/tones";
 import { describeSchedule } from "@/lib/schedule";
-import { Skeleton, humanizeLoop, loopLabel } from "@/pages/app-revamp/loops";
+import { Skeleton, loopLabel } from "@/pages/app-revamp/loops";
 import { deleteWorkflow } from "@/lib/delete-workflow";
-import { QuickStarters } from "@/components/studio/QuickStarters";
-import NewWorkflowFlow from "@/components/workflow/NewWorkflowFlow";
-import { FleetTotals, costByApp, fmtUSD } from "@/pages/studio/portfolio";
-import { fetchPortfolio, type Portfolio } from "@/api/portfolio";
 import AppCard, { appTitle, type AppIdentity } from "@/components/workflow/AppCard";
 import type { LoopHealth } from "@/components/workflow/WorkflowObservabilityPanel";
 import NeedsAttentionRail from "@/components/workflow/NeedsAttentionRail";
-import IndexList, { type IndexRow } from "@/components/studio/IndexList";
-import { askApp } from "@/lib/grounded-asks";
 import { useInAppSurface } from "@/components/app-surface/surfaceContext";
-import LoopOrbit, { type LoopMode, type LoopStageKey } from "@/components/workflow/LoopOrbit";
 
 // Heavy, AppOverview-only components — lazy so the /studio/apps INDEX chunk
 // (AppsHome) doesn't statically pull the DAG canvas (@xyflow → vendor-flow) +
@@ -66,12 +57,9 @@ const WorkflowPage = lazy(() => import("@/components/research/WorkflowPage"));
 // surface inline — AppSurface renders the page, or its own "generate a page"
 // CTA when the app has none yet.
 const AppSurface = lazy(() => import("@/components/app-surface/AppSurface"));
-import { RUNNING_APPS } from "@/lib/demo";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
 import { cn } from "@/lib/utils";
 
-// Scope the surface to the showcase apps (keeps the demo focused).
-const inScope = (app?: string) => !app || (RUNNING_APPS as readonly string[]).includes(app);
 
 // Apps the user just deleted. Uninstall is async (intent queue → picker ~5s),
 // so /me/workflows keeps returning a deleted app for a few seconds; without
@@ -94,34 +82,7 @@ function loopOf(w: MeWorkflowRow): string {
 	return i >= 0 ? w.slug.slice(i + 1) : w.slug;
 }
 
-// Relative time from an epoch-seconds timestamp ("5m ago"); "" when 0.
-function relSec(tsSec?: number): string {
-	if (!tsSec) return "";
-	const diff = Date.now() / 1000 - tsSec;
-	if (diff < 60) return "just now";
-	if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-	if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-	return `${Math.floor(diff / 86400)}d ago`;
-}
 
-type TodayCycle = Awaited<ReturnType<typeof me.today>>["cycles"][number];
-
-// A specific, human summary of a just-completed cycle for the AI-panel note
-// (vs. a vague "insights updated").
-function describeCycle(c: TodayCycle): string {
-	const verb =
-		c.outcome === "ran" ? "completed a run"
-		: c.outcome === "no_change" ? "observed — nothing new to act on"
-		: c.outcome === "awaiting_review" ? "ran — items awaiting your review"
-		: c.outcome === "no_setup" ? "needs setup"
-		: c.ok === false ? "hit an error" : "ran";
-	const bits: string[] = [];
-	if (c.review_count) bits.push(`${c.review_count} to review`);
-	if (c.offers_count) bits.push(`${c.offers_count} new suggestion${c.offers_count > 1 ? "s" : ""}`);
-	if (typeof c.duration_s === "number" && c.duration_s > 0) bits.push(`${c.duration_s.toFixed(0)}s`);
-	const extra = bits.length ? ` (${bits.join(" · ")})` : "";
-	return `✓ ${appTitle(c.app)} · ${humanizeLoop(c.loop)} ${verb}${extra}. Ask me what changed.`;
-}
 
 // ══════════════════════════════════════════════════════════════════
 //  My Apps home
@@ -183,455 +144,6 @@ function SurfaceAppCard({ app, onOpen, onRemoved }: {
 	);
 }
 
-// PendingAppCard — optimistic card for an install that's still cloning
-// (status "installing") or that failed (status "failed", with Retry/Dismiss).
-// Flips to a real AppCard once the picker materializes the app on disk.
-function PendingAppCard({ app, onRetry, onDismiss }: {
-	app: MeAppCard; onRetry: () => void; onDismiss: () => void;
-}) {
-	const label = appTitle(app.name);
-	const failed = app.status === "failed";
-	return (
-		<div className={cn(
-			"rounded-xl border px-4 py-3.5 flex items-center gap-3 animate-in fade-in slide-in-from-bottom-2",
-			failed ? "border-brick-200 bg-brick-50/40" : "border-ink-200/70 bg-card",
-		)}>
-			<div className={cn(
-				"w-9 h-9 shrink-0 rounded-lg border flex items-center justify-center",
-				failed ? "bg-brick-50 border-brick-200 text-brick-600" : "bg-ink-50 border-ink-200 text-gold-500",
-			)}>
-				{failed ? <AlertTriangle className="w-[18px] h-[18px]" /> : <Loader2 className="w-[18px] h-[18px] animate-spin" />}
-			</div>
-			<div className="min-w-0 flex-1">
-				<div className="text-body font-medium text-ink-900 truncate">{label}</div>
-				<div className={cn("text-caption truncate", failed ? "text-brick-600" : "text-ink-600")}>
-					{failed ? (app.error || "install failed") : "Setting up — about 30 s"}
-				</div>
-			</div>
-			{failed && (
-				<>
-					<button
-						type="button" onClick={onRetry}
-						className="shrink-0 inline-flex items-center gap-1 text-caption rounded-md px-2 py-1 text-gold-700 hover:bg-gold-50 transition-colors"
-					>
-						<RotateCcw className="w-3.5 h-3.5" /> Retry
-					</button>
-					<button
-						type="button" onClick={onDismiss}
-						className="shrink-0 p-1.5 rounded-md text-ink-600 hover:text-ink-600 hover:bg-ink-100 transition-colors"
-						aria-label={`Dismiss ${label}`}
-					>
-						<X className="w-3.5 h-3.5" />
-					</button>
-				</>
-			)}
-		</div>
-	);
-}
-
-function AppsHome() {
-	const [byApp, setByApp] = useState<Map<string, MeWorkflowRow[]> | null>(null);
-	// UI-surface apps — those declaring a `ui:` block in xpcloud.yaml but no
-	// loops/workflows (e.g. Data Exploration, Lumid Market). They never enter
-	// `byApp` (which is workflow-derived), so we list them alongside as their
-	// own cards. Source: me.listApps().
-	const [uiApps, setUiApps] = useState<MeAppCard[]>([]);
-	// In-flight / failed installs (optimistic cards from the server-side
-	// intent merge). They flip to a real AppCard once the picker materializes
-	// the app on disk.
-	const [pendingApps, setPendingApps] = useState<MeAppCard[]>([]);
-	// Per-loop health rows (status + last_errors) for the attention rail.
-	const [healthLoops, setHealthLoops] = useState<LoopHealth[]>([]);
-	const [identity, setIdentity] = useState<Map<string, AppIdentity>>(new Map());
-	// app slug → ui.sidebar.section, so the index can group apps the same
-	// way the sidebar does (Compute / Research / Trading / …).
-	const [sections, setSections] = useState<Map<string, string>>(new Map());
-	// 30-day fleet rollup: totals strip + each app's cost in its row.
-	const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
-	const navigate = useNavigate();
-	const appsRef = useRef<HTMLDivElement>(null);
-	// Aggregate loop state for the big LoopOrbit banner on the intent page.
-	const [loopMode, setLoopMode] = useState<LoopMode>("idle");
-	const [pulseStage, setPulseStage] = useState<LoopStageKey | null>(null);
-	const [eventApp, setEventApp] = useState<string | null>(null);
-	const prevMaxTsRef = useRef<string>("");
-
-	// Composer host — the standalone modal still opens on an explicit
-	// ?compose=1 deep-link or the manual "+ New workflow" button
-	// (studio:new-workflow). It NO LONGER auto-opens when the chat agent
-	// finishes compose_workflow — that build now renders inline in the chat
-	// as an AssemblyCard (no popup). See StudioChat compose_workflow handler.
-	const [composerOpen, setComposerOpen] = useState(false);
-	const [searchParams, setSearchParams] = useSearchParams();
-	useEffect(() => {
-		if (searchParams.get("compose") === "1") {
-			setComposerOpen(true);
-			const sp = new URLSearchParams(searchParams);
-			sp.delete("compose");
-			setSearchParams(sp, { replace: true });
-		}
-	}, [searchParams, setSearchParams]);
-	useEffect(() => {
-		const f = () => setComposerOpen(true);
-		window.addEventListener("studio:new-workflow", f);
-		return () => window.removeEventListener("studio:new-workflow", f);
-	}, []);
-
-	const load = useCallback(async () => {
-			const [wfR, lhR, todayR, portR, appsR] = await Promise.allSettled([
-				// scheduled-only: app cards group xpio loops by app; n8n visual
-				// rows have no app, so fetching them just adds the n8n round-trip.
-				me.listWorkflows("scheduled"),
-				me.loopsHealth(),
-				me.today(),
-				fetchPortfolio(),
-				me.listApps(),
-			]);
-
-			// A failed poll (network blip, token refresh, slow backend) must NOT
-			// blank the panel — keep the last good render and try again next tick.
-			// Only the very first load (byApp still null) falls through to the
-			// skeleton via the early `byApp === null` guard below.
-			if (wfR.status !== "fulfilled") return;
-			// Drop just-deleted apps from the recently-deleted set once the
-			// backend stops returning them (uninstall finished) — then they
-			// neither appear nor stay stuck in the hide-set.
-			const fetchedApps = new Set((wfR.value.workflows || []).map((w) => w.app || ""));
-			for (const a of [...recentlyDeleted]) if (!fetchedApps.has(a)) recentlyDeleted.delete(a);
-			// Show the user's OWN apps (tenant:true) always — a freshly-composed
-			// bot gets a fresh slug, so gating it would hide the user's own
-			// creation. Operator-shared apps surface when the BACKEND marks them
-			// showcase (LUMID_SHOWCASE_APPS — curated without a frontend rebuild);
-			// inScope(RUNNING_APPS) stays as a static fallback for older backends.
-			// `recentlyDeleted` hides an app the moment the user deletes it (the
-			// async uninstall keeps returning it for a few seconds otherwise).
-			const wfs = (wfR.value.workflows || []).filter(
-				(w) => (w.tenant || w.showcase || inScope(w.app)) && !recentlyDeleted.has(w.app || ""));
-			const m = new Map<string, MeWorkflowRow[]>();
-			for (const w of wfs) {
-				const k = w.app || "—";
-				const a = m.get(k);
-				if (a) a.push(w); else m.set(k, [w]);
-			}
-			setByApp(m);
-
-			// UI-surface apps: declare a `ui:` block but aren't already
-			// represented by a workflow card (no loops). These are the
-			// Data Exploration / Market surfaces — show them so "My Apps"
-			// reflects everything installed, not just loop-driven bots.
-			if (appsR.status === "fulfilled") {
-				const seen = new Set(m.keys());
-				const ua = (appsR.value.apps || []).filter(
-					(a) =>
-						!seen.has(a.name) && !recentlyDeleted.has(a.name) &&
-						a.status !== "installing" && a.status !== "failed" &&
-						// Show every installed TENANT app that isn't a loop card — even
-						// without a ui block — so a freshly-installed app never falls
-						// through the cracks (opening it auto-generates a surface).
-						// Operator-shared apps still need a declared ui block to appear.
-						(a.tenant || a.ui?.surface || a.ui?.surfaces || a.ui?.sidebar),
-				);
-				// Dedup by name (an app can surface in both tenant + operator roots).
-				const byName = new Map<string, MeAppCard>();
-				for (const a of ua) if (!byName.has(a.name) || a.tenant) byName.set(a.name, a);
-				setUiApps([...byName.values()].sort((a, b) => a.name.localeCompare(b.name)));
-
-				// Optimistic install cards: server merges this user's in-flight /
-				// failed install intents into the list with status set. Dedup by
-				// name; honor the session dismiss-set.
-				const pend = new Map<string, MeAppCard>();
-				for (const a of (appsR.value.apps || [])) {
-					if ((a.status === "installing" || a.status === "failed") && !recentlyDeleted.has(a.name)) {
-						pend.set(a.name, a);
-					}
-				}
-				setPendingApps([...pend.values()].sort((a, b) => a.name.localeCompare(b.name)));
-
-				// Note: we deliberately do NOT auto-navigate a just-installed app
-				// into page generation — auto-generation blocked the screen and
-				// surprised users. Generation is opt-in now: open the app and use
-				// "Generate a page" if it has no surface yet. When the install
-				// marker drains (the app just became ready), confirm it with a
-				// toast that offers to open the app.
-				for (const a of (appsR.value.apps || [])) {
-					if (a.status === "ready" && takePendingCustomize(a.name)) {
-						const label = a.ui?.sidebar?.label || appTitle(a.name);
-						toast.success(`✓ ${label} is ready`, {
-							action: { label: "Open", onClick: () => navigate(`/studio/a/${encodeURIComponent(a.name)}`) },
-						});
-					}
-				}
-			}
-
-			// Identity (version/kind badges). Seed from each app's workflow rows
-			// first — they carry version for EVERY app incl. tenant ones (the
-			// loops-health/AdminLoops path only reads the operator home, so
-			// tenant apps were version-less). Then overlay loops-health identity
-			// where it has richer data (published/status), without clobbering a
-			// version the rows already provided.
-			const im = new Map<string, AppIdentity>();
-			for (const [app, rows] of m.entries()) {
-				const v = rows.find((r) => r.version)?.version;
-				if (v) im.set(app, { version: v });
-			}
-			if (lhR.status === "fulfilled") {
-				const apps = (lhR.value as unknown as LoopsHealthResp).apps || [];
-				for (const a of apps) {
-					const prev = im.get(a.app);
-					im.set(a.app, {
-						version: a.version || prev?.version,
-						kind: a.kind, published: a.published, status: a.status,
-					});
-				}
-			}
-			// NeedsAttentionRail rows come from the TENANT workflow rows (the
-			// same last_run_ok truth as the card dots) — /me/loops/health is
-			// operator-scoped, so filtering it by tenant app names silently
-			// produced an empty rail while the "failing" pill showed 2.
-			{
-				const lhLoops = lhR.status === "fulfilled" ? ((lhR.value as unknown as LoopsHealthResp).loops || []) : [];
-				const opErr = new Map(lhLoops.map((l) => [`${l.app}:${l.loop}`, l] as const));
-				// Newest error text per app:loop from today's cycle feed (the
-				// grid already fetches it; cycles are newest-first).
-				const todayErr = new Map<string, string>();
-				if (todayR.status === "fulfilled") {
-					for (const c of todayR.value.cycles) {
-						const k = `${c.app}:${c.loop}`;
-						if (c.ok === false && c.last_error && !todayErr.has(k)) todayErr.set(k, c.last_error);
-					}
-				}
-				const fails: LoopHealth[] = [];
-				for (const [appName, rows] of m.entries()) {
-					for (const w of rows) {
-						if (w.enabled === false || w.last_run_ok !== false) continue;
-						const loop = loopOf(w);
-						const newestErr = todayErr.get(`${appName}:${loop}`);
-						const op = opErr.get(`${appName}:${loop}`);
-						fails.push({
-							app: appName, loop, status: "failing", enabled: true,
-							consecutive_failures: op?.consecutive_failures,
-							last_errors: newestErr ? [{ error: newestErr }] : op?.last_errors,
-						});
-					}
-				}
-				setHealthLoops(fails);
-			}
-			// Overlay each app's own `ui:` config — name/icon come from the SAME
-			// ui.sidebar the sidebar renders, so the card and sidebar can't
-			// disagree; hasSurface routes the card header to the configured UI.
-			const sm = new Map<string, string>();
-			if (appsR.status === "fulfilled") {
-				for (const a of (appsR.value.apps || [])) {
-					if (a.ui?.sidebar?.section) sm.set(a.name, a.ui.sidebar.section);
-					if (!a.ui) continue;
-					const prev = im.get(a.name) ?? {};
-					im.set(a.name, {
-						...prev,
-						label: a.ui.sidebar?.label || prev.label,
-						icon: a.ui.sidebar?.icon || prev.icon,
-						hasSurface: !!(a.ui.surface || (a.ui.surfaces && Object.keys(a.ui.surfaces).length > 0)),
-					});
-				}
-			}
-			setIdentity(im);
-			setSections(sm);
-
-			if (portR.status === "fulfilled") setPortfolio(portR.value);
-
-			// Loop-event detection → drives the orbit banner. Running if any
-			// cycle is mid-flight; a newer cycle ts than last poll = an event.
-			const anyRunning = wfs.some((w) => w.running || (w.run_spark || "").endsWith("."));
-			setLoopMode(anyRunning ? "running" : wfs.some((w) => w.enabled !== false) ? "idle" : "paused");
-			let maxCycleTs = "";
-			let freshCycle: TodayCycle | null = null;
-			if (todayR.status === "fulfilled") {
-				for (const c of todayR.value.cycles) {
-					if (!inScope(c.app)) continue;
-					if ((c.ts || "") > maxCycleTs) { maxCycleTs = c.ts || ""; freshCycle = c; }
-				}
-			}
-			if (prevMaxTsRef.current && maxCycleTs && maxCycleTs !== prevMaxTsRef.current && freshCycle) {
-				setPulseStage("learn");
-				setEventApp(freshCycle.app);
-				window.setTimeout(() => { setPulseStage(null); setEventApp(null); }, 3200);
-				// Specific summary of what just ran (non-disruptive note).
-				window.dispatchEvent(new CustomEvent("studio:notify", { detail: { message: describeCycle(freshCycle) } }));
-			}
-			if (maxCycleTs) prevMaxTsRef.current = maxCycleTs;
-	}, [navigate]);
-
-	// Poll so the home moves on its own — sparklines extend, counts tick.
-	// 40s (was 20s): the chat→page bus already pushes instant updates after a
-	// tool mutates state, so the timer is only a slow safety net — no need to
-	// hammer /me/* six-deep every 20s (that was a chief 429 contributor).
-	useEffect(() => {
-		load();
-		const id = window.setInterval(load, 40_000);
-		return () => window.clearInterval(id);
-	}, [load]);
-
-	// Chat→page bus: refetch when a chat tool changes the things THIS page
-	// shows (apps + their workflow health). Narrowed from 6 scopes — runs/
-	// cycles/drafts don't change the app index, so they shouldn't trigger a
-	// full 3-endpoint reload on every such tool call.
-	useStudioRefetch(["apps", "workflows", "loops"], load);
-
-	// While an install is in flight, poll a little faster so the optimistic
-	// card flips to a real app quickly — but 10s (was 4s = 90 req/min!) and
-	// capped at ~2 min so a stuck "installing" card can't hammer /me/* forever.
-	const anyInstalling = pendingApps.some((a) => a.status === "installing");
-	useEffect(() => {
-		if (!anyInstalling) return;
-		let elapsed = 0;
-		const id = window.setInterval(() => {
-			elapsed += 10_000;
-			if (elapsed > 120_000) { window.clearInterval(id); return; }
-			load();
-		}, 10_000);
-		return () => window.clearInterval(id);
-	}, [anyInstalling, load]);
-
-	const retryInstall = useCallback(async (name: string) => {
-		try {
-			await me.installApp(name);
-			setPendingApps((prev) => prev.map((a) => a.name === name ? { ...a, status: "installing", error: undefined } : a));
-			load();
-		} catch (e) {
-			const msg = e instanceof Error ? e.message : String(e);
-			setPendingApps((prev) => prev.map((a) => a.name === name ? { ...a, status: "failed", error: msg } : a));
-		}
-	}, [load]);
-
-	const dismissPending = useCallback(async (name: string) => {
-		recentlyDeleted.add(name);
-		setPendingApps((prev) => prev.filter((a) => a.name !== name));
-		// Permanently delete the underlying install intent so the failed card
-		// doesn't reappear on refresh (session hide alone wasn't enough).
-		try { await me.deleteInstallIntent(name); } catch { /* best-effort */ }
-	}, []);
-
-	if (byApp === null) {
-		return (
-			<div className="relative space-y-6">
-				<div className="h-20 rounded-xl lumen-skeleton" />
-				<Skeleton lines={3} />
-				<SpiralOverlay />
-			</div>
-		);
-	}
-
-	const apps = [...byApp.keys()].sort();
-	const fresh = apps.length === 0 && uiApps.length === 0 && pendingApps.length === 0;
-
-	// Build the claude-style index rows — one common shape across every app
-	// type (loop apps + UI-surface apps). Failing apps float into a "Needs
-	// attention" group that leads the list; otherwise they group by the same
-	// ui.sidebar.section the left nav uses. Clicking a row opens the grounded
-	// chat (askApp); the old observability panel stays one click away via the
-	// hover-only "details →" link.
-	const SECTION_ORDER = ["Needs attention", "Compute", "Research", "Trading", "Knowledge", "Apps", "Agents"];
-	const cost30 = costByApp(portfolio);
-	const appRows: IndexRow[] = apps.map((a) => {
-		const rows = byApp.get(a) || [];
-		const failing = rows.filter((w) => w.enabled !== false && w.last_run_ok === false).length;
-		const running = rows.some((w) => w.running);
-		const ran = rows.some((w) => w.last_run_ok === true);
-		const lastTs = rows.reduce((mx, w) => Math.max(mx, w.last_run_ts || 0), 0);
-		const tone = failing > 0 ? "failing" : running ? "running" : ran ? "ok" : "idle";
-		const statusLabel = failing > 0 ? `${failing}× failing` : running ? "running" : ran ? "healthy" : "idle";
-		const count = rows.length;
-		const when = relSec(lastTs);
-		const spent = cost30.get(a) || 0;
-		const meta = [`${count} workflow${count === 1 ? "" : "s"}`, when, spent > 0 ? `${fmtUSD(spent)} in 30 days` : ""].filter(Boolean).join(" · ");
-		return {
-			id: a,
-			title: identity.get(a)?.label || appTitle(a),
-			icon: iconFor(identity.get(a)?.icon || a),
-			tone, statusLabel, meta,
-			section: failing > 0 ? "Needs attention" : (sections.get(a) || "Apps"),
-			ask: askApp(a),
-			// Click opens the app's overview page; the chat is the hover "ask".
-			navTo: `/studio/apps/${encodeURIComponent(a)}`,
-		} as IndexRow;
-	});
-	// UI-surface apps (Data Exploration, Market, …) — no loops; their home IS
-	// their surface, so the row opens the surface via "details →" while the
-	// click still lets you ask about it.
-	const surfaceRows: IndexRow[] = uiApps.map((a) => ({
-		id: `ui:${a.name}`,
-		title: a.ui?.sidebar?.label || appTitle(a.name),
-		icon: iconFor(a.ui?.sidebar?.icon || a.name),
-		tone: "idle",
-		section: a.ui?.sidebar?.section || "Apps",
-		ask: askApp(a.name),
-		// Surface apps: click opens their page (the workspace renders the
-		// surface as the app's overview); chat is the hover "ask".
-		navTo: `/studio/apps/${encodeURIComponent(a.name)}`,
-	} as IndexRow));
-	const allRows = [...appRows, ...surfaceRows];
-
-	const launcher = (
-		<div className="space-y-4 border-t border-border pt-5">
-			<NewAppLink />
-			<QuickStarters heading="Set up a new app" />
-		</div>
-	);
-
-	return (
-		<>
-			<NewWorkflowFlow open={composerOpen} onClose={() => setComposerOpen(false)} />
-			{fresh ? (
-				// Fresh user — lead with the launcher so they assemble app #1.
-				<div className="max-w-[760px] mx-auto w-full space-y-6 px-1 py-2">
-					<div className="rounded-2xl border border-border bg-card p-6">
-						<div className="flex items-center gap-3">
-							<div className="w-11 h-11 rounded-xl bg-foreground text-background flex items-center justify-center">
-								<Sparkles className="w-5 h-5" />
-							</div>
-							<div>
-								<h2 className="font-display text-h3 font-medium text-foreground tracking-tight">Set up your first app.</h2>
-								<p className="text-sm text-muted-foreground mt-1">Pick a starter and your AI assembles an app — schedules its workflows and runs them for you. Progress lives here.</p>
-							</div>
-						</div>
-					</div>
-					<NewAppLink />
-					<QuickStarters heading="Start with a starter" />
-				</div>
-			) : (
-				<div className="panel-in-left" ref={appsRef}>
-					{/* Fleet totals — only the numbers that aren't zero. The apps
-					    themselves are listed once, in the index below. */}
-					{portfolio && (
-						<div className="max-w-[760px] mx-auto w-full px-1 mb-5">
-							<FleetTotals totals={portfolio.totals} />
-						</div>
-					)}
-					{/* In-flight / failed installs stay as action-bearing cards above
-					    the index (retry / dismiss aren't list-row affordances). */}
-					{pendingApps.length > 0 && (
-						<div className="max-w-[760px] mx-auto w-full px-1 mb-3 grid grid-cols-1 gap-2.5">
-							{pendingApps.map((a) => (
-								<PendingAppCard
-									key={`pending:${a.name}`} app={a}
-									onRetry={() => retryInstall(a.name)}
-									onDismiss={() => dismissPending(a.name)}
-								/>
-							))}
-						</div>
-					)}
-					<IndexList
-						title="Your Apps"
-						rows={allRows}
-						search={allRows.length > 6}
-						searchPlaceholder="Search apps…"
-						sectionOrder={SECTION_ORDER}
-						footer={launcher}
-					/>
-				</div>
-			)}
-		</>
-	);
-}
 
 // ══════════════════════════════════════════════════════════════════
 //  App overview — workflows + expandable observability panels
@@ -1410,21 +922,3 @@ function WorkflowNotFound({ app, loop, runId }: { app: string; loop: string; run
 	);
 }
 
-/** New app: a research app of your own, from the empty starter (pages/studio/new-app). */
-function NewAppLink() {
-	return (
-		<Link to="/studio/apps/new" className="flex items-center gap-3 rounded-xl border border-ink-200 bg-card px-4 py-3 hover:border-gold-300 hover:bg-gold-50/40">
-			<span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-ink-100 text-ink-800"><Plus className="h-4 w-4" /></span>
-			<span className="min-w-0">
-				<span className="block text-meta font-medium text-ink-900">New app</span>
-				<span className="block text-caption text-ink-600">A research app of your own: add workflows and experiments, then publish it to the Marketplace.</span>
-			</span>
-			<ArrowRight className="ml-auto h-4 w-4 flex-shrink-0 text-ink-600" />
-		</Link>
-	);
-}
-
-export default function StudioApps() {
-	const { app } = useParams<{ app?: string }>();
-	return app ? <AppOverview app={app} /> : <AppsHome />;
-}

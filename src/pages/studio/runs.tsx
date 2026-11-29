@@ -14,6 +14,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import NewWorkflowFlow from "@/components/workflow/NewWorkflowFlow";
 import { ChevronLeft, ChevronRight, BarChart3, X } from "lucide-react";
 import { me, type MeRunRow, type MeWorkflowRow } from "@/api/me";
 import AirflowGrid, { type GridCell, type GridState } from "@/components/AirflowGrid";
@@ -47,7 +48,28 @@ const runHref = runRowHref;
 const VIEWS: View[] = ["index", "list", "grid", "gantt", "calendar"];
 const DEFAULT_DAYS = 7;
 
+// Activity hosts the New-workflow composer on ?compose=1 (2026-11-29): its old host, /studio/apps/all ("My apps &
+// runs"), was removed and now redirects here with the query intact. The param is dropped once read, so a reload or
+// Back does not reopen it.
 export default function StudioRuns() {
+	const [searchParams, setSearchParams] = useSearchParams();
+	const [composerOpen, setComposerOpen] = useState(false);
+	useEffect(() => {
+		if (searchParams.get("compose") !== "1") return;
+		setComposerOpen(true);
+		const sp = new URLSearchParams(searchParams);
+		sp.delete("compose");
+		setSearchParams(sp, { replace: true });
+	}, [searchParams, setSearchParams]);
+	return (
+		<>
+			<NewWorkflowFlow open={composerOpen} onClose={() => setComposerOpen(false)} />
+			<RunsPage />
+		</>
+	);
+}
+
+function RunsPage() {
 	const navigate = useNavigate();
 	const [params, setParams] = useSearchParams();
 	const setParam = (k: string, v: string | null) => {

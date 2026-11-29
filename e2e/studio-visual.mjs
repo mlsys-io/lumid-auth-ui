@@ -60,7 +60,7 @@ const ROUTES = [
 	['knowledge', '/studio/knowledge'],
 	['inbox', '/studio/inbox'],
 	['inbox-needs', '/studio/inbox?view=needs'],
-	['apps-all', '/studio/apps/all'],
+	// apps-all removed 2026-11-29: /studio/apps/all redirects to Activity
 	['app-mbb', '/studio/apps/mbb-consultant', { phone: true }],
 	['strategies', '/studio/strategies'],
 	['settings', '/studio/settings'],
