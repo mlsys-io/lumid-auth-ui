@@ -1,7 +1,8 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
+import { TREE_X, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
 	BOB_UNITS, BoxGrid, LABEL_HIDE_MS, LABEL_KEEP, LABEL_SHOW_MS, boxesOverlap, declutterLabels, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem } from "./space3d";
 import type { MapNode } from "./research-map";
+import { TREE_COL } from "./research-tree";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -32,7 +33,10 @@ check("layout: a tree on the table — app on the left, each depth a column furt
 	const pos = layoutSpace(tree);
 	const x = (id: string) => pos.get(id)!.x;
 	ok(x("app:a") < x("exp:e1") && x("exp:e1") < x("ver:e1:v1"), "columns run left to right by depth");
-	ok(near(x("exp:e1"), x("exp:e2")) && near(x("exp:e2"), x("exp:e3")), "siblings share a column");
+	// Columns wander a little (±12% of a column), never into the next one.
+	const col = TREE_COL * TREE_X;
+	ok(Math.abs(x("exp:e1") - x("exp:e2")) < col * 0.25 && Math.abs(x("exp:e2") - x("exp:e3")) < col * 0.25, "siblings share a column, give or take");
+	ok(x("ver:e1:v1") - x("exp:e1") > col * 0.7, "the next column is clearly further right");
 	const zs = ["v1", "v2", "v3", "v4"].map((v) => pos.get(`ver:e1:${v}`)!.z);
 	for (let i = 1; i < zs.length; i++) ok(zs[i] > zs[i - 1] + 40, "siblings spread into the table, in order");
 	const pts = [...pos.values()];
@@ -71,7 +75,8 @@ check("versions hang off their own experiment: the next column, spread around it
 check("the tree is centred on the origin, so the floor and dust share its centre", () => {
 	const pos = layoutSpace(tree);
 	const xs = [...pos.values()].map((p) => p.x), zs = [...pos.values()].map((p) => p.z);
-	ok(near(Math.min(...xs) + Math.max(...xs), 0, 1e-6) && near(Math.min(...zs) + Math.max(...zs), 0, 1e-6), "centred");
+	// Centred, give or take the wander of the outermost nodes.
+	ok(Math.abs(Math.min(...xs) + Math.max(...xs)) < TREE_COL * TREE_X * 0.3 && Math.abs(Math.min(...zs) + Math.max(...zs)) < 20, "centred");
 });
 
 check("the camera spring settles on its target, overshoots only a hair, and stops", () => {

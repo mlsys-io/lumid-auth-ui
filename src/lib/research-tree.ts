@@ -32,10 +32,12 @@ export const TREE_PAD = 28;
 /** Vertical room per node, by kind: a workflow carries a three-line panel. */
 export function rowHeight(kind: MapNode["kind"]): number {
 	switch (kind) {
-		case "app": return 72;
-		case "workflow": return 64;
-		case "node": case "experiment": case "family": return 44;
-		default: return 36;
+		// Two-line names (a version's value and tag under its name) need ~46 px
+		// on the table, or neighbours' labels collide and one is hidden.
+		case "app": return 76;
+		case "workflow": return 70;
+		case "node": case "experiment": case "family": return 54;
+		default: return 48;
 	}
 }
 
