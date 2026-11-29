@@ -9,7 +9,7 @@
 
 import { Link } from "react-router-dom";
 import { appPages, pageHref, RESEARCH_TAB } from "@/lib/app-pages";
-import { guideFallbackSlug } from "@/lib/app-docs";
+import { guideFallback } from "@/lib/app-docs";
 import { cn } from "@/lib/utils";
 
 export default function AppPageTabs({ app, nav, hasSurface = false, current, embedded = true, className }: {
@@ -22,8 +22,10 @@ export default function AppPageTabs({ app, nav, hasSurface = false, current, emb
 	className?: string;
 }) {
 	const tabs = appPages(nav, hasSurface);
-	// An app with guides always shows a Guide tab, even when this install's nav predates them (see guideFallbackSlug).
-	const guide = guideFallbackSlug(app, nav);
+	// An app with guides always shows a Guide tab, even when this install's nav predates them (see guideFallback). It
+	// opens inside the app like any other tab; AppSurface renders the published copy when the install lacks the page.
+	const guide = guideFallback(app, nav);
+	if (guide) tabs.push({ surface: guide.surface, label: "Guide", home: false });
 	return (
 		<nav aria-label="This app's pages" className={cn("flex flex-wrap gap-1", className)}>
 			{tabs.map((t) => {
@@ -37,12 +39,6 @@ export default function AppPageTabs({ app, nav, hasSurface = false, current, emb
 					</Link>
 				);
 			})}
-			{guide && (
-				<Link to={`/studio/docs/${guide}`}
-					className="px-2.5 py-1 rounded-lg text-caption text-ink-700 hover:text-ink-900 hover:bg-ink-100 transition-colors">
-					Guide
-				</Link>
-			)}
 		</nav>
 	);
 }
