@@ -47,7 +47,7 @@ import { useAppGraph } from "@/hooks/useAppGraph";
 import { experimentSteps } from "@/lib/evidence";
 import { lastStepPoints, seriesFromRows, versionStepWords } from "@/lib/evolution";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
-import { DEFAULT_TILES, setDashboard, setGoal, type AppGoal, type AppSpec, type DashTile, type GoalLimit } from "@/lib/app-spec";
+import { DEFAULT_TILES, setDashboard, setGoal, type AppGoal, type AppSpec, type DashTile, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
 import { experimentLabel } from "@/lib/research-map";
 import DataCard from "@/components/research/DataCard";
 import { toast } from "sonner";
@@ -152,7 +152,10 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 				<div className={cn("hidden gap-2 sm:grid", tiles.length >= 4 ? "sm:grid-cols-2 xl:grid-cols-4" : tiles.length === 3 ? "sm:grid-cols-3" : tiles.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-1")}>
 					{tiles.map((t) => {
 						const k = tileKey(t), onHide = editable ? () => hide(t) : undefined;
-						if (t.tile === "goal") return <GoalTile key={k} app={app} goal={spec?.goal ?? null} exps={exps} editable={editable} onSelect={onSelect} onHide={onHide} />;
+						// Goals live on workflows (2026-11-30); an older app-level goal still shows until then.
+						if (t.tile === "goal") return spec?.workflows.some((w) => w.goal)
+							? <WorkflowGoalsTile key={k} workflows={spec.workflows} exps={exps} onSelect={onSelect} onHide={onHide} />
+							: <GoalTile key={k} app={app} goal={spec?.goal ?? null} exps={exps} editable={editable} onSelect={onSelect} onHide={onHide} />;
 						if (t.tile === "best") return <BestTile key={k} app={app} best={best} spec={spec} onSelect={onSelect} onHide={onHide} />;
 						if (t.tile === "needs") return <NeedsTile key={k} pending={pending} failing={failing} onSelect={onSelect} onHide={onHide} />;
 						if (t.tile === "week") return <WeekTile key={k} app={app} exps={exps} rows={rows} usage={usage} instruments={instruments} onHide={onHide} />;
@@ -383,6 +386,34 @@ function WeekTile({ app, exps, rows, usage, instruments, onHide }: { app: string
  *  so far, and how far that is from the target. Never in the way: without a
  *  goal it is one quiet line; editing opens in place, and the chat is only
  *  offered (pre-filled, you press send). */
+/** Each workflow's goal and how close it is (goals live on workflows since 2026-11-30). */
+function WorkflowGoalsTile({ workflows, exps, onSelect, onHide }: { workflows: SpecWorkflow[]; exps: MeExperiment[]; onSelect: (id: string) => void; onHide?: () => void }) {
+	const withGoal = workflows.filter((w) => w.goal);
+	return (
+		<Tile id="goal" title={withGoal.length > 1 ? "Goals" : "Goal"} onHide={onHide}>
+			<ul className="space-y-1.5">
+				{withGoal.slice(0, 3).map((w) => {
+					const st = goalStanding(w.goal, exps.filter((e) => (e.loops ?? []).includes(w.id)));
+					return (
+						<li key={w.id}>
+							<button type="button" onClick={() => onSelect(`wf:${w.id}`)} className="block w-full rounded px-0.5 text-left hover:bg-ink-50">
+								<span className="flex items-start gap-1.5">
+									<Target className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ember-700" aria-hidden />
+									<span className="min-w-0">
+										<span className="block text-caption font-medium leading-snug text-ink-900">{w.goal!.statement}</span>
+										<span className="block truncate text-micro text-ink-600">{w.title || w.id}{st ? ` · ${st.valueText} ${st.reached ? "· target reached" : "best so far"}` : w.goal!.metric ? ` · no ${w.goal!.metric} yet` : ""}</span>
+									</span>
+								</span>
+							</button>
+						</li>
+					);
+				})}
+			</ul>
+			{withGoal.length > 3 && <p className="mt-1 text-micro text-ink-600">+{withGoal.length - 3} more — open a workflow to see its goal</p>}
+		</Tile>
+	);
+}
+
 export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, onHide, bare, plain, addClass }: {
 	app: string; goal: AppGoal | null; exps: MeExperiment[]; editable: boolean;
 	onSelect?: (id: string) => void; onHide?: () => void;

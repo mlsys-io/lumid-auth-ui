@@ -2,6 +2,7 @@
 import { blankTable, parseTable, tableProblem, tableText } from "./data-table";
 import { classifyDraftPiece } from "./draft-bus";
 import { syncDataSteps } from "./variant-form";
+import { inferCompute } from "./compute-infer";
 import { parse as parseYaml } from "yaml";
 
 type Check = { name: string; run: () => void };
@@ -56,6 +57,9 @@ check("picked data becomes start steps; unpicking removes only what it added", (
 	eq(a.added, ["exercises", "kol_tweets"]);
 	eq(a.text.includes("# steps"), true, "comments kept");
 	eq(a.text.includes("SELECT * FROM kol.tweets LIMIT 1000"), true);
+	const tpl = (t: string) => ((parseYaml(t) as { ops: Array<{ data_spec: { template: string } }> }).ops[0].data_spec.template);
+	eq(tpl(syncDataSteps("ops: []\n", [{ id: "kol", source: "warehouse:lumid-data/kol.*" }], []).text).includes("table_schema = 'kol'"), true, "schema wildcard lists its tables");
+	eq(tpl(syncDataSteps("ops: []\n", [{ id: "all", source: "warehouse:lumid-data/*" }], []).text).includes("information_schema.tables ORDER BY 1, 2"), true, "whole warehouse lists everything");
 	const b = syncDataSteps(a.text, [{ id: "exercises", source: "path:data/sets/exercises.csv" }], a.added);
 	eq(ids(b.text), ["exercises:DataOp", "decide:LLMChatOp"]);
 	eq(b.added, ["exercises"]);
@@ -64,6 +68,15 @@ check("picked data becomes start steps; unpicking removes only what it added", (
 	const c = syncDataSteps(own, [{ id: "exercises" }], []);
 	eq(ids(c.text), ["exercises:LambdaOp"]);
 	eq(ids(syncDataSteps(c.text, [], c.added).text), ["exercises:LambdaOp"]);
+});
+
+check("Auto compute: model steps need no GPU, GPU Python gets one, FlowMesh keeps its ask", () => {
+	eq(inferCompute("ops:\n  - {id: a, op: LambdaOp, code: 'def f(i): return 1'}\n  - {id: b, op: LLMChatOp}\n", "steps").gpu, "");
+	eq(inferCompute("ops:\n  - {id: a, op: LambdaOp, code: 'def f(i): return 1'}\n  - {id: b, op: LLMChatOp}\n", "steps").why.includes("1 model step served"), true);
+	eq(inferCompute("ops:\n  - id: t\n    op: LambdaOp\n    code: |\n      import torch\n      def f(i): return torch.zeros(1)\n", "steps").gpu, "24Gi");
+	eq(inferCompute("from vllm import LLM\nLLM('Qwen/Qwen2.5-14B')", "code").gpu, "48Gi");
+	eq(inferCompute("tasks:\n  - id: train\n    resources: {hardware: {gpu: {memory: 80Gi}}}\n", "steps"), { gpu: "80Gi", why: "its FlowMesh step train asks for a GPU" });
+	eq(inferCompute("ops: []\n", "steps").why, "no steps yet");
 });
 
 export function run(): number {

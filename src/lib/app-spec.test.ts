@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { readAppSpec, setGoal, setDashboard, DEFAULT_TILES, addData, dataIdFrom, updateData, removeData, addWorkflows, setWorkflowNode, addNode, renameNode, moveNode, removeNode, setFeedback, nodeIdFrom, chainStages, addVersions, parseNewVersions, versionInputs, versionIds, versionTemplate } from "./app-spec";
+import { readAppSpec, setGoal, setWorkflowGoal, setDashboard, DEFAULT_TILES, addData, dataIdFrom, updateData, removeData, addWorkflows, setWorkflowNode, addNode, renameNode, moveNode, removeNode, setFeedback, nodeIdFrom, chainStages, addVersions, parseNewVersions, versionInputs, versionIds, versionTemplate } from "./app-spec";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -104,6 +104,19 @@ check("goal: a sentence first, then made measurable; round-trips; removable", ()
 	eq(readAppSpec("goal: {statement: x, limits: [{metric: m, op: '~', value: 1}, {metric: n, value: nope}]}\n").goal, { statement: "x" }, "bad limits dropped");
 });
 
+check("goal on a workflow: written by addWorkflows, read back, changed and removed", () => {
+	const starter = "name: x\nworkflows: []\n";
+	const out = addWorkflows(starter, [{ id: "umbrella", steps: { dag: "workflows/umbrella.yaml" },
+		goal: { statement: "Do I need an umbrella in Singapore today?", metric: "rain_prob", better: "lower", limits: [{ metric: "rain_prob", op: "<=", value: 1 }] } }]);
+	const g = readAppSpec(out).workflows[0].goal;
+	eq(g?.statement, "Do I need an umbrella in Singapore today?");
+	eq([g?.metric, g?.better, g?.limits?.[0]?.op], ["rain_prob", "lower", "<="]);
+	eq(readAppSpec(out).goal, null, "the app itself gets no goal");
+	const changed = setWorkflowGoal(out, "umbrella", { statement: "Umbrella or not" });
+	eq(readAppSpec(changed).workflows[0].goal?.statement, "Umbrella or not");
+	eq(readAppSpec(setWorkflowGoal(changed, "umbrella", null)).workflows[0].goal, undefined);
+	throws(() => setWorkflowGoal(out, "nope", null), /no workflow/);
+});
 check("dashboard: default when unset; saved order and pinned metric tiles round-trip; junk dropped", () => {
 	eq(readAppSpec("name: a\n").dashboard, null, "unset");
 	const out = setDashboard("name: a\n", [{ tile: "week" }, { tile: "metric", experiment: "serve_9_2", metric: "goodput_tok_s" }, { tile: "goal" }]);

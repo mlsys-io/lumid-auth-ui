@@ -39,6 +39,9 @@ export interface SpecWorkflow {
 	data: string[];
 	compute: { site?: string; gpu?: string };
 	feedback: FeedbackStep[];
+	/** What THIS workflow is trying to find out and how a run is judged (2026-11-30:
+	 *  "the goal should be for the workflow only"). Same shape as the old app goal. */
+	goal?: AppGoal;
 	/** The primary metric when no feedback steps are declared (older apps). */
 	primary?: string;
 	notes?: string;
@@ -202,6 +205,7 @@ function workflowOf(w: Obj, legacy: boolean): SpecWorkflow {
 		data: list(w.data ?? w.datasets).map(s).filter(Boolean),
 		compute,
 		feedback: feedbackOf(w.feedback),
+		goal: goalOf(w.goal) ?? undefined,
 		primary: s(obj(w.metrics).primary) || undefined,
 		notes: s(w.notes) || undefined,
 		legacy,
@@ -243,16 +247,32 @@ export function readAppSpec(text: string): AppSpec {
 	};
 }
 
-/** Set (or with null, remove) the app's goal. */
-export function setGoal(text: string, goal: AppGoal | null): string {
-	const d = doc(text);
-	if (!goal || !goal.statement.trim()) { d.delete("goal"); return String(d); }
+/** A goal as written in the spec (app-level, or on a workflow). */
+function goalOut(goal: AppGoal): Record<string, unknown> {
 	const out: Record<string, unknown> = { statement: goal.statement.trim() };
 	if (goal.metric) out.metric = goal.metric;
 	if (goal.better) out.better = goal.better;
 	if (goal.limits?.length) out.limits = goal.limits.map((l) => ({ metric: l.metric, op: l.op, value: l.value }));
 	if (goal.target != null && Number.isFinite(goal.target)) out.target = goal.target;
-	d.set("goal", d.createNode(out));
+	return out;
+}
+
+/** Set (or with null, remove) one workflow's goal. */
+export function setWorkflowGoal(text: string, workflowId: string, goal: AppGoal | null): string {
+	const d = doc(text);
+	const wfs = d.get("workflows") as { items?: Array<{ get: (k: string) => unknown; set: (k: string, v: unknown) => void; delete: (k: string) => void }> } | undefined;
+	const w = wfs?.items?.find((x) => x?.get?.("id") === workflowId);
+	if (!w) throw new Error(`There is no workflow "${workflowId}"`);
+	if (!goal || !goal.statement.trim()) w.delete("goal");
+	else w.set("goal", d.createNode(goalOut(goal)));
+	return String(d);
+}
+
+/** Set (or with null, remove) the app's goal. Older apps: goals now live on workflows. */
+export function setGoal(text: string, goal: AppGoal | null): string {
+	const d = doc(text);
+	if (!goal || !goal.statement.trim()) { d.delete("goal"); return String(d); }
+	d.set("goal", d.createNode(goalOut(goal)));
 	return String(d);
 }
 
@@ -370,7 +390,7 @@ export interface NewWorkflow {
 	/** `module` (+ its `inputs`): one app compute module as the whole step (lib/modules). */
 	steps: { python?: string; dag?: string; skills?: string[]; workflows?: ChainStage[]; module?: string; inputs?: Record<string, unknown> };
 	inputs?: Record<string, unknown>; data?: string[]; compute?: { site?: string; gpu?: string };
-	feedback?: FeedbackStep[]; notes?: string;
+	feedback?: FeedbackStep[]; notes?: string; goal?: AppGoal | null;
 }
 
 /** Append workflows (always `run: manual` — nothing new runs on its own). */
@@ -411,6 +431,7 @@ export function addWorkflows(text: string, entries: NewWorkflow[], node?: SpecNo
 		if (e.data?.length) entry.data = e.data;
 		if (e.compute && Object.values(e.compute).some(Boolean)) entry.compute = Object.fromEntries(Object.entries(e.compute).filter(([, v]) => v));
 		if (e.feedback?.length) entry.feedback = e.feedback.map(feedbackOut);
+		if (e.goal?.statement.trim()) entry.goal = goalOut(e.goal);
 		seq.add(d.createNode(entry));
 	}
 	return String(d);

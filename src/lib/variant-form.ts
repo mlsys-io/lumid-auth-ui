@@ -428,8 +428,12 @@ export interface DataStepSource { id: string; source?: string; rows?: Record<str
 export const dataStepId = (id: string) => (/^[A-Za-z]/.test(id) ? id : `d_${id}`).replace(/[^A-Za-z0-9_]/g, "_").slice(0, 48);
 
 function dataStepFor(d: DataStepSource): Record<string, unknown> {
+	const q = (template: string) => ({ id: dataStepId(d.id), op: "DataRetrievalOp", data_spec: { type: "lumid", mode: "sql", template, output_format: "jsonl" } });
+	// A wildcard link (the whole warehouse, or every table in a schema) starts by listing what it covers.
+	if (/^warehouse:[a-z0-9-]+\/\*$/.test(d.source ?? "")) return q("SELECT table_schema, table_name FROM information_schema.tables ORDER BY 1, 2");
 	const wh = /^warehouse:([a-z0-9-]+)\/([^.]+)\.(.+)$/.exec(d.source ?? "");
-	if (wh) return { id: dataStepId(d.id), op: "DataRetrievalOp", data_spec: { type: "lumid", mode: "sql", template: `SELECT * FROM ${wh[2]}.${wh[3]} LIMIT 1000`, output_format: "jsonl" } };
+	if (wh && wh[3] === "*") return q(`SELECT table_name FROM information_schema.tables WHERE table_schema = '${wh[2].replace(/'/g, "''")}' ORDER BY 1`);
+	if (wh) return q(`SELECT * FROM ${wh[2]}.${wh[3]} LIMIT 1000`);
 	return { id: dataStepId(d.id), op: "DataOp", data: (d.rows ?? []).slice(0, 200) };
 }
 
