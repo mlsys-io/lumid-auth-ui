@@ -4,6 +4,7 @@
 // handled on one path and silently dropped on the other).
 
 import type { ComposedDraft } from '../workflow/AssemblyCard';
+import { asChatDraft, deliverWorkflowDraft } from "@/lib/draft-bus";
 import { baseToolName, unwrapToolResult, type Message, type ToolCall } from './types';
 import { dispatchToolEffects, toolLink, type DataScope } from './effects';
 // The block state machine. handleEvent is a thin wire adapter over it: all
@@ -285,6 +286,12 @@ export function handleEvent(
 		if (ok) {
 			const serverScopes = Array.isArray(evt.scopes) ? (evt.scopes as DataScope[]) : undefined;
 			dispatchToolEffects(String(evt.name || ''), evt.args as Record<string, unknown> | undefined, result, serverScopes);
+		}
+		// draft_workflow (2026-11-30): the chat's draft goes straight into the
+		// app's New workflow canvas (opening it if needed) — nothing is saved.
+		if (ok && baseToolName(String(evt.name || '')) === 'draft_workflow') {
+			const d = asChatDraft(unwrapToolResult(evt.result));
+			if (d) deliverWorkflowDraft(d);
 		}
 		// Surface compose_workflow results INLINE — attach the rich draft to
 		// this assistant message so the bubble renders an AssemblyCard (the

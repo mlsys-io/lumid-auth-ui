@@ -86,3 +86,48 @@ export function classifyDraftPiece(text: string, lang: string): DraftPiece {
 	}
 	return { kind: "steps", text };
 }
+
+// ── The chat's draft_workflow results (2026-11-30, n8n-style builder) ──────
+// The tool returns a whole draft; Studio drops it into the New workflow canvas,
+// opening the canvas first if needed. A draft that arrives with no canvas on
+// screen waits here until one opens (any app's New workflow takes it).
+
+export interface ChatWorkflowDraft {
+	app?: string; title: string; about?: string; steps_yaml: string;
+	steps?: Array<{ id: string; op: string; inputs?: string[]; note?: string }>;
+	data?: string[]; compute?: { site?: string; gpu?: string };
+	feedback?: Array<{ step: string; metrics: Array<{ name: string; better: "higher" | "lower" }> }>;
+	problems?: string[];
+}
+
+export const WORKFLOW_DRAFT_EVENT = "studio:workflow-draft";
+let pending: ChatWorkflowDraft | null = null;
+
+/** Hand a chat draft to the canvas: kept until a canvas takes it, and announced now. */
+export function deliverWorkflowDraft(d: ChatWorkflowDraft): void {
+	pending = d;
+	window.dispatchEvent(new CustomEvent<ChatWorkflowDraft>(WORKFLOW_DRAFT_EVENT, { detail: d }));
+}
+
+/** Keep a draft for the canvas that is about to open (the page opening it calls this). */
+export function holdWorkflowDraft(d: ChatWorkflowDraft): void { pending = d; }
+
+/** The waiting draft, once (a canvas that applies it takes it). */
+export function takeWorkflowDraft(): ChatWorkflowDraft | null {
+	const d = pending;
+	pending = null;
+	return d;
+}
+
+/** A tool result → a draft, or null when it isn't one. */
+export function asChatDraft(r: unknown): ChatWorkflowDraft | null {
+	const o = (r ?? {}) as Record<string, unknown>;
+	if (o.kind !== "workflow_draft" || typeof o.steps_yaml !== "string" || typeof o.title !== "string") return null;
+	return o as unknown as ChatWorkflowDraft;
+}
+
+// The open draft, in words, for the chat's context on every turn (the backend
+// renders context.workflow_draft into the prompt), so "add a step" edits it.
+let snapshot: string | null = null;
+export function setDraftSnapshot(text: string | null): void { snapshot = text; }
+export function getDraftSnapshot(): string | null { return snapshot; }

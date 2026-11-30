@@ -12,6 +12,7 @@
 // Lumid's clarity: readable cards with a status in words, no modes, no
 // counters. Wording lives in lib/research-map.ts. Phones get a list.
 
+import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, ChevronDown, FlaskConical, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, X } from "lucide-react";
@@ -831,6 +832,18 @@ export default function ResearchMap({ app }: { app: string }) {
 	// false = closed; otherwise the sheet's first step.
 	const [newOpen, setNewOpen] = useState<false | "choose" | "steps" | "chain">(false);
 	useNewWorkflowRequests(app, () => setNewOpen("choose"));
+	// The chat drafted a workflow (draft_workflow) for this app: open the canvas on
+	// its steps; the form takes the draft (lib/draft-bus). An open canvas takes it itself.
+	useEffect(() => {
+		const on = (e: Event) => {
+			const d = (e as CustomEvent<ChatWorkflowDraft>).detail;
+			if (!d || (d.app && d.app !== app)) return;
+			holdWorkflowDraft(d);
+			setNewOpen((cur) => cur || "steps");
+		};
+		window.addEventListener(WORKFLOW_DRAFT_EVENT, on);
+		return () => window.removeEventListener(WORKFLOW_DRAFT_EVENT, on);
+	}, [app]);
 	useNewWorkflowParam(app, () => setNewOpen("choose"));
 	const newSheet = newOpen && graph && (
 		<Suspense fallback={null}>
