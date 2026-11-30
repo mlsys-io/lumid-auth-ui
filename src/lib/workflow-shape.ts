@@ -67,7 +67,12 @@ export function readShape(wf: SpecWorkflow): WorkflowShape {
 /** The file a workflow's steps live in, or null (a chain or skills list lives in the spec). */
 export function stepsFile(shape: Pick<WorkflowShape, "kind" | "python" | "dag">): string | null {
 	if (shape.kind === "python" && shape.python.trim()) return `commands/${shape.python.trim()}.py`;
-	if (shape.kind === "dag" && shape.dag.trim()) return shape.dag.trim();
+	// steps.dag is a NAME (the runtime reads workflows/<name>.yaml), or already a path.
+	// Reading the bare name 400'd "Path must be workflows/<n>.yaml…" (2026-11-30).
+	if (shape.kind === "dag" && shape.dag.trim()) {
+		const d = shape.dag.trim().replace(/^\.?\//, "");
+		return d.startsWith("workflows/") ? (/\.ya?ml$/.test(d) ? d : `${d}.yaml`) : `workflows/${d.replace(/\.ya?ml$/, "")}.yaml`;
+	}
 	return null;
 }
 

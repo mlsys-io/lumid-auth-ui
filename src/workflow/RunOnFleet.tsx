@@ -23,12 +23,17 @@ const TONE: Record<FleetStatus, string> = {
 };
 
 export default function RunOnFleet({
-	yaml, format, disabled, className,
-}: { yaml: string; format: "flowmesh" | "lumilake"; disabled?: boolean; className: string }) {
+	yaml, format, disabled, className, fixedSite, label = "Run",
+}: {
+	yaml: string; format: "flowmesh" | "lumilake"; disabled?: boolean; className: string;
+	/** Inside a workflow form: where it runs comes from the form's Compute — no picker here. */
+	fixedSite?: RunSite; label?: string;
+}) {
 	const [phase, setPhase] = useState<"idle" | "validating" | "starting">("idle");
 	// Where it runs. Each site has its own FlowMesh and Lumilake; the Lumid Data
 	// hub is at home, so this is "next to the data, or not" (lib/run-site.ts).
-	const [site, setSite] = useState<RunSite>(DEFAULT_RUN_SITE);
+	const [siteChoice, setSite] = useState<RunSite>(DEFAULT_RUN_SITE);
+	const site = fixedSite ?? siteChoice;
 	const [job, setJob] = useState<FleetJob | null>(null);
 	const [problem, setProblem] = useState<string | null>(null);
 	// Why the run failed: the failing step and its error, so a user's own
@@ -85,7 +90,7 @@ export default function RunOnFleet({
 	const live = job && !job.terminal;
 	return (
 		<div className="flex items-center gap-1.5">
-			<label className="flex items-center gap-1 text-nano text-ink-600">
+			{!fixedSite && <label className="flex items-center gap-1 text-nano text-ink-600">
 				Run at
 				<select
 					value={site}
@@ -95,7 +100,7 @@ export default function RunOnFleet({
 				>
 					{RUN_SITES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
 				</select>
-			</label>
+			</label>}
 			<button
 				type="button"
 				className={className}
@@ -104,7 +109,7 @@ export default function RunOnFleet({
 				title="Validate, then run this graph on Research Fleet"
 			>
 				{busy ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
-				{phase === "validating" ? "Validating…" : phase === "starting" ? "Starting…" : "Run"}
+				{phase === "validating" ? "Validating…" : phase === "starting" ? "Starting…" : label}
 			</button>
 			{live && (
 				<button type="button" className={className} onClick={() => void cancel()} title="Cancel this run">

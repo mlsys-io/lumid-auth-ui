@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { WorkflowDataPicker } from "@/components/research/DataDialog";
 import StepsCanvas from "@/components/research/StepsCanvas";
 import { ComputePicker } from "@/components/compute/ComputePicker";
-import type { AppSpec, SpecWorkflow } from "@/lib/app-spec";
+import { setWorkflowGoal, type AppSpec, type SpecWorkflow } from "@/lib/app-spec";
 import { plainCause } from "@/lib/activity";
 import { loopLabel } from "@/lib/workflow-names";
 import { readShape, setWorkflowShape, shapeChanged, shapeProblems, shapeSavedWords, stepsFile, type WorkflowShape } from "@/lib/workflow-shape";
@@ -52,6 +52,9 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 	const [draft, setDraft] = useState<WorkflowShape>(start);
 	const [saving, setSaving] = useState(false);
 	const set = (patch: Partial<WorkflowShape>) => setDraft((d) => ({ ...d, ...patch }));
+	// The workflow's own goal (2026-11-30): editable here, saved with the shape.
+	const [goalText, setGoalText] = useState(wf.goal?.statement ?? "");
+	const goalChanged = goalText.trim() !== (wf.goal?.statement ?? "").trim();
 
 	// The steps file, read once; edits to its text are saved with the spec.
 	const startFile = stepsFile(start);
@@ -76,7 +79,7 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 	// Python runs on the machines as written: identity takes it from admins only.
 	const canEditFile = file.state === "ok" && file.editable && (!isPython || isAdmin);
 	const problems = shapeProblems(draft, spec, wf.id);
-	const changed = shapeChanged(start, draft) || fileChanged;
+	const changed = shapeChanged(start, draft) || fileChanged || goalChanged;
 	const stageChoices = spec.workflows.filter((w) => w.id !== wf.id && !w.steps.workflows?.length);
 
 	const onSave = async () => {
@@ -85,7 +88,10 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 			const path = stepsFile(draft);
 			const files: Array<{ path: string; content: string; base_sha?: string }> = [];
 			if (fileChanged && path && file.state === "ok") files.push({ path, content: fileText, ...(path === startFile ? { base_sha: file.sha } : {}) });
-			await save((t) => setWorkflowShape(t, wf.id, draft), files.length ? files : undefined);
+			await save((t) => {
+				const x = setWorkflowShape(t, wf.id, draft);
+				return goalChanged ? setWorkflowGoal(x, wf.id, goalText.trim() ? { ...(wf.goal ?? {}), statement: goalText.trim() } : null) : x;
+			}, files.length ? files : undefined);
 			toast.success(shapeSavedWords(start, draft, files.length > 0));
 			onDone();
 		} catch (e) {
@@ -96,6 +102,13 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 
 	return (
 		<div className="space-y-4" data-shape-editor>
+			{/* Goal */}
+			<section aria-label="Goal" className="space-y-1.5">
+				<h3 className="eyebrow">Goal</h3>
+				<textarea value={goalText} onChange={(e) => setGoalText(e.target.value)} rows={2} maxLength={300} aria-label="What this workflow should find out"
+					placeholder="What should this workflow find out?" className="w-full resize-y rounded-lg border border-ink-200 bg-card px-3 py-2 text-meta text-ink-900 placeholder:text-ink-500 focus:border-gold-400 focus:outline-none focus:ring-4 focus:ring-gold-400/15" />
+				{wf.goal?.metric && <p className="text-micro text-ink-600">Measured by <span className="font-mono">{wf.goal.metric}</span> ({wf.goal.better ?? "higher"} is better).</p>}
+			</section>
 			{/* Steps */}
 			<section aria-label="Steps" className="space-y-2">
 				<h3 className="eyebrow">Steps</h3>

@@ -10,11 +10,15 @@ export interface ComputeChoice { site?: string; gpu?: string }
 
 const GPU_SIZES = ["16Gi", "24Gi", "48Gi", "80Gi"];
 
-export function ComputePicker({ value, onChange, inheritedLabel = "App default" }: {
+export function ComputePicker({ value, onChange, inheritedLabel = "App default", auto, onAuto }: {
 	value: ComputeChoice;
 	onChange: (next: ComputeChoice) => void;
 	/** What "no site chosen" means here, in words. */
 	inheritedLabel?: string;
+	/** "Auto" GPU, read from the steps (lib/compute-infer): on when set. The caller
+	 *  applies the guess; `onAuto(false)` hands the choice back to the person. */
+	auto?: { on: boolean; gpu: string; why: string };
+	onAuto?: (on: boolean) => void;
 }) {
 	const site = value.site ?? "";
 	const gpu = value.gpu ?? "";
@@ -25,6 +29,7 @@ export function ComputePicker({ value, onChange, inheritedLabel = "App default" 
 		...(site && !isRunSite(site) ? [{ value: site, label: site }] : []),
 	];
 	const gpuOptions = [
+		...(auto ? [{ value: "__auto", label: `Auto${auto.on ? (auto.gpu ? ` (${auto.gpu.replace(/Gi$/, " GB")})` : " (no GPU)") : ""}` }] : []),
 		{ value: "", label: "No GPU" },
 		...GPU_SIZES.map((g) => ({ value: g, label: g.replace(/Gi$/, " GB") })),
 		...(gpu && !GPU_SIZES.includes(gpu) ? [{ value: gpu, label: gpu }] : []),
@@ -44,9 +49,12 @@ export function ComputePicker({ value, onChange, inheritedLabel = "App default" 
 			</div>
 			<div>
 				<div className="eyebrow text-ink-600 mb-1.5">GPU memory per run</div>
-				<Segmented size="sm" aria-label="GPU memory" options={gpuOptions} value={gpu} onChange={(v) => set({ gpu: v || undefined })} />
+				<Segmented size="sm" aria-label="GPU memory" options={gpuOptions} value={auto?.on ? "__auto" : gpu}
+					onChange={(v) => { if (v === "__auto") { onAuto?.(true); return; } onAuto?.(false); set({ gpu: v || undefined }); }} />
 				<p className="text-caption text-ink-600 mt-1.5">
-					{gpu ? `Each run asks for a GPU with at least ${gpu.replace(/Gi$/, " GB")} of memory.` : "No GPU asked for."}
+					{auto?.on
+						? `Auto: ${auto.gpu ? `a GPU with ${auto.gpu.replace(/Gi$/, " GB")}` : "no GPU"} — ${auto.why}. It follows the steps as they change.`
+						: gpu ? `Each run asks for a GPU with at least ${gpu.replace(/Gi$/, " GB")} of memory.` : "No GPU asked for."}
 				</p>
 			</div>
 		</div>

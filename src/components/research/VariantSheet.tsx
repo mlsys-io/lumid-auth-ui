@@ -28,11 +28,14 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { WorkflowDataPicker } from "@/components/research/DataDialog";
 import StepsCanvas from "@/components/research/StepsCanvas";
+import { parse as parseYaml } from "yaml";
+import { inferCompute } from "@/lib/compute-infer";
+import { DEFAULT_RUN_SITE, isRunSite, type RunSite } from "@/lib/run-site";
 import { parseTable, tableText } from "@/lib/data-table";
 import { DRAFT_APPLY_EVENT, WORKFLOW_DRAFT_EVENT, classifyDraftPiece, markDraftOpen, setDraftSnapshot, takeWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { AskChatLink, Field, FormFooter, FormTabs, fieldCls } from "@/components/ui/form-dialog";
 import { ComputePicker } from "@/components/compute/ComputePicker";
-import { addWorkflows, nodeIdFrom, setGoal, type AppGoal, type AppSpec, type FeedbackStep, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
+import { addWorkflows, nodeIdFrom, type AppGoal, type AppSpec, type FeedbackStep, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
 import { plainCause } from "@/lib/activity";
 import {
 	BLANK_CODE, BLANK_DAG, buildVariants, codePath, createdToast, createsSentence, dagPath, describePrompt, draftChatPrompt, draftSnapshotText, syncDataSteps, type DataStepSource, idProblem, inputRowsFrom,
@@ -195,13 +198,14 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		}
 		setBusy(true);
 		try {
-			// The app's goal, when set here (plan first), goes in the same spec edit.
+			// The goal goes on the workflow itself; a variant keeps its parent's.
 			const lim = goalLimit.metric && goalLimit.value.trim() && Number.isFinite(Number(goalLimit.value)) ? [{ metric: goalLimit.metric, op: goalLimit.op, value: Number(goalLimit.value) }] : undefined;
 			const gm = allMetrics.find((m) => m.name === goalMetric);
-			const newGoal: AppGoal | null = !parent && !appGoal && goalText.trim()
-				? { statement: goalText.trim(), ...(gm ? { metric: gm.name, better: gm.better } : {}), ...(lim ? { limits: lim } : {}) }
-				: null;
-			await save((t) => { const x = addWorkflows(t, built.entries, built.node); return newGoal ? setGoal(x, newGoal) : x; }, built.files.length ? built.files : undefined);
+			const wfGoal: AppGoal | null = parent
+				? parent.goal ?? null
+				: goalText.trim() ? { statement: goalText.trim(), ...(gm ? { metric: gm.name, better: gm.better } : {}), ...(lim ? { limits: lim } : {}) } : null;
+			const entries = wfGoal ? built.entries.map((e) => ({ ...e, goal: wfGoal })) : built.entries;
+			await save((t) => addWorkflows(t, entries, built.node), built.files.length ? built.files : undefined);
 			const n = built.ids.length;
 			toast.success(parent
 				? `Made ${n === 1 ? `the variant ${built.ids[0]}` : `${n} variants`} of ${wfName(parent)}. Run ${n === 1 ? "it" : "them"} when you're ready.`
@@ -234,28 +238,56 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const [seen, setSeen] = useState<Set<Tab>>(() => new Set<Tab>([parent ? "how" : "feedback"]));
 	const pick = (t: Tab) => { setTab(t); setSeen((v) => new Set(v).add(t)); };
 	const metricsN = feedback.reduce((n, f) => n + f.metrics.length, 0);
+	// The goal is the WORKFLOW's (2026-11-30, operator: "the goal should be for the
+	// workflow only"). An app's older app-level goal only pre-fills its first workflow.
 	const appGoal = spec.goal ?? null;
-	const [goalText, setGoalText] = useState("");
-	const [goalMetric, setGoalMetric] = useState("");
+	const [goalText, setGoalText] = useState(() => (!parent && !spec.workflows.length ? appGoal?.statement ?? "" : ""));
+	const [goalMetric, setGoalMetric] = useState(() => (!parent && !spec.workflows.length ? appGoal?.metric ?? "" : ""));
 	const [goalLimit, setGoalLimit] = useState<{ metric: string; op: GoalLimit["op"]; value: string }>({ metric: "", op: "<=", value: "" });
 	const allMetrics = feedback.flatMap((f) => f.metrics);
-	const goalStatus = appGoal ? "app goal set" : goalText.trim() ? "goal + " + (metricsN ? `${metricsN} metric${metricsN === 1 ? "" : "s"}` : "no metric yet") : metricsN ? `${metricsN} metric${metricsN === 1 ? "" : "s"}` : "not yet";
+	const goalStatus = goalText.trim() ? (metricsN ? `set · ${metricsN} metric${metricsN === 1 ? "" : "s"}` : "set · no metric yet") : "needed";
 	const howWords = change === "steps" ? (parent ? "edit the steps" : "a step graph") : change === "code" ? (parent ? "edit the code" : "Python code") : change === "same" ? "same steps" : "describe it";
-	const tabHow = { k: "how" as const, title: parent ? "How it changes" : "Steps", status: howWords, done: seen.has("how") && tab !== "how" };
+	// Auto GPU (lib/compute-infer): on by default for a new workflow; follows the steps.
+	const [gpuAuto, setGpuAuto] = useState(!parent);
+	const guess = useMemo(() => inferCompute(change === "code" ? codeText : dagText, change), [change, codeText, dagText]);
+	useEffect(() => {
+		if (!gpuAuto) return;
+		setCompute((c) => (c.gpu === (guess.gpu || undefined) ? c : { ...c, gpu: guess.gpu || undefined }));
+	}, [gpuAuto, guess.gpu]);
+	const stepCount = (() => {
+		if (change === "code") return codeText.trim() && codeText.trim() !== BLANK_CODE.trim() ? 1 : 0;
+		try { const d = parseYaml(dagText || "") as { ops?: unknown[] } | null; return Array.isArray(d?.ops) ? d.ops.length : 0; } catch { return 0; }
+	})();
+	const tabHow = parent
+		? { k: "how" as const, title: "How it changes", status: howWords, done: seen.has("how") && tab !== "how" }
+		: { k: "how" as const, title: "Steps", status: stepCount ? (change === "code" ? "Python code" : `${stepCount} step${stepCount === 1 ? "" : "s"}`) : "needed", done: tab !== "how" && stepCount > 0 };
 	const tabData = { k: "data" as const, title: "Data", status: data.length ? `${data.length} picked` : "none", done: seen.has("data") && tab !== "data" && data.length > 0 };
-	const tabCompute = { k: "compute" as const, title: "Compute", status: compute.site ? `${compute.site}${compute.gpu ? ` · ${compute.gpu}` : ""}` : "app default", done: seen.has("compute") && tab !== "compute" };
+	const tabCompute = { k: "compute" as const, title: "Compute", status: `${compute.site || "app default"}${gpuAuto ? ` · auto${compute.gpu ? ` ${compute.gpu.replace(/Gi$/, " GB")}` : ""}` : compute.gpu ? ` · ${compute.gpu.replace(/Gi$/, " GB")}` : ""}`, done: seen.has("compute") && tab !== "compute" };
 	const tabFeedback = parent
 		? { k: "feedback" as const, title: "Feedback", status: metricsN ? `${metricsN} metric${metricsN === 1 ? "" : "s"}` : "none yet", done: seen.has("feedback") && tab !== "feedback" && metricsN > 0 }
-		: { k: "feedback" as const, title: "Goal", status: goalStatus, done: seen.has("feedback") && tab !== "feedback" && (metricsN > 0 || !!appGoal || !!goalText.trim()) };
+		: { k: "feedback" as const, title: "Goal", status: goalStatus, done: tab !== "feedback" && !!goalText.trim() };
 	const tabName = { k: "name" as const, title: rows.length > 1 ? "Names" : "Name", status: rows[0]?.title.trim() || rows[0]?.id || "—", done: seen.has("name") && tab !== "name" };
 	// New: the plan (goal, data), then the build (steps, compute), then its name. A variant starts from what changes.
 	const tabs: Array<{ k: Tab; title: string; status: string; done: boolean }> = parent
 		? [tabHow, tabData, tabCompute, tabFeedback, tabName]
 		: [tabFeedback, tabData, tabHow, tabCompute, tabName];
 	const at = tabs.findIndex((t) => t.k === tab);
+	// Create stays grey until a NEW workflow is settled (2026-11-30, operator: "the
+	// 'create workflow' should be gray before everything is settled"): its goal, at
+	// least one step, and a name — said in words in the footer.
+	const unsettled: string | null = parent || change === "describe" ? null : (() => {
+		const todo = [
+			!goalText.trim() && "the goal (Goal tab)",
+			stepCount === 0 && (change === "code" ? "the code (Steps tab)" : "at least one step (Steps tab)"),
+		].filter(Boolean) as string[];
+		return todo.length ? `Still to settle: ${todo.join(" and ")}.` : null;
+	})();
+	const blockedAll = blocked ?? unsettled;
 	const describing = change === "describe";
 	const fillSteps = tab === "how" && change === "steps" && !describing;
 	const chooseHere = !!parent || !initialChange;
+	const siteWanted = compute.site || spec.compute.site || "";
+	const trySite: RunSite = isRunSite(siteWanted) ? siteWanted : DEFAULT_RUN_SITE;
 	// The chat's "Use in the form" (lib/draft-bus): only a NEW workflow's draft
 	// registers — Make a variant still opens over the chat.
 	const [stepsVersion, setStepsVersion] = useState(0);
@@ -355,7 +387,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			id: rows[0]?.id ?? "", title: rows[0]?.title ?? "", how: change,
 			stepsText: change === "code" ? codeText : dagText, data, compute,
 			metrics: feedback.flatMap((f) => f.metrics.map((m) => ({ name: m.name, better: m.better }))),
-			goal: appGoal?.statement ?? goalText.trim(),
+			goal: goalText.trim(),
 		}));
 	}, [parent, rows, change, codeText, dagText, data, compute, feedback, goalText]); // eslint-disable-line react-hooks/exhaustive-deps
 	useEffect(() => () => setDraftSnapshot(null), []);
@@ -398,7 +430,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// Plan → build (n8n's plan-first): hand the chat the plan and ask for the steps;
 	// its draft_workflow result lands in this form.
 	const buildFromPlan = () => {
-		const goalWords = appGoal ? appGoal.statement : goalText.trim();
+		const goalWords = goalText.trim();
 		window.dispatchEvent(new CustomEvent("studio:ask", { detail: {
 			prompt: `Build the steps for this workflow from its plan${goalWords ? ` — the goal: "${goalWords}"` : ""}. `
 				+ `${data.length ? `It reads ${data.join(", ")}. ` : ""}`
@@ -415,7 +447,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				id: rows[0]?.id ?? "", title: rows[0]?.title ?? "", how: change,
 				stepsText: change === "code" ? codeText : dagText, data, compute,
 				metrics: feedback.flatMap((f) => f.metrics.map((m) => ({ name: m.name, better: m.better }))),
-				goal: appGoal?.statement ?? goalText.trim(),
+				goal: goalText.trim(),
 			}),
 			context: { app },
 		} }));
@@ -500,7 +532,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 					)}
 
 					{change === "steps" && (
-						<StepsPane parent={parent} loaded={dag} value={dagText} onChange={setDagText} onUseCode={() => setChange("code")} fill version={stepsVersion} />
+						<StepsPane parent={parent} loaded={dag} value={dagText} onChange={setDagText} onUseCode={() => setChange("code")} fill version={stepsVersion} trySite={trySite} />
 					)}
 
 					{change === "code" && (
@@ -521,7 +553,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 										{change === "code" ? "Draw them on a graph instead" : isAdmin ? "Write code instead" : ""}
 									</button>
 								</p>
-								{change === "steps" && <StepsPane parent={parent} loaded={dag} value={dagText} onChange={setDagText} onUseCode={() => setChange("code")} fill bare version={stepsVersion} />}
+								{change === "steps" && <StepsPane parent={parent} loaded={dag} value={dagText} onChange={setDagText} onUseCode={() => setChange("code")} fill bare version={stepsVersion} trySite={trySite} />}
 								{change === "code" && <CodePane parent={parent} loaded={code} value={codeText} onChange={setCodeText} canSave={isAdmin} newPath={codePath(rows[0]?.id || "new")} />}
 							</>
 						)}
@@ -536,28 +568,22 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				{tab === "compute" && (
 					<section aria-label="Compute" className="space-y-3">
 						<p className="text-caption text-ink-600">{parent ? `Starts from where ${wfName(parent)} runs.` : "Where each run goes. The app's default is fine to start with."}</p>
-						<ComputePicker value={compute} onChange={setCompute} inheritedLabel={spec.compute.site ? `App default (${spec.compute.site})` : "App default"} />
+						<ComputePicker value={compute} onChange={(c) => setCompute(Object.fromEntries(Object.entries(c).filter(([, v]) => v)) as typeof compute)} inheritedLabel={spec.compute.site ? `App default (${spec.compute.site})` : "App default"}
+							auto={parent ? undefined : { on: gpuAuto, gpu: guess.gpu, why: guess.why }} onAuto={setGpuAuto} />
 					</section>
 				)}
 				{tab === "feedback" && !parent && (
 					<section aria-label="Goal" className="space-y-4">
-						{appGoal ? (
-							<div className="rounded-lg border border-ember-200 bg-ember-50 px-3 py-2 text-caption">
-								<span className="font-medium text-ember-800">This app's goal: </span><span className="text-ink-900">{appGoal.statement}</span>
-								{appGoal.metric && <span className="text-ink-700"> — measured by <span className="font-mono">{appGoal.metric}</span> ({appGoal.better ?? "higher"} is better)</span>}
-							</div>
-						) : (
-							<Field label="What is this app trying to find out?" optional htmlFor="wf-goal"
-								hint="The app's goal — saved with this workflow. Every result will say how close it gets.">
-								<textarea id="wf-goal" rows={2} value={goalText} onChange={(e) => setGoalText(e.target.value)} maxLength={300} className={cn(fieldCls, "resize-y")}
-									placeholder="e.g. Tell me each morning whether I need an umbrella in Singapore" />
-							</Field>
-						)}
+						<Field label="What should this workflow find out?" htmlFor="wf-goal"
+							hint="This workflow's goal — every result will say how close it gets. Needed before Create.">
+							<textarea id="wf-goal" rows={2} value={goalText} onChange={(e) => setGoalText(e.target.value)} maxLength={300} className={cn(fieldCls, "resize-y")}
+								placeholder="e.g. Tell me each morning whether I need an umbrella in Singapore" />
+						</Field>
 						<Field label="How is a run judged?" optional
 							hint={<>The numbers its steps report, by name — a step that returns <span className="font-mono">{"{\"rain_prob\": 0.7}"}</span> reports <span className="font-mono">rain_prob</span> — and which way is better. Not sure yet? Leave it; the chat can propose them with the steps.</>}>
 							<FeedbackEditor value={feedback} onChange={setFeedback} />
 						</Field>
-						{!appGoal && goalText.trim() && allMetrics.some((m) => m.name.trim()) && (
+						{allMetrics.some((m) => m.name.trim()) && (
 							<div className="grid gap-3 sm:grid-cols-2">
 								<Field label="Which of them shows progress toward the goal?" optional htmlFor="wf-goal-metric">
 									<select id="wf-goal-metric" value={goalMetric} onChange={(e) => setGoalMetric(e.target.value)} className={fieldCls}>
@@ -665,7 +691,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 
 			<FormFooter
 				error={error}
-				note={!describing && blocked ? blocked : !describing && !blocked && !parent ? <span data-creates className="text-ink-800">{createsSentence(newName, appName || spec.title || app)}</span> : undefined}
+				note={!describing && blockedAll ? blockedAll : !describing && !parent ? <span data-creates className="text-ink-800">{createsSentence(newName, appName || spec.title || app)}</span> : undefined}
 				busy={busy}
 				left={(at > 0 || onBack) && (
 					<Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => (at > 0 && !describing ? pick(tabs[at - 1].k) : onBack?.())}>
@@ -678,7 +704,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				)}
 				action={describing ? "Send to the chat" : parent ? (rows.length > 1 ? `Create ${rows.length} variants` : "Create variant") : "Create workflow"}
 				actionIcon={describing ? <MessagesSquare className="h-3.5 w-3.5" /> : <GitBranch className="h-3.5 w-3.5" />}
-				actionDisabled={!describing && !!blocked}
+				actionDisabled={!describing && !!blockedAll}
 				onAction={describing ? askChat : create}
 			/>
 		</>
@@ -714,9 +740,10 @@ function Waiting({ loaded, what }: { loaded: Loaded; what: string }) {
 	return null;
 }
 
-function StepsPane({ parent, loaded, value, onChange, onUseCode, fill, bare, version = 0 }: {
+function StepsPane({ parent, loaded, value, onChange, onUseCode, fill, bare, version = 0, trySite }: {
 	parent?: SpecWorkflow; loaded: Loaded; value: string; onChange: (t: string) => void; onUseCode: () => void;
 	/** Bumped when the steps are replaced from outside (the chat's "Use in the form"): the editor re-reads them. */ version?: number;
+	/** Where "Try it" runs (the form's Compute, else the app's, else home). */ trySite?: RunSite;
 	/** Take the rest of the body's height (the Steps tab). */ fill?: boolean;
 	/** No intro line (the tab already says what to do). */ bare?: boolean;
 }) {
@@ -747,7 +774,7 @@ function StepsPane({ parent, loaded, value, onChange, onUseCode, fill, bare, ver
 			</p>}
 			<Waiting loaded={loaded} what="the steps" />
 			{loaded.state === "ok" && (
-				<StepsCanvas key={version} value={value || loaded.text} onChange={onChange} fill={fill} />
+				<StepsCanvas key={version} value={value || loaded.text} onChange={onChange} fill={fill} trySite={trySite} />
 			)}
 			{loaded.state === "ok" && value !== loaded.text && <p className="text-caption text-ink-600">Changed from the original.</p>}
 		</div>

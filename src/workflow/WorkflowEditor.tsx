@@ -18,6 +18,7 @@
 // performing rather than working.
 
 import RunOnFleet from "./RunOnFleet";
+import type { RunSite } from "@/lib/run-site";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Code2, Download, LayoutGrid, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
@@ -104,10 +105,13 @@ interface Props {
 	 *  its own Run once it exists (2026-11-30: "the dag window already has run at
 	 *  home … need to simplify this panel"). */
 	runnable?: boolean;
+	/** "Try it": run the graph once on Research Fleet at this site, from inside a form
+	 *  (2026-11-30, operator: "steps - can try the workflow?"). Nothing is saved. */
+	trySite?: RunSite;
 }
 
 export default function WorkflowEditor({
-	value, onChange, plan, overlay, readOnly, height = "100%", resourceOptions, runnable = true,
+	value, onChange, plan, overlay, readOnly, height = "100%", resourceOptions, runnable = true, trySite,
 }: Props) {
 	const docRef = useRef<WorkflowDoc>(WorkflowDoc.parse(value));
 	const [text, setText] = useState(value);
@@ -258,10 +262,11 @@ export default function WorkflowEditor({
 				<button type="button" className={btn} onClick={() => setShowYaml((v) => !v)} title="Toggle the YAML pane">
 					{showYaml ? <LayoutGrid size={13} /> : <Code2 size={13} />} {showYaml ? "Canvas" : "YAML"}
 				</button>
-				{(detected.format === "flowmesh" || detected.format === "lumilake") && !readOnly && runnable && (
+				{(detected.format === "flowmesh" || detected.format === "lumilake") && !readOnly && (runnable || trySite) && (
 					<>
 						<span className="mx-1 h-4 w-px bg-ink-200" />
-						<RunOnFleet yaml={text} format={detected.format} disabled={errorCount > 0} className={btn} />
+						<RunOnFleet yaml={text} format={detected.format} disabled={errorCount > 0} className={btn}
+							fixedSite={runnable ? undefined : trySite} label={runnable ? "Run" : "Try it"} />
 					</>
 				)}
 				<div className="ml-auto flex items-center gap-2 text-nano text-ink-600">

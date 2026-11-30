@@ -13,6 +13,7 @@ import { Loader2, Maximize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import type { RunSite } from "@/lib/run-site";
 
 const WorkflowEditor = lazy(() => import("@/workflow/WorkflowEditor"));
 
@@ -20,8 +21,9 @@ const Opening = () => (
 	<p className="flex items-center gap-1.5 p-3 text-caption text-ink-600"><Loader2 className="h-3.5 w-3.5 animate-spin" />Opening the editor…</p>
 );
 
-export default function StepsCanvas({ value, onChange, readOnly, title = "The steps", fill }: {
+export default function StepsCanvas({ value, onChange, readOnly, title = "The steps", fill, trySite }: {
 	value: string; onChange: (t: string) => void; readOnly?: boolean; title?: string;
+	/** Offer "Try it" (one run on Research Fleet at this site; nothing saved). */ trySite?: RunSite;
 	/** Fill the parent's remaining height (a flex column) instead of 60vh. */ fill?: boolean;
 }) {
 	const [full, setFull] = useState(false);
@@ -32,7 +34,7 @@ export default function StepsCanvas({ value, onChange, readOnly, title = "The st
 					<p className="flex h-full items-center justify-center text-caption text-ink-600">Open full screen — press Done there to come back.</p>
 				) : (
 					<Suspense fallback={<Opening />}>
-						<WorkflowEditor value={value} onChange={onChange} readOnly={readOnly} height="100%" runnable={false} />
+						<WorkflowEditor value={value} onChange={onChange} readOnly={readOnly} height="100%" runnable={false} trySite={trySite} />
 					</Suspense>
 				)}
 			</div>
@@ -54,7 +56,7 @@ export default function StepsCanvas({ value, onChange, readOnly, title = "The st
 						</header>
 						<div className="min-h-0 flex-1">
 							<Suspense fallback={<Opening />}>
-								<WorkflowEditor value={value} onChange={onChange} readOnly={readOnly} height="100%" runnable={false} />
+								<WorkflowEditor value={value} onChange={onChange} readOnly={readOnly} height="100%" runnable={false} trySite={trySite} />
 							</Suspense>
 						</div>
 					</DialogContent>

@@ -33,20 +33,31 @@ import RowsEditor, { blankTable, parseTable, tableProblem, tableText, type Table
 import { cn } from "@/lib/utils";
 
 const MAX_BYTES = 256 * 1024;
+/** Files saved from this page moments ago, by "<app>:<path>" — shown while the write applies. */
+const justSaved = new Map<string, string>();
 const DATA_EXT = /\.(json|jsonl|csv)$/i;
 export const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`);
 const bytesOf = (s: string) => new Blob([s]).size;
 
-/** "warehouse:<instance>/<schema>.<table>" → its parts. */
+/** "warehouse:<instance>/<schema>.<table>" → its parts. Wildcards (2026-11-30):
+ *  "<schema>.*" = every table in a schema, "*" = the whole warehouse. */
 export function warehouseRef(source?: string): { instance: string; schema: string; table: string } | null {
+	const all = /^warehouse:([a-z0-9-]+)\/\*$/.exec(source ?? "");
+	if (all) return { instance: all[1], schema: "*", table: "*" };
 	const m = /^warehouse:([a-z0-9-]+)\/([^.]+)\.(.+)$/.exec(source ?? "");
 	return m ? { instance: m[1], schema: m[2], table: m[3] } : null;
+}
+
+/** A warehouse ref in words: one table, every table in a schema, or the whole warehouse. */
+function whWords(w: { instance: string; schema: string; table: string }): string {
+	const inst = instanceById(w.instance)?.label ?? w.instance;
+	return w.schema === "*" ? `all of ${inst}` : w.table === "*" ? `${inst} · every table in ${w.schema}` : `${inst} · ${w.schema}.${w.table}`;
 }
 
 /** Where an entry's data comes from, in words. */
 export function sourceWords(e: DataEntry): string {
 	const w = warehouseRef(e.source);
-	if (w) return `${instanceById(w.instance)?.label ?? w.instance} · ${w.schema}.${w.table} (linked)`;
+	if (w) return `${whWords(w)} (linked)`;
 	const cw = warehouseRef(e.copied_from);
 	if (cw) return `sample of ${instanceById(cw.instance)?.label ?? cw.instance} · ${cw.schema}.${cw.table}`;
 	if (e.copied_from) return `copied from ${appTitle(e.copied_from.split("/")[0])}`;
@@ -155,8 +166,8 @@ export function AddDataDialog({ app, taken, onClose, onSaved }: {
 		return () => { live = false; };
 	}, [how, inst]); // eslint-disable-line react-hooks/exhaustive-deps
 	useEffect(() => {
-		setTables(null); setTable("");
-		if (!schema || !instance) return;
+		setTables(null); setTable(schema === "*" ? "*" : "");
+		if (!schema || schema === "*" || !instance) return;
 		let live = true;
 		lake.tables(instance.basePath, schema).then((r) => { if (live) setTables(r.tables ?? []); }).catch(() => { if (live) setTables([]); });
 		return () => { live = false; };
@@ -164,6 +175,15 @@ export function AddDataDialog({ app, taken, onClose, onSaved }: {
 	useEffect(() => {
 		setSample(null);
 		if (!table || !instance) return;
+		// A wildcard previews what it covers (tables, or schemas) instead of rows.
+		if (table === "*") {
+			suggest(schema === "*" ? instance.id : schema);
+			setMode("link");
+			setSample(schema === "*"
+				? (schemas ?? []).map((x) => ({ schema: x.schema, tables: x.tables }))
+				: (tables ?? []).map((t) => ({ table: t.table })));
+			return;
+		}
 		suggest(table);
 		let live = true;
 		lake.sample(instance.basePath, schema, table, 5).then((r) => { if (live) setSample(r.rows); }).catch(() => { if (live) setSample([]); });
@@ -214,6 +234,7 @@ export function AddDataDialog({ app, taken, onClose, onSaved }: {
 	};
 
 	const save = async (entry: DataEntry, file?: { path: string; content: string }) => {
+		if (file) justSaved.set(`${app}:${file.path}`, file.content);
 		await graph.save((t) => addData(t, entry), file ? [file] : undefined);
 		onSaved(entry);
 		toast.success(`Added ${entry.id}`, { description: how === "type" && !typedTable.rows.some((r) => r.some((x) => x.trim())) ? "No rows yet — open it from the Data card to add some." : "Saved with the app; workflows can read it by this name." });
@@ -226,9 +247,9 @@ export function AddDataDialog({ app, taken, onClose, onSaved }: {
 		try {
 			const desc = description.trim() ? { description: description.trim() } : {};
 			if (how === "warehouse") {
-				if (!instance || !schema || !table) throw new Error("Pick a warehouse, a schema and a table.");
-				const ref = `warehouse:${instance.id}/${schema}.${table}`;
-				if (mode === "link") return await save({ id, source: ref, ...desc });
+				if (!instance || !schema || !table) throw new Error("Pick a warehouse, a schema and a table (or all).");
+				const ref = schema === "*" ? `warehouse:${instance.id}/*` : `warehouse:${instance.id}/${schema}.${table}`;
+				if (mode === "link" || table === "*") return await save({ id, source: ref, ...desc });
 				const r = await lake.sample(instance.basePath, schema, table, 1000);
 				let rows = r.rows;
 				let csv = toCsv(rows);
@@ -289,17 +310,20 @@ export function AddDataDialog({ app, taken, onClose, onSaved }: {
 							</select>
 							<select value={schema} onChange={(e) => setSchema(e.target.value)} className={fieldCls} aria-label="Schema" disabled={!schemas?.length}>
 								<option value="">{schemas === null ? "Reading…" : schemas.length ? "Schema…" : "No schemas"}</option>
+								{!!schemas?.length && <option value="*">* all schemas (the whole warehouse)</option>}
 								{(schemas ?? []).map((s) => <option key={s.schema} value={s.schema}>{s.schema} ({s.tables})</option>)}
 							</select>
-							<select value={table} onChange={(e) => setTable(e.target.value)} className={fieldCls} aria-label="Table" disabled={!tables?.length}>
+							<select value={schema === "*" ? "*" : table} onChange={(e) => setTable(e.target.value)} className={fieldCls} aria-label="Table" disabled={schema === "*" || !tables?.length}>
 								<option value="">{!schema ? "then a table" : tables === null ? "Reading…" : tables.length ? "Table…" : "No tables"}</option>
+								{(schema === "*" || !!tables?.length) && <option value="*">* all tables{schema && schema !== "*" ? ` in ${schema}` : ""}</option>}
 								{(tables ?? []).map((t) => <option key={t.table} value={t.table}>{t.table}</option>)}
 							</select>
 						</div>
 					</Field>
 					{whError && <p className="text-caption text-ember-700">{whError}</p>}
-					{table && (sample === null ? <p className="text-caption text-ink-600">Reading a few rows…</p> : <RowsTable rows={sample} max={5} />)}
-					{table && (
+					{table && (sample === null ? <p className="text-caption text-ink-600">Reading a few rows…</p> : <RowsTable rows={sample} max={table === "*" ? 12 : 5} />)}
+					{table === "*" && <p className="text-caption text-ink-600">Linked as a whole — workflows can read {schema === "*" ? "any table in this warehouse" : `any table in ${schema}`}, where it lives. A wildcard can't be copied.</p>}
+					{table && table !== "*" && (
 						<div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Link or copy">
 							<ChoiceCard checked={mode === "link"} onPick={() => setMode("link")} label="Link it" hint="Workflows read the table where it lives; nothing is copied." />
 							<ChoiceCard checked={mode === "copy"} onPick={() => setMode("copy")} label="Copy a sample" hint="Up to 1,000 rows, saved into the app." />
@@ -387,10 +411,17 @@ export function DataEntryDialog({ app, entry, editable, onClose }: { app: string
 
 	useEffect(() => {
 		let live = true;
-		if (path) me.appDataFile(app, path).then((f) => { if (live) setFile(f); }).catch(() => { if (live) setFile("missing"); });
+		// A set added moments ago may still be saving (the write applies in a few
+		// seconds): show what was just saved rather than "can't be read".
+		const fresh = path ? justSaved.get(`${app}:${path}`) : undefined;
+		const fallback = () => (fresh != null ? { content: fresh, bytes: bytesOf(fresh), from: "just added" } : "missing" as const);
+		if (path) me.appDataFile(app, path).then((f) => { if (live) setFile(f); }).catch(() => { if (live) setFile(fallback()); });
 		if (wh) {
 			const inst = instanceById(wh.instance);
-			if (inst) lake.sample(inst.basePath, wh.schema, wh.table, 12).then((r) => { if (live) setRows(r.rows); }).catch(() => { if (live) setRows([]); });
+			// A wildcard link shows what it covers: the warehouse's schemas, or a schema's tables.
+			if (inst && wh.schema === "*") lake.schemas(inst.basePath).then((r) => { if (live) setRows((r.schemas ?? []).map((x) => ({ schema: x.schema, tables: x.tables }))); }).catch(() => { if (live) setRows([]); });
+			else if (inst && wh.table === "*") lake.tables(inst.basePath, wh.schema).then((r) => { if (live) setRows((r.tables ?? []).map((t) => ({ table: t.table }))); }).catch(() => { if (live) setRows([]); });
+			else if (inst) lake.sample(inst.basePath, wh.schema, wh.table, 12).then((r) => { if (live) setRows(r.rows); }).catch(() => { if (live) setRows([]); });
 		}
 		return () => { live = false; };
 	}, [app, path, entry.source]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -466,7 +497,7 @@ export function DataEntryDialog({ app, entry, editable, onClose }: { app: string
 				</div>
 				{path && (
 					file === null ? <p className="text-caption text-ink-600">Reading the file…</p>
-					: file === "missing" ? <p className="text-caption text-ink-700">This file can't be read here yet (it was added outside Studio). Workflows still read it; replace it to see it here.</p>
+					: file === "missing" ? <p className="text-caption text-ink-700">This file can't be read here yet — it may still be saving (try again in a few seconds), or it was added outside Studio. Workflows still read it.</p>
 					: editing ? (
 						grid ? (
 							<>
@@ -488,7 +519,9 @@ export function DataEntryDialog({ app, entry, editable, onClose }: { app: string
 					: <pre className="max-h-72 overflow-auto rounded-lg border border-ink-200 bg-ink-50 p-2 text-micro text-ink-800">{(preview?.pretty ?? "").slice(0, 8000)}{(preview?.pretty?.length ?? 0) > 8000 ? "\n…" : ""}</pre>
 				)}
 				{wh && (rows === null ? <p className="text-caption text-ink-600">Reading a few rows from {instanceById(wh.instance)?.label ?? wh.instance}…</p> : <RowsTable rows={rows} />)}
-				{wh && <p className="text-micro text-ink-600">Linked: workflows read <span className="font-mono">{wh.schema}.{wh.table}</span> where it lives. This is a live sample of up to 12 rows.</p>}
+				{wh && <p className="text-micro text-ink-600">{wh.table === "*"
+					? <>Linked: workflows can read {wh.schema === "*" ? "any table in this warehouse" : <>any table in <span className="font-mono">{wh.schema}</span></>}, where it lives. Listed above: what it covers.</>
+					: <>Linked: workflows read <span className="font-mono">{wh.schema}.{wh.table}</span> where it lives. This is a live sample of up to 12 rows.</>}</p>}
 			</div>
 		</FormDialog>
 	);
@@ -506,8 +539,10 @@ export function WorkflowDataPicker({ app, entries, value, onChange, editable = t
 	const [adding, setAdding] = useState(false);
 	const all = [...entries, ...held.filter((h) => !entries.some((e) => e.id === h.id))];
 	const extra = value.filter((id) => !all.some((e) => e.id === id));
-	const rows: Array<{ id: string; words: string }> = [
-		...all.map((e) => ({ id: e.id, words: [e.description, sourceWords(e)].filter(Boolean).join(" · ") })),
+	// Every set can be opened (2026-11-30, operator: "the data added, cannot view").
+	const [viewing, setViewing] = useState<DataEntry | null>(null);
+	const rows: Array<{ id: string; words: string; entry?: DataEntry }> = [
+		...all.map((e) => ({ id: e.id, words: [e.description, sourceWords(e)].filter(Boolean).join(" · "), entry: e })),
 		...extra.map((id) => ({ id, words: "named by this workflow; not in the app's data list" })),
 	];
 	const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
@@ -525,6 +560,10 @@ export function WorkflowDataPicker({ app, entries, value, onChange, editable = t
 								<Database className="h-3.5 w-3.5 flex-shrink-0 translate-y-0.5 text-lagoon-700" aria-hidden />
 								<span className="font-mono text-ink-900">{r.id}</span>
 								<span className="min-w-0 truncate text-caption text-ink-600">{r.words}</span>
+								{r.entry && (
+									<button type="button" onClick={(e) => { e.preventDefault(); setViewing(r.entry!); }} data-view-data
+										className="ml-auto flex-shrink-0 rounded-md px-2 py-0.5 text-caption font-medium text-lagoon-700 hover:bg-lagoon-50">View</button>
+								)}
 							</label>
 						</li>
 					))}
@@ -535,6 +574,7 @@ export function WorkflowDataPicker({ app, entries, value, onChange, editable = t
 					<Plus className="h-3.5 w-3.5" aria-hidden />Add data
 				</button>
 			)}
+			{viewing && <DataEntryDialog app={app} entry={viewing} editable={editable} onClose={() => setViewing(null)} />}
 			{adding && <AddDataDialog app={app} taken={rows.map((r) => r.id)} onClose={() => setAdding(false)}
 				onSaved={(e) => { setHeld((h) => [...h, e]); onChange([...new Set([...value, e.id])]); }} />}
 		</div>
