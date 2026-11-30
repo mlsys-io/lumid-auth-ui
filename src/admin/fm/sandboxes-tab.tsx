@@ -1497,8 +1497,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 						<p className="mt-2 text-xs text-ink-600">
 							Lowercase name: letters, digits, dot, dash, underscore.
 							{dsLimits && (
-								<> Limits: {dsLimits.max_file_mb} MB per file, {dsLimits.max_size_gb} GB per
-								dataset, {dsLimits.max_per_user} datasets each.</>
+								<> Limits: {dsLimits.max_file_mb} MB per file,{" "}
+								{dsLimits.max_size_gb ? `${dsLimits.max_size_gb} GB per dataset` : "no size limit per dataset"},{" "}
+								{dsLimits.max_per_user} datasets each.</>
 							)}{" "}
 							For a bulk corpus, <code className="rounded bg-ink-50 px-1">scp</code> to the NAS
 							instead — this path goes through one pod.
