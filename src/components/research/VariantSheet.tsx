@@ -28,12 +28,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { WorkflowDataPicker } from "@/components/research/DataDialog";
 import StepsCanvas from "@/components/research/StepsCanvas";
-import { FormFooter, FormTabs, fieldCls } from "@/components/ui/form-dialog";
+import { AskChatLink, FormFooter, FormTabs, fieldCls } from "@/components/ui/form-dialog";
 import { ComputePicker } from "@/components/compute/ComputePicker";
 import { addWorkflows, nodeIdFrom, type AppSpec, type FeedbackStep, type SpecWorkflow } from "@/lib/app-spec";
 import { plainCause } from "@/lib/activity";
 import {
-	BLANK_CODE, BLANK_DAG, buildVariants, codePath, createdToast, createsSentence, dagPath, describePrompt, idProblem, inputRowsFrom,
+	BLANK_CODE, BLANK_DAG, buildVariants, codePath, createdToast, createsSentence, dagPath, describePrompt, draftChatPrompt, idProblem, inputRowsFrom,
 	newWorkflowName, saveErrorWords, suggestId, type ChangeKind, type InputRow, type Placement, type VariantRow,
 } from "@/lib/variant-form";
 
@@ -234,10 +234,24 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const describing = change === "describe";
 	const fillSteps = tab === "how" && change === "steps" && !describing;
 	const chooseHere = !!parent || !initialChange;
+	// The chat is docked beside the canvas: hand it the draft, pre-filled; you press send.
+	const askAboutDraft = () => {
+		window.dispatchEvent(new CustomEvent("studio:ask", { detail: {
+			prompt: draftChatPrompt(appName || spec.title || app, {
+				id: rows[0]?.id ?? "", title: rows[0]?.title ?? "", how: change,
+				stepsText: change === "code" ? codeText : dagText, data, compute,
+				metrics: feedback.flatMap((f) => f.metrics.map((m) => ({ name: m.name, better: m.better }))),
+			}),
+			context: { app },
+		} }));
+		toast.success("It's in the chat beside — press send. The draft stays here.");
+	};
 
 	return (
 		<>
-			{!describing && <FormTabs tabs={tabs} active={tab} onPick={pick} />}
+			{!describing && <FormTabs tabs={tabs} active={tab} onPick={pick} aside={!parent && (
+				<AskChatLink onClick={askAboutDraft}>Ask the chat about this draft</AskChatLink>
+			)} />}
 			<div className={cn("min-h-0 flex-1 overflow-y-auto px-5 py-4", fillSteps ? "flex flex-col gap-3" : "space-y-4")}>
 				{tab === "how" && (
 					<>

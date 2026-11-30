@@ -51,6 +51,23 @@ export function isChatMounted(): boolean {
 	return mounted > 0;
 }
 
+// A docked chat RAIL that is hidden still counts as "this page has a chat": the
+// rail opens itself and replays the ask (ChatRail), so the shell must not send the
+// person to /studio and lose what they were doing — e.g. a New workflow draft
+// handed to the chat (2026-11-30).
+let rails = 0;
+
+export function markRailMounted(): () => void {
+	rails += 1;
+	return () => {
+		rails = Math.max(0, rails - 1);
+	};
+}
+
+export function isRailMounted(): boolean {
+	return rails > 0;
+}
+
 /** Park an ask for the next chat to mount. sessionStorage, so it does not
  *  outlive the tab and cannot resurrect days later on a different page. */
 export function stashAsk(detail: AskDetail): void {

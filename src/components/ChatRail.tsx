@@ -9,6 +9,7 @@
 // the panel itself plus the panel toggle, portaled into the top strip's right
 // cluster (`topstrip-ws-right`) so the surface keeps a single header row.
 
+import { markRailMounted } from "@/components/chat/askBus";
 import { setRailTopVisible } from "@/lib/rail-top";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -37,7 +38,9 @@ export const WS_CHAT_OPEN_KEY = "studio_ws_chat_open";
 
 // Events StudioChat handles that mean "show me the chat". Each must open the
 // rail when it is hidden, or the click that sent it does nothing.
-const CHAT_EVENTS = ["studio:new-app-chat", "studio:open-chat", "studio:open-session"] as const;
+// studio:ask too (2026-11-30): an ask from this page opens the hidden rail here
+// instead of the shell sending the person to /studio (askBus isRailMounted).
+const CHAT_EVENTS = ["studio:new-app-chat", "studio:open-chat", "studio:open-session", "studio:ask"] as const;
 
 export default function ChatRail({
 	groundApp,
@@ -107,7 +110,8 @@ export default function ChatRail({
 			if (isNarrow) setNarrowChatOpen(true); else setChatOpen(true);
 		};
 		for (const t of CHAT_EVENTS) window.addEventListener(t, onChatEvent);
-		return () => { for (const t of CHAT_EVENTS) window.removeEventListener(t, onChatEvent); };
+		const unmark = markRailMounted();
+		return () => { unmark(); for (const t of CHAT_EVENTS) window.removeEventListener(t, onChatEvent); };
 	}, [enabled, isNarrow]);
 	// Child effects run before the parent's, so StudioChat's listeners are
 	// attached by the time this fires for the commit that mounted it.
