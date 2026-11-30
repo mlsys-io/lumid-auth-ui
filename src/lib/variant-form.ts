@@ -9,6 +9,7 @@
 // Nothing built here is scheduled: addWorkflows writes `run: manual`, and the
 // form has no schedule field on purpose (runs are started by hand).
 
+import { isSeq, parseDocument as parseYamlDocument, type YAMLSeq } from "yaml";
 import { parse as parseYaml } from "yaml";
 import { chainStages, nodeIdFrom, type AppSpec, type ChainStage, type FeedbackStep, type NewWorkflow, type SpecNode, type SpecWorkflow } from "./app-spec";
 import { humanMetric } from "./run-answer";
@@ -266,12 +267,14 @@ export function newWorkflowChatPrompt(appName: string): string {
 export function draftChatPrompt(appName: string, d: {
 	id: string; title: string; how: "steps" | "code" | string; stepsText: string;
 	data: string[]; compute: { site?: string; gpu?: string }; metrics: Array<{ name: string; better?: string }>;
+	goal?: string;
 }): string {
 	const cap = 3000;
 	const steps = d.stepsText.trim();
 	const lines = [
 		`I'm making a new workflow in ${appName}. It isn't saved yet; here is the draft in the form:`,
 		`- Name: ${d.title.trim() || d.id || "(none yet)"}${d.title.trim() && d.id ? ` (id ${d.id})` : ""}`,
+		`- Goal: ${d.goal?.trim() || "(none yet)"}`,
 		`- Steps: ${d.how === "code" ? "one Python step" : "a step graph"}${steps ? "" : " (empty so far)"}`,
 		`- Data it reads: ${d.data.length ? d.data.join(", ") : "none picked"}`,
 		`- Compute: ${d.compute.site ? `${d.compute.site}${d.compute.gpu ? `, ${d.compute.gpu}` : ""}` : "the app's default"}`,
@@ -294,6 +297,7 @@ export function draftSnapshotText(d: Parameters<typeof draftChatPrompt>[1]): str
 	const steps = d.stepsText.trim();
 	return [
 		`title: ${d.title.trim() || d.id || "(none yet)"}`,
+		`goal: ${d.goal?.trim() || "none"}`,
 		`data: ${d.data.length ? d.data.join(", ") : "none"}`,
 		`compute: ${d.compute.site ? `${d.compute.site}${d.compute.gpu ? `, ${d.compute.gpu}` : ""}` : "app default"}`,
 		`feedback: ${d.metrics.length ? d.metrics.map((m) => `${m.name} (${m.better ?? "higher"})`).join(", ") : "none"}`,
@@ -409,4 +413,47 @@ export function saveErrorWords(e: unknown): string {
 	// The browser's own words for a request that got no answer at all.
 	if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) return "Couldn't reach lum.id, so nothing was saved — try again in a moment.";
 	return msg || "Couldn't save the spec.";
+}
+
+// ── picked data → start steps on the graph ────────────────────────────────
+// 2026-11-30, operator: "when picking the data (if using any), should see those
+// nodes in the steps canvas as a start". Each data set the workflow reads gets a
+// step at the start of the graph that reads it: a warehouse table → a
+// DataRetrievalOp query; a data set saved in the app → a DataOp with its rows
+// (up to 200, inline). Unpicking removes the step it added — never one the
+// person or the chat wrote.
+
+export interface DataStepSource { id: string; source?: string; rows?: Record<string, unknown>[] }
+
+export const dataStepId = (id: string) => (/^[A-Za-z]/.test(id) ? id : `d_${id}`).replace(/[^A-Za-z0-9_]/g, "_").slice(0, 48);
+
+function dataStepFor(d: DataStepSource): Record<string, unknown> {
+	const wh = /^warehouse:([a-z0-9-]+)\/([^.]+)\.(.+)$/.exec(d.source ?? "");
+	if (wh) return { id: dataStepId(d.id), op: "DataRetrievalOp", data_spec: { type: "lumid", mode: "sql", template: `SELECT * FROM ${wh[2]}.${wh[3]} LIMIT 1000`, output_format: "jsonl" } };
+	return { id: dataStepId(d.id), op: "DataOp", data: (d.rows ?? []).slice(0, 200) };
+}
+
+/** Add a read step for each newly picked data set, drop the ones this added for unpicked sets. */
+export function syncDataSteps(dagText: string, picked: DataStepSource[], added: string[]): { text: string; added: string[] } {
+	const doc = parseYamlDocument(dagText || "ops: []\n");
+	let ops = doc.get("ops") as YAMLSeq | undefined;
+	if (!isSeq(ops)) { doc.set("ops", doc.createNode([])); ops = doc.get("ops") as YAMLSeq; }
+	const ids = () => (ops!.items as unknown[]).map((n) => String((n as { get?: (k: string) => unknown })?.get?.("id") ?? ""));
+	const want = new Set(picked.map((p) => dataStepId(p.id)));
+	const nextAdded: string[] = [];
+	// drop steps we added whose data was unpicked
+	for (const a of added) {
+		if (want.has(a)) { nextAdded.push(a); continue; }
+		const i = ids().indexOf(a);
+		if (i >= 0) ops.items.splice(i, 1);
+	}
+	// add a start step for each picked set that has none yet (in pick order, at the top)
+	let at = 0;
+	for (const p of picked) {
+		const sid = dataStepId(p.id);
+		if (ids().includes(sid)) { if (added.includes(sid) && !nextAdded.includes(sid)) nextAdded.push(sid); continue; }
+		ops.items.splice(at++, 0, doc.createNode(dataStepFor(p)));
+		nextAdded.push(sid);
+	}
+	return { text: String(doc), added: nextAdded };
 }

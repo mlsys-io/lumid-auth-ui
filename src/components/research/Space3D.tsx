@@ -95,7 +95,8 @@ const SPOKES = 24;
 // leave room for a label to the right of the outermost dot.
 // top: room for the labels above the highest dots; bottom: the floor's band.
 // minZoom: a big app's whole space still fits (dots + labels read small; cards show on hover).
-const HOME_BOX = { top: 64, bottom: 0.86, margin: 80, maxZoom: 1.25, minZoom: 0.8 };
+// minZoom 0.6: the angled view (HOME yaw) stacks a tall first ring; let it fit.
+const HOME_BOX = { top: 64, bottom: 0.86, margin: 80, maxZoom: 1.25, minZoom: 0.6 };
 const boxAbove = (box: { top: number; bottom: number; margin: number; maxZoom?: number; minZoom?: number }, H: number, inset: number, right = 0) => ({
 	...box, right,
 	bottom: inset > 0 ? Math.min(H * (box.bottom <= 1 ? box.bottom : box.bottom / H), H - inset - 20) : box.bottom,
@@ -314,7 +315,11 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		// Growing both ways (a mind map), the app sits in the middle; one way, at the left.
 		const twoSided = [...pos.values()].some((q) => q.x < p.x - 40);
 		const wantX = twoSided ? (W - rightRef.current) / 2 : Math.max(70, W * 0.08);
-		return { ...cam, focusX: cam.focusX + (wantX - at.x), focusY: cam.focusY + (H * 0.52 - at.y) };
+		// Angled (HOME's yaw): branches fan both above and below the app, so keep the
+		// frame's own vertical centring — only move the app to the left.
+		// …but never open with the app itself off the top or bottom.
+		const dy = Math.abs(cam.yaw) < 0.1 ? H * 0.52 - at.y : at.y < 90 ? 90 - at.y : at.y > H * 0.7 ? H * 0.7 - at.y : 0;
+		return { ...cam, focusX: cam.focusX + (wantX - at.x), focusY: cam.focusY + dy };
 	};
 	// Where the space opens (and "back to the start" returns): the app and its
 	// workflows at reading size — not the whole tree (operator, 2026-11-29).

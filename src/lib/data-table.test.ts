@@ -1,6 +1,8 @@
 // Typing a data set as a table, and the chat's "Use in the form" blocks. Run by scripts/test-workflow.mjs.
 import { blankTable, parseTable, tableProblem, tableText } from "./data-table";
 import { classifyDraftPiece } from "./draft-bus";
+import { syncDataSteps } from "./variant-form";
+import { parse as parseYaml } from "yaml";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -41,6 +43,27 @@ check("chat blocks: python → code, a steps file → steps, the workflow's fiel
 	const bare = classifyDraftPiece("feedback:\n  - {name: acc, better: higher}\n", "yaml");
 	eq(bare, { kind: "fields", fields: { feedback: [{ step: "score", metrics: [{ name: "acc", better: "higher" }] }] } });
 	eq(classifyDraftPiece("- a\n- b", "yaml").kind, "unknown");
+});
+
+check("picked data becomes start steps; unpicking removes only what it added", () => {
+	const ids = (t: string) => ((parseYaml(t) as { ops: Array<{ id: string; op: string }> }).ops ?? []).map((o) => `${o.id}:${o.op}`);
+	const base = "# steps\nops:\n  - id: decide\n    op: LLMChatOp\n";
+	const a = syncDataSteps(base, [
+		{ id: "exercises", source: "path:data/sets/exercises.csv", rows: [{ task: 9.1 }] },
+		{ id: "kol-tweets", source: "warehouse:lumid-data/kol.tweets" },
+	], []);
+	eq(ids(a.text), ["exercises:DataOp", "kol_tweets:DataRetrievalOp", "decide:LLMChatOp"]);
+	eq(a.added, ["exercises", "kol_tweets"]);
+	eq(a.text.includes("# steps"), true, "comments kept");
+	eq(a.text.includes("SELECT * FROM kol.tweets LIMIT 1000"), true);
+	const b = syncDataSteps(a.text, [{ id: "exercises", source: "path:data/sets/exercises.csv" }], a.added);
+	eq(ids(b.text), ["exercises:DataOp", "decide:LLMChatOp"]);
+	eq(b.added, ["exercises"]);
+	// a step the person (or the chat) already wrote with that id is left alone, and never removed
+	const own = "ops:\n  - id: exercises\n    op: LambdaOp\n";
+	const c = syncDataSteps(own, [{ id: "exercises" }], []);
+	eq(ids(c.text), ["exercises:LambdaOp"]);
+	eq(ids(syncDataSteps(c.text, [], c.added).text), ["exercises:LambdaOp"]);
 });
 
 export function run(): number {
