@@ -58,7 +58,7 @@ export interface LayoutOpts {
 }
 
 const SIZE = {
-	comfortable: { w: 216, h: 72 },
+	comfortable: { w: 224, h: 96 }, // direction B card: header, setting, status footer (2026-11-30)
 	compact: { w: 168, h: 48 },
 };
 
@@ -101,7 +101,8 @@ export function layoutGraph(g: WorkflowGraph, opts: LayoutOpts = {}): LayoutResu
 
 function layoutDagre(g: WorkflowGraph, w: number, h: number, direction: "LR" | "TB"): LayoutResult {
 	const dg = new dagre.graphlib.Graph();
-	dg.setGraph({ rankdir: direction, nodesep: 22, ranksep: 60 });
+	// ranksep leaves clear room mid-edge for the "+" that inserts a step there.
+	dg.setGraph({ rankdir: direction, nodesep: 28, ranksep: 84 });
 	dg.setDefaultEdgeLabel(() => ({}));
 
 	for (const n of g.nodes) dg.setNode(n.id, { width: w, height: h });

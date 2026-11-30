@@ -19,7 +19,8 @@
 
 import RunOnFleet from "./RunOnFleet";
 import type { RunSite } from "@/lib/run-site";
-import { Suspense, lazy, useCallback, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { stepOutputLines } from "@/lib/run-answer";
 import { Code2, Download, LayoutGrid, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import WorkflowCanvas from "./WorkflowCanvas";
@@ -41,7 +42,7 @@ import { ImportDialog } from "./import/ImportDialog";
 import { parseN8n } from "./import/n8n";
 import { parseDify } from "./import/dify";
 import type { NodeRegistry } from "./registry/types";
-import type { WfCapabilities, WfEdit, WfEditResult, WfNodeKind, WfOverlay, WorkflowGraph } from "./model";
+import type { WfCapabilities, WfEdit, WfEditResult, WfNodeKind, WfOverlay, WfRun, WorkflowGraph } from "./model";
 import { emptyGraph } from "./model";
 
 interface Adapter {
@@ -173,6 +174,63 @@ export default function WorkflowEditor({
 		if (edit.t === "renameNode") setSelected(edit.to);
 	}, [adapter, graph, selected, sync, formFirst, detected.format]);
 
+	// ── Direction B (2026-11-30): "+" on an edge / after the last step, and Try
+	// it's outcome shown on the steps themselves. ──
+	const [placing, setPlacing] = useState<null | { mode: "insert"; edge: string } | { mode: "append"; node: string }>(null);
+	const freshStepId = useCallback((entry: string) => {
+		const base = entry.replace(/Op$|Task$/, "").replace(/[^A-Za-z0-9]+/g, "_").toLowerCase() || "step";
+		const taken = new Set(graph.nodes.map((n) => n.id));
+		let id = base, i = 2;
+		while (taken.has(id)) id = `${base}_${i++}`;
+		return id;
+	}, [graph.nodes]);
+	const placeStep = useCallback((entry: string) => {
+		const p = placing;
+		setPlacing(null);
+		if (!adapter || !p) return;
+		const kind = adapter.kindOf(entry);
+		if (p.mode === "append") { runEdit({ t: "addNode", id: "", kind, after: p.node }); return; }
+		const e = graph.edges.find((x) => x.id === p.edge);
+		if (!e) return;
+		const id = freshStepId(entry);
+		const index = e.sourcePort !== undefined && /^\d+$/.test(String(e.sourcePort)) ? Number(e.sourcePort) : undefined;
+		// One gesture, three document edits, against the graph it was made on:
+		// the new step reads the old source and takes its place in the target.
+		for (const edit of [
+			{ t: "disconnect", edge: e.id },
+			{ t: "addNode", id, kind, after: e.source },
+			{ t: "connect", source: id, target: e.target, index },
+		] as WfEdit[]) {
+			const r = adapter.apply(docRef.current, graph, edit);
+			if (!r.ok) { toast.info(r.reason); break; }
+		}
+		sync();
+		setSelected(id);
+	}, [placing, adapter, graph, runEdit, freshStepId, sync]);
+
+	const [tried, setTried] = useState<Parameters<NonNullable<React.ComponentProps<typeof RunOnFleet>["onOutcome"]>>[0]>(null);
+	// What Try it showed, on the steps: done everywhere and each output's line
+	// on its step; on failure the step its error names. While it runs Lumilake
+	// reports job-level progress only, so no step is marked "running" (the card
+	// under the toolbar says how far it is) — never a state we don't have.
+	const tryView = useMemo(() => {
+		if (!tried || (tried.status !== "succeeded" && tried.status !== "failed")) return { overlay: undefined, runs: undefined };
+		const steps = graph.nodes.filter((n) => !n.synthetic);
+		const ov: WfOverlay = {};
+		const runs: Record<string, WfRun> = {};
+		if (tried.status === "succeeded") {
+			const lines = stepOutputLines(tried.outputs);
+			for (const n of steps) { ov[n.id] = "succeeded"; if (lines[n.id]) runs[n.id] = { summary: lines[n.id] }; }
+		} else {
+			const text = `${tried.failedStep ?? ""} ${tried.error ?? ""}`;
+			const hit = steps.find((n) => n.kind.family !== "io" && new RegExp(`(^|[^A-Za-z0-9])${n.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z0-9]|$)`).test(text));
+			if (hit) { ov[hit.id] = "failed"; runs[hit.id] = { error: (tried.error ?? "").split("\n")[0].slice(0, 160) }; }
+		}
+		return { overlay: ov, runs };
+	}, [tried, graph.nodes]);
+	// A new edit makes the shown result stale.
+	useEffect(() => { setTried(null); }, [text]);
+
 	// Selecting a node in form-first mode is implicit: there is only one.
 	const inspected = selectedNode ?? (formFirst ? graph.nodes.find((n) => !n.synthetic) : undefined);
 
@@ -268,7 +326,7 @@ export default function WorkflowEditor({
 					<>
 						<span className="mx-1 h-4 w-px bg-ink-200" />
 						<RunOnFleet yaml={text} format={detected.format} disabled={errorCount > 0} className={btn}
-							fixedSite={runnable ? undefined : trySite} label={runnable ? "Run" : "Try it"} />
+							fixedSite={runnable ? undefined : trySite} label={runnable ? "Run" : "Try it"} onOutcome={setTried} />
 					</>
 				)}
 				<div className="ml-auto flex items-center gap-2 text-nano text-ink-600">
@@ -281,6 +339,11 @@ export default function WorkflowEditor({
 			</div>
 
 			<div className="relative flex min-h-0 flex-1">
+				{placing && adapter && (
+					<StepPicker adapter={adapter}
+						title={placing.mode === "insert" ? "Insert a step here" : "Add the next step"}
+						onPick={placeStep} onClose={() => setPlacing(null)} />
+				)}
 				<div className="flex min-w-0 flex-1 flex-col">
 					{showYaml ? (
 						<Suspense fallback={<pre className="h-full w-full overflow-auto bg-card p-3 font-mono text-micro text-ink-700">{text}</pre>}>
@@ -304,7 +367,6 @@ export default function WorkflowEditor({
 					) : (
 						<WorkflowCanvas
 							graph={graph}
-							overlay={overlay}
 							mode={editable && !formFirst ? "edit" : "view"}
 							// Form-first: the canvas becomes a header strip showing what
 							// goes in and what comes out, and the form gets the room.
@@ -318,6 +380,10 @@ export default function WorkflowEditor({
 							onSelectionChange={setSelected}
 							onEdit={runEdit}
 							canConnect={adapter.capabilities.rewire && !formFirst}
+							onInsertBetween={editable && adapter.capabilities.rewire && !formFirst ? (edge) => setPlacing({ mode: "insert", edge }) : undefined}
+							onAppend={editable && !formFirst ? (node) => setPlacing({ mode: "append", node }) : undefined}
+							overlay={overlay ?? tryView.overlay}
+							runs={tryView.runs}
 						/>
 					)}
 					{formFirst && !showYaml && inspected && (
@@ -414,6 +480,34 @@ function UnknownDialect({
 				</Suspense>
 			</div>
 		</div>
+	);
+}
+
+/** The step list as a floating card over the canvas (the "+" on an edge / after the last step). */
+function StepPicker({ adapter, title, onPick, onClose }: { adapter: Adapter; title: string; onPick: (entry: string) => void; onClose: () => void }) {
+	const [q, setQ] = useState("");
+	const hits = adapter.palette.filter((o) => o.toLowerCase().includes(q.toLowerCase()) || adapter.labelOf(o).toLowerCase().includes(q.toLowerCase()));
+	return (
+		<>
+			<div className="absolute inset-0 z-20 bg-ink-900/5" onClick={onClose} />
+			<div role="dialog" aria-label={title} data-step-picker
+				className="absolute left-1/2 top-6 z-30 w-72 -translate-x-1/2 rounded-xl border border-ink-200 bg-card p-1.5 shadow-e3"
+				onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+				<div className="px-1.5 pb-1 text-caption font-semibold text-ink-900">{title}</div>
+				<input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search steps…"
+					className="mb-1 h-7 w-full rounded-md border border-ink-200 px-2 text-micro focus:outline-none focus:ring-1 focus:ring-gold-500" />
+				<div className="max-h-72 overflow-y-auto">
+					{hits.map((entry) => (
+						<button key={entry} type="button" onClick={() => onPick(entry)}
+							className="flex w-full flex-col items-start rounded-md px-2 py-1 text-left hover:bg-ink-50">
+							<span className="text-micro text-ink-900">{adapter.labelOf(entry)}</span>
+							<span className="line-clamp-1 text-nano text-ink-600">{adapter.summaryOf(entry)}</span>
+						</button>
+					))}
+					{!hits.length && <p className="px-2 py-2 text-micro text-ink-600">Nothing matches "{q}".</p>}
+				</div>
+			</div>
+		</>
 	);
 }
 

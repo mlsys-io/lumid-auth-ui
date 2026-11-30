@@ -154,7 +154,8 @@ export function applyLumilakeEdit(doc: WorkflowDoc, graph: WorkflowGraph, edit: 
 			if (wouldCycle(graph, edit.source, edit.target)) {
 				return refuse(`That would make a cycle: ${edit.target} already feeds ${edit.source}.`);
 			}
-			doc.setIn(["ops", tgt, "inputs"], [...current, srcName]);
+			const at = edit.index !== undefined && edit.index >= 0 && edit.index <= current.length ? edit.index : current.length;
+			doc.setIn(["ops", tgt, "inputs"], [...current.slice(0, at), srcName, ...current.slice(at)]);
 			return { ok: true };
 		}
 

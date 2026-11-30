@@ -71,12 +71,14 @@ try {
 	ok("a LambdaOp shows its function name", /fn shout/.test(joined), "fn name not shown");
 
 	// --- 2. the visual language -----------------------------------------------
-	const rail = await nodes.first().locator("> span").first().evaluate((el) => {
+	// Direction B (2026-11-30): the type channel is a tinted 28px icon tile (the
+	// 3px rail went — one type cue, not two).
+	const tile = await nodes.first().locator("[data-type-tile]").first().evaluate((el) => {
 		const s = getComputedStyle(el);
 		return { w: s.width, bg: s.backgroundColor };
 	});
-	ok("each node carries a 3px type accent rail", rail.w === "3px", `width=${rail.w}`);
-	ok("the rail is tinted, not grey-on-grey", rail.bg !== "rgba(0, 0, 0, 0)", `bg=${rail.bg}`);
+	ok("each node carries a type tile", tile.w === "28px", `width=${tile.w}`);
+	ok("the tile is tinted, not grey-on-grey", tile.bg !== "rgba(0, 0, 0, 0)", `bg=${tile.bg}`);
 
 	const border = await nodes.first().evaluate((el) => getComputedStyle(el).borderColor);
 	// Lumen (src/styles/palette.json): ink-200 border, card #FFFEFB, lagoon-500 running.
@@ -261,7 +263,7 @@ try {
 
 	// --- 8. adding a node ------------------------------------------------------
 	const before = await editor.locator(".react-flow__node-wf > div").count();
-	await editor.getByRole("button", { name: "Add" }).click();
+	await editor.getByRole("button", { name: "Add", exact: true }).click();
 	await page.waitForTimeout(250);
 	await editor.getByRole("button", { name: /Message/ }).first().click();
 	await page.waitForTimeout(600);
@@ -414,7 +416,7 @@ try {
 
 	// sourceHandle carries branch identity — an edge that drops it loses which
 	// branch it was.
-	const difyEdgeLabels = await dify.locator(".react-flow__edge-textwrapper, .react-flow__edge-text").allTextContents();
+	const difyEdgeLabels = await dify.locator(".react-flow__edge-textwrapper, .react-flow__edge-text, [data-edge-label]").allTextContents();
 	ok("a branch edge keeps the branch it came from", difyEdgeLabels.some((t) => /true/.test(t)), difyEdgeLabels.join(" | "));
 
 	await dify.getByRole("button", { name: /Import/ }).click();
