@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { parse } from "yaml";
 import { readAppSpec } from "./app-spec";
-import { readShape, setWorkflowShape, shapeChanged, shapeProblems, shapeSavedWords, stepsFile, type WorkflowShape } from "./workflow-shape";
+import { readShape, setWorkflowShape, setWorkflowTitle, shapeChanged, shapeProblems, shapeSavedWords, stepsFile, type WorkflowShape } from "./workflow-shape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -130,6 +130,17 @@ check("the older loops form is refused with where to change it", () => {
 	const w = readAppSpec(legacy).workflows[0];
 	throws(() => setWorkflowShape(legacy, "old", readShape(w)), /older format/);
 	throws(() => setWorkflowShape(SPEC, "missing", readShape(wf("simulate"))), /No workflow "missing"/);
+});
+
+// Edit uses the New workflow canvas (2026-11-30); its Name tab sets the title only.
+check("setWorkflowTitle sets, keeps and clears one workflow's title", () => {
+	const t = "workflows:\n  - id: umbrella # the morning check\n    steps: {dag: umbrella}\n";
+	const a = setWorkflowTitle(t, "umbrella", "Umbrella check");
+	eq((parse(a) as { workflows: Array<{ title?: string }> }).workflows[0].title, "Umbrella check");
+	ok(a.includes("# the morning check"), "comments kept");
+	eq(setWorkflowTitle(a, "umbrella", "Umbrella check"), a, "unchanged title → same text");
+	eq((parse(setWorkflowTitle(a, "umbrella", " ")) as { workflows: Array<{ title?: string }> }).workflows[0].title, undefined, "blank clears it");
+	throws(() => setWorkflowTitle(t, "nope", "x"), /No workflow "nope"/);
 });
 
 export function run(): number {

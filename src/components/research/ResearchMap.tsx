@@ -16,7 +16,7 @@ import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from 
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, ChevronDown, FlaskConical, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, X } from "lucide-react";
-import { openNewWorkflow, useNewWorkflowParam, useNewWorkflowRequests } from "@/components/research/new-workflow";
+import { openNewWorkflow, useEditWorkflowRequests, useNewWorkflowParam, useNewWorkflowRequests } from "@/components/research/new-workflow";
 import apiClient from "@/api/client";
 import { me, type MeExperiment, type MeExperimentDetail } from "@/api/me";
 import EvolutionChart, { type EvoSeries } from "@/components/research/EvolutionChart";
@@ -831,13 +831,19 @@ export default function ResearchMap({ app }: { app: string }) {
 	// New workflow: the header button, the empty state, the sidebar and ?new=1.
 	// false = closed; otherwise the sheet's first step.
 	const [newOpen, setNewOpen] = useState<false | "choose" | "steps" | "chain">(false);
-	useNewWorkflowRequests(app, () => setNewOpen("choose"));
+	// Edit opens the same canvas on an existing workflow (WorkflowPanel's Edit).
+	const [editOpen, setEditOpen] = useState<string | null>(null);
+	const editOpenRef = useRef(editOpen);
+	editOpenRef.current = editOpen;
+	useNewWorkflowRequests(app, () => { setEditOpen(null); setNewOpen("choose"); });
 	// The chat drafted a workflow (draft_workflow) for this app: open the canvas on
 	// its steps; the form takes the draft (lib/draft-bus). An open canvas takes it itself.
 	useEffect(() => {
 		const on = (e: Event) => {
 			const d = (e as CustomEvent<ChatWorkflowDraft>).detail;
 			if (!d || (d.app && d.app !== app)) return;
+			// An open Edit canvas takes the draft itself.
+			if (editOpenRef.current) return;
 			holdWorkflowDraft(d);
 			setNewOpen((cur) => cur || "steps");
 		};
@@ -845,11 +851,16 @@ export default function ResearchMap({ app }: { app: string }) {
 		return () => window.removeEventListener(WORKFLOW_DRAFT_EVENT, on);
 	}, [app]);
 	useNewWorkflowParam(app, () => setNewOpen("choose"));
-	const newSheet = newOpen && graph && (
+	useEditWorkflowRequests(app, (id) => { setNewOpen(false); setEditOpen(id); });
+	const newSheet = newOpen && graph ? (
 		<Suspense fallback={null}>
 			<WorkflowSheet app={app} spec={graph.spec} save={save} start={newOpen} onClose={() => setNewOpen(false)} onCreated={(id) => { setNewOpen(false); setSelected(`wf:${id}`); }} />
 		</Suspense>
-	);
+	) : editOpen && graph ? (
+		<Suspense fallback={null}>
+			<WorkflowSheet app={app} spec={graph.spec} save={save} edit={editOpen} onClose={() => { setSelected(`wf:${editOpen}`); setEditOpen(null); }} />
+		</Suspense>
+	) : null;
 	const [view, setView] = useState<PanelView>("overview");
 	// The stage: measured here so the canvas, the docked card and the
 	// too-small notice agree on one size.
@@ -936,7 +947,7 @@ export default function ResearchMap({ app }: { app: string }) {
 	// Nothing yet: the same stage, showing what will grow there and how to start.
 	// New workflow takes the Research tab's place in the middle canvas, the chat
 	// docked beside it, so the AI can help while it's made (2026-11-30).
-	if (newSheet) return <section aria-label="New workflow">{newSheet}</section>;
+	if (newSheet) return <section aria-label={editOpen ? "Edit workflow" : "New workflow"}>{newSheet}</section>;
 	if (workflows.length === 0 && exps.length === 0 && pending.length === 0) return <EmptyResearchSpace app={app} />;
 
 	const selKind = selected?.split(":")[0];

@@ -59,3 +59,29 @@ export function useNewWorkflowParam(app: string, cb: () => void): void {
 		setParams((prev) => { const sp = new URLSearchParams(prev); sp.delete("new"); return sp; }, { replace: true });
 	}, [wanted, app, setParams]);
 }
+
+// Edit uses the same canvas (2026-11-30, operator: the edit page "is quite
+// different from the new workflow page, and is unclear"): the workflow panel's
+// Edit asks the research home to open the New workflow canvas on that workflow.
+export const EDIT_WORKFLOW_EVENT = "studio:edit-workflow";
+
+export interface EditWorkflowRequest { app: string; id: string }
+
+/** Ask the research home of `app` to open its workflow canvas on workflow `id`. */
+export function openEditWorkflow(app: string, id: string): void {
+	window.dispatchEvent(new CustomEvent<EditWorkflowRequest>(EDIT_WORKFLOW_EVENT, { detail: { app, id } }));
+}
+
+/** Call `cb(id)` whenever something asks to edit a workflow of `app`. */
+export function useEditWorkflowRequests(app: string, cb: (id: string) => void): void {
+	const ref = useRef(cb);
+	ref.current = cb;
+	useEffect(() => {
+		const on = (e: Event) => {
+			const d = (e as CustomEvent<EditWorkflowRequest | undefined>).detail;
+			if (d?.app === app && d.id) ref.current(d.id);
+		};
+		window.addEventListener(EDIT_WORKFLOW_EVENT, on);
+		return () => window.removeEventListener(EDIT_WORKFLOW_EVENT, on);
+	}, [app]);
+}

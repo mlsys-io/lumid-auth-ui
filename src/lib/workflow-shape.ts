@@ -190,3 +190,14 @@ export function shapeSavedWords(before: WorkflowShape, after: WorkflowShape, fil
 	const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 	return `Saved ${list}. It applies from the next run.`;
 }
+
+/** Set (or clear) one workflow's title, keeping the rest of the text as written. */
+export function setWorkflowTitle(text: string, wfId: string, title: string): string {
+	const d = specDocument(text);
+	const w = findWorkflow(d, wfId);
+	if (!w) throw new Error(`No workflow "${wfId}" in this app's spec`);
+	const t = title.trim();
+	if (str(w.get("title")) === t) return text;
+	if (t) w.set("title", t); else w.delete("title");
+	return String(d);
+}

@@ -50,6 +50,8 @@ const VariantSheetBody = lazy(() => import("@/components/research/VariantSheet")
 const TrySetupsBody = lazy(() => import("@/components/research/TrySetups").then((m) => ({ default: m.TrySetupsBody })));
 const WorkflowShapeEditor = lazy(() => import("@/components/research/WorkflowShapeEditor"));
 import { Segmented } from "@/components/ui/segmented";
+import { readShape } from "@/lib/workflow-shape";
+import { openEditWorkflow } from "@/components/research/new-workflow";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -268,7 +270,13 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				<Button size="sm" variant="secondary" onClick={onMakeVariant} disabled={!editable} title={editable ? "A workflow made from this one: changed steps, data, compute or feedback" : "Install your own copy to change it"}>
 					<GitBranch className="h-3.5 w-3.5" />New variant
 				</Button>
-				<MoreVerbs app={app} wf={wf} row={row} editable={editable} onEdit={() => { onView("feedback"); setEditReq((n) => n + 1); }} />
+				<MoreVerbs app={app} wf={wf} row={row} editable={editable} onEdit={() => {
+					// A step graph or Python workflow edits in the New workflow canvas (same tabs);
+					// a chain or skills list — and the standalone page, which has no canvas — keep the panel's editor.
+					const k = readShape(wf).kind;
+					if (!page && (k === "dag" || k === "python" || k === "none")) { openEditWorkflow(app, wf.id); return; }
+					onView("feedback"); setEditReq((n) => n + 1);
+				}} />
 			</div>
 		</div>
 	);

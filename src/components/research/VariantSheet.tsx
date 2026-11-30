@@ -19,7 +19,7 @@
 // "Describe it" card and says, before saving, exactly what will be created.
 
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Code2, GitBranch, Loader2, MessagesSquare, Plus, Redo2, Shuffle, Sparkles, Trash2, Undo2, Workflow as WorkflowIcon } from "lucide-react";
+import { ArrowLeft, Check, Code2, GitBranch, Loader2, MessagesSquare, Plus, Redo2, Shuffle, Sparkles, Trash2, Undo2, Workflow as WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { me } from "@/api/me";
@@ -35,7 +35,8 @@ import { parseTable, tableText } from "@/lib/data-table";
 import { DRAFT_APPLY_EVENT, WORKFLOW_DRAFT_EVENT, classifyDraftPiece, markDraftOpen, setDraftSnapshot, takeWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { AskChatLink, Field, FormFooter, FormTabs, fieldCls } from "@/components/ui/form-dialog";
 import { ComputePicker } from "@/components/compute/ComputePicker";
-import { addWorkflows, nodeIdFrom, type AppGoal, type AppSpec, type FeedbackStep, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
+import { addWorkflows, nodeIdFrom, setFeedback, setWorkflowGoal, type AppGoal, type AppSpec, type FeedbackStep, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
+import { readShape, setWorkflowShape, setWorkflowTitle, stepsFile } from "@/lib/workflow-shape";
 import { plainCause } from "@/lib/activity";
 import {
 	BLANK_CODE, BLANK_DAG, buildVariants, codePath, createdToast, createsSentence, dagPath, describePrompt, draftChatPrompt, draftSnapshotText, syncDataSteps, type DataStepSource, idProblem, inputRowsFrom,
@@ -63,6 +64,8 @@ export interface VariantSheetBodyProps extends VariantSheetProps {
 	onBusy?: (busy: boolean) => void;
 	/** A new workflow's way of making its steps, already chosen on the first page ("steps" | "code"). */
 	initialChange?: ChangeKind;
+	/** Edit this workflow in place: the New workflow tabs, filled in from it, and Save (2026-11-30). */
+	edit?: SpecWorkflow;
 }
 
 type Loaded = { state: "idle" } | { state: "loading" } | { state: "ok"; text: string } | { state: "error"; why: string };
@@ -101,7 +104,7 @@ export function VariantSheet(props: VariantSheetProps) {
 export const SHEET_CLASS = "top-0 right-0 left-auto h-full max-h-screen w-full max-w-full sm:max-w-2xl translate-x-0 translate-y-0 rounded-none sm:rounded-l-2xl flex flex-col gap-0 p-0 overflow-hidden";
 
 /** The sheet's sections and footer, without the dialog around them. */
-export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, appName, onBack, onBusy, initialChange }: VariantSheetBodyProps) {
+export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, appName, onBack, onBusy, initialChange, edit }: VariantSheetBodyProps) {
 	const role = useContext(AuthContext)?.user?.role;
 	const isAdmin = role === "admin" || role === "super_admin";
 	const taken = useMemo(() => spec.workflows.map((w) => w.id), [spec.workflows]);
@@ -114,11 +117,19 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const [dagText, setDagText] = useState("");
 	const [codeText, setCodeText] = useState("");
 	// 2–4 · data, compute, feedback (from the parent)
-	const [data, setData] = useState<string[]>(parent?.data ?? []);
-	const [compute, setCompute] = useState<{ site?: string; gpu?: string }>(parent?.compute ?? {});
-	const [feedback, setFeedback] = useState<FeedbackStep[]>(parent?.feedback.map((f) => ({ step: f.step, metrics: f.metrics.map((m) => ({ ...m })) })) ?? []);
-	// 5 · name and node
-	const [rows, setRows] = useState<VariantRow[]>(() => [{ id: suggestId(parent?.id ?? "", taken), title: "", inputs: inputRowsFrom(parent?.inputs ?? {}) }]);
+	const from = parent ?? edit;
+	const [data, setData] = useState<string[]>(from?.data ?? []);
+	const [compute, setCompute] = useState<{ site?: string; gpu?: string }>(() => {
+		if (parent) return parent.compute ?? {};
+		const c = (edit?.compute ?? {}) as { site?: unknown; gpu?: unknown };
+		return Object.fromEntries(Object.entries({ site: c.site, gpu: c.gpu }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
+	});
+	const [feedback, setFeedbackState] = useState<FeedbackStep[]>(from?.feedback.map((f) => ({ step: f.step, metrics: f.metrics.map((m) => ({ ...m })) })) ?? []);
+	const setFeedbackForm = setFeedbackState;
+	// 5 · name and node (Edit keeps the workflow's id; only its title changes)
+	const [rows, setRows] = useState<VariantRow[]>(() => [edit
+		? { id: edit.id, title: edit.title ?? "", inputs: inputRowsFrom(edit.inputs ?? {}) }
+		: { id: suggestId(parent?.id ?? "", taken), title: "", inputs: inputRowsFrom(parent?.inputs ?? {}) }]);
 	const [placementMode, setPlacementMode] = useState<Placement["mode"]>(parent ? "new" : "under");
 	const [nodeTitle, setNodeTitle] = useState(parent ? `Variants of ${wfName(parent)}` : "");
 	const [intoNode, setIntoNode] = useState(spec.nodes[0]?.id ?? "");
@@ -130,10 +141,24 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const autoId = (title: string) => (title.trim() ? nodeIdFrom(title, taken).slice(0, 48) : suggestId("", taken));
 	const newName = newWorkflowName(rows[0]?.id ?? "", rows[0]?.title ?? "");
 
+	// The edited workflow's file version, sent back as base_sha so a concurrent change isn't overwritten.
+	const fileSha = useRef("");
 	// Load the parent's definition the first time its card opens.
 	useEffect(() => {
 		if (change === "steps" && dag.state === "idle") {
 			// Only fills an empty form: a chat draft applied in the same mount must win (functional updates).
+			if (edit) {
+				// Edit: the workflow's own steps file; one that isn't there yet starts blank and Save creates it.
+				const path = stepsFile(readShape(edit)) ?? `workflows/${edit.id}.yaml`;
+				setDag({ state: "loading" });
+				me.appFile(app, path)
+					.then((r) => { fileSha.current = r.sha; setDag({ state: "ok", text: r.content }); setDagText(r.content); setStepsVersion((v) => v + 1); })
+					.catch((e) => {
+						if ((e as { status?: number }).status === 404) { setDag({ state: "ok", text: BLANK_DAG }); setDagText(BLANK_DAG); setStepsVersion((v) => v + 1); return; }
+						setDag({ state: "error", why: `Couldn't read ${path}: ${plainCause((e as Error)?.message)}` });
+					});
+				return;
+			}
 			if (!parent) { setDag((d) => (d.state === "idle" ? { state: "ok", text: BLANK_DAG } : d)); setDagText((t) => t || BLANK_DAG); return; }
 			const path = parent.steps.dag ? dagPath(parent.steps.dag) : parent.steps.python ? codePath(parent.steps.python) : null;
 			if (!path) return;
@@ -143,14 +168,15 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				.catch((e) => setDag({ state: "error", why: `Couldn't read ${path}: ${plainCause((e as Error)?.message)}` }));
 		}
 		if (change === "code" && code.state === "idle") {
-			if (!parent?.steps.python) { setCode((c) => (c.state === "idle" ? { state: "ok", text: BLANK_CODE } : c)); setCodeText((t) => t || BLANK_CODE); return; }
-			const path = codePath(parent.steps.python);
+			const py = (parent ?? edit)?.steps.python;
+			if (!py) { setCode((c) => (c.state === "idle" ? { state: "ok", text: BLANK_CODE } : c)); setCodeText((t) => t || BLANK_CODE); return; }
+			const path = codePath(py);
 			setCode({ state: "loading" });
 			me.appFile(app, path)
-				.then((r) => { setCode({ state: "ok", text: r.content }); setCodeText(r.content); })
+				.then((r) => { fileSha.current = r.sha; setCode({ state: "ok", text: r.content }); setCodeText(r.content); })
 				.catch((e) => setCode({ state: "error", why: `Couldn't read ${path}: ${plainCause((e as Error)?.message)}` }));
 		}
-	}, [change, dag.state, code.state, parent, app]);
+	}, [change, dag.state, code.state, parent, app]); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// Why Create is off right now, in words (null = it can go).
 	const blocked: string | null = (() => {
@@ -162,10 +188,12 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			if (dag.state !== "ok") return dag.state === "error" ? dag.why : "Loading the steps…";
 		}
 		if (change === "code") {
-			if (!isAdmin) return "Only admins can save code, because a Python step runs on the machines as written. Describe the change instead, and an admin can approve it.";
+			// Edit: a non-admin can still change the data, compute, goal and name of a Python workflow — just not its code.
+			if (!isAdmin && !edit) return "Only admins can save code, because a Python step runs on the machines as written. Describe the change instead, and an admin can approve it.";
 			if (code.state !== "ok") return code.state === "error" ? code.why : "Loading the code…";
 		}
 		for (const [i, r] of rows.entries()) {
+			if (edit) break;
 			const why = idProblem(r.id.trim(), taken, rows.slice(0, i).map((x) => x.id.trim()));
 			if (why) return `${r.id || `Variant ${i + 1}`}: ${why}`;
 		}
@@ -219,6 +247,50 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		}
 	};
 
+	const saveEdit = async () => {
+		if (!edit) return;
+		setError(null);
+		setBusy(true);
+		try {
+			const before = readShape(edit);
+			const kind = change === "code" ? "python" as const : "dag" as const;
+			const shape = {
+				...before, kind,
+				dag: kind === "dag" ? before.dag || edit.id : before.dag,
+				python: kind === "python" ? before.python || edit.id : before.python,
+				data, site: compute.site ?? "", gpu: compute.gpu ?? "",
+				inputs: (rows[0]?.inputs ?? []).filter((r) => r.key.trim()).map((r) => ({ name: r.key.trim(), value: r.value })),
+			};
+			const base = JSON.parse(editBase ?? "[]") as unknown[];
+			const stepsText = change === "code" ? codeText : dagText;
+			const path = stepsFile(shape);
+			const files = path && (change === "code" ? stepsText : stepsMeaning(stepsText)) !== base[0] ? [{ path, content: stepsText, base_sha: fileSha.current }] : [];
+			if (kind === "python" && files.length && !isAdmin) {
+				setError("Only admins can change Python code, because it runs on the machines as written. Ask in the chat to have it changed.");
+				return;
+			}
+			const lim = goalLimit.metric && goalLimit.value.trim() && Number.isFinite(Number(goalLimit.value)) ? [{ metric: goalLimit.metric, op: goalLimit.op, value: Number(goalLimit.value) }] : undefined;
+			const gm = allMetrics.find((m) => m.name === goalMetric);
+			const goal: AppGoal | null = goalText.trim() ? { ...(edit.goal ?? {}), statement: goalText.trim(), ...(gm ? { metric: gm.name, better: gm.better } : {}), ...(lim ? { limits: lim } : {}) } : null;
+			const goalChanged = JSON.stringify([goalText.trim(), goalMetric, goalLimit]) !== JSON.stringify(base.slice(6, 9));
+			const fbChanged = JSON.stringify(feedback) !== JSON.stringify(base[3]);
+			const title = (rows[0]?.title ?? "").trim();
+			await save((t) => {
+				let x = setWorkflowShape(t, edit.id, shape);
+				if (goalChanged) x = setWorkflowGoal(x, edit.id, goal);
+				if (fbChanged) x = setFeedback(x, edit.id, feedback);
+				if (title !== (edit.title ?? "")) x = setWorkflowTitle(x, edit.id, title);
+				return x;
+			}, files.length ? files : undefined);
+			toast.success(`Saved ${title || edit.id}.`, { description: "Press Run when you're ready — nothing runs on its own." });
+			onClose();
+		} catch (e) {
+			setError((e as { status?: number })?.status === 409 ? "It changed while you were editing — go back and open Edit again to see the newest version." : saveErrorWords(e));
+		} finally {
+			setBusy(false);
+		}
+	};
+
 	const cards: Array<{ key: ChangeKind; title: string; hint: string; icon: typeof GitBranch; off?: string }> = [
 		...(parent ? [{ key: "describe" as const, title: "Describe it", hint: "Say what should change; the chat drafts it for you to approve.", icon: MessagesSquare }] : []),
 		{ key: "steps", title: parent ? "Edit the steps" : "Draw the steps", hint: parent?.steps.dag ? "Change the step graph. The variant gets its own copy." : parent ? "This one is Python code — see its steps here." : "Draw the steps on a graph.", icon: WorkflowIcon },
@@ -234,21 +306,25 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// Plan first (2026-11-30, operator: goal and data "mergeable into the add
 	// workflow procedure … then those serve as 'plan first'"): a NEW workflow opens
 	// on Goal, then Data, then its Steps — built by hand or by the chat from the plan.
-	const [tab, setTab] = useState<Tab>(parent ? "how" : "feedback");
-	const [seen, setSeen] = useState<Set<Tab>>(() => new Set<Tab>([parent ? "how" : "feedback"]));
+	// Edit opens on the Steps, which is what people come to change; the tabs are New workflow's.
+	const [tab, setTab] = useState<Tab>(parent || edit ? "how" : "feedback");
+	const [seen, setSeen] = useState<Set<Tab>>(() => new Set<Tab>([parent || edit ? "how" : "feedback"]));
 	const pick = (t: Tab) => { setTab(t); setSeen((v) => new Set(v).add(t)); };
 	const metricsN = feedback.reduce((n, f) => n + f.metrics.length, 0);
 	// The goal is the WORKFLOW's (2026-11-30, operator: "the goal should be for the
 	// workflow only"). An app's older app-level goal only pre-fills its first workflow.
 	const appGoal = spec.goal ?? null;
-	const [goalText, setGoalText] = useState(() => (!parent && !spec.workflows.length ? appGoal?.statement ?? "" : ""));
-	const [goalMetric, setGoalMetric] = useState(() => (!parent && !spec.workflows.length ? appGoal?.metric ?? "" : ""));
-	const [goalLimit, setGoalLimit] = useState<{ metric: string; op: GoalLimit["op"]; value: string }>({ metric: "", op: "<=", value: "" });
+	const [goalText, setGoalText] = useState(() => (edit ? edit.goal?.statement ?? "" : !parent && !spec.workflows.length ? appGoal?.statement ?? "" : ""));
+	const [goalMetric, setGoalMetric] = useState(() => (edit ? edit.goal?.metric ?? "" : !parent && !spec.workflows.length ? appGoal?.metric ?? "" : ""));
+	const [goalLimit, setGoalLimit] = useState<{ metric: string; op: GoalLimit["op"]; value: string }>(() => {
+		const l = edit?.goal?.limits?.[0];
+		return l ? { metric: l.metric, op: l.op, value: String(l.value) } : { metric: "", op: "<=", value: "" };
+	});
 	const allMetrics = feedback.flatMap((f) => f.metrics);
-	const goalStatus = goalText.trim() ? (metricsN ? `set · ${metricsN} metric${metricsN === 1 ? "" : "s"}` : "set · no metric yet") : "needed";
+	const goalStatus = goalText.trim() ? (metricsN ? `set · ${metricsN} metric${metricsN === 1 ? "" : "s"}` : "set · no metric yet") : edit ? "none yet" : "needed";
 	const howWords = change === "steps" ? (parent ? "edit the steps" : "a step graph") : change === "code" ? (parent ? "edit the code" : "Python code") : change === "same" ? "same steps" : "describe it";
 	// Auto GPU (lib/compute-infer): on by default for a new workflow; follows the steps.
-	const [gpuAuto, setGpuAuto] = useState(!parent);
+	const [gpuAuto, setGpuAuto] = useState(!parent && !edit);
 	const guess = useMemo(() => inferCompute(change === "code" ? codeText : dagText, change), [change, codeText, dagText]);
 	useEffect(() => {
 		if (!gpuAuto) return;
@@ -258,9 +334,14 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		if (change === "code") return codeText.trim() && codeText.trim() !== BLANK_CODE.trim() ? 1 : 0;
 		try { const d = parseYaml(dagText || "") as { ops?: unknown[] } | null; return Array.isArray(d?.ops) ? d.ops.length : 0; } catch { return 0; }
 	})();
+	// What the Steps tab says: the nodes on the canvas (its ops plus the workflow's inputs).
+	const nodeCount = (() => {
+		if (change === "code") return stepCount;
+		try { const d = parseYaml(dagText || "") as { inputs?: Record<string, unknown> } | null; return stepCount + (d?.inputs && typeof d.inputs === "object" ? Object.keys(d.inputs).length : 0); } catch { return stepCount; }
+	})();
 	const tabHow = parent
 		? { k: "how" as const, title: "How it changes", status: howWords, done: seen.has("how") && tab !== "how" }
-		: { k: "how" as const, title: "Steps", status: stepCount ? (change === "code" ? "Python code" : `${stepCount} step${stepCount === 1 ? "" : "s"}`) : "needed", done: tab !== "how" && stepCount > 0 };
+		: { k: "how" as const, title: "Steps", status: stepCount ? (change === "code" ? "Python code" : `${nodeCount} step${nodeCount === 1 ? "" : "s"}`) : "needed", done: tab !== "how" && stepCount > 0 };
 	const tabData = { k: "data" as const, title: "Data", status: data.length ? `${data.length} picked` : "none", done: seen.has("data") && tab !== "data" && data.length > 0 };
 	const tabCompute = { k: "compute" as const, title: "Compute", status: `${compute.site || "app default"}${gpuAuto ? ` · auto${compute.gpu ? ` ${compute.gpu.replace(/Gi$/, " GB")}` : ""}` : compute.gpu ? ` · ${compute.gpu.replace(/Gi$/, " GB")}` : ""}`, done: seen.has("compute") && tab !== "compute" };
 	const tabFeedback = parent
@@ -277,12 +358,20 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// least one step, and a name — said in words in the footer.
 	const unsettled: string | null = parent || change === "describe" ? null : (() => {
 		const todo = [
-			!goalText.trim() && "the goal (Goal tab)",
+			!edit && !goalText.trim() && "the goal (Goal tab)",
 			stepCount === 0 && (change === "code" ? "the code (Steps tab)" : "at least one step (Steps tab)"),
 		].filter(Boolean) as string[];
 		return todo.length ? `Still to settle: ${todo.join(" and ")}.` : null;
 	})();
-	const blockedAll = blocked ?? unsettled;
+	// Edit: Save stays grey until something differs from the saved workflow.
+	// The steps compare by meaning, not text: the canvas re-writes the YAML as it mounts.
+	const stepsMeaning = (t: string) => { try { return JSON.stringify(parseYaml(t || "") ?? null); } catch { return t; } };
+	const editKey = JSON.stringify([change === "code" ? codeText : stepsMeaning(dagText), data, compute, feedback, rows[0]?.title ?? "", rows[0]?.inputs ?? [], goalText.trim(), goalMetric, goalLimit]);
+	const [editBase, setEditBase] = useState<string | null>(null);
+	const stepsLoaded = (change === "code" ? code.state : dag.state) === "ok";
+	useEffect(() => { if (edit && stepsLoaded && editBase === null) setEditBase(editKey); }, [edit, stepsLoaded, editBase, editKey]);
+	const editDirty = !!edit && editBase !== null && editKey !== editBase;
+	const blockedAll = blocked ?? unsettled ?? (edit && !editDirty ? (editBase === null ? "Reading the workflow…" : "No changes yet.") : null);
 	const describing = change === "describe";
 	const fillSteps = tab === "how" && change === "steps" && !describing;
 	const chooseHere = !!parent || !initialChange;
@@ -302,7 +391,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	liveRef.current = live;
 	const restore = (b: Snap) => {
 		setChange(b.change); setDag({ state: "ok", text: b.dagText }); setDagText(b.dagText); setStepsVersion((v) => v + 1);
-		setCodeText(b.codeText); setData(b.data); setCompute(b.compute); setFeedback(b.feedback); setRows(b.rows);
+		setCodeText(b.codeText); setData(b.data); setCompute(b.compute); setFeedbackForm(b.feedback); setRows(b.rows);
 	};
 	// Undo / Redo for the chat's changes (operator 2026-11-30: "need a button for
 	// undo … and redo"): each applied draft is one step; the step graph keeps its
@@ -331,8 +420,8 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		setChange("steps"); setDag({ state: "ok", text: d.steps_yaml }); setDagText(d.steps_yaml); setStepsVersion((v) => v + 1);
 		if (d.data) setData(d.data);
 		if (d.compute) setCompute(d.compute);
-		if (d.feedback) setFeedback(d.feedback.map((f) => ({ step: f.step, metrics: f.metrics.map((m) => ({ ...m })) })));
-		setRows((rs) => rs.map((r, i) => (i ? r : { ...r, title: d.title, id: autoId(d.title) })));
+		if (d.feedback) setFeedbackForm(d.feedback.map((f) => ({ step: f.step, metrics: f.metrics.map((m) => ({ ...m })) })));
+		if (!edit) setRows((rs) => rs.map((r, i) => (i ? r : { ...r, title: d.title, id: autoId(d.title) })));
 		setChatNotes({ title: d.title, problems: d.problems ?? [] });
 		pick("how");
 		toast.success(`The chat's draft is in the form: ${d.title}`, {
@@ -357,7 +446,8 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		let live = true;
 		(async () => {
 			const picked: DataStepSource[] = [];
-			for (const id of data) {
+			// Edit: data the workflow already read has its steps already (or reads it its own way).
+			for (const id of data.filter((x) => !edit?.data.includes(x))) {
 				const e = spec.dataEntries.find((x) => x.id === id);
 				const path = e?.source?.startsWith("path:") ? e.source.slice(5) : "";
 				let rows = dataRowsCache.current.get(id);
@@ -415,8 +505,8 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			const filled: string[] = [];
 			if (f.data?.length) { setData(f.data); filled.push("Data"); }
 			if (f.compute && (f.compute.site || f.compute.gpu)) { setCompute(f.compute); filled.push("Compute"); }
-			if (f.feedback?.length) { setFeedback(f.feedback); filled.push("Feedback"); }
-			if (f.title || f.id) {
+			if (f.feedback?.length) { setFeedbackForm(f.feedback); filled.push("Feedback"); }
+			if (!edit && (f.title || f.id)) {
 				setRows((rs) => rs.map((r, i) => (i ? r : { ...r, title: f.title ?? r.title, id: f.id ?? (f.title ? autoId(f.title) : r.id) })));
 				filled.push("Name");
 			}
@@ -549,9 +639,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 								</div>
 								<p className="text-caption text-ink-600">
 									{change === "code" ? "Write the Python step." : "Or add steps yourself with + Add, connect them, and set each one in the panel."}{" "}
-									<button type="button" onClick={() => setChange(change === "code" ? "steps" : "code")} className="font-medium text-gold-700 underline-offset-2 hover:underline">
+									{!edit && <button type="button" onClick={() => setChange(change === "code" ? "steps" : "code")} className="font-medium text-gold-700 underline-offset-2 hover:underline">
 										{change === "code" ? "Draw them on a graph instead" : isAdmin ? "Write code instead" : ""}
-									</button>
+									</button>}
 								</p>
 								{change === "steps" && <StepsPane parent={parent} loaded={dag} value={dagText} onChange={setDagText} onUseCode={() => setChange("code")} fill bare version={stepsVersion} trySite={trySite} />}
 								{change === "code" && <CodePane parent={parent} loaded={code} value={codeText} onChange={setCodeText} canSave={isAdmin} newPath={codePath(rows[0]?.id || "new")} />}
@@ -575,13 +665,13 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				{tab === "feedback" && !parent && (
 					<section aria-label="Goal" className="space-y-4">
 						<Field label="What should this workflow find out?" htmlFor="wf-goal"
-							hint="This workflow's goal — every result will say how close it gets. Needed before Create.">
+							hint={edit ? "This workflow's goal — every result will say how close it gets." : "This workflow's goal — every result will say how close it gets. Needed before Create."}>
 							<textarea id="wf-goal" rows={2} value={goalText} onChange={(e) => setGoalText(e.target.value)} maxLength={300} className={cn(fieldCls, "resize-y")}
 								placeholder="e.g. Tell me each morning whether I need an umbrella in Singapore" />
 						</Field>
 						<Field label="How is a run judged?" optional
 							hint={<>The numbers its steps report, by name — a step that returns <span className="font-mono">{"{\"rain_prob\": 0.7}"}</span> reports <span className="font-mono">rain_prob</span> — and which way is better. Not sure yet? Leave it; the chat can propose them with the steps.</>}>
-							<FeedbackEditor value={feedback} onChange={setFeedback} />
+							<FeedbackEditor value={feedback} onChange={setFeedbackForm} />
 						</Field>
 						{allMetrics.some((m) => m.name.trim()) && (
 							<div className="grid gap-3 sm:grid-cols-2">
@@ -612,10 +702,20 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 						<p className="text-caption text-ink-600">{parent
 							? `Inherited from ${wfName(parent)}; change what this one is judged on.`
 							: <>What judges each run: the numbers its steps report in their results, by name — a step that returns <span className="font-mono">{"{\"goodput_tok_s\": 412}"}</span> reports <span className="font-mono">goodput_tok_s</span> — and which way is better. Not sure what yours report? Ask the chat, or come back after a first run.</>}</p>
-						<FeedbackEditor value={feedback} onChange={setFeedback} />
+						<FeedbackEditor value={feedback} onChange={setFeedbackForm} />
 					</section>
 				)}
-				{tab === "name" && (
+				{tab === "name" && edit && (
+					<section aria-label="Name" className="space-y-4">
+						<Field label="Name" htmlFor="wf-edit-title" optional hint={<>What people see on the map. Its id stays <span className="font-mono">{edit.id}</span> — runs and versions keep pointing at it.</>}>
+							<input id="wf-edit-title" value={rows[0]?.title ?? ""} onChange={(e) => setRows((rs) => rs.map((r, i) => (i ? r : { ...r, title: e.target.value })))} placeholder={edit.id} className={fieldCls} />
+						</Field>
+						<Field label="Inputs" optional hint="What each run is given by default. A version or a chain stage can set its own value.">
+							<InputRowsEditor rows={rows[0]?.inputs ?? []} own={edit.inputs ?? {}} onChange={(inputs) => setRows((rs) => rs.map((r, i) => (i ? r : { ...r, inputs })))} />
+						</Field>
+					</section>
+				)}
+				{tab === "name" && !edit && (
 					<section aria-label="Name and node" className="space-y-4">
 							<div className="space-y-3">
 								{rows.map((r, i) => (
@@ -691,7 +791,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 
 			<FormFooter
 				error={error}
-				note={!describing && blockedAll ? blockedAll : !describing && !parent ? <span data-creates className="text-ink-800">{createsSentence(newName, appName || spec.title || app)}</span> : undefined}
+				note={!describing && blockedAll ? blockedAll : edit ? <span className="text-ink-800">Saves your changes to {rows[0]?.title.trim() || edit.id}.</span> : !describing && !parent ? <span data-creates className="text-ink-800">{createsSentence(newName, appName || spec.title || app)}</span> : undefined}
 				busy={busy}
 				left={(at > 0 || onBack) && (
 					<Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => (at > 0 && !describing ? pick(tabs[at - 1].k) : onBack?.())}>
@@ -702,10 +802,10 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				next={!describing && at < tabs.length - 1 && (
 					<Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => pick(tabs[at + 1].k)}>Next: {tabs[at + 1].title}</Button>
 				)}
-				action={describing ? "Send to the chat" : parent ? (rows.length > 1 ? `Create ${rows.length} variants` : "Create variant") : "Create workflow"}
-				actionIcon={describing ? <MessagesSquare className="h-3.5 w-3.5" /> : <GitBranch className="h-3.5 w-3.5" />}
+				action={describing ? "Send to the chat" : edit ? "Save changes" : parent ? (rows.length > 1 ? `Create ${rows.length} variants` : "Create variant") : "Create workflow"}
+				actionIcon={describing ? <MessagesSquare className="h-3.5 w-3.5" /> : edit ? <Check className="h-3.5 w-3.5" /> : <GitBranch className="h-3.5 w-3.5" />}
 				actionDisabled={!describing && !!blockedAll}
-				onAction={describing ? askChat : create}
+				onAction={describing ? askChat : edit ? saveEdit : create}
 			/>
 		</>
 	);
