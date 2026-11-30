@@ -18,13 +18,14 @@
 // Opened by the app's research home: see ./new-workflow (openNewWorkflow,
 // useNewWorkflowRequests, useNewWorkflowParam for ?new=1).
 
-import { useMemo, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, GitBranch, Link2, Loader2, Plus, Trash2, Workflow as WorkflowIcon } from "lucide-react";
+import { useContext, useMemo, useState, type ReactNode } from "react";
+import { AuthContext } from "@/hooks/useAuth";
+import { ArrowDown, ArrowLeft, ArrowUp, Code2, GitBranch, Link2, Loader2, Plus, Trash2, Workflow as WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { AskChatLink } from "@/components/ui/form-dialog";
+import { AskChatLink, FormFooter } from "@/components/ui/form-dialog";
 import { appTitle } from "@/components/workflow/AppCard";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { addWorkflows, nodeIdFrom, type AppSpec, type FeedbackStep, type SpecWorkflow } from "@/lib/app-spec";
@@ -88,7 +89,7 @@ function Shell({ title, subtitle, busy, tall = false, onClose, children }: { tit
 		<Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
 			<DialogContent aria-label={title} data-workflow-sheet
 				onInteractOutside={(e) => { if (busy) e.preventDefault(); }} onEscapeKeyDown={(e) => { if (busy) e.preventDefault(); }}
-				className={cn("flex w-full max-w-4xl flex-col gap-0 overflow-hidden p-0", tall ? "h-[90vh]" : "max-h-[90vh]")}>
+				className={cn("flex w-full flex-col gap-0 overflow-hidden p-0", tall ? "h-[94vh] max-w-6xl" : "max-h-[90vh] max-w-4xl")}>
 				<header className="border-b border-ink-200 px-5 pb-3 pt-5 pr-12">
 					<DialogTitle className="font-display text-h3 font-normal text-ink-900">{title}</DialogTitle>
 					<DialogDescription className="mt-1 text-caption text-ink-600">{subtitle}</DialogDescription>
@@ -105,6 +106,10 @@ function Sheet({ app, spec, save, onClose, onCreated, start = "choose" }: Workfl
 	const pool = chainable(spec);
 	const [step, setStep] = useState<Step>(start === "chain" && !canChain ? "choose" : start);
 	const [busy, setBusy] = useState(false);
+	// Graph or code is chosen HERE, once (2026-11-30: "streamline with the previous page").
+	const [how, setHow] = useState<"steps" | "code">("steps");
+	const role = useContext(AuthContext)?.user?.role;
+	const isAdmin = role === "admin" || role === "super_admin";
 
 	const askChat = () => {
 		window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt: newWorkflowChatPrompt(appName), context: { app } } }));
@@ -124,11 +129,17 @@ function Sheet({ app, spec, save, onClose, onCreated, start = "choose" }: Workfl
 				<>
 					<div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
 						<h3 className="text-body font-semibold text-ink-900">How is it made?</h3>
-						<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+						<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
 							<PathCard
-								path="steps" icon={WorkflowIcon} title="Write its steps"
-								hint="Draw its steps on a graph (or write them as code), then pick its data, compute and feedback."
-								onPick={() => setStep("steps")}
+								path="steps" icon={WorkflowIcon} title="Draw the steps"
+								hint="Put its steps on a graph and connect them. Then its data, compute and feedback."
+								onPick={() => { setHow("steps"); setStep("steps"); }}
+							/>
+							<PathCard
+								path="code" icon={Code2} title="Write the code"
+								hint="One Python step that does the whole run. Then its data, compute and feedback."
+								off={isAdmin ? undefined : "Admins only"}
+								onPick={() => { setHow("code"); setStep("steps"); }}
 							/>
 							<PathCard
 								path="chain" icon={Link2} title="Chain other workflows"
@@ -141,15 +152,13 @@ function Sheet({ app, spec, save, onClose, onCreated, start = "choose" }: Workfl
 						</div>
 						<span data-path="chat" className="block"><AskChatLink onClick={askChat}>or describe it in chat — it asks what to measure and drafts the workflow for you to approve</AskChatLink></span>
 					</div>
-					<footer className="border-t border-ink-200 px-5 py-3 bg-ink-50/60 flex items-center justify-end">
-						<Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-					</footer>
+					<FormFooter onCancel={onClose} />
 				</>
 			)}
 			{step === "steps" && (
 				<VariantSheetBody
 					app={app} spec={spec} save={save} appName={appName}
-					onClose={onClose} onBack={() => setStep("choose")} onBusy={setBusy}
+					onClose={onClose} onBack={() => setStep("choose")} onBusy={setBusy} initialChange={how}
 					onCreated={(ids) => { if (ids[0]) onCreated?.(ids[0]); }}
 				/>
 			)}
@@ -164,7 +173,7 @@ function Sheet({ app, spec, save, onClose, onCreated, start = "choose" }: Workfl
 }
 
 function PathCard({ path, icon: Icon, title, hint, off, onPick }: {
-	path: Step; icon: typeof GitBranch; title: string; hint: string; off?: string; onPick: () => void;
+	path: Step | "code"; icon: typeof GitBranch; title: string; hint: string; off?: string; onPick: () => void;
 }) {
 	return (
 		<button

@@ -310,7 +310,7 @@ try {
 	ok("spec.graph.nodes render as real nodes", dagNodes === 3, `got ${dagNodes}`);
 	ok("dependsOn renders as edges", dagEdges === 2, `got ${dagEdges}`);
 	const dagText = await dag.innerText();
-	ok("a graph document is NOT form-first", /3 nodes/.test(dagText), dagText.slice(0, 120));
+	ok("a graph document is NOT form-first", /3 steps/.test(dagText), dagText.slice(0, 120));
 	ok("graph nodes inherit the shared model for their subtitle", /TinyLlama/.test(dagText), dagText.slice(0, 200));
 
 	await page.getByTestId("fm-single").screenshot({ path: `${SHOTS}/05-flowmesh-form.png` });

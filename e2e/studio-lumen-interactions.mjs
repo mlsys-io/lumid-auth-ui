@@ -415,8 +415,9 @@ await section('workflow graph', async () => {
 	await panel.getByRole('button', { name: /Make a variant/ }).click();
 	const sheet = page.getByRole('dialog', { name: 'Make a variant' });
 	await sheet.waitFor({ timeout: 8000 });
-	const steps = await sheet.locator('section[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
-	assert(['How it changes', 'Data', 'Compute', 'Feedback and metrics', 'Name and node'].every((x) => steps.includes(x)), `the sheet settles how · data · compute · feedback · name (${steps.join(', ')})`);
+	// Its parts are tabs (2026-11-30): how · data · compute · feedback · name.
+	const steps = await sheet.locator('[data-form-tab]').evaluateAll((els) => els.map((e) => e.getAttribute('data-form-tab')));
+	assert(['how', 'data', 'compute', 'feedback', 'name'].every((x) => steps.includes(x)), `the sheet settles how · data · compute · feedback · name (${steps.join(', ')})`);
 	const before = writes.length;
 	await sheet.getByRole('button', { name: /^Create/ }).click();
 	await page.waitForTimeout(3000);

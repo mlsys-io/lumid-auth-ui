@@ -99,10 +99,15 @@ interface Props {
 	readOnly?: boolean;
 	height?: number | string;
 	resourceOptions?: Partial<Record<string, string[]>>;
+	/** Show "Run at … ▷ Run" (try the graph on Research Fleet). Off inside a
+	 *  workflow form: where it runs is the form's Compute, and a workflow runs from
+	 *  its own Run once it exists (2026-11-30: "the dag window already has run at
+	 *  home … need to simplify this panel"). */
+	runnable?: boolean;
 }
 
 export default function WorkflowEditor({
-	value, onChange, plan, overlay, readOnly, height = "100%", resourceOptions,
+	value, onChange, plan, overlay, readOnly, height = "100%", resourceOptions, runnable = true,
 }: Props) {
 	const docRef = useRef<WorkflowDoc>(WorkflowDoc.parse(value));
 	const [text, setText] = useState(value);
@@ -248,7 +253,7 @@ export default function WorkflowEditor({
 				<button type="button" className={btn} onClick={() => setShowYaml((v) => !v)} title="Toggle the YAML pane">
 					{showYaml ? <LayoutGrid size={13} /> : <Code2 size={13} />} {showYaml ? "Canvas" : "YAML"}
 				</button>
-				{(detected.format === "flowmesh" || detected.format === "lumilake") && !readOnly && (
+				{(detected.format === "flowmesh" || detected.format === "lumilake") && !readOnly && runnable && (
 					<>
 						<span className="mx-1 h-4 w-px bg-ink-200" />
 						<RunOnFleet yaml={text} format={detected.format} disabled={errorCount > 0} className={btn} />
@@ -259,7 +264,7 @@ export default function WorkflowEditor({
 						{adapter.label}
 					</span>
 					{errorCount > 0 && <span className="text-brick-600">{errorCount} problem{errorCount === 1 ? "" : "s"}</span>}
-					<span>{graph.nodes.filter((n) => !n.synthetic).length} node{graph.nodes.filter((n) => !n.synthetic).length === 1 ? "" : "s"}</span>
+					<span>{graph.nodes.filter((n) => !n.synthetic).length} step{graph.nodes.filter((n) => !n.synthetic).length === 1 ? "" : "s"}</span>
 				</div>
 			</div>
 

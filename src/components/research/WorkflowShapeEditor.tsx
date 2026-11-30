@@ -19,6 +19,7 @@ import { me } from "@/api/me";
 import { AuthContext } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { WorkflowDataPicker } from "@/components/research/DataDialog";
+import StepsCanvas from "@/components/research/StepsCanvas";
 import { ComputePicker } from "@/components/compute/ComputePicker";
 import type { AppSpec, SpecWorkflow } from "@/lib/app-spec";
 import { plainCause } from "@/lib/activity";
@@ -26,7 +27,6 @@ import { loopLabel } from "@/lib/workflow-names";
 import { readShape, setWorkflowShape, shapeChanged, shapeProblems, shapeSavedWords, stepsFile, type WorkflowShape } from "@/lib/workflow-shape";
 import { cn } from "@/lib/utils";
 
-const WorkflowEditor = lazy(() => import("@/workflow/WorkflowEditor"));
 
 type Loaded = { state: "idle" } | { state: "loading" } | { state: "ok"; text: string; sha: string; editable: boolean } | { state: "missing" } | { state: "error"; why: string };
 
@@ -157,11 +157,7 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 								className={cn("h-80 w-full resize-y rounded-lg border border-ink-200 p-2.5 font-mono text-micro leading-relaxed text-ink-900", canEditFile ? "bg-card" : "bg-ink-50")} />
 						)}
 						{file.state === "ok" && !isPython && (
-							<div className="h-96 overflow-hidden rounded-xl border border-ink-200 bg-card">
-								<Suspense fallback={<p className="flex items-center gap-1.5 p-3 text-caption text-ink-600"><Loader2 className="h-3.5 w-3.5 animate-spin" />Opening the editor…</p>}>
-									<WorkflowEditor value={fileText} onChange={setFileText} readOnly={!canEditFile} height="100%" />
-								</Suspense>
-							</div>
+							<StepsCanvas value={fileText} onChange={setFileText} readOnly={!canEditFile} title={`The steps of ${startFile}`} />
 						)}
 						{fileChanged && <p className="text-micro text-ink-600">Changed from the saved file.</p>}
 					</div>
