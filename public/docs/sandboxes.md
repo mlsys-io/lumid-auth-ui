@@ -90,8 +90,20 @@ that machine.** The site total is not the limit.
 | site | GPUs | most in ONE sandbox |
 |---|---|---|
 | **home** | 5 × RTX PRO 4000 Blackwell 24 GB | **1** — one per mini |
-| **office** | 3 × RTX 5080 16 GB (+ 2 × RTX 6000 Ada 48 GB, admin+) | **1** (admins: 2 — one box holds both Adas) |
+| **office** | 3 × RTX 5080 16 GB + 4 × GB10 (arm64, see below) (+ 2 × RTX 6000 Ada 48 GB, admin+) | **1** (admins: 2 — one box holds both Adas) |
 | **nus** (admin+) | 2 × H100 NVL 94 GB (`h0`) + 4 × H200 NVL 141 GB (`s0`) | **4** — see §11 |
+
+**GB10 boxes (office).** Four NVIDIA GB10 machines (DGX Spark class: 20 Arm cores, 128 GB memory
+shared by CPU and GPU). Pick the card **NVIDIA GB10** to get one; the whole machine's GPU is yours.
+They are **arm64**, which changes three things:
+
+- **Default image is NGC PyTorch** (`nvcr.io/nvidia/pytorch:26.10-py3`, CUDA 13). An image you name
+  yourself must have an arm64 build. An amd64-only image will not start there.
+- **No Docker inside** on a GB10.
+- **Memory is unified.** `nvidia-smi` shows GPU memory as `N/A`; GPU work draws on the machine's
+  128 GB, the same memory CPU work uses.
+
+Every other office box, and any box that does not name the GB10, runs on the x86 machines.
 
 So "5 GPUs free on home" and "at most 1 per sandbox" are both true. The form
 only offers what the site can actually place; asking for more is refused with
@@ -116,7 +128,7 @@ The form asks one question once you pick a GPU: **Dedicated?**
 | | Dedicated (ticked) | Shared (unticked) |
 |---|---|---|
 | what you get | whole card(s), yours alone | a piece of one card |
-| office | any card, whole | a **~8 GB share**: RTX 5080 → 2 per card, RTX 5090 → 4, RTX 6000 Ada → 6 |
+| office | any card, whole | a **~8 GB share**: RTX 5080 → 2 per card, RTX 5090 → 4, RTX 6000 Ada → 6 (GB10: whole only) |
 | nus | whole H100 / H200 | an H100 **MIG slice** (24 GB) |
 | low GPU use | **stopped** if GPU use averages **under 10% over an hour** | never stopped for low use |
 | lifetime | 24 h max | 24 h max |
