@@ -103,7 +103,11 @@ function Control({
 						const on = o.value === current;
 						return (
 							<button key={o.value} type="button" role="radio" aria-checked={on} disabled={readOnly} title={o.hint}
-								onClick={() => { if (!on) set(field.write ? field.write(o.value) : o.value); }}
+								onClick={() => {
+									if (on) return;
+									set(field.write ? field.write(o.value) : o.value);
+									for (const [p, v] of field.alsoSet?.(o.value, params) ?? []) onChange(p, v);
+								}}
 								className={`flex-1 px-2 py-1 text-micro transition-colors ${on ? "bg-ink-900 font-medium text-white" : "bg-card text-ink-700 hover:bg-ink-50"}`}>
 								{o.label}
 							</button>

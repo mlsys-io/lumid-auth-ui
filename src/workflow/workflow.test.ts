@@ -11,6 +11,7 @@
 // canvas under the user's cursor).
 
 import { parseLumilake, opDetail, workerByOp } from "./adapters/lumilake";
+import { LUMILAKE_REGISTRY } from "./registry/lumilake";
 import { projectXpio, stageOf, isEmptyLoop } from "./adapters/xpio";
 import { projectStepLog, stepIndexOf } from "./adapters/steplog";
 import { applyOverlay, rootNodes } from "./model";
@@ -99,6 +100,21 @@ function eq(actual: unknown, expected: unknown, what = "") {
 function ok(cond: boolean, what: string) {
 	if (!cond) throw new Error(what);
 }
+
+// Runs on (2026-12-01, found live): switching where a model step runs swaps a
+// model the other side can't serve, and keeps one it can.
+check("Runs on swaps a model the other side can't serve", () => {
+	const fields = LUMILAKE_REGISTRY.LLMChatOp.sections.flatMap((s) => s.fields);
+	const sw = fields.find((f) => f.type === "switch");
+	ok(!!sw?.alsoSet, "LLMChatOp has a Runs on switch with alsoSet");
+	eq(sw!.alsoSet!("api", { config: { model: "Qwen/Qwen2.5-7B-Instruct" } }), [[["config", "model"], "qwen3.8-27b"]], "fleet model -> lum.id/llm default");
+	eq(sw!.alsoSet!("api", { config: { model: "deepseek-v4.1-flash" } }), [], "lum.id/llm model kept");
+	eq(sw!.alsoSet!("fleet", { config: { model: "qwen3.8-27b", api: {} } }), [[["config", "model"], "Qwen/Qwen2.5-7B-Instruct"]], "lum.id/llm model -> fleet default");
+	eq(sw!.alsoSet!("fleet", { config: { model: "meta-llama/Llama-3.1-8B-Instruct" } }), [], "HF id kept");
+	const apiModel = fields.find((f) => f.loader === "llmModels");
+	ok(!!apiModel?.validate?.("Qwen/Qwen2.5-7B-Instruct", {}), "a fleet id on lum.id/llm is flagged");
+	eq(apiModel?.validate?.("qwen3.8-27b", {}), undefined, "a lum.id/llm name passes");
+});
 
 // ---------------------------------------------------------------------------
 // Lumilake projection

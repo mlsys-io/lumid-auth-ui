@@ -23,7 +23,11 @@
 // a model step chooses where it runs (Fleet GPU or lum.id/llm API — n8n's
 // base-URL credential), and the fields follow that choice (displayOptions).
 
-import type { Field, NodeSpec, NodeRegistry, Params, Section } from "./types";
+import { getAt, type Field, type NodeSpec, type NodeRegistry, type Params, type Section } from "./types";
+
+/** What a model step asks for when nothing else is said: lum.id/llm's default, the fleet's. */
+const DEFAULT_LLM_MODEL = "qwen3.8-27b";
+const DEFAULT_FLEET_MODEL = "Qwen/Qwen2.5-7B-Instruct";
 
 type Path = (string | number)[];
 
@@ -62,6 +66,17 @@ const sourceField: Field = {
 	],
 	read: (v) => (v !== undefined && v !== null ? "api" : "fleet"),
 	write: (opt) => (opt === "api" ? {} : undefined),
+	// A model name belongs to one side: lum.id/llm names have no owner ("qwen3.8-27b"),
+	// fleet ones are HuggingFace ids ("Qwen/Qwen2.5-7B-Instruct"). Switching keeps a
+	// model that fits and otherwise takes that side's default, so a run never goes
+	// out asking lum.id/llm for a model it doesn't serve (found live 2026-12-01).
+	alsoSet: (opt, p) => {
+		const m = getAt(p, ["config", "model"]);
+		const name = typeof m === "string" ? m.trim() : "";
+		if (opt === "api" && (!name || name.includes("/"))) return [[["config", "model"], DEFAULT_LLM_MODEL]];
+		if (opt === "fleet" && (!name || !name.includes("/"))) return [[["config", "model"], DEFAULT_FLEET_MODEL]];
+		return [];
+	},
 	hint: "lum.id/llm answers in seconds and needs no GPU, but its messages can only read workflow inputs, inline data or other model steps — a model step that reads a Python, Web request or Text template step runs on a fleet GPU.",
 };
 const fleetModel = (defaultModel: string): Field => ({
@@ -74,6 +89,7 @@ const apiModel: Field = {
 	path: ["config", "model"], label: "Model", type: "resource", loader: "llmModels", required: true,
 	placeholder: "qwen3.8-27b", when: viaApi,
 	hint: "A model lum.id/llm serves, e.g. qwen3.8-27b.",
+	validate: (v) => (typeof v === "string" && v.includes("/") ? "lum.id/llm names have no owner/ part (e.g. qwen3.8-27b) — this looks like a fleet model; switch Runs on to Fleet GPU to keep it." : undefined),
 };
 const lengthFields: Field[] = [
 	{ path: ["config", "max_tokens"], label: "Max tokens", type: "number", min: 1, default: 256, hint: "Upper bound on the answer's length." },
