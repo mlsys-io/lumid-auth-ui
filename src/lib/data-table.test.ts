@@ -3,6 +3,7 @@ import { blankTable, parseTable, tableProblem, tableText } from "./data-table";
 import { classifyDraftPiece } from "./draft-bus";
 import { syncDataSteps } from "./variant-form";
 import { inferCompute } from "./compute-infer";
+import { triageFailure } from "./failure-triage";
 import { parse as parseYaml } from "yaml";
 
 type Check = { name: string; run: () => void };
@@ -77,6 +78,15 @@ check("Auto compute: model steps need no GPU, GPU Python gets one, FlowMesh keep
 	eq(inferCompute("from vllm import LLM\nLLM('Qwen/Qwen2.5-14B')", "code").gpu, "48Gi");
 	eq(inferCompute("tasks:\n  - id: train\n    resources: {hardware: {gpu: {memory: 80Gi}}}\n", "steps"), { gpu: "80Gi", why: "its FlowMesh step train asks for a GPU" });
 	eq(inferCompute("ops: []\n", "steps").why, "no steps yet");
+});
+
+check("failure triage: a refused credential is not a model hiccup", () => {
+	const pat = "ComputeError: no PAT-shaped credential found. Lumilake needs an lm_pat_live_* token; set but not PAT-shaped: ['LUMID_PAT', 'LUMID_LLM_GATEWAY_TOKEN'].";
+	eq(triageFailure(pat).kind, "auth");
+	eq(triageFailure("upstream returned 401 Unauthorized").kind, "auth");
+	eq(triageFailure("LLM gateway returned 503").kind, "llm_backend");
+	eq(triageFailure("http.client.IncompleteRead(0 bytes read)").kind, "llm_backend");
+	eq(triageFailure("KeyError: 'LUMID_LLM_MODEL'").kind === "llm_backend", false, "a variable name is not an LLM failure");
 });
 
 export function run(): number {
