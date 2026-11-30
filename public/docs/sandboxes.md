@@ -282,9 +282,9 @@ in a box, on a login and on another cluster. **In a sandbox your own folders `/m
 NUS `/mnt/models/<you>` too (the sandbox creates them the first time) — and everything else stays read-only: the top,
 `shared/` (curated by admins), other people's folders ([Your folder and shared/](/studio/docs/storage#your-folder-and-shared)).
 From a **machine login** the tops are writable as well (anyone can add a folder; only its owner can delete it). A
-**Docker-inside box** writes your own folders too at home and NUS, and what it writes belongs to the folder's owner,
-just like from a normal box. At office a Docker box keeps the stores read-only: write to `/scratch` or your home
-there, and copy from a normal box. Files published on the Sandboxes page appear at `/datasets`. A box started before 2026-11-30 gets them when it is
+**Docker-inside box** writes your own folders too, at every site, and what it writes belongs to the folder's owner,
+just like from a normal box. The very first Docker box after your folder is created can take about half a minute
+longer to start. Files published on the Sandboxes page appear at `/datasets`. A box started before 2026-11-30 gets them when it is
 re-created. Models already in `/mnt/models` load without a download — point `HF_HUB_CACHE=/mnt/models/hub`
 at it; anything else downloads once per site through the mirror (`HF_ENDPOINT` is set in every box).
 
