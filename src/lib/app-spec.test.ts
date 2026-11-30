@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { readAppSpec, setGoal, setDashboard, DEFAULT_TILES, addData, dataIdFrom, addWorkflows, setWorkflowNode, addNode, renameNode, moveNode, removeNode, setFeedback, nodeIdFrom, chainStages, addVersions, parseNewVersions, versionInputs, versionIds, versionTemplate } from "./app-spec";
+import { readAppSpec, setGoal, setDashboard, DEFAULT_TILES, addData, dataIdFrom, updateData, removeData, addWorkflows, setWorkflowNode, addNode, renameNode, moveNode, removeNode, setFeedback, nodeIdFrom, chainStages, addVersions, parseNewVersions, versionInputs, versionIds, versionTemplate } from "./app-spec";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -79,6 +79,16 @@ check("data: a new app's empty list takes its first entry as a block; entries re
 	throws(() => addData(base, { id: "Bad Id" }), /can't be a data id/);
 	eq(dataIdFrom("MLSys exercises (v1.21)", ["mlsys_exercises_v1_21"]), "mlsys_exercises_v1_21_2", "unique id from a name");
 	eq(readAppSpec("data: [cases_v1, {id: x, source: 'repo:a/b'}]\n").dataEntries, [{ id: "cases_v1" }, { id: "x", source: "repo:a/b" }], "short and long forms");
+});
+
+check("data: an entry's description can change, a short entry grows a map, and an entry can go", () => {
+	const t = "data:\n  - id: a\n    source: path:data/sets/a.json\n  - b\n";
+	const t2 = updateData(t, "a", { description: "Exercises" });
+	eq(readAppSpec(t2).dataEntries[0], { id: "a", source: "path:data/sets/a.json", description: "Exercises" }, "described");
+	eq(readAppSpec(updateData(t2, "a", { description: "" })).dataEntries[0], { id: "a", source: "path:data/sets/a.json" }, "cleared");
+	eq(readAppSpec(updateData(t, "b", { description: "Short form" })).dataEntries[1], { id: "b", description: "Short form" }, "short form becomes a map");
+	eq(readAppSpec(removeData(t, "a")).dataEntries, [{ id: "b" }], "removed");
+	throws(() => removeData(t, "zzz"), /no data called/);
 });
 
 check("goal: a sentence first, then made measurable; round-trips; removable", () => {

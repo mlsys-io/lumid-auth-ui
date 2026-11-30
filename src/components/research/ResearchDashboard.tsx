@@ -381,11 +381,13 @@ function WeekTile({ app, exps, rows, usage, instruments, onHide }: { app: string
  *  so far, and how far that is from the target. Never in the way: without a
  *  goal it is one quiet line; editing opens in place, and the chat is only
  *  offered (pre-filled, you press send). */
-export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, onHide, bare }: {
+export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, onHide, bare, plain }: {
 	app: string; goal: AppGoal | null; exps: MeExperiment[]; editable: boolean;
 	onSelect?: (id: string) => void; onHide?: () => void;
-	/** Without the tile frame (the empty research space puts it under its own heading). */
+	/** A bordered card without the tile's heading. */
 	bare?: boolean;
+	/** No frame at all (inside a setup step). */
+	plain?: boolean;
 }) {
 	const graph = useAppGraph(app);
 	const [editing, setEditing] = useState(false);
@@ -461,6 +463,7 @@ export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, onHide
 			) : null}
 		</div>
 	);
+	if (plain) return body;
 	if (bare) return <div className="rounded-xl border border-ink-200 bg-card px-3 py-2.5 shadow-e1">{body}</div>;
 	return <Tile id="goal" onHide={onHide}>{body}</Tile>;
 }
