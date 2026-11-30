@@ -6,16 +6,19 @@ they are the same on every machine you log into.
 > Updated **2026-11-28**: homes moved off the machines' system disks and capped at 500 GiB, one shared
 > dataset folder and one shared model folder per cluster, and a model/dataset mirror at every site.
 > Later the same day: `/mnt/datasets`, `/mnt/models` and `/mnt/images` became read-only at the top,
-> each with a **`shared/`** folder that anyone can write to — see [Shared folders](#shared-folders).
+> each with a **`shared/`** folder that anyone could write to.
+> **2026-11-30, later:** for datasets and image files that flipped — **your own folder** (`/mnt/datasets/<you>`,
+> `/mnt/images/<you>`) is where you write, and **`shared/` is curated by admins** (read-only to you). See
+> [Your folder and shared/](#your-folder-and-shared).
 > **2026-11-30:** every **sandbox** at every site now has `/mnt/datasets`, `/mnt/models` and `/mnt/images`
 > too — the same folders, at the same paths, read-only in a box — and `HF_ENDPOINT` set to the site mirror.
 
 | Kind | Path (every cluster) | For | Limit |
 |---|---|---|---|
 | **Home** | `/home/<you>` | code, configs, notebooks, results you keep | **500 GiB** per person per machine, hard |
-| **Datasets** | `/mnt/datasets` · write in `/mnt/datasets/shared` | big data, anything shared | the cluster's big store |
+| **Datasets** | `/mnt/datasets` · write in **`/mnt/datasets/<you>`** | big data, anything shared | the cluster's big store |
 | **Models** | `/mnt/models` · write in `/mnt/models/shared` | shared model weights | 20 TB for `shared/` (NUS) |
-| **Image files** | `/mnt/images` · write in `/mnt/images/shared` | image tarballs, disk/VM images, other big binaries | 20 TB for `shared/` (NUS) |
+| **Image files** | `/mnt/images` · write in **`/mnt/images/<you>`** | image tarballs, disk/VM images, other big binaries | the cluster's big store |
 | **Model/dataset downloads** | `HF_ENDPOINT` (already set, machines and sandboxes) | Hugging Face downloads go through the site mirror | — |
 | **Model cache** | `/huggingface` | this machine's own cache | 100 GB (office) |
 | **Local disk** | `/scratch` (sandbox) | build output, temporary data | 50 GiB per person per machine (NUS 200 GiB) |
@@ -112,29 +115,34 @@ Large datasets and anything shared belong here, not in your home or on a local d
 | **NUS** | storage-head `/data/data` (disk array, over InfiniBand) | ~48 TB free | **`/mnt/datasets`** on s0 and h0 and in every NUS sandbox (also at `/data/data` on s0). Models in `/data/huggingface`. |
 | **Home** | n5-max pool `tank` (10 Gb/s) | ~76 TB free | **`/mnt/datasets`** on n5-max, luyaobox9, luyaomini–luyaomini5 and in every home sandbox. |
 
-The same path on every cluster, on machines and in sandboxes. New data goes in **`/mnt/datasets/shared/<project>`**
-(see below) — from a machine login: **in a sandbox all three stores are read-only**. Folders that already sit at
-the top of `/mnt/datasets` stay where they are and stay writable by their owners. **Not backed up.** Files
+The same path on every cluster, on machines and in sandboxes. New data goes in **your own folder, `/mnt/datasets/<you>/<project>`** (see below) — from a machine login or a
+sandbox. Folders that already sit at the top of `/mnt/datasets` stay where they are and stay writable by their owners. **Not backed up.** Files
 published from the Sandboxes page appear read-only at `/datasets` in sandboxes.
 
 ---
 
-## Shared folders
+## Your folder and shared/
 
-`/mnt/datasets`, `/mnt/models` and `/mnt/images` each have a curated, **read-only top** and one
-**writable `shared/` folder**. The same three paths exist on every machine of every cluster.
+`/mnt/datasets` and `/mnt/images` work the same on every machine of every cluster, and in every sandbox:
 
 | Path | You can |
 |---|---|
-| `/mnt/datasets`, `/mnt/models`, `/mnt/images` | read everything; not create files at the top |
-| `/mnt/datasets/shared`, `/mnt/models/shared`, `/mnt/images/shared` | create files and folders; everyone can read them |
+| `/mnt/datasets/<you>`, `/mnt/images/<you>` | **write** — your own folder; everyone can read it |
+| `/mnt/datasets/shared`, `/mnt/images/shared` | read — curated by admins |
+| the top of `/mnt/datasets`, `/mnt/images`, and other people's folders | read only |
 
-- **Only the owner can delete or rename** what they put in `shared/` (the folder is sticky, like `/tmp`).
-- Make one folder per project, for example `/mnt/models/shared/<project>/`, and put a short `README`
-  in it saying whose it is and when it can be deleted.
-- A `shared/` folder is per cluster: something written at NUS is not visible at the office or at home.
-- **Not backed up**, and it counts against the cluster's big store, not your home quota.
-- Want something promoted to the curated top (a model everyone uses, a canonical dataset)? Ask Yao.
+- **Your folder already exists** at each cluster where you have a machine login; a sandbox creates it the first time
+  you start one there. It is yours (your user, group `users`), so nobody else can change or delete what is in it.
+- **In a sandbox** your own folder is writable too and everything else stays read-only. Files a sandbox writes there
+  belong to the sandbox user; from a machine login you can still delete them. A Docker-inside box keeps the stores
+  read-only.
+- Folders that already sat at the top of `/mnt/datasets` before this (NUS) stay where they are, with their old owners
+  and permissions.
+- Make one folder per project, for example `/mnt/datasets/<you>/<project>/`, with a short `README` saying what it is.
+- Per cluster: something written at NUS is not visible at the office or at home. **Not backed up.**
+- **Want something in `shared/`** (a canonical dataset everyone uses)? Ask Yao — admins put it there.
+- **Models** are unchanged for now: `/mnt/models` is the curated model cache, and `/mnt/models/shared` is still where
+  you can add a model.
 
 **Tables: query them, do not copy them.** FinData and Lumid Data answer queries in place — see
 [Sandboxes §5](/studio/docs/sandboxes#5-data--query-it-do-not-copy-it) and
@@ -152,6 +160,6 @@ published from the Sandboxes page appear read-only at `/datasets` in sandboxes.
 5. Put large datasets in `/mnt/datasets` (every cluster) and keep your
    home under 500 GiB.
 
-Share models, datasets and image files with others through the `shared/` folders.
+Share datasets and image files from your own folder (`/mnt/datasets/<you>`, `/mnt/images/<you>`) — everyone can read them; models through `/mnt/models/shared`.
 
 Questions, missing files, a model to add to the shared store, or an image to restore: ask Yao.

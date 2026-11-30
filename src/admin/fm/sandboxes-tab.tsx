@@ -1427,10 +1427,14 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 							everyone else is using. Per site, not replicated.
 							{(storesForSite(target)?.paths.length ?? 0) > 0 && (
 								<span className="mt-1 block">
-									The site's big stores are in every box too, read-only, at the same paths as on a machine login:{" "}
+									The site's big stores are in every box too, at the same paths as on a machine login (read-only):{" "}
 									{storesForSite(target)!.paths.map((x, i) => (
 										<Fragment key={x}>{i > 0 && ", "}<code className="rounded bg-ink-50 px-1">{x}</code></Fragment>
 									))}
+									{(storesForSite(target)?.writable_own?.length ?? 0) > 0 && <>; you can write your own folder in{" "}
+										{storesForSite(target)!.writable_own!.map((x, i) => (
+											<Fragment key={x}>{i > 0 && ", "}<code className="rounded bg-ink-50 px-1">{x}/&lt;you&gt;</code></Fragment>
+										))}</>}
 									{storesForSite(target)?.hf_endpoint && <>; Hugging Face downloads go through the site mirror (<code className="rounded bg-ink-50 px-1">HF_ENDPOINT</code> is set)</>}.
 								</span>
 							)}
