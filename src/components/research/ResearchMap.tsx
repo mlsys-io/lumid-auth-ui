@@ -16,7 +16,7 @@ import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from 
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, ChevronDown, FlaskConical, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, X } from "lucide-react";
-import { openNewWorkflow, useEditWorkflowRequests, useNewWorkflowParam, useNewWorkflowRequests } from "@/components/research/new-workflow";
+import { openNewWorkflow, useEditWorkflowRequests, useNewWorkflowParam, useNewWorkflowRequests, type EditTab } from "@/components/research/new-workflow";
 import apiClient from "@/api/client";
 import { me, type MeExperiment, type MeExperimentDetail } from "@/api/me";
 import EvolutionChart, { type EvoSeries } from "@/components/research/EvolutionChart";
@@ -833,6 +833,7 @@ export default function ResearchMap({ app }: { app: string }) {
 	const [newOpen, setNewOpen] = useState<false | "choose" | "steps" | "chain">(false);
 	// Edit opens the same canvas on an existing workflow (WorkflowPanel's Edit).
 	const [editOpen, setEditOpen] = useState<string | null>(null);
+	const [editTab, setEditTab] = useState<EditTab | undefined>(undefined);
 	const editOpenRef = useRef(editOpen);
 	editOpenRef.current = editOpen;
 	useNewWorkflowRequests(app, () => { setEditOpen(null); setNewOpen("choose"); });
@@ -851,14 +852,14 @@ export default function ResearchMap({ app }: { app: string }) {
 		return () => window.removeEventListener(WORKFLOW_DRAFT_EVENT, on);
 	}, [app]);
 	useNewWorkflowParam(app, () => setNewOpen("choose"));
-	useEditWorkflowRequests(app, (id) => { setNewOpen(false); setEditOpen(id); });
+	useEditWorkflowRequests(app, (id, tab) => { setNewOpen(false); setEditTab(tab); setEditOpen(id); });
 	const newSheet = newOpen && graph ? (
 		<Suspense fallback={null}>
 			<WorkflowSheet app={app} spec={graph.spec} save={save} start={newOpen} onClose={() => setNewOpen(false)} onCreated={(id) => { setNewOpen(false); setSelected(`wf:${id}`); }} />
 		</Suspense>
 	) : editOpen && graph ? (
 		<Suspense fallback={null}>
-			<WorkflowSheet app={app} spec={graph.spec} save={save} edit={editOpen} onClose={() => { setSelected(`wf:${editOpen}`); setEditOpen(null); }} />
+			<WorkflowSheet app={app} spec={graph.spec} save={save} edit={editOpen} editTab={editTab} onClose={() => { setSelected(`wf:${editOpen}`); setEditOpen(null); }} />
 		</Suspense>
 	) : null;
 	const [view, setView] = useState<PanelView>("overview");

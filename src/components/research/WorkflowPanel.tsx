@@ -50,8 +50,9 @@ const VariantSheetBody = lazy(() => import("@/components/research/VariantSheet")
 const TrySetupsBody = lazy(() => import("@/components/research/TrySetups").then((m) => ({ default: m.TrySetupsBody })));
 const WorkflowShapeEditor = lazy(() => import("@/components/research/WorkflowShapeEditor"));
 import { Segmented } from "@/components/ui/segmented";
-import { readShape } from "@/lib/workflow-shape";
-import { openEditWorkflow } from "@/components/research/new-workflow";
+import { readShape, stepsFile } from "@/lib/workflow-shape";
+import { parse as parseYaml } from "yaml";
+import { openEditWorkflow, type EditTab } from "@/components/research/new-workflow";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -300,7 +301,8 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	}
 	const askAbout = () => ask(`How is ${wfLabel(wf)} in ${appTitle(app)} doing, and what should it try next? Look at its recent runs and their metrics first; cite run ids. Suggest the next runs, but start nothing.`, { app, workflow: wf.id });
 	// Compare is a tab only while a B is picked (⇧-click on the graph).
-	const tabs = [{ value: "overview", label: "Summary" }, { value: "runs", label: "Runs" }, { value: "feedback", label: "Steps" }];
+	// "Setup" shows the workflow the way New workflow / Edit build it (Goal · Data · Steps · Compute · Name).
+	const tabs = [{ value: "overview", label: "Summary" }, { value: "runs", label: "Runs" }, { value: "feedback", label: "Setup" }];
 	if (view === "compare" || compareWith) tabs.push({ value: "compare", label: "Compare" });
 	return (
 		<PanelShell kicker={wf.parent ? "Variant" : "Workflow"} title={wfLabel(wf)} sub={sub} onClose={onClose} label={`Workflow: ${wfLabel(wf)}`} style={style} page={page}
@@ -318,7 +320,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				{view === "overview" && <OverviewView app={app} wf={wf} spec={spec} row={row} cycles={cycles} variants={variants} exps={ownExps} onSelect={onSelect} onView={onView} />}
 				{view === "runs" && <RunsView app={app} wf={wf} cycles={cycles} canMore={(cycles?.length ?? 0) >= limit} onMore={() => setLimit((l) => l + 40)} onChanged={() => void reload()} />}
 				{view === "compare" && <CompareView app={app} a={{ kind: "workflow", id: wf.id, label: wfLabel(wf) }} b={compareWith} wf={wf} spec={spec} onPick={onPickCompare} />}
-				{view === "feedback" && <SetupView app={app} wf={wf} spec={spec} row={row} cycles={cycles} helpers={helpers} save={save} editable={editable} editReq={editReq} />}
+				{view === "feedback" && <SetupView app={app} wf={wf} spec={spec} row={row} cycles={cycles} helpers={helpers} save={save} editable={editable} editReq={editReq} page={page} />}
 			</div>
 		</PanelShell>
 	);
@@ -399,6 +401,10 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 	const cost = row?.cost_cents_mtd ? `$${(row.cost_cents_mtd / 100).toFixed(2)} this month` : null;
 	// Sakana-style five lines; a line with nothing to say is left out.
 	const lines: Array<[string, React.ReactNode]> = [];
+	// The workflow's goal leads, as on New workflow / Edit.
+	lines.push(["Goal", wf.goal?.statement
+		? <span className="line-clamp-3" title={wf.goal.statement}>{wf.goal.statement}</span>
+		: <button type="button" onClick={() => onView("feedback")} className="text-left text-ink-600 hover:underline">None yet — set it in Setup</button>]);
 	if (wf.about) lines.push(["Asks", <span className="line-clamp-3" title={wf.about}>{wf.about}</span>]);
 	lines.push(["Found", found.length ? (
 		<span className="space-y-0.5">
@@ -507,8 +513,8 @@ function StepsGraph({ app, wf, spec, cycles }: { app: string; wf: SpecWorkflow; 
 
 // ── Setup: what it's made of + its feedback ───────────────────────────────
 
-function SetupView({ app, wf, spec, row, cycles, helpers, save, editable, editReq = 0 }: {
-	app: string; wf: SpecWorkflow; spec: AppSpec; row?: MeWorkflowRow; cycles: MeCycleListItem[] | null; helpers: SpecWorkflow[];
+function SetupView({ app, wf, spec, row, cycles, helpers, save, editable, editReq = 0, page = false }: {
+	app: string; wf: SpecWorkflow; spec: AppSpec; row?: MeWorkflowRow; cycles: MeCycleListItem[] | null; helpers: SpecWorkflow[]; page?: boolean;
 	save: (edit: (t: string) => string, files?: Array<{ path: string; content: string }>) => Promise<unknown>; editable: boolean;
 	/** Bumped by the panel's Edit button: open straight into the editor. */ editReq?: number;
 }) {
@@ -526,6 +532,13 @@ function SetupView({ app, wf, spec, row, cycles, helpers, save, editable, editRe
 	if (helpers.length) rows.push(["Helpers", helpers.map(wfLabel).join(", ")]);
 	// Whether its shape can be changed here; the older loops form is changed in Manage → Spec.
 	const canShape = editable && !wf.legacy;
+	// A step graph or Python workflow reads the way New workflow / Edit build it:
+	// the same five parts, in the same order and words, each opening Edit on its tab.
+	// Chains, skill lists, the older format and the standalone page keep the list below.
+	const kind = readShape(wf).kind;
+	if (!page && !editing && !wf.legacy && (kind === "dag" || kind === "python" || kind === "none")) {
+		return <SetupSections app={app} wf={wf} spec={spec} row={row} cycles={cycles} helpers={helpers} save={save} editable={editable} />;
+	}
 	return (
 		<div className="space-y-4">
 			{editing ? (
@@ -556,6 +569,143 @@ function SetupView({ app, wf, spec, row, cycles, helpers, save, editable, editRe
 		</div>
 	);
 }
+
+/** One part of Setup, numbered and named like the New workflow tab it opens. */
+function SetupPart({ n, title, onEdit, children }: { n: number; title: string; onEdit?: () => void; children: React.ReactNode }) {
+	return (
+		<section aria-label={title} data-setup-part={title.toLowerCase()} className="space-y-1.5 rounded-lg border border-ink-200 bg-card px-3 py-2.5">
+			<div className="flex items-center gap-2">
+				<span aria-hidden className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border border-ink-300 text-micro font-semibold text-ink-700">{n}</span>
+				<h3 className="text-meta font-semibold text-ink-900">{title}</h3>
+				{onEdit && (
+					<button type="button" onClick={onEdit} className="ml-auto inline-flex items-center gap-1 text-caption font-medium text-gold-700 hover:text-gold-800 hover:underline" title={`Change its ${title.toLowerCase()} (opens Edit on the ${title} tab)`}>
+						<Pencil className="h-3 w-3" aria-hidden />Edit
+					</button>
+				)}
+			</div>
+			<div className="min-w-0 pl-7 text-caption text-ink-800">{children}</div>
+		</section>
+	);
+}
+
+/** Setup for a step graph or Python workflow: Goal · Data · Steps · Compute · Name, as built. */
+function SetupSections({ app, wf, spec, row, cycles, helpers, save, editable }: {
+	app: string; wf: SpecWorkflow; spec: AppSpec; row?: MeWorkflowRow; cycles: MeCycleListItem[] | null; helpers: SpecWorkflow[];
+	save: (edit: (t: string) => string, files?: Array<{ path: string; content: string }>) => Promise<unknown>; editable: boolean;
+}) {
+	const latest = useLatestMetrics(app, wf.id, cycles);
+	const edit = editable ? (tab: EditTab) => openEditWorkflow(app, wf.id, tab) : undefined;
+	const compute = { ...spec.compute, ...wf.compute } as { site?: string; gpu?: string; memory?: string };
+	const own = (wf.compute ?? {}) as { site?: string };
+	const metrics = feedbackSteps(wf).flatMap((st) => st.metrics);
+	const inputs = Object.entries(wf.inputs);
+	const advanced = feedbackSteps(wf).some((f) => (f as { gate?: string; service?: string }).gate || (f as { gate?: string; service?: string }).service);
+	return (
+		<div className="space-y-2" data-setup-parts>
+			<SetupPart n={1} title="Goal" onEdit={edit && (() => edit("feedback"))}>
+				{wf.goal?.statement ? <p className="text-ink-900">{wf.goal.statement}</p> : <p className="text-ink-600">No goal yet — say what this workflow should find out.</p>}
+				{metrics.length > 0 ? (
+					<ul className="mt-1 space-y-0.5" aria-label="How a run is judged">
+						{metrics.map((m) => {
+							const l = metricLine(m.name, latest?.[m.name], m.target, m.better);
+							return (
+								<li key={m.name} className="flex flex-wrap items-baseline gap-x-1.5">
+									<span className="text-ink-700">{mLabel(m.name)}</span>
+									<span className="text-micro text-ink-600">{m.better === "lower" ? "lower is better" : "higher is better"}</span>
+									{wf.goal?.metric === m.name && <span className="rounded-full bg-gold-50 px-1.5 text-micro text-gold-800">shows progress</span>}
+									{l.has && <span className="ml-auto font-mono tabular-nums text-ink-900">{l.value}</span>}
+								</li>
+							);
+						})}
+					</ul>
+				) : <p className="text-micro text-ink-600">No numbers to judge a run by yet.</p>}
+				{(wf.goal?.limits ?? []).map((lm) => <p key={lm.metric} className="text-micro text-ink-700">Must stay {lm.op} {lm.value} on {mLabel(lm.metric)}.</p>)}
+			</SetupPart>
+			<SetupPart n={2} title="Data" onEdit={edit && (() => edit("data"))}>
+				{wf.data.length ? (
+					<ul className="space-y-0.5">
+						{wf.data.map((id) => {
+							const e = spec.dataEntries.find((x) => x.id === id);
+							return <li key={id} className="flex flex-wrap items-baseline gap-x-1.5"><span className="font-medium text-ink-900">{id}</span>{e?.source && <span className="truncate font-mono text-micro text-ink-600">{e.source.replace(/^path:/, "")}</span>}</li>;
+						})}
+					</ul>
+				) : <p className="text-ink-600">None — its steps get their own data.</p>}
+			</SetupPart>
+			<SetupPart n={3} title="Steps" onEdit={edit && (() => edit("how"))}>
+				{wf.steps.dag ? <StepFileGraph app={app} wf={wf} /> : <StepsGraph app={app} wf={wf} spec={spec} cycles={cycles} />}
+			</SetupPart>
+			<SetupPart n={4} title="Compute" onEdit={edit && (() => edit("compute"))}>
+				<p>{own.site ? siteWords(own.site) : `App default (${siteWords(compute.site || "home")})`}{compute.gpu ? ` · GPU ${String(compute.gpu).replace(/Gi$/, " GB")}` : " · no GPU"}{compute.memory ? ` · memory ${compute.memory}` : ""}</p>
+			</SetupPart>
+			<SetupPart n={5} title="Name" onEdit={edit && (() => edit("name"))}>
+				<p><span className="font-medium text-ink-900">{wfLabel(wf)}</span>{wfLabel(wf) !== wf.id && <> <span className="font-mono text-micro text-ink-600">{wf.id}</span></>}</p>
+				{inputs.length > 0 && <p className="font-mono text-micro text-ink-800">{inputs.map(([k, v]) => `${k}=${String(v) || "…"}`).join(" · ")}</p>}
+				<p className="text-micro text-ink-600">{wf.run === "manual" || !wf.run ? "Runs when you press Run." : `Runs on its own (${row?.trigger || wf.run}) and when you press Run.`}{helpers.length ? ` Helpers: ${helpers.map(wfLabel).join(", ")}.` : ""}</p>
+			</SetupPart>
+			{(advanced || editable) && (
+				<details className="rounded-lg border border-ink-200 px-3 py-2" open={advanced || undefined}>
+					<summary className="cursor-pointer text-caption font-medium text-ink-800">How each step is measured and gated</summary>
+					<div className="pt-2"><FeedbackView app={app} wf={wf} cycles={cycles} save={save} editable={editable} /></div>
+				</details>
+			)}
+		</div>
+	);
+}
+
+/** What a step graph's op is, in words. */
+const OP_WORDS: Record<string, string> = {
+	LambdaOp: "Python", LLMChatOp: "Model", LLMVisionOp: "Vision model", DataOp: "Data", DataRetrievalOp: "Warehouse query",
+	FormatOp: "Text", MessageOp: "Fixed value", EmbeddingOp: "Embeddings", ImageGenerationOp: "Image model",
+};
+
+/** A step graph read from its own file, as a short flow (Edit draws the full graph). */
+function StepFileGraph({ app, wf }: { app: string; wf: SpecWorkflow }) {
+	const path = stepsFile(readShape(wf));
+	const [file, setFile] = useState<{ text: string } | "missing" | "error" | null>(null);
+	useEffect(() => {
+		if (!path) return;
+		let live = true;
+		setFile(null);
+		me.appFile(app, path)
+			.then((r) => { if (live) setFile({ text: r.content }); })
+			.catch((e) => { if (live) setFile((e as { status?: number }).status === 404 ? "missing" : "error"); });
+		return () => { live = false; };
+	}, [app, path]);
+	if (file === null) return <div className="h-24 rounded-lg lumen-skeleton" role="status" aria-label="Reading its steps" />;
+	if (file === "missing") return <p className="text-ink-600">Its steps file ({path}) isn&apos;t written yet — Edit draws it.</p>;
+	if (file === "error") return <p className="text-ink-600">Couldn&apos;t read {path} — try again in a moment.</p>;
+	type StepDoc = { inputs?: Record<string, unknown>; ops?: Array<Record<string, unknown>>; outputs?: Array<{ ref?: string }> };
+	const doc: StepDoc | null = (() => { try { return parseYaml(file.text) as StepDoc | null; } catch { return null; } })();
+	const outs = new Set((doc?.outputs ?? []).map((o) => String(o?.ref ?? "")));
+	const nodes: Array<{ id: string; kind: string; sub?: string; out?: boolean }> = [
+		...Object.entries(doc?.inputs ?? {}).map(([id, v]) => {
+			const first = Array.isArray(v) ? String(v[0] ?? "") : String(v ?? "");
+			return { id, kind: first.startsWith("fetch:") ? "Web input" : "Input", sub: first.startsWith("fetch:") ? `fetched from ${(() => { try { return new URL(first.slice(6)).host; } catch { return "the web"; } })()} when a run starts` : undefined };
+		}),
+		...(doc?.ops ?? []).map((o) => {
+			const reads = Array.isArray(o.inputs) ? (o.inputs as unknown[]).map(String) : [];
+			return { id: String(o.id ?? "?"), kind: OP_WORDS[String(o.op)] ?? String(o.op ?? "Step"), sub: reads.length ? `reads ${reads.join(", ")}` : undefined, out: outs.has(String(o.id)) };
+		}),
+	];
+	if (!nodes.length) return <p className="text-ink-600">No steps yet — Edit draws them.</p>;
+	return (
+		<ol className="flex flex-col gap-0" aria-label="Its steps, in order" data-steps-flow>
+			{nodes.map((n, i) => (
+				<li key={n.id + i} className="flex flex-col items-start">
+					{i > 0 && <span aria-hidden className="ml-3 h-2.5 w-px bg-ink-300" />}
+					<div className="flex w-full min-w-0 items-baseline gap-2 rounded-md border border-ink-200 bg-card px-2 py-1">
+						<span className="w-24 flex-shrink-0 text-micro text-ink-600">{n.kind}</span>
+						<span className="min-w-0 flex-1 truncate font-mono text-micro text-ink-900" title={n.id}>{n.id}</span>
+						{n.out && <span className="flex-shrink-0 rounded-full bg-gold-50 px-1.5 text-nano text-gold-800">result</span>}
+					</div>
+					{n.sub && <span className="ml-[6.75rem] truncate text-nano text-ink-600">{n.sub}</span>}
+				</li>
+			))}
+		</ol>
+	);
+}
+
+const siteWords = (s: string) => ({ home: "Home", office: "Office", nus: "NUS" } as Record<string, string>)[s] ?? s;
 
 // ── Runs ──────────────────────────────────────────────────────────────────
 
