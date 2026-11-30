@@ -4,7 +4,8 @@
 // In place it takes most of the screen's height (60vh, never under 26rem);
 // "Full screen" opens the same graph over the whole window (a nested dialog, so
 // focus, Esc and clicks stay right inside the New workflow pop-up), with Done to
-// come back. One value, one onChange: the in-place editor steps aside while the
+// come back. No "Run at … Run" here: where it runs is the form's Compute tab,
+// and a workflow runs from its own Run once it exists. One value, one onChange: the in-place editor steps aside while the
 // full one is open, so the two never fight.
 
 import { Suspense, lazy, useState } from "react";
@@ -31,7 +32,7 @@ export default function StepsCanvas({ value, onChange, readOnly, title = "The st
 					<p className="flex h-full items-center justify-center text-caption text-ink-600">Open full screen — press Done there to come back.</p>
 				) : (
 					<Suspense fallback={<Opening />}>
-						<WorkflowEditor value={value} onChange={onChange} readOnly={readOnly} height="100%" />
+						<WorkflowEditor value={value} onChange={onChange} readOnly={readOnly} height="100%" runnable={false} />
 					</Suspense>
 				)}
 			</div>
@@ -53,7 +54,7 @@ export default function StepsCanvas({ value, onChange, readOnly, title = "The st
 						</header>
 						<div className="min-h-0 flex-1">
 							<Suspense fallback={<Opening />}>
-								<WorkflowEditor value={value} onChange={onChange} readOnly={readOnly} height="100%" />
+								<WorkflowEditor value={value} onChange={onChange} readOnly={readOnly} height="100%" runnable={false} />
 							</Suspense>
 						</div>
 					</DialogContent>
