@@ -83,7 +83,10 @@ export interface AdminBoxes { items: AdminSandbox[]; sites: { site: string; ok: 
 
 /** `show` picks one half for pages that place them apart (lum.id/code: machines on Overview, "Who has what" on
  *  Users / Keys, operator 2026-11-30); the Sandboxes page shows both. */
-export default function GpusTab({ admin, show = "all" }: { admin?: AdminBoxes | null; show?: "all" | "machines" | "rentals" }) {
+/** `compact` = embedded in another page (lum.id/code): headings in that page's style, no Refresh of its own (the map
+ *  refreshes itself every 30 s). */
+export default function GpusTab({ admin, show = "all", compact = false }: { admin?: AdminBoxes | null; show?: "all" | "machines" | "rentals"; compact?: boolean }) {
+	const headCls = compact ? "text-sm font-medium text-ink-800" : "text-sm font-semibold text-ink-800";
 	const [state, setState] = useState<Record<string, SiteState>>({});
 	const [loading, setLoading] = useState(true);
 	const [now, setNow] = useState(() => Date.now());
@@ -114,7 +117,7 @@ export default function GpusTab({ admin, show = "all" }: { admin?: AdminBoxes | 
 			{show !== "rentals" && <>
 			<div className="flex flex-wrap items-start justify-between gap-3">
 				<div className="min-w-0 max-w-3xl space-y-1">
-					<h3 className="text-sm font-semibold text-ink-800">GPUs at every site</h3>
+					<h3 className={headCls}>GPUs at every site</h3>
 					<p className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-ink-700">
 						<Swatch cls="bg-plum-500" label="rented whole" />
 						<Swatch cls="bg-gold-500" label="share taken" />
@@ -124,9 +127,11 @@ export default function GpusTab({ admin, show = "all" }: { admin?: AdminBoxes | 
 					</p>
 					{policy && <p className="text-caption text-ink-600">{policy}</p>}
 				</div>
-				<Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
-					<RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", loading && "animate-spin")} aria-hidden /> Refresh
-				</Button>
+				{!compact && (
+					<Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
+						<RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", loading && "animate-spin")} aria-hidden /> Refresh
+					</Button>
+				)}
 			</div>
 
 			<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
@@ -159,7 +164,7 @@ export default function GpusTab({ admin, show = "all" }: { admin?: AdminBoxes | 
 
 			{show !== "machines" && <div data-testid="gpu-rentals">
 				<div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-					<h3 className="text-sm font-semibold text-ink-800">
+					<h3 className={headCls}>
 						Who has what <span className="font-normal text-ink-600">— {rows.length} {rows.length === 1 ? "rental" : "rentals"}
 							{admin ? ", every GPU and CPU sandbox (admin view)" : ", every GPU rental at every site"}</span>
 					</h3>

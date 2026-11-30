@@ -334,7 +334,7 @@ function AccountRow({
 	));
 
 	return (
-		<div className="flex items-center gap-3 px-2.5 py-1.5 rounded border border-transparent hover:border-ink-200 hover:bg-ink-50 transition-colors min-w-0">
+		<div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2.5 py-1.5 rounded border border-transparent hover:border-ink-200 hover:bg-ink-50 transition-colors min-w-0">
 			<SeverityDot severity={acc.severity} />
 
 			{/* email */}
@@ -1850,7 +1850,7 @@ function PoolsPanel({ pools, onChanged, isSuper }: { pools: ClaudePool[]; onChan
 			</div>
 			<div className="rounded-lg border border-ink-200 bg-card divide-y divide-ink-100">
 				{pools.map((p) => (
-					<div key={p.id} className="flex items-center gap-3 px-2.5 py-1.5">
+					<div key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2.5 py-1.5">
 						<span className="w-32 shrink-0 truncate text-xs font-medium text-ink-800" title={p.id}>{p.name}</span>
 						{/* Three independent axes, each a dropdown so the CURRENT value
 						    reads at a glance and the alternative is named rather than
@@ -2192,11 +2192,13 @@ function UserUsageSection({
 					)}
 				</div>
 			)}
-			<div className="flex items-center gap-2 mb-1.5">
-				<p className="text-xs font-medium text-ink-600">
+			{/* Title and controls on one line; the caps explanation on its own full-width line under them (order-last),
+			    so on a phone it reads as a sentence instead of a one-word column squeezed between the two. */}
+			<div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1.5">
+				<p className="shrink-0 text-xs font-medium text-ink-600">
 					Per-user pool usage
 				</p>
-				<span className="text-nano text-ink-600 font-normal">
+				<span className="order-last basis-full text-nano text-ink-600 font-normal">
 					caps: {capTiers} (pooled Claude only — deepseek is counted but not limited)
 					{(usage.opus_admin_seven_day_tokens ?? 0) > 0 && (
 						<>
@@ -2267,9 +2269,9 @@ function UserUsageSection({
 					const resetWeek = fmtReset(u.seven_day_reset);
 					return (
 						<div key={u.email} className="px-2.5 py-1.5 min-w-0">
-							<div className="flex items-center gap-3">
+							<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
 								<SeverityDot severity={sev} />
-								<span className="flex-1 min-w-0 truncate text-xs font-medium text-ink-800" title={u.email}>
+								<span className="flex-1 min-w-[10rem] truncate text-xs font-medium text-ink-800" title={u.email}>
 									{u.email}
 								</span>
 								{u.primary_pool && (
@@ -2721,7 +2723,7 @@ function WhoHasWhatPanel() {
 		return () => { alive = false; clearInterval(t); };
 	}, []);
 	if (!admin) return <div className="text-micro text-ink-600 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading sandboxes…</div>;
-	return <GpusTab admin={admin} show="rentals" />;
+	return <GpusTab admin={admin} show="rentals" compact />;
 }
 
 export default function StudioClaudeQuota() {
@@ -2828,7 +2830,7 @@ export default function StudioClaudeQuota() {
 			<PageHeader
 				className="pb-0"
 				title="Token dashboard"
-				subtitle="Live 5h / 7d quota across all org accounts."
+				subtitle="Claude pool quota, model throughput, credit and GPUs — live."
 				actions={
 					<>
 						{lastFetch && (
@@ -2880,8 +2882,6 @@ export default function StudioClaudeQuota() {
 						<OpenRouterBalancePanel />
 						<VastBalancePanel />
 					</div>
-					{/* Every GPU machine at every site and how its cards are split; who holds them is on Users / Keys. */}
-					<GpusTab show="machines" />
 					<section className="space-y-2">
 						<h2 className="text-sm font-medium text-ink-800">
 							Claude pool accounts
@@ -2926,6 +2926,9 @@ export default function StudioClaudeQuota() {
 						) : null}
 					</section>
 					<ThroughputPanel />
+					{/* Every GPU machine at every site and how its cards are split; who holds them is on Users / Keys.
+					    Last on the page: it is the longest table, and the quota above is what this page is for. */}
+					<GpusTab show="machines" compact />
 				</>
 			)}
 
