@@ -14,6 +14,15 @@
 import { chromium } from "playwright";
 import { launchBrowser } from "./_browser.mjs";
 
+/** Replace a CodeMirror editor's whole text (its contenteditable .cm-content). */
+async function cmFill(page, content, text) {
+	await content.click();
+	await page.keyboard.press(process.platform === "darwin" ? "Meta+A" : "Control+A");
+	// Replace the selection in ONE input, like a textarea fill(): emptying the
+	// steps first flips the editor to its "unknown dialect" view mid-edit.
+	await page.keyboard.insertText(text);
+}
+
 const URL = process.env.WF_URL || "http://localhost:5199/auth/wf-dev.html";
 const SHOTS = process.env.WF_SHOTS || "/tmp/wf-shots";
 
@@ -195,25 +204,28 @@ try {
 		await insp.waitFor({ timeout: 10000 });
 		ok("no CDN-loaded editor anywhere", (await page.$$(".monaco-editor")).length === 0);
 		ok("the inspector is not stuck loading", !/Loading\.\.\./.test(await insp.innerText()));
-		const ta = insp.locator("textarea");
-		ok("a code field renders an editable control", await ta.count() > 0);
+		// Code fields are CodeMirror (bundled, 2026-11-30), not a <textarea>:
+		// the editable surface is its contenteditable .cm-content.
+		const ta = insp.locator("[data-code-editor] .cm-content");
+		await ta.first().waitFor({ timeout: 15000 }).catch(() => {});
+		ok("a code field renders an editable control", await ta.count() > 0 && (await ta.first().getAttribute("contenteditable")) === "true");
 
 		// Commit an EXPLICIT new value. Never str.replace against text you have
 		// not proved is present: a non-matching replace returns the input
 		// unchanged, the field never changes, and the assertion then passes or
 		// fails on nothing. That mistake shipped once as v0.5.424 and was made
 		// again while writing this very test.
-		const before = await ta.first().inputValue();
+		const before = await ta.first().innerText();
 		const MARK = "zzmark-" + Date.now();
 		const edited = JSON.stringify([{ role: "system", content: MARK }, { role: "user", content: "Greeting" }], null, 2);
 		ok("the test's edit is actually a change", edited !== before);
-		await ta.first().fill(edited);
-		await ta.first().blur();
+		await cmFill(page, ta.first(), edited);
+		await ta.first().evaluate((el) => el.blur());
 		await page.waitForTimeout(700);
 		await editor.getByRole("button", { name: /^YAML$/ }).first().click();
 		await page.waitForTimeout(700);
 		const doc = await page.evaluate(() => {
-			const all = [...document.querySelectorAll("textarea,pre")].map((e) => e.value ?? e.textContent ?? "");
+			const all = [...document.querySelectorAll("textarea,pre,.cm-content")].map((e) => e.value ?? e.innerText ?? e.textContent ?? "");
 			return all.find((v) => /ops:/.test(v) && /LLMChatOp/.test(v)) || "";
 		});
 		ok("the document is observable", doc.length > 0);
@@ -261,8 +273,9 @@ try {
 	// --- 9. diagnostics --------------------------------------------------------
 	await editor.locator('button[title="Toggle the YAML pane"]').click();
 	await page.waitForTimeout(300);
-	const ta = editor.locator("textarea").first();
-	await ta.fill("ops:\n  - id: A\n    op: LLMChatOp\n    inputs: [DoesNotExist]\n");
+	const ta = editor.locator("[data-code-editor] .cm-content").first();
+	await ta.waitFor({ timeout: 15000 });
+	await cmFill(page, ta, "ops:\n  - id: A\n    op: LLMChatOp\n    inputs: [DoesNotExist]\n");
 	await page.waitForTimeout(500);
 	await editor.locator('button[title="Toggle the YAML pane"]').click();
 	await page.waitForTimeout(600);
@@ -528,7 +541,7 @@ try {
 		await fm.scrollIntoViewIfNeeded();
 		await page.waitForTimeout(500);
 		const specOf = () => page.evaluate(() => {
-			const all = [...document.querySelectorAll("textarea,pre")].map((e) => e.value ?? e.textContent ?? "");
+			const all = [...document.querySelectorAll("textarea,pre,.cm-content")].map((e) => e.value ?? e.innerText ?? e.textContent ?? "");
 			return all.find((v) => /apiVersion:\s*flowmesh\/v1/.test(v) && /SFTTask|tune-tinyllama/.test(v)) || "";
 		});
 		await fm.getByRole("button", { name: /^YAML$/ }).first().click();
