@@ -20,7 +20,7 @@
 // replace it, and remove the entry.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Copy as CopyIcon, Database, FilePlus2, FileUp, MessagesSquare, Pencil, Trash2, Warehouse } from "lucide-react";
+import { Copy as CopyIcon, Database, FilePlus2, FileUp, MessagesSquare, Pencil, Plus, Trash2, Warehouse } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ChoiceCard, Field, FormDialog, FormFooter, fieldCls } from "@/components/ui/form-dialog";
@@ -475,5 +475,52 @@ export function DataEntryDialog({ app, entry, editable, onClose }: { app: string
 				{wh && <p className="text-micro text-ink-600">Linked: workflows read <span className="font-mono">{wh.schema}.{wh.table}</span> where it lives. This is a live sample of up to 12 rows.</p>}
 			</div>
 		</FormDialog>
+	);
+}
+
+/** Which of the app's data a workflow reads (2026-11-30, operator: "there's also
+ *  a data section — what's the relationship with the Add data we already have?").
+ *  The SAME entries as the app's Data card, ticked per workflow; "+ Add data"
+ *  opens the same pop-up, and what it adds is ticked at once. Ids a workflow
+ *  names that aren't entries (older specs) stay listed so nothing is dropped. */
+export function WorkflowDataPicker({ app, entries, value, onChange, editable = true }: {
+	app: string; entries: DataEntry[]; value: string[]; onChange: (ids: string[]) => void; editable?: boolean;
+}) {
+	const [held, setHeld] = useState<DataEntry[]>([]);
+	const [adding, setAdding] = useState(false);
+	const all = [...entries, ...held.filter((h) => !entries.some((e) => e.id === h.id))];
+	const extra = value.filter((id) => !all.some((e) => e.id === id));
+	const rows: Array<{ id: string; words: string }> = [
+		...all.map((e) => ({ id: e.id, words: [e.description, sourceWords(e)].filter(Boolean).join(" · ") })),
+		...extra.map((id) => ({ id, words: "named by this workflow; not in the app's data list" })),
+	];
+	const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+	return (
+		<div className="space-y-2">
+			<p className="text-caption text-ink-600">
+				Which of this app's data it reads. {rows.length ? "Tick one or more — or none, if its steps fetch their own data each run." : "This app has no data yet — add some, or leave it empty if the steps fetch their own data each run."}
+			</p>
+			{rows.length > 0 && (
+				<ul className="divide-y divide-ink-100 overflow-hidden rounded-lg border border-ink-200" role="group" aria-label="Data it reads">
+					{rows.map((r) => (
+						<li key={r.id}>
+							<label className={cn("flex cursor-pointer items-baseline gap-2.5 px-3 py-2 text-meta", value.includes(r.id) ? "bg-gold-50/60" : "bg-card hover:bg-ink-50")}>
+								<input type="checkbox" checked={value.includes(r.id)} onChange={() => toggle(r.id)} disabled={!editable} className="translate-y-0.5 accent-gold-700" />
+								<Database className="h-3.5 w-3.5 flex-shrink-0 translate-y-0.5 text-lagoon-700" aria-hidden />
+								<span className="font-mono text-ink-900">{r.id}</span>
+								<span className="min-w-0 truncate text-caption text-ink-600">{r.words}</span>
+							</label>
+						</li>
+					))}
+				</ul>
+			)}
+			{editable && (
+				<button type="button" onClick={() => setAdding(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-lagoon-300 bg-lagoon-50 px-2.5 py-1 text-caption font-medium text-lagoon-800 transition-colors hover:bg-lagoon-100">
+					<Plus className="h-3.5 w-3.5" aria-hidden />Add data
+				</button>
+			)}
+			{adding && <AddDataDialog app={app} taken={rows.map((r) => r.id)} onClose={() => setAdding(false)}
+				onSaved={(e) => { setHeld((h) => [...h, e]); onChange([...new Set([...value, e.id])]); }} />}
+		</div>
 	);
 }

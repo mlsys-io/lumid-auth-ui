@@ -18,11 +18,12 @@
 // Opened by the app's research home: see ./new-workflow (openNewWorkflow,
 // useNewWorkflowRequests, useNewWorkflowParam for ?new=1).
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, GitBranch, Link2, Loader2, Plus, Trash2, Workflow as WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { AskChatLink } from "@/components/ui/form-dialog";
 import { appTitle } from "@/components/workflow/AppCard";
 import { useAppGraph } from "@/hooks/useAppGraph";
@@ -78,35 +79,23 @@ function SheetReadingSpec(props: WorkflowSheetProps) {
 	);
 }
 
-/** The frame: Studio's middle canvas, in place of the Research tab (2026-11-30,
- *  operator: "the 'new workflow' panel, use the studio middle canvas") — not a
- *  sheet over the page. The chat stays docked beside it; "← Research" and Esc
- *  go back (not while saving). */
-function Shell({ title, subtitle, busy, onClose, children }: { title: string; subtitle: string; busy: boolean; onClose: () => void; children: ReactNode }) {
-	useEffect(() => {
-		const onKey = (e: KeyboardEvent) => {
-			if (e.key !== "Escape" || busy) return;
-			const t = e.target as HTMLElement | null;
-			// Esc inside a field or an open menu belongs to it.
-			if (t && (t.closest("[role=dialog]") || t.closest("[role=listbox]"))) return;
-			onClose();
-		};
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	}, [busy, onClose]);
+/** The frame: a pop-up like Add a goal and Add data (2026-11-30, operator: "new
+ *  workflow — can also pop up?"; it was the middle canvas for a few hours). The
+ *  same header as every form; it grows tall once there are steps to draw, so the
+ *  step graph keeps its room. Esc / outside click close it (not while saving). */
+function Shell({ title, subtitle, busy, tall = false, onClose, children }: { title: string; subtitle: string; busy: boolean; tall?: boolean; onClose: () => void; children: ReactNode }) {
 	return (
-		<section aria-label={title} data-workflow-sheet data-canvas
-			className="flex min-h-[calc(100vh-11rem)] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e1 animate-in fade-in slide-in-from-bottom-1 duration-200">
-			<header className="border-b border-ink-200 px-5 pb-3 pt-3">
-				<button type="button" onClick={() => { if (!busy) onClose(); }} disabled={busy}
-					className="mb-1.5 inline-flex items-center gap-1 text-micro text-ink-600 hover:text-ink-900 hover:underline disabled:opacity-50">
-					<ArrowLeft className="h-3 w-3" aria-hidden />Research
-				</button>
-				<h2 className="font-display text-h3 font-normal text-ink-900">{title}</h2>
-				<p className="mt-1 text-caption text-ink-600">{subtitle}</p>
-			</header>
-			{children}
-		</section>
+		<Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
+			<DialogContent aria-label={title} data-workflow-sheet
+				onInteractOutside={(e) => { if (busy) e.preventDefault(); }} onEscapeKeyDown={(e) => { if (busy) e.preventDefault(); }}
+				className={cn("flex w-full max-w-4xl flex-col gap-0 overflow-hidden p-0", tall ? "h-[90vh]" : "max-h-[90vh]")}>
+				<header className="border-b border-ink-200 px-5 pb-3 pt-5 pr-12">
+					<DialogTitle className="font-display text-h3 font-normal text-ink-900">{title}</DialogTitle>
+					<DialogDescription className="mt-1 text-caption text-ink-600">{subtitle}</DialogDescription>
+				</header>
+				{children}
+			</DialogContent>
+		</Dialog>
 	);
 }
 
@@ -130,7 +119,7 @@ function Sheet({ app, spec, save, onClose, onCreated, start = "choose" }: Workfl
 			: `Something ${appName} will measure the same way every time. It runs only when you press Run.`;
 
 	return (
-		<Shell title="New workflow" subtitle={subtitle} busy={busy} onClose={onClose}>
+		<Shell title="New workflow" subtitle={subtitle} busy={busy} tall={step !== "choose"} onClose={onClose}>
 			{step === "choose" && (
 				<>
 					<div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">

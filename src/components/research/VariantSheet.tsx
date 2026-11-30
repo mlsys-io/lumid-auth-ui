@@ -27,7 +27,7 @@ import { AuthContext } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { fieldCls } from "@/components/ui/form-dialog";
-import { DatasetPicker, type DatasetRef } from "@/components/data/DatasetPicker";
+import { WorkflowDataPicker } from "@/components/research/DataDialog";
 import { ComputePicker } from "@/components/compute/ComputePicker";
 import { addWorkflows, nodeIdFrom, type AppSpec, type FeedbackStep, type SpecWorkflow } from "@/lib/app-spec";
 import { plainCause } from "@/lib/activity";
@@ -274,17 +274,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 						{/* 2 · Data */}
 						<section aria-label="Data" className="space-y-3">
 							<SectionTitle n={2} title="Data" hint={parent ? `Starts from what ${wfName(parent)} reads.` : undefined} />
-							<DatasetPicker
-								multiple
-								apps={[app]}
-								declared={spec.data}
-								allowTyped
-								heading="This app's casebooks"
-								emptyTitle="No dataset"
-								emptyHint="The steps gather or fetch their own data each run."
-								value={data.map((id): DatasetRef => ({ group: id, label: id }))}
-								onChange={(next) => setData([...new Set(next.map((r) => r.group))])}
-							/>
+							<WorkflowDataPicker app={app} entries={spec.dataEntries} value={data} onChange={setData} />
 						</section>
 
 						{/* 3 · Compute */}
