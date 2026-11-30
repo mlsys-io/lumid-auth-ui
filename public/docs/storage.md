@@ -138,7 +138,8 @@ published from the Sandboxes page appear read-only at `/datasets` in sandboxes.
   It is yours (your user, group `users`), so nobody else can change or delete what is in it.
 - **A sandbox writes only your own folder** — it runs as root, so giving it the whole store would let it delete anyone's
   data. Files it writes belong to the sandbox user; from a machine login you can still delete them. A Docker-inside box
-  keeps the stores read-only.
+  writes your own folder as well at home and NUS (each folder has its own export that stores every write as the
+  folder's owner); at office it keeps the stores read-only.
 - `/mnt/models/hub` is the curated Hugging Face cache (`HF_HUB_CACHE=/mnt/models/hub`). Office's `/mnt/models` lives on
   luyao4's home disk and stays read-only there for now.
 - Folders that already sat at the top before this (NUS) stay where they are, with their old owners and permissions.
