@@ -146,12 +146,18 @@ export function projectLumilake(wf: Parsed, plan?: HaloPlan): WorkflowGraph {
 	inputNames.forEach((name) => {
 		const vals = wf.inputs?.[name];
 		const n = Array.isArray(vals) ? vals.length : vals != null ? 1 : 0;
+		// A web input (`fetch:https://…`, 2026-11-30): lum.id fetches it when a run
+		// starts, because fleet machines have no internet. Said on the node, and
+		// its address is a field of its own.
+		const first = Array.isArray(vals) ? vals[0] : vals;
+		const web = n === 1 && typeof first === "string" && first.trim().startsWith("fetch:") ? first.trim().slice(6) : null;
+		const host = web ? (() => { try { return new URL(web).host; } catch { return "the web"; } })() : "";
 		nodes.push({
 			id: `input:${name}`,
 			kind: { family: "io", role: "input" },
 			label: name,
-			subtitle: `input · ${n} value${n === 1 ? "" : "s"}`,
-			params: { values: vals },
+			subtitle: web ? `web data · ${host}` : `input · ${n} value${n === 1 ? "" : "s"}`,
+			params: web ? { address: web } : { values: vals },
 			path: ["inputs", name],
 			inputs: [],
 			outputs: [{ id: "out", kind: "data" }],

@@ -27,6 +27,8 @@ import { loopLabel } from "@/lib/workflow-names";
 import { readShape, setWorkflowShape, shapeChanged, shapeProblems, shapeSavedWords, stepsFile, type WorkflowShape } from "@/lib/workflow-shape";
 import { cn } from "@/lib/utils";
 
+const CodeEditor = lazy(() => import("@/components/ui/code-editor"));
+
 
 type Loaded = { state: "idle" } | { state: "loading" } | { state: "ok"; text: string; sha: string; editable: boolean; fresh?: boolean } | { state: "missing" } | { state: "error"; why: string };
 
@@ -157,12 +159,9 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 				)}
 				{(draft.kind === "python" || draft.kind === "dag") && (
 					<div className="space-y-2">
-						<label className="flex items-center gap-1.5 text-caption">
-							<span className="w-24 shrink-0 text-ink-600">{isPython ? "Python module" : "Step file"}</span>
-							{isPython
-								? <span className="flex min-w-0 flex-1 items-center gap-1 font-mono text-micro text-ink-700">commands/<input aria-label="Python module" value={draft.python} onChange={(e) => set({ python: e.target.value })} className={cn(field, "w-40 font-mono text-micro")} />.py</span>
-								: <input aria-label="Step file" value={draft.dag} onChange={(e) => set({ dag: e.target.value })} className={cn(field, "flex-1 font-mono text-micro")} />}
-						</label>
+						{/* Where the steps are stored is plumbing (2026-11-30, operator: "'Step
+						    file': 'umbrella' — what's the usage of this?"): said, not edited. */}
+						<p className="text-micro text-ink-600">Its steps are saved in <code className="font-mono">{stepsFile(draft) ?? startFile}</code>.</p>
 						{stepsFile(draft) !== startFile && <p className="text-micro text-ink-600">It will run <code className="font-mono">{stepsFile(draft)}</code>{fileChanged ? ", saved with your edits below" : " as that file is now"}. <code className="font-mono">{startFile}</code> is kept.</p>}
 						{file.state === "loading" && <p className="flex items-center gap-1.5 text-caption text-ink-600"><Loader2 className="h-3.5 w-3.5 animate-spin" />Reading {startFile}…</p>}
 						{file.state === "error" && <p role="alert" className="text-caption text-brick-700">{file.why}</p>}
@@ -173,8 +172,9 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 								: "This file can't be changed from here."}</p>
 						)}
 						{file.state === "ok" && isPython && (
-							<textarea aria-label={`The code of ${startFile}`} value={fileText} readOnly={!canEditFile} onChange={(e) => setFileText(e.target.value)} spellCheck={false}
-								className={cn("h-80 w-full resize-y rounded-lg border border-ink-200 p-2.5 font-mono text-micro leading-relaxed text-ink-900", canEditFile ? "bg-card" : "bg-ink-50")} />
+							<Suspense fallback={<pre className="h-80 overflow-auto rounded-lg border border-ink-200 p-2.5 font-mono text-micro text-ink-900">{fileText}</pre>}>
+								<CodeEditor value={fileText} onChange={setFileText} readOnly={!canEditFile} language="python" ariaLabel={`The code of ${startFile}`} minHeight="20rem" maxHeight="60vh" />
+							</Suspense>
 						)}
 						{file.state === "ok" && !isPython && (
 							<StepsCanvas value={fileText} onChange={setFileText} readOnly={!canEditFile} title={`The steps of ${startFile}`} />

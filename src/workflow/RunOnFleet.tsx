@@ -8,8 +8,10 @@
 // Fleet lists — one id, one status vocabulary (api/fleet.ts).
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Play, Square } from "lucide-react";
+import { Loader2, Play, Square, X } from "lucide-react";
 import { fleet, type FleetJob, type FleetStatus } from "@/api/fleet";
+import { jobOutputs, saidParts, type RunSaidPart } from "@/lib/run-answer";
+import { liveRunLine, type LiveJob } from "@/lib/run-live";
 import { DEFAULT_RUN_SITE, RUN_SITES, isRunSite, runSiteNote, type RunSite } from "@/lib/run-site";
 
 const POLL_MS = 4000;
@@ -40,8 +42,21 @@ export default function RunOnFleet({
 	// traceback is on the canvas rather than three pages away in the logs.
 	const [failure, setFailure] = useState<string | null>(null);
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	// What came back (2026-11-30, operator: "I hit 'try it', and nothing comes
+	// back, despite it says running"): live progress while it runs, then what it
+	// said — the same words a run's page uses.
+	const [live, setLive] = useState<LiveJob | null>(null);
+	const [said, setSaid] = useState<RunSaidPart[] | null>(null);
+	const [open, setOpen] = useState(false);
+	const [startedAt, setStartedAt] = useState(0);
+	const [, tick] = useState(0);
 
 	useEffect(() => () => clearTimeout(timer.current), []);
+	useEffect(() => {
+		if (!open || !job || job.terminal) return;
+		const t = window.setInterval(() => tick((n) => n + 1), 1000);
+		return () => window.clearInterval(t);
+	}, [open, job]);
 
 	const follow = (id: string) => {
 		clearTimeout(timer.current);
@@ -49,8 +64,13 @@ export default function RunOnFleet({
 			try {
 				const s = await fleet.status(id);
 				setJob((j) => (j ? { ...j, status: s.status, terminal: s.terminal } : j));
+				setLive({ status: s.status, site: s.site, progress: s.progress });
 				if (s.status === "failed" && s.error) {
 					setFailure(`${s.failed_step ? `${s.failed_step}: ` : ""}${String(s.error)}`);
+				}
+				if (s.status === "succeeded") {
+					const r = await fleet.result(id).catch(() => null);
+					setSaid(saidParts(jobOutputs(r?.outputs ?? r)));
 				}
 				if (!s.terminal) follow(id);
 			} catch {
@@ -63,6 +83,10 @@ export default function RunOnFleet({
 		setProblem(null);
 		setFailure(null);
 		setJob(null);
+		setSaid(null);
+		setLive(null);
+		setOpen(true);
+		setStartedAt(Date.now());
 		try {
 			setPhase("validating");
 			await fleet.validate({ workflow: yaml, format, site });
@@ -70,6 +94,7 @@ export default function RunOnFleet({
 			const started = await fleet.run({ workflow: yaml, format, site });
 			setJob(started);
 			if (!started.terminal) follow(started.id);
+			else follow(started.id); // read its status and result once
 		} catch (e) {
 			setProblem((e as Error)?.message || "could not run");
 		} finally {
@@ -87,14 +112,15 @@ export default function RunOnFleet({
 	};
 
 	const busy = phase !== "idle";
-	const live = job && !job.terminal;
+	const running = job && !job.terminal;
+	const secs = startedAt ? Math.max(0, Math.round((Date.now() - startedAt) / 1000)) : 0;
 	return (
-		<div className="flex items-center gap-1.5">
+		<div className="relative flex items-center gap-1.5">
 			{!fixedSite && <label className="flex items-center gap-1 text-nano text-ink-600">
 				Run at
 				<select
 					value={site}
-					disabled={busy || !!live}
+					disabled={busy || !!running}
 					onChange={(e) => isRunSite(e.target.value) && setSite(e.target.value)}
 					className="text-micro bg-card border border-ink-200 rounded-md px-1 py-0.5 text-ink-700"
 				>
@@ -104,14 +130,14 @@ export default function RunOnFleet({
 			<button
 				type="button"
 				className={className}
-				disabled={disabled || busy || !!live}
+				disabled={disabled || busy || !!running}
 				onClick={() => void run()}
 				title="Validate, then run this graph on Research Fleet"
 			>
 				{busy ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
 				{phase === "validating" ? "Validating…" : phase === "starting" ? "Starting…" : label}
 			</button>
-			{live && (
+			{running && (
 				<button type="button" className={className} onClick={() => void cancel()} title="Cancel this run">
 					<Square size={12} /> Cancel
 				</button>
@@ -137,6 +163,39 @@ export default function RunOnFleet({
 				<span className="max-w-[28rem] truncate text-nano text-brick-600" title={problem}>
 					{problem}
 				</span>
+			)}
+			{open && (job || busy) && (
+				<div role="status" data-try-result
+					className="absolute left-0 top-full z-30 mt-1.5 w-[min(30rem,80vw)] space-y-2 rounded-xl border border-ink-200 bg-card p-3 text-left shadow-e2">
+					<div className="flex items-center gap-2">
+						<span className="text-caption font-semibold text-ink-900">Try it</span>
+						<span className="text-micro text-ink-600">
+							{!job ? (phase === "validating" ? "checking the steps…" : "starting…")
+								: running ? `${liveRunLine({ job: { site: job.site, status: job.status } }, live)} · ${secs}s`
+								: job.status === "succeeded" ? `Finished in ${secs}s — nothing was saved`
+								: job.status === "failed" ? "It failed" : job.status}
+						</span>
+						<button type="button" onClick={() => setOpen(false)} aria-label="Close" className="ml-auto rounded p-0.5 text-ink-600 hover:bg-ink-100 hover:text-ink-900"><X size={13} /></button>
+					</div>
+					{running && <div className="h-1 overflow-hidden rounded-full bg-ink-100"><div className="h-full w-1/3 animate-pulse rounded-full bg-lagoon-500" /></div>}
+					{failure && <p className="whitespace-pre-wrap break-words font-mono text-micro text-brick-700">{failure}</p>}
+					{job?.status === "succeeded" && said === null && <p className="text-micro text-ink-600">Reading what it said…</p>}
+					{said && said.length === 0 && <p className="text-micro text-ink-600">It returned nothing to show.</p>}
+					{said && said.map((p) => p.text != null ? (
+						<blockquote key={p.name} className="border-l-2 border-gold-400 pl-2.5 text-caption text-ink-900">
+							{p.text} <span className="font-mono text-nano text-ink-600">{p.name}</span>
+						</blockquote>
+					) : (
+						<div key={p.name}>
+							<div className="font-mono text-nano text-ink-600">{p.name}</div>
+							<dl className="grid grid-cols-[minmax(0,9rem)_1fr] gap-x-2 text-micro">
+								{(p.fields ?? []).slice(0, 10).map((f) => (
+									<div key={f.key} className="contents"><dt className="truncate text-ink-600">{f.label}</dt><dd className="min-w-0 break-words text-ink-900">{f.value}</dd></div>
+								))}
+							</dl>
+						</div>
+					))}
+				</div>
 			)}
 		</div>
 	);

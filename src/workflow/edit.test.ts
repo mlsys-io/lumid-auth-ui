@@ -183,6 +183,20 @@ check("an edit naming a node that is not there is refused, not silently dropped"
 	eq(applyLumilakeEdit(doc, graph, { t: "setParam", node: "Ghost", key: ["op"], value: "X" }).ok, false);
 });
 
+// The umbrella workflow's `forecast` (2026-11-30): a web input lum.id fetches.
+check("an input's values and a web input's address write where they live", () => {
+	const { doc, graph } = fresh();
+	applyLumilakeEdit(doc, graph, { t: "setParam", node: "input:Name", key: ["values"], value: ["Ada", "Lin"] });
+	eq((doc.toJS() as { inputs: Record<string, unknown> }).inputs.Name, ["Ada", "Lin"], "values replace the row list");
+	const web = WorkflowDoc.parse("inputs:\n  forecast: ['fetch:https://api.open-meteo.com/v1/forecast?latitude=1.29']\nops: []\n");
+	const g = parseLumilake(web.toString());
+	const node = g.nodes.find((n) => n.id === "input:forecast")!;
+	eq(node.subtitle, "web data · api.open-meteo.com");
+	eq(node.params, { address: "https://api.open-meteo.com/v1/forecast?latitude=1.29" });
+	applyLumilakeEdit(web, g, { t: "setParam", node: "input:forecast", key: ["address"], value: "https://example.org/x" });
+	eq((web.toJS() as { inputs: Record<string, unknown> }).inputs.forecast, ["fetch:https://example.org/x"]);
+});
+
 export function run(): number {
 	let failed = 0;
 	for (const c of checks) {

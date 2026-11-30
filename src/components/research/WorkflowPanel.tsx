@@ -148,7 +148,9 @@ export function PanelShell({ kicker, title, sub, onClose, onBack, backLabel, chi
 	return (
 		<div role={page ? "region" : "dialog"} aria-label={label} style={style}
 			className={page
-				? "flex w-full flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e1"
+				// One height for every tab (2026-11-30: "the three tabs don't have same
+				// height"): on its own page the panel used to shrink to each tab's content.
+				? "flex h-[calc(100vh-11rem)] min-h-[28rem] w-full flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e1"
 				: "absolute right-3 top-12 z-[6100] flex w-[22rem] max-w-[48%] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3 map-panel-in 2xl:w-[26rem]"}>
 			<div className="space-y-1 border-b border-ink-100 px-3.5 pb-2.5 pt-3">
 				<div className="flex items-center gap-2">

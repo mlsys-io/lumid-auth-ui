@@ -290,7 +290,40 @@ const DataOp: NodeSpec = {
 	],
 };
 
+/** A workflow-level input: plain values given per run, or web data lum.id fetches. */
+const IO_INPUT: NodeSpec = {
+	key: "io.input",
+	family: "io",
+	label: "Input",
+	summary: "What each run starts from: values given per run, or web data lum.id fetches when the run starts (fleet machines have no internet).",
+	sections: [
+		{
+			title: "Web data",
+			fields: [
+				{
+					path: ["address"], label: "Web address", type: "text", required: true,
+					placeholder: "https://api.example.com/…",
+					hint: "lum.id fetches this when a run starts and hands the text to the steps that read this input. https only, public addresses, up to 512 KB.",
+					when: (p) => "address" in p,
+					validate: (v) => (typeof v === "string" && /^https:\/\/[^\s/]+\.[^\s]+/.test(v.trim()) ? undefined : "Write a full https:// address."),
+				},
+			],
+		},
+		{
+			title: "Values",
+			fields: [
+				{
+					path: ["values"], label: "Values", type: "list",
+					hint: "One per line: each run gets these rows. To read a web API instead, write one line: fetch:https://…",
+					when: (p) => !("address" in p),
+				},
+			],
+		},
+	],
+};
+
 export const LUMILAKE_REGISTRY: NodeRegistry = {
+	"io.input": IO_INPUT,
 	LLMChatOp,
 	LLMVisionOp,
 	FormatOp,

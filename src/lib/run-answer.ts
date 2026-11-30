@@ -256,7 +256,27 @@ function fieldValue(v: unknown): string {
 
 /** What the run's outputs said, first row each, in the order they were declared. */
 export function runSaid(d: MeCycleDetail | null): RunSaidPart[] {
-	const outs = objOf(computeRecord(d)?.outputs);
+	return saidParts(objOf(computeRecord(d)?.outputs));
+}
+
+/** Lumilake's job result (`outputs.<graph>.<name> -> [rows]`, under `outputs` or
+ *  `result.outputs`) as {name: rows} — what Try it shows. First graph wins. */
+export function jobOutputs(result: unknown): Record<string, unknown> | undefined {
+	let res = objOf(result);
+	if (res && objOf(res.outputs) && objOf(objOf(res.outputs)!.outputs)) res = objOf(res.outputs);
+	const graphs = objOf(res?.outputs);
+	if (!graphs) return undefined;
+	const out: Record<string, unknown> = {};
+	for (const g of Object.values(graphs)) {
+		const go = objOf(g);
+		if (!go) continue;
+		for (const [k, v] of Object.entries(go)) if (Array.isArray(v) && !(k in out)) out[k] = v;
+	}
+	return Object.keys(out).length ? out : undefined;
+}
+
+/** {name: rows} as "It said" parts: plain lines first, then records as fields. */
+export function saidParts(outs: Record<string, unknown> | undefined): RunSaidPart[] {
 	if (!outs) return [];
 	const parts: RunSaidPart[] = [];
 	for (const [name, rows] of Object.entries(outs)) {
