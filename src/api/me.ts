@@ -1033,6 +1033,12 @@ export const me = {
       "GET",
       `/apps/${encodeURIComponent(app)}/datasets`,
     ),
+  // An app's own data file (data/sets/…): read directly, else as Studio last saved it (identity v0.5.544+).
+  appDataFile: (app: string, path: string) =>
+    call<{ app: string; path: string; content: string; bytes: number; sha: string; from: "app" | "saved"; saved_at?: string }>(
+      "GET",
+      `/apps/${encodeURIComponent(app)}/data-file?path=${encodeURIComponent(path)}`,
+    ),
   appDatasetFile: (app: string, path: string) =>
     call<MeDatasetFile>(
       "GET",

@@ -276,6 +276,35 @@ export function addData(text: string, entry: DataEntry): string {
 	return String(d);
 }
 
+/** Change one data entry (a key set to "" or undefined is removed). */
+export function updateData(text: string, id: string, patch: Partial<DataEntry>): string {
+	const d = doc(text);
+	const seq = d.get("data", true);
+	if (!isSeq(seq)) throw new Error(`There is no data called "${id}"`);
+	const items = (seq as YAMLSeq).items;
+	const i = items.findIndex((it) => (isMap(it) ? s((it as YAMLMap).get("id")) : s((it as { value?: unknown }).value ?? it)) === id);
+	if (i < 0) throw new Error(`There is no data called "${id}"`);
+	let m = items[i];
+	if (!isMap(m)) { m = d.createNode({ id }); items[i] = m; }
+	for (const [k, v] of Object.entries(patch)) {
+		if (k === "id") continue;
+		if (v == null || v === "") (m as YAMLMap).delete(k); else (m as YAMLMap).set(k, v);
+	}
+	return String(d);
+}
+
+/** Remove one data entry from the spec (its file, if any, stays in the app). */
+export function removeData(text: string, id: string): string {
+	const d = doc(text);
+	const seq = d.get("data", true);
+	if (!isSeq(seq)) return text;
+	const items = (seq as YAMLSeq).items;
+	const i = items.findIndex((it) => (isMap(it) ? s((it as YAMLMap).get("id")) : s((it as { value?: unknown }).value ?? it)) === id);
+	if (i < 0) throw new Error(`There is no data called "${id}"`);
+	items.splice(i, 1);
+	return String(d);
+}
+
 /** Save the Research tab's tiles (order kept). */
 export function setDashboard(text: string, tiles: DashTile[]): string {
 	const d = doc(text);

@@ -52,14 +52,46 @@ export default function EmptyResearchSpace({ app }: { app: string }) {
 
 	return (
 		<section aria-label="Research" className="space-y-2">
-			{graph.graph && (
-				// The two things a new app needs before a workflow: what it is trying to
-				// find out, and the data it will read.
-				<div className="grid gap-2 md:grid-cols-2">
-					<GoalTile app={app} goal={graph.graph.spec.goal} exps={[]} editable={graph.graph.editable} bare />
-					<DataCard app={app} editable={graph.graph.editable} />
-				</div>
-			)}
+			{/* Setting up a new app (operator, 2026-11-30: "besides data, setting up
+			    the first workflow and goal is also critical in app initialization"):
+			    three numbered steps, each ticked when done — what it's trying to find
+			    out, the data it reads, and the first workflow. None is required to
+			    move on; each works on its own. */}
+			{graph.graph && (() => {
+				const spec = graph.graph.spec;
+				const done = [!!spec.goal, spec.dataEntries.length > 0, spec.workflows.length > 0];
+				return (
+					<div className="space-y-1.5" data-setup-guide>
+						<div className="flex items-baseline gap-2 px-0.5">
+							<h2 className="text-meta font-medium text-ink-900">Set up {title}</h2>
+							<span className="text-micro text-ink-600">{done.filter(Boolean).length} of 3 done · any order</span>
+						</div>
+						<div className="grid gap-2 lg:grid-cols-3">
+							<SetupStep n={1} done={done[0]} title="Goal" hint="What it's trying to find out">
+								<GoalTile app={app} goal={spec.goal} exps={[]} editable={graph.graph.editable} plain />
+							</SetupStep>
+							<SetupStep n={2} done={done[1]} title="Data" hint="What its workflows read">
+								<DataCard app={app} editable={graph.graph.editable} frame="bare" />
+							</SetupStep>
+							<SetupStep n={3} done={done[2]} title="First workflow" hint="What runs and how a result is judged">
+								<p className="text-caption leading-relaxed text-ink-700">
+									A workflow runs, its results are measured, and every setup you try appears below as a dot on its branch. Nothing runs until you press Run.
+								</p>
+								<div className="mt-2 flex flex-wrap items-center gap-2">
+									<button type="button" onClick={askNewWorkflow} data-empty-action="chat"
+										className="inline-flex items-center gap-1.5 rounded-lg bg-ink-900 px-2.5 py-1 text-caption font-medium text-white transition-colors hover:bg-ink-800">
+										<MessagesSquare className="h-3.5 w-3.5" aria-hidden />Describe it in chat
+									</button>
+									<button type="button" onClick={() => openNewWorkflow(app)} data-empty-action="build"
+										className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-card px-2.5 py-1 text-caption text-ink-800 transition-colors hover:bg-ink-50">
+										Build it step by step <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+									</button>
+								</div>
+							</SetupStep>
+						</div>
+					</div>
+				);
+			})()}
 			<div className="flex items-center gap-2 px-0.5">
 				<Sparkles className="h-3.5 w-3.5 text-plum-500" aria-hidden />
 				<h2 className="whitespace-nowrap text-meta font-medium text-ink-800">Research space</h2>
@@ -107,36 +139,21 @@ export default function EmptyResearchSpace({ app }: { app: string }) {
 					</div>
 				))}
 
-				{/* How to start — the one card that asks for anything. */}
-				<div className="absolute inset-x-3 bottom-3 mx-auto max-w-xl rounded-xl border border-ink-200 bg-card/95 p-4 shadow-e1 backdrop-blur-sm sm:inset-x-6 sm:bottom-6">
-					<h3 className="text-meta font-medium text-ink-900">Start with a workflow</h3>
-					<p className="mt-1 text-caption leading-relaxed text-ink-700">
-						This is where {title}'s research will grow. A workflow is something you want to find out — it runs,
-						its results are measured, and every setup you try appears here as a dot on its branch. Nothing runs
-						until you press Run.
-					</p>
-					{/* On a narrow screen the floating labels would collide: list the steps here instead. */}
-					<ol className="mt-2 space-y-1 md:hidden">
-						{STEPS.map((s) => (
-							<li key={s.n} className="flex items-start gap-2 text-micro leading-snug text-ink-700">
-								<span className="flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full border border-dashed border-plum-400 text-nano font-medium text-plum-700">{s.n}</span>
-								<span><span className="font-medium text-ink-800">{s.title}</span> — {s.text}</span>
-							</li>
-						))}
-					</ol>
-					<div className="mt-3 flex flex-wrap items-center gap-2">
-						<button type="button" onClick={askNewWorkflow} data-empty-action="chat"
-							className="inline-flex items-center gap-1.5 rounded-lg bg-ink-900 px-3 py-1.5 text-caption font-medium text-white transition-colors hover:bg-ink-800">
-							<MessagesSquare className="h-3.5 w-3.5" aria-hidden />Describe it in chat
-						</button>
-						<button type="button" onClick={() => openNewWorkflow(app)} data-empty-action="build"
-							className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-card px-3 py-1.5 text-caption text-ink-800 transition-colors hover:bg-ink-50">
-							Build it step by step <ArrowRight className="h-3.5 w-3.5" aria-hidden />
-						</button>
-						<span className="text-micro text-ink-600">The chat drafts it for you to approve; nothing is saved until you do.</span>
-					</div>
-				</div>
 			</div>
 		</section>
+	);
+}
+
+/** One numbered setup step: a ring that becomes a tick when it's done. */
+function SetupStep({ n, done, title, hint, children }: { n: number; done: boolean; title: string; hint: string; children: React.ReactNode }) {
+	return (
+		<div className={`rounded-xl border bg-card px-3 py-2.5 shadow-e1 ${done ? "border-gold-300" : "border-ink-200"}`}>
+			<div className="mb-1.5 flex items-center gap-2">
+				<span aria-hidden className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full text-micro font-semibold ${done ? "bg-gold-700 text-white" : "border border-dashed border-plum-400 text-plum-700"}`}>{done ? "✓" : n}</span>
+				<h3 className="text-caption font-medium text-ink-900">{title}</h3>
+				<span className="min-w-0 truncate text-micro text-ink-600">{done ? "done" : hint}</span>
+			</div>
+			{children}
+		</div>
 	);
 }

@@ -32,6 +32,10 @@ export default mergeConfig(
         // Research Fleet: sandbox-control per site and FlowMesh (2026-11-29, to preview the GPUs tab).
         "/sbx": to,
         "/fm": to,
+        // The Data Warehouse instances (dataLake.ts LAKE_INSTANCES), same-origin on lum.id.
+        "^/data/": to,
+        "^/data-nus/": to,
+        "^/findata/": to,
         // Static brand assets the code references by their prod path.
         "^/auth/.*\\.(png|svg|ico|md)$": to,
       },
