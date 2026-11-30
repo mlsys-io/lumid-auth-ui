@@ -90,7 +90,7 @@ that machine.** The site total is not the limit.
 | site | GPUs | most in ONE sandbox |
 |---|---|---|
 | **home** | 5 × RTX PRO 4000 Blackwell 24 GB | **1** — one per mini |
-| **office** | 3 × RTX 5080 16 GB + 4 × GB10 (arm64, see below) (+ 2 × RTX 6000 Ada 48 GB, admin+) | **1** (admins: 2 — one box holds both Adas) |
+| **office** | 3 × RTX 5080 16 GB + 4 × GB10 (arm64) + 1 × AMD Radeon 8060S (see below) (+ 2 × RTX 6000 Ada 48 GB, admin+) | **1** (admins: 2 — one box holds both Adas) |
 | **nus** (admin+) | 2 × H100 NVL 94 GB (`h0`) + 4 × H200 NVL 141 GB (`s0`) | **4** — see §11 |
 
 **GB10 boxes (office).** Four NVIDIA GB10 machines (DGX Spark class: 20 Arm cores, 128 GB memory
@@ -104,6 +104,12 @@ They are **arm64**, which changes three things:
   128 GB, the same memory CPU work uses.
 
 Every other office box, and any box that does not name the GB10, runs on the x86 machines.
+
+**AMD GPU box (office).** One AMD Radeon 8060S (Ryzen AI Max+ "Strix Halo", gfx1151) on the GMK machine, with up to
+117 GB of the machine's memory usable by the GPU. Pick the card **AMD Radeon 8060S Graphics**. The default image is
+ROCm PyTorch (`rocm/pytorch`, PyTorch 2.12 on ROCm 7.14); PyTorch uses it through the usual `torch.cuda` calls
+(`torch.cuda.get_device_name(0)` prints the card). An image you name yourself needs a ROCm build that supports
+gfx1151. No Docker inside on it. Low-use stopping works as for the other dedicated cards.
 
 So "5 GPUs free on home" and "at most 1 per sandbox" are both true. The form
 only offers what the site can actually place; asking for more is refused with
@@ -276,7 +282,9 @@ in a box, on a login and on another cluster. **In a sandbox your own folders `/m
 NUS `/mnt/models/<you>` too (the sandbox creates them the first time) — and everything else stays read-only: the top,
 `shared/` (curated by admins), other people's folders ([Your folder and shared/](/studio/docs/storage#your-folder-and-shared)).
 From a **machine login** the tops are writable as well (anyone can add a folder; only its owner can delete it). A
-Docker-inside box keeps all of them read-only. Files published on the Sandboxes page appear at `/datasets`. A box started before 2026-11-30 gets them when it is
+**Docker-inside box** writes your own folders too at home and NUS, and what it writes belongs to the folder's owner,
+just like from a normal box. At office a Docker box keeps the stores read-only: write to `/scratch` or your home
+there, and copy from a normal box. Files published on the Sandboxes page appear at `/datasets`. A box started before 2026-11-30 gets them when it is
 re-created. Models already in `/mnt/models` load without a download — point `HF_HUB_CACHE=/mnt/models/hub`
 at it; anything else downloads once per site through the mirror (`HF_ENDPOINT` is set in every box).
 
