@@ -320,7 +320,7 @@ export function NodeInspector({
 
 			{errors.length > 0 && tab === "params" && (
 				<footer className="border-t border-brick-100 bg-brick-50 px-3 py-1.5 text-nano text-brick-700">
-					{errors.length} field{errors.length === 1 ? "" : "s"} need attention before this will run.
+					{errors.length} {errors.length === 1 ? "field needs" : "fields need"} attention before this will run.
 				</footer>
 			)}
 			{onRemove && !readOnly && (

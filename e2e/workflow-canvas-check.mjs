@@ -177,6 +177,17 @@ try {
 		cardBoxes.every((r) => r <= paneRight.x + paneRight.width + 2),
 		`pane right=${Math.round(paneRight.x + paneRight.width)}, furthest card=${Math.round(Math.max(...cardBoxes))}`);
 
+	// Readable, not just present (live 2026-12-01: beside the panel a pipeline
+	// fitted at 0.45× and no label could be read). The selected card is in view
+	// at ≥ 0.75× of its 224px width.
+	{
+		const sel = await editor.locator(".react-flow__node-wf.selected > div, .react-flow__node-wf").filter({ hasText: "Reply" }).first().locator("xpath=self::*").boundingBox();
+		const pane = await editor.locator(".react-flow__pane").boundingBox();
+		ok("beside the panel the selected step is shown at a readable size",
+			!!sel && sel.width >= 224 * 0.74 && sel.x >= pane.x - 2 && sel.x + sel.width <= pane.x + pane.width + 2,
+			`card ${sel ? Math.round(sel.width) : "?"}px at x=${sel ? Math.round(sel.x) : "?"}, pane ${Math.round(pane.x)}–${Math.round(pane.x + pane.width)}`);
+	}
+
 	await page.screenshot({ path: `${SHOTS}/01-editor-inspector.png`, fullPage: false });
 
 	// --- 5b. code fields, and the two bugs under them -------------------------
@@ -635,7 +646,7 @@ if (failures.length) {
 // a check that cannot reach its subject reports success, not failure.
 //
 // Raise this when you add assertions. It is a ratchet, not a target.
-const EXPECTED_MIN_ASSERTIONS = 98;
+const EXPECTED_MIN_ASSERTIONS = 99;
 const ran = pass + failures.length;
 if (ran < EXPECTED_MIN_ASSERTIONS) {
 	console.log(
