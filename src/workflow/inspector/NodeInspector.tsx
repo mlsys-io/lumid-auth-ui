@@ -26,7 +26,7 @@
 // that lags the Python would silently hide fields the user had set.
 
 import { useMemo, useState } from "react";
-import { AlertTriangle, ChevronDown, Lock, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, Lock, Trash2, X } from "lucide-react";
 import { stringify as toYaml } from "yaml";
 import { FieldRow } from "./FieldRow";
 import { iconFor } from "../icons";
@@ -47,6 +47,9 @@ interface Props {
 	onChangeParam?: (path: (string | number)[], value: unknown) => void;
 	onRename?: (to: string) => void;
 	onClose?: () => void;
+	/** Remove this step from the graph (2026-11-30: "no way to delete a node" —
+	 *  Delete/Backspace on the canvas was the only way, and nothing said so). */
+	onRemove?: () => void;
 	/** Rendered inside the Run tab — today's StepInspectorPanel body slots here. */
 	runSlot?: React.ReactNode;
 	/**
@@ -60,7 +63,7 @@ interface Props {
 }
 
 export function NodeInspector({
-	node, registry, readOnly, lockReason, resourceOptions, onChangeParam, onRename, onClose, runSlot,
+	node, registry, readOnly, lockReason, resourceOptions, onChangeParam, onRename, onClose, onRemove, runSlot,
 	layout = "panel",
 }: Props) {
 	const full = layout === "full";
@@ -253,6 +256,15 @@ export function NodeInspector({
 			{errors.length > 0 && tab === "params" && (
 				<footer className="border-t border-brick-100 bg-brick-50 px-3 py-1.5 text-nano text-brick-700">
 					{errors.length} field{errors.length === 1 ? "" : "s"} need attention before this will run.
+				</footer>
+			)}
+			{onRemove && !readOnly && (
+				<footer className="flex items-center gap-2 border-t border-ink-100 px-3 py-2">
+					<button type="button" onClick={onRemove} data-remove-step
+						className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-caption font-medium text-brick-700 hover:bg-brick-50">
+						<Trash2 size={13} />Remove this step
+					</button>
+					<span className="ml-auto text-nano text-ink-600">or press Delete</span>
 				</footer>
 			)}
 		</aside>

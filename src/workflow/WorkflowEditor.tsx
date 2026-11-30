@@ -19,7 +19,7 @@
 
 import RunOnFleet from "./RunOnFleet";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Code2, Download, LayoutGrid, Plus, Redo2, Undo2 } from "lucide-react";
+import { Code2, Download, LayoutGrid, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import WorkflowCanvas from "./WorkflowCanvas";
 import { NodeInspector } from "./inspector/NodeInspector";
@@ -249,6 +249,11 @@ export default function WorkflowEditor({
 				<button type="button" className={btn} disabled={!doc.canRedo} onClick={() => { doc.redo(); sync(); }} title="Redo">
 					<Redo2 size={13} /> Redo
 				</button>
+				<button type="button" className={btn} disabled={!editable || !selectedNode || formFirst} data-toolbar-remove
+					onClick={() => selectedNode && runEdit({ t: "removeNode", id: selectedNode.id })}
+					title={selectedNode ? `Remove ${selectedNode.id} (or press Delete)` : "Click a step first, then Remove (or press Delete)"}>
+					<Trash2 size={13} /> Remove
+				</button>
 				<span className="mx-1 h-4 w-px bg-ink-200" />
 				<button type="button" className={btn} onClick={() => setShowYaml((v) => !v)} title="Toggle the YAML pane">
 					{showYaml ? <LayoutGrid size={13} /> : <Code2 size={13} />} {showYaml ? "Canvas" : "YAML"}
@@ -327,6 +332,7 @@ export default function WorkflowEditor({
 						lockReason={locked ? doc.lock?.detail : undefined}
 						resourceOptions={resourceOptions}
 						onClose={() => setSelected(null)}
+						onRemove={editable ? () => runEdit({ t: "removeNode", id: selectedNode.id }) : undefined}
 						onChangeParam={(path, v) => runEdit({ t: "setParam", node: selectedNode.id, key: path, value: v })}
 						onRename={(to) => runEdit({ t: "renameNode", id: selectedNode.id, to })}
 					/>

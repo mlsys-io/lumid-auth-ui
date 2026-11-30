@@ -22,6 +22,21 @@ import 'katex/dist/katex.min.css';
 import type { Components } from 'react-markdown';
 import { memo, useMemo } from 'react';
 import { Link } from 'react-router-dom';
+import { ArrowLeftToLine } from 'lucide-react';
+import { applyToDraft, useDraftOpen } from '@/lib/draft-bus';
+
+/** "Use in the form" under a code block while a New workflow draft is open
+ *  (lib/draft-bus): the form works out what the block is and fills that tab. */
+function UseInDraft({ text, lang }: { text: string; lang: string }) {
+	const open = useDraftOpen();
+	if (!open || text.trim().split('\n').length < 2) return null;
+	return (
+		<button type="button" onClick={() => applyToDraft(text, lang)} data-use-in-draft
+			className="-mt-1.5 mb-3 inline-flex items-center gap-1.5 rounded-lg border border-gold-300 bg-gold-50 px-2.5 py-1 text-caption font-medium text-gold-800 hover:bg-gold-100">
+			<ArrowLeftToLine className="h-3.5 w-3.5" aria-hidden />Use in the form
+		</button>
+	);
+}
 
 const components: Components = {
 	// Headings — chat is conversational, so we deflate visual weight
@@ -51,9 +66,12 @@ const components: Components = {
 		const isBlock = /\n/.test(text) || (className && className.startsWith('language-'));
 		if (isBlock) {
 			return (
-				<pre className="my-3 first:mt-0 last:mb-0 px-3.5 py-3 rounded-xl bg-ink-900 text-ink-100 text-[0.82em] leading-relaxed overflow-x-auto shadow-e1">
-					<code className={className} {...rest}>{children}</code>
-				</pre>
+				<>
+					<pre className="my-3 first:mt-0 last:mb-0 px-3.5 py-3 rounded-xl bg-ink-900 text-ink-100 text-[0.82em] leading-relaxed overflow-x-auto shadow-e1">
+						<code className={className} {...rest}>{children}</code>
+					</pre>
+					<UseInDraft text={text} lang={(className ?? '').replace(/^language-/, '')} />
+				</>
 			);
 		}
 		// Inline code — subtle gray pill so it's distinct from surrounding text.
