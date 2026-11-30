@@ -11,12 +11,14 @@
 // read-only chips above the editor so the user has quick orientation without
 // reading the whole file.
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Settings, Save, X, AlertTriangle } from "lucide-react";
 import { me, MeApiError } from "@/api/me";
 import { cn } from "@/lib/utils";
+
+const CodeEditor = lazy(() => import("@/components/ui/code-editor"));
 
 // Lightweight YAML key extractor — avoids a full YAML parser dependency.
 // Extracts top-level and one-level-deep string/number values by regex.
@@ -221,12 +223,12 @@ export function AppConfigEditor() {
       </div>
 
       {/* Editor */}
-      <textarea
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        spellCheck={false}
-        className="flex-1 w-full font-mono text-meta leading-relaxed p-4 resize-none border-0 focus:outline-none bg-card text-ink-800"
-      />
+      <div className="min-h-0 flex-1">
+        <Suspense fallback={<pre className="h-full overflow-auto p-4 font-mono text-meta text-ink-800">{draft}</pre>}>
+          <CodeEditor value={draft} onChange={setDraft} language="yaml" height="100%" minHeight="20rem"
+            ariaLabel="The app's spec (.xpcloud.yaml)" className="rounded-none border-0 focus-within:ring-0" />
+        </Suspense>
+      </div>
 
       {/* Footer */}
       <div className="flex items-center px-4 py-1.5 border-t border-ink-100 bg-card flex-shrink-0">

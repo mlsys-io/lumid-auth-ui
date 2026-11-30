@@ -19,10 +19,12 @@
 
 import RunOnFleet from "./RunOnFleet";
 import type { RunSite } from "@/lib/run-site";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useMemo, useRef, useState } from "react";
 import { Code2, Download, LayoutGrid, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import WorkflowCanvas from "./WorkflowCanvas";
+
+const CodeEditor = lazy(() => import("@/components/ui/code-editor"));
 import { NodeInspector } from "./inspector/NodeInspector";
 import { WorkflowDoc } from "./doc";
 import { detectFormat } from "./detect";
@@ -281,19 +283,24 @@ export default function WorkflowEditor({
 			<div className="relative flex min-h-0 flex-1">
 				<div className="flex min-w-0 flex-1 flex-col">
 					{showYaml ? (
-						<textarea
-							value={text}
-							readOnly={!editable}
-							spellCheck={false}
-							onChange={(e) => {
-								// A free-form retype replaces the document; undo history
-								// restarts, which is honest — we cannot describe it as a patch.
-								docRef.current = WorkflowDoc.parse(e.target.value);
-								setText(e.target.value);
-								onChange?.(e.target.value);
-							}}
-							className="h-full w-full resize-none border-0 bg-card p-3 font-mono text-micro leading-relaxed text-ink-700 focus:outline-none"
-						/>
+						<Suspense fallback={<pre className="h-full w-full overflow-auto bg-card p-3 font-mono text-micro text-ink-700">{text}</pre>}>
+							<CodeEditor
+								value={text}
+								language="yaml"
+								readOnly={!editable}
+								height="100%"
+								minHeight="12rem"
+								ariaLabel="The steps, as YAML"
+								className="rounded-none border-0 focus-within:ring-0"
+								onChange={(t) => {
+									// A free-form retype replaces the document; undo history
+									// restarts, which is honest — we cannot describe it as a patch.
+									docRef.current = WorkflowDoc.parse(t);
+									setText(t);
+									onChange?.(t);
+								}}
+							/>
+						</Suspense>
 					) : (
 						<WorkflowCanvas
 							graph={graph}
@@ -322,7 +329,7 @@ export default function WorkflowEditor({
 								readOnly={!editable}
 								lockReason={locked ? doc.lock?.detail : undefined}
 								resourceOptions={resourceOptions}
-								onChangeParam={(path, v) => runEdit({ t: "setParam", node: inspected.id, key: path, value: v })}
+								onChangeParam={(path, v) => runEdit(v === undefined ? { t: "unsetParam", node: inspected.id, key: path } : { t: "setParam", node: inspected.id, key: path, value: v })}
 								onRename={(to) => runEdit({ t: "renameNode", id: inspected.id, to })}
 							/>
 						</div>
@@ -338,7 +345,7 @@ export default function WorkflowEditor({
 						resourceOptions={resourceOptions}
 						onClose={() => setSelected(null)}
 						onRemove={editable ? () => runEdit({ t: "removeNode", id: selectedNode.id }) : undefined}
-						onChangeParam={(path, v) => runEdit({ t: "setParam", node: selectedNode.id, key: path, value: v })}
+						onChangeParam={(path, v) => runEdit(v === undefined ? { t: "unsetParam", node: selectedNode.id, key: path } : { t: "setParam", node: selectedNode.id, key: path, value: v })}
 						onRename={(to) => runEdit({ t: "renameNode", id: selectedNode.id, to })}
 					/>
 				)}
@@ -400,13 +407,12 @@ function UnknownDialect({
 			<div className="border-b border-ember-100 bg-ember-50 px-3 py-2 text-micro leading-snug text-ember-800">
 				Not a workflow dialect this editor knows, so it is shown as plain text. {why}
 			</div>
-			<textarea
-				value={text}
-				readOnly={readOnly}
-				spellCheck={false}
-				onChange={(e) => onChange(e.target.value)}
-				className="min-h-0 flex-1 resize-none border-0 bg-card p-3 font-mono text-micro leading-relaxed text-ink-700 focus:outline-none"
-			/>
+			<div className="min-h-0 flex-1">
+				<Suspense fallback={<pre className="h-full overflow-auto bg-card p-3 font-mono text-micro text-ink-700">{text}</pre>}>
+					<CodeEditor value={text} language="yaml" readOnly={readOnly} height="100%" minHeight="12rem"
+						ariaLabel="The file, as text" className="rounded-none border-0 focus-within:ring-0" onChange={onChange} />
+				</Suspense>
+			</div>
 		</div>
 	);
 }

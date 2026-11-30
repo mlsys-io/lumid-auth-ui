@@ -13,12 +13,15 @@
 // actually deployed. Until a loader is wired it degrades to a text input with
 // suggestions, which is honest — it never pretends to have validated.
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { codeLanguage } from "@/components/ui/code-editor";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { parse as parseYaml } from "yaml";
 import type { Field, Params } from "../registry/types";
 import { getAt } from "../registry/types";
+
+const CodeEditor = lazy(() => import("@/components/ui/code-editor"));
 
 const DEBOUNCE_MS = 300;
 
@@ -231,23 +234,29 @@ function CodeField({
 		setParseError("Not valid JSON or YAML — not saved. Fix the text or click away and back to restore.");
 	};
 
+	// Highlighted, with real indentation (Tab / Shift-Tab, Enter keeps the
+	// indent): CodeMirror, bundled — see components/ui/code-editor.tsx for why
+	// this is not Monaco again. A structured value edits as YAML.
+	const lang = structured ? "yaml" : codeLanguage(field.language);
 	return (
-		<>
-			<Textarea
-				id={id}
-				disabled={readOnly}
-				spellCheck={false}
-				value={local}
-				rows={8}
-				aria-label={field.label}
-				onChange={(e) => { setLocal(e.target.value); last.current = e.target.value; }}
-				// Commit on blur, not per keystroke: a code field is edited in bursts,
-				// and one undo entry per character would make undo useless.
-				onBlur={() => commit(local)}
-				className={`resize-y font-mono text-[11px] leading-relaxed${parseError ? " border-rose-300" : ""}`}
-			/>
-			{parseError && <p className="mt-1 text-[10px] leading-snug text-rose-600">{parseError}</p>}
-		</>
+		<div id={id}>
+			<Suspense fallback={<pre className="rounded-lg border border-ink-200 p-2 font-mono text-micro text-ink-800">{local}</pre>}>
+				<CodeEditor
+					value={local}
+					language={lang}
+					readOnly={readOnly}
+					ariaLabel={field.label}
+					invalid={!!parseError}
+					minHeight="7rem"
+					maxHeight="24rem"
+					onChange={(t) => { setLocal(t); last.current = t; }}
+					// Commit on blur, not per keystroke: a code field is edited in bursts,
+					// and one undo entry per character would make undo useless.
+					onBlur={(t) => commit(t)}
+				/>
+			</Suspense>
+			{parseError && <p className="mt-1 text-nano leading-snug text-brick-700">{parseError}</p>}
+		</div>
 	);
 }
 

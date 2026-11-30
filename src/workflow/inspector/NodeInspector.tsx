@@ -25,9 +25,9 @@
 // group listing every key the schema does not name. Without it, a registry
 // that lags the Python would silently hide fields the user had set.
 
-import { useMemo, useState } from "react";
+import { Suspense, lazy, useMemo, useState } from "react";
 import { AlertTriangle, ChevronDown, Lock, Trash2, X } from "lucide-react";
-import { stringify as toYaml } from "yaml";
+import { parse as parseYaml, stringify as toYaml } from "yaml";
 import { FieldRow } from "./FieldRow";
 import { iconFor } from "../icons";
 import type { WfNode } from "../model";
@@ -62,6 +62,11 @@ interface Props {
 	layout?: "panel" | "full";
 }
 
+const INSPECTOR_WIDTH_KEY = "lumid:step-panel-width";
+const INSPECTOR_MIN = 280;
+const INSPECTOR_MAX = 760;
+const CodeEditor = lazy(() => import("@/components/ui/code-editor"));
+
 export function NodeInspector({
 	node, registry, readOnly, lockReason, resourceOptions, onChangeParam, onRename, onClose, onRemove, runSlot,
 	layout = "panel",
@@ -79,6 +84,41 @@ export function NodeInspector({
 	const Icon = iconFor(node.kind);
 	const accent = ACCENT[accentOf(node.kind)];
 
+	// Resizable (2026-11-30, operator: "the side edit panel is not resizable"):
+	// drag its left edge; the width is remembered in this browser.
+	const [width, setWidth] = useState<number>(() => {
+		try { const w = Number(localStorage.getItem(INSPECTOR_WIDTH_KEY)); return w >= INSPECTOR_MIN && w <= INSPECTOR_MAX ? w : 320; } catch { return 320; }
+	});
+	const startResize = (e: React.PointerEvent) => {
+		e.preventDefault();
+		const x0 = e.clientX, w0 = width;
+		let w = w0;
+		const move = (ev: PointerEvent) => { w = Math.min(INSPECTOR_MAX, Math.max(INSPECTOR_MIN, w0 + (x0 - ev.clientX))); setWidth(w); };
+		const up = () => {
+			window.removeEventListener("pointermove", move);
+			window.removeEventListener("pointerup", up);
+			try { localStorage.setItem(INSPECTOR_WIDTH_KEY, String(Math.round(w))); } catch { /* private window */ }
+		};
+		window.addEventListener("pointermove", move);
+		window.addEventListener("pointerup", up);
+	};
+
+	// The YAML tab edits the step itself (it was a read-only <pre>): parse on
+	// blur, write each changed key back, refuse what doesn't parse.
+	const [yamlError, setYamlError] = useState<string | null>(null);
+	const commitYaml = (text: string) => {
+		if (!onChangeParam) return;
+		let next: unknown;
+		try { next = parseYaml(text); } catch (e) { setYamlError(`Not valid YAML — not saved: ${(e as Error).message.split("\n")[0]}`); return; }
+		if (!next || typeof next !== "object" || Array.isArray(next)) { setYamlError("The step's YAML must be a set of fields (key: value) — not saved."); return; }
+		setYamlError(null);
+		const now = next as Record<string, unknown>;
+		for (const [k, v] of Object.entries(now)) {
+			if (JSON.stringify(v) !== JSON.stringify(params[k])) onChangeParam([k], v);
+		}
+		for (const k of Object.keys(params)) if (!(k in now)) onChangeParam([k], undefined);
+	};
+
 	return (
 		// Below `sm` the dock becomes a full-screen sheet. Docked, it is 320px
 		// wide — which on a 390px phone leaves the canvas THIRTY-SIX PIXELS, so
@@ -89,9 +129,16 @@ export function NodeInspector({
 			className={
 				full
 					? "flex h-full w-full flex-col bg-card"
-					: "flex h-full w-[320px] flex-col border-l border-ink-200 bg-card max-sm:absolute max-sm:inset-0 max-sm:z-20 max-sm:w-full max-sm:border-l-0"
+					: "relative flex h-full flex-shrink-0 flex-col border-l border-ink-200 bg-card max-sm:absolute max-sm:inset-0 max-sm:z-20 max-sm:!w-full max-sm:border-l-0"
 			}
+			style={full ? undefined : { width }}
 		>
+			{!full && (
+				<div role="separator" aria-orientation="vertical" aria-label="Resize the step panel" title="Drag to resize"
+					onPointerDown={startResize}
+					onDoubleClick={() => { setWidth(320); try { localStorage.removeItem(INSPECTOR_WIDTH_KEY); } catch { /* ignore */ } }}
+					className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-gold-400/30 max-sm:hidden" data-inspector-resize />
+			)}
 			<header className="flex items-start gap-2 border-b border-ink-100 px-3 py-2.5">
 				<span
 					className="mt-0.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md"
@@ -247,9 +294,14 @@ export function NodeInspector({
 				)}
 
 				{tab === "yaml" && (
-					<pre className="whitespace-pre-wrap break-words rounded bg-ink-50 p-2 font-mono text-nano leading-relaxed text-ink-700">
-						{safeYaml(params)}
-					</pre>
+					<div className="space-y-1">
+						<Suspense fallback={<pre className="whitespace-pre-wrap break-words rounded bg-ink-50 p-2 font-mono text-nano leading-relaxed text-ink-700">{safeYaml(params)}</pre>}>
+							<CodeEditor value={safeYaml(params)} language="yaml" readOnly={readOnly || !onChangeParam}
+								ariaLabel={`The YAML of ${node.label}`} invalid={!!yamlError} minHeight="12rem" maxHeight="60vh" onBlur={commitYaml} />
+						</Suspense>
+						{yamlError ? <p className="text-nano text-brick-700">{yamlError}</p>
+							: !readOnly && onChangeParam && <p className="text-nano text-ink-600">Edit freely — it saves when you click away.</p>}
+					</div>
 				)}
 			</div>
 

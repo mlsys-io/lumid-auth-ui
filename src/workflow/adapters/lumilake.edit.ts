@@ -76,7 +76,16 @@ export function applyLumilakeEdit(doc: WorkflowDoc, graph: WorkflowGraph, edit: 
 			// "param" is the value list itself.
 			if (edit.node.startsWith("input:")) {
 				const name = edit.node.slice("input:".length);
-				doc.setIn(["inputs", name, ...edit.key], edit.value);
+				// The node's params are a VIEW of `inputs.<name>`: `values` is the
+				// row list itself, `address` a web input's one fetch: row. Writing
+				// them at their own key put `inputs.<name>.values` in the file.
+				const [head, ...rest] = edit.key;
+				if (head === "address") {
+					const url = String(edit.value ?? "").trim().replace(/^fetch:/, "");
+					doc.setIn(["inputs", name], [`fetch:${url}`]);
+					return { ok: true };
+				}
+				doc.setIn(["inputs", name, ...(head === "values" ? rest : edit.key)], edit.value);
 				return { ok: true };
 			}
 			const idx = indexOf(doc, edit.node);

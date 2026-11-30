@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { WorkflowDataPicker } from "@/components/research/DataDialog";
 import StepsCanvas from "@/components/research/StepsCanvas";
+const CodeEditor = lazy(() => import("@/components/ui/code-editor"));
 import { parse as parseYaml } from "yaml";
 import { inferCompute } from "@/lib/compute-infer";
 import { DEFAULT_RUN_SITE, isRunSite, type RunSite } from "@/lib/run-site";
@@ -274,7 +275,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			const lim = goalLimit.metric && goalLimit.value.trim() && Number.isFinite(Number(goalLimit.value)) ? [{ metric: goalLimit.metric, op: goalLimit.op, value: Number(goalLimit.value) }] : undefined;
 			const gm = allMetrics.find((m) => m.name === goalMetric);
 			const goal: AppGoal | null = goalText.trim() ? { ...(edit.goal ?? {}), statement: goalText.trim(), ...(gm ? { metric: gm.name, better: gm.better } : {}), ...(lim ? { limits: lim } : {}) } : null;
-			const goalChanged = JSON.stringify([goalText.trim(), goalMetric, goalLimit]) !== JSON.stringify(base.slice(6, 9));
+			const goalChanged = goalFromApp || JSON.stringify([goalText.trim(), goalMetric, goalLimit]) !== JSON.stringify(base.slice(6, 9));
 			const fbChanged = JSON.stringify(feedback) !== JSON.stringify(base[3]);
 			const title = (rows[0]?.title ?? "").trim();
 			await save((t) => {
@@ -317,8 +318,11 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// The goal is the WORKFLOW's (2026-11-30, operator: "the goal should be for the
 	// workflow only"). An app's older app-level goal only pre-fills its first workflow.
 	const appGoal = spec.goal ?? null;
-	const [goalText, setGoalText] = useState(() => (edit ? edit.goal?.statement ?? "" : !parent && !spec.workflows.length ? appGoal?.statement ?? "" : ""));
-	const [goalMetric, setGoalMetric] = useState(() => (edit ? edit.goal?.metric ?? "" : !parent && !spec.workflows.length ? appGoal?.metric ?? "" : ""));
+	// Edit opens filled in (2026-11-30: "other tabs like goal, data should already
+	// have something"): a workflow with no goal of its own starts from the app's.
+	const goalFromApp = !!edit && !edit.goal?.statement && !!appGoal?.statement;
+	const [goalText, setGoalText] = useState(() => (edit ? edit.goal?.statement || appGoal?.statement || "" : !parent && !spec.workflows.length ? appGoal?.statement ?? "" : ""));
+	const [goalMetric, setGoalMetric] = useState(() => (edit ? edit.goal?.metric || (goalFromApp ? appGoal?.metric ?? "" : "") : !parent && !spec.workflows.length ? appGoal?.metric ?? "" : ""));
 	const [goalLimit, setGoalLimit] = useState<{ metric: string; op: GoalLimit["op"]; value: string }>(() => {
 		const l = edit?.goal?.limits?.[0];
 		return l ? { metric: l.metric, op: l.op, value: String(l.value) } : { metric: "", op: "<=", value: "" };
@@ -373,7 +377,8 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const [editBase, setEditBase] = useState<string | null>(null);
 	const stepsLoaded = (change === "code" ? code.state : dag.state) === "ok";
 	useEffect(() => { if (edit && stepsLoaded && editBase === null) setEditBase(editKey); }, [edit, stepsLoaded, editBase, editKey]);
-	const editDirty = !!edit && editBase !== null && editKey !== editBase;
+	// A goal filled in from the app is a change worth saving onto the workflow.
+	const editDirty = !!edit && editBase !== null && (editKey !== editBase || (goalFromApp && !!goalText.trim()));
 	const blockedAll = blocked ?? unsettled ?? (edit && !editDirty ? (editBase === null ? "Reading the workflow…" : "No changes yet.") : null);
 	const describing = change === "describe";
 	const fillSteps = tab === "how" && change === "steps" && !describing;
@@ -668,7 +673,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				{tab === "feedback" && !parent && (
 					<section aria-label="Goal" className="space-y-4">
 						<Field label="What should this workflow find out?" htmlFor="wf-goal"
-							hint={edit ? "This workflow's goal — every result will say how close it gets." : "This workflow's goal — every result will say how close it gets. Needed before Create."}>
+							hint={goalFromApp ? "Filled in from the app's goal — this workflow had none of its own. Save keeps it here." : edit ? "This workflow's goal — every result will say how close it gets." : "This workflow's goal — every result will say how close it gets. Needed before Create."}>
 							<textarea id="wf-goal" rows={2} value={goalText} onChange={(e) => setGoalText(e.target.value)} maxLength={300} className={cn(fieldCls, "resize-y")}
 								placeholder="e.g. Tell me each morning whether I need an umbrella in Singapore" />
 						</Field>
@@ -901,24 +906,9 @@ function CodePane({ parent, loaded, value, onChange, canSave, newPath }: {
 			)}
 			<Waiting loaded={loaded} what="the code" />
 			{loaded.state === "ok" && (
-				<textarea
-					value={value}
-					onChange={(e) => onChange(e.target.value)}
-					readOnly={!canSave}
-					spellCheck={false}
-					aria-label="Python code"
-					rows={18}
-					className="w-full rounded-lg border border-ink-200 bg-ink-50 p-3 font-mono text-caption text-ink-900 leading-relaxed resize-y focus:outline-none focus:ring-4 focus:ring-gold-400/15 focus:border-gold-400 whitespace-pre"
-					onKeyDown={(e) => {
-						// Tab indents instead of leaving the editor.
-						if (e.key !== "Tab" || !canSave) return;
-						e.preventDefault();
-						const t = e.currentTarget, s = t.selectionStart, end = t.selectionEnd;
-						const next = value.slice(0, s) + "    " + value.slice(end);
-						onChange(next);
-						requestAnimationFrame(() => { t.selectionStart = t.selectionEnd = s + 4; });
-					}}
-				/>
+				<Suspense fallback={<pre className="rounded-lg border border-ink-200 bg-ink-50 p-3 font-mono text-caption text-ink-900">{value}</pre>}>
+					<CodeEditor value={value} onChange={onChange} readOnly={!canSave} language="python" ariaLabel="Python code" minHeight="22rem" maxHeight="60vh" />
+				</Suspense>
 			)}
 		</div>
 	);

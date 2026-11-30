@@ -2,7 +2,7 @@
 // Fixtures are trimmed copies of real lum.id cycles (2026-11-24).
 import type { MeCycleDetail } from "@/api/me";
 import { liveRunLine } from "@/lib/run-live";
-import { runSaid, runMark, runStepsShown, gateReasonWords, stepFiltered, userStopped, humanMetric, fmtMetricValue, primaryMetricKey, runMetrics, stepFailed, stepLabel, stepLine, runAnswer, vsUsual, runOutputs, runLimits, measuredOn, measuredLine, runFiles,
+import { jobOutputs, saidParts, runSaid, runMark, runStepsShown, gateReasonWords, stepFiltered, userStopped, humanMetric, fmtMetricValue, primaryMetricKey, runMetrics, stepFailed, stepLabel, stepLine, runAnswer, vsUsual, runOutputs, runLimits, measuredOn, measuredLine, runFiles,
 	notRun, retryWords, retryAtSec, runEndSec, gateStop, gateMissing, stepHeld, runGate, gateBasis, gateWords, meetsOp, runExperiment, primaryHigherIsBetter, isMeasuredRun,
 	isFlagKey, isCountKey, beforeAfter, notApplied, sameVersionRuns } from "./run-answer";
 import { RUN_NOT_MEASURED, RUN_GPU_ENERGY, RUN_GATE_STOPPED, RUN_CALIBRATE_TOO_FEW, RUN_PAGE_CONTEXT } from "@/dev/run-page-fixtures";
@@ -334,6 +334,14 @@ check("a run in flight, in words", () => {
 	eq(liveRunLine({ job: { site: "home", status: "running" } }, { status: "running", site: "home", progress: prog }), "Running on Home · 2 of 3 steps done");
 	eq(liveRunLine({ job: { site: "office" } }, { status: "running", progress: { "data probing": { completed: true }, execution: { completed: false } } }), "Running on Office · running the steps");
 	eq(liveRunLine({ job: { site: "home", status: "succeeded" } }), "Finishing — saving what it found");
+});
+
+check("Try it reads a job result the same way", () => {
+	const res = { id: "home:ll:req-1", outputs: { chat_histories: {}, outputs: { graph_0: { brief: ["Yes."], verdict: ['{"umbrella_needed": 1}'] } } } };
+	eq(Object.keys(jobOutputs(res) ?? {}), ["brief", "verdict"]);
+	eq(saidParts(jobOutputs(res)).map((p) => p.text ?? p.fields?.[0]?.value), ["Yes.", "1"]);
+	eq(jobOutputs({ outputs: { graph_0: { x: ["1"] } } }), { x: ["1"] });
+	eq(jobOutputs(null), undefined);
 });
 
 export function run(): number {
