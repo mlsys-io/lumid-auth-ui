@@ -37,7 +37,7 @@ const mLabel = (name: string) => humanMetric(name).label;
 /** A metric value with its unit, the way the run page writes it. */
 // fmtMetricValue writes the unit itself; adding it again doubled it.
 const mVal = (name: string, v: number) => fmtMetricValue(v, humanMetric(name).unit, name);
-import { compareHref, runPath, workflowPath } from "@/lib/run-routes";
+import { compareHref, runPath } from "@/lib/run-routes";
 import { RunSteps, StepProgress } from "@/components/research/ProgressDots";
 import { stepsFromCycle } from "@/lib/progress-dots";
 import { loopLabel } from "@/lib/workflow-names";
@@ -209,6 +209,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 		: workflowStatusLine(cycles.map((c) => ({ ts: c.ts, ok: c.ok, running: c.running, duration_s: c.duration_s })))), [cycles]);
 	const running = !!cycles?.some((c) => c.running) || !!row?.running;
 	const [busy, setBusy] = useState(false);
+	const [editReq, setEditReq] = useState(0);
 	const runNow = async () => {
 		setBusy(true);
 		try {
@@ -267,7 +268,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				<Button size="sm" variant="secondary" onClick={onMakeVariant} disabled={!editable} title={editable ? "A workflow made from this one: changed steps, data, compute or feedback" : "Install your own copy to change it"}>
 					<GitBranch className="h-3.5 w-3.5" />New variant
 				</Button>
-				<MoreVerbs app={app} wf={wf} row={row} editable={editable} />
+				<MoreVerbs app={app} wf={wf} row={row} editable={editable} onEdit={() => { onView("feedback"); setEditReq((n) => n + 1); }} />
 			</div>
 		</div>
 	);
@@ -309,7 +310,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				{view === "overview" && <OverviewView app={app} wf={wf} spec={spec} row={row} cycles={cycles} variants={variants} exps={ownExps} onSelect={onSelect} onView={onView} />}
 				{view === "runs" && <RunsView app={app} wf={wf} cycles={cycles} canMore={(cycles?.length ?? 0) >= limit} onMore={() => setLimit((l) => l + 40)} onChanged={() => void reload()} />}
 				{view === "compare" && <CompareView app={app} a={{ kind: "workflow", id: wf.id, label: wfLabel(wf) }} b={compareWith} wf={wf} spec={spec} onPick={onPickCompare} />}
-				{view === "feedback" && <SetupView app={app} wf={wf} spec={spec} row={row} cycles={cycles} helpers={helpers} save={save} editable={editable} />}
+				{view === "feedback" && <SetupView app={app} wf={wf} spec={spec} row={row} cycles={cycles} helpers={helpers} save={save} editable={editable} editReq={editReq} />}
 			</div>
 		</PanelShell>
 	);
@@ -319,7 +320,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 
 /** The rest of the verbs, in plain sight beside Run (2026-11-27: "the ... menu
  *  in variant is obscure, just move the items out"). */
-function MoreVerbs({ app, wf, row, editable }: { app: string; wf: SpecWorkflow; row?: MeWorkflowRow; editable: boolean }) {
+function MoreVerbs({ app, wf, row, editable, onEdit }: { app: string; wf: SpecWorkflow; row?: MeWorkflowRow; editable: boolean; onEdit?: () => void }) {
 	const scheduled = wf.run !== "manual";
 	const paused = row?.enabled === false;
 	const toggle = async () => {
@@ -335,7 +336,10 @@ function MoreVerbs({ app, wf, row, editable }: { app: string; wf: SpecWorkflow; 
 	};
 	const quiet = "inline-flex h-8 items-center gap-1 rounded-md px-2 text-caption text-ink-700 hover:bg-ink-100 hover:text-ink-900";
 	return <>
-		<Link to={workflowPath(app, wf.id)} className={quiet} title="Its own page: every run, its data and its definition"><ArrowRight className="h-3.5 w-3.5" />Its page</Link>
+		{/* "Its page" went (2026-11-30, operator: "'its page' is not useful") — the panel
+		    already holds the runs, data and steps. Edit is here instead, in plain sight
+		    ("clicking on new_workflow_2, no way to edit"). */}
+		{editable && !wf.legacy && onEdit && <button type="button" onClick={onEdit} className={quiet} data-edit-workflow title="Change its goal, steps, data, inputs or compute"><Pencil className="h-3.5 w-3.5" />Edit</button>}
 		{editable && scheduled && <button type="button" onClick={toggle} className={quiet}>{paused ? "Resume schedule" : "Pause schedule"}</button>}
 		{editable && <button type="button" onClick={del} className={cn(quiet, "text-brick-700 hover:bg-brick-50 hover:text-brick-800")} title="Delete this workflow (asks first)"><Trash2 className="h-3.5 w-3.5" />Delete</button>}
 	</>;
@@ -495,12 +499,14 @@ function StepsGraph({ app, wf, spec, cycles }: { app: string; wf: SpecWorkflow; 
 
 // ── Setup: what it's made of + its feedback ───────────────────────────────
 
-function SetupView({ app, wf, spec, row, cycles, helpers, save, editable }: {
+function SetupView({ app, wf, spec, row, cycles, helpers, save, editable, editReq = 0 }: {
 	app: string; wf: SpecWorkflow; spec: AppSpec; row?: MeWorkflowRow; cycles: MeCycleListItem[] | null; helpers: SpecWorkflow[];
 	save: (edit: (t: string) => string, files?: Array<{ path: string; content: string }>) => Promise<unknown>; editable: boolean;
+	/** Bumped by the panel's Edit button: open straight into the editor. */ editReq?: number;
 }) {
-	const [editing, setEditing] = useState(false);
+	const [editing, setEditing] = useState(editReq > 0);
 	useEffect(() => { setEditing(false); }, [wf.id]);
+	useEffect(() => { if (editReq > 0) setEditing(true); }, [editReq]);
 	const compute = { ...spec.compute, ...wf.compute };
 	const rows: Array<[string, React.ReactNode]> = [];
 	const steps = wf.steps.workflows?.length ? wf.steps.workflows.map((st) => { const id = typeof st === "string" ? st : st.use; const w = spec.workflows.find((x) => x.id === id); return w ? wfLabel(w) : id; }).join(" → ") : wf.steps.python ? <>Python <code className="font-mono text-micro">commands/{wf.steps.python}.py</code></> : wf.steps.dag ? <>A step graph <code className="font-mono text-micro">{wf.steps.dag}</code></> : wf.steps.skills?.length ? wf.steps.skills.join(" → ") : null;
