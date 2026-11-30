@@ -65,21 +65,24 @@ export function useNewWorkflowParam(app: string, cb: () => void): void {
 // Edit asks the research home to open the New workflow canvas on that workflow.
 export const EDIT_WORKFLOW_EVENT = "studio:edit-workflow";
 
-export interface EditWorkflowRequest { app: string; id: string }
+/** The canvas's tabs, by the keys the form uses ("feedback" is the Goal tab, "how" the Steps). */
+export type EditTab = "feedback" | "data" | "how" | "compute" | "name";
 
-/** Ask the research home of `app` to open its workflow canvas on workflow `id`. */
-export function openEditWorkflow(app: string, id: string): void {
-	window.dispatchEvent(new CustomEvent<EditWorkflowRequest>(EDIT_WORKFLOW_EVENT, { detail: { app, id } }));
+export interface EditWorkflowRequest { app: string; id: string; tab?: EditTab }
+
+/** Ask the research home of `app` to open its workflow canvas on workflow `id` (at `tab`). */
+export function openEditWorkflow(app: string, id: string, tab?: EditTab): void {
+	window.dispatchEvent(new CustomEvent<EditWorkflowRequest>(EDIT_WORKFLOW_EVENT, { detail: { app, id, ...(tab ? { tab } : {}) } }));
 }
 
-/** Call `cb(id)` whenever something asks to edit a workflow of `app`. */
-export function useEditWorkflowRequests(app: string, cb: (id: string) => void): void {
+/** Call `cb(id, tab)` whenever something asks to edit a workflow of `app`. */
+export function useEditWorkflowRequests(app: string, cb: (id: string, tab?: EditTab) => void): void {
 	const ref = useRef(cb);
 	ref.current = cb;
 	useEffect(() => {
 		const on = (e: Event) => {
 			const d = (e as CustomEvent<EditWorkflowRequest | undefined>).detail;
-			if (d?.app === app && d.id) ref.current(d.id);
+			if (d?.app === app && d.id) ref.current(d.id, d.tab);
 		};
 		window.addEventListener(EDIT_WORKFLOW_EVENT, on);
 		return () => window.removeEventListener(EDIT_WORKFLOW_EVENT, on);

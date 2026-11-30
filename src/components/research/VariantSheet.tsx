@@ -66,6 +66,8 @@ export interface VariantSheetBodyProps extends VariantSheetProps {
 	initialChange?: ChangeKind;
 	/** Edit this workflow in place: the New workflow tabs, filled in from it, and Save (2026-11-30). */
 	edit?: SpecWorkflow;
+	/** The tab Edit opens on ("feedback" = Goal, "how" = Steps); default Steps. */
+	initialTab?: "how" | "data" | "compute" | "feedback" | "name";
 }
 
 type Loaded = { state: "idle" } | { state: "loading" } | { state: "ok"; text: string } | { state: "error"; why: string };
@@ -104,7 +106,7 @@ export function VariantSheet(props: VariantSheetProps) {
 export const SHEET_CLASS = "top-0 right-0 left-auto h-full max-h-screen w-full max-w-full sm:max-w-2xl translate-x-0 translate-y-0 rounded-none sm:rounded-l-2xl flex flex-col gap-0 p-0 overflow-hidden";
 
 /** The sheet's sections and footer, without the dialog around them. */
-export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, appName, onBack, onBusy, initialChange, edit }: VariantSheetBodyProps) {
+export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, appName, onBack, onBusy, initialChange, edit, initialTab }: VariantSheetBodyProps) {
 	const role = useContext(AuthContext)?.user?.role;
 	const isAdmin = role === "admin" || role === "super_admin";
 	const taken = useMemo(() => spec.workflows.map((w) => w.id), [spec.workflows]);
@@ -307,8 +309,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// workflow procedure … then those serve as 'plan first'"): a NEW workflow opens
 	// on Goal, then Data, then its Steps — built by hand or by the chat from the plan.
 	// Edit opens on the Steps, which is what people come to change; the tabs are New workflow's.
-	const [tab, setTab] = useState<Tab>(parent || edit ? "how" : "feedback");
-	const [seen, setSeen] = useState<Set<Tab>>(() => new Set<Tab>([parent || edit ? "how" : "feedback"]));
+	const firstTab: Tab = edit ? initialTab ?? "how" : parent ? "how" : "feedback";
+	const [tab, setTab] = useState<Tab>(firstTab);
+	const [seen, setSeen] = useState<Set<Tab>>(() => new Set<Tab>([firstTab]));
 	const pick = (t: Tab) => { setTab(t); setSeen((v) => new Set(v).add(t)); };
 	const metricsN = feedback.reduce((n, f) => n + f.metrics.length, 0);
 	// The goal is the WORKFLOW's (2026-11-30, operator: "the goal should be for the

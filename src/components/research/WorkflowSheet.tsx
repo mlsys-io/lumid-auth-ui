@@ -35,6 +35,7 @@ import {
 } from "@/lib/variant-form";
 import { Choice, FeedbackEditor, InputRowsEditor, SectionTitle, VariantSheetBody, field, type VariantSheetProps } from "./VariantSheet";
 
+import type { EditTab } from "./new-workflow";
 export { openNewWorkflow, newWorkflowPath, useNewWorkflowParam, useNewWorkflowRequests, NEW_WORKFLOW_EVENT, openEditWorkflow, useEditWorkflowRequests, EDIT_WORKFLOW_EVENT } from "./new-workflow";
 
 type Save = VariantSheetProps["save"];
@@ -51,6 +52,8 @@ export interface WorkflowSheetProps {
 	start?: Step;
 	/** Edit this workflow (its id) in the same canvas: the same tabs, filled in, and Save. */
 	edit?: string;
+	/** The tab Edit opens on (default: Steps). */
+	editTab?: EditTab;
 }
 
 type Step = "choose" | "steps" | "chain";
@@ -124,13 +127,13 @@ function Sheet(props: WorkflowSheetProps & { spec: AppSpec; save: Save }) {
 }
 
 /** Edit: the New workflow canvas on an existing workflow (same tabs, Save). */
-function EditSheet({ app, spec, save, onClose, wf }: WorkflowSheetProps & { spec: AppSpec; save: Save; wf?: SpecWorkflow }) {
+function EditSheet({ app, spec, save, onClose, wf, editTab }: WorkflowSheetProps & { spec: AppSpec; save: Save; wf?: SpecWorkflow }) {
 	const [busy, setBusy] = useState(false);
 	const name = wf ? wfName(wf) : "";
 	return (
 		<Shell kicker="Edit workflow" title={wf ? name : "Edit workflow"} subtitle="Its goal, data, steps, compute and name — the same tabs as New workflow. Nothing runs until you press Run." busy={busy} tall onClose={onClose}>
 			{wf
-				? <VariantSheetBody key={wf.id} app={app} spec={spec} save={save} appName={spec.title || appTitle(app)} edit={wf} onClose={onClose} onBusy={setBusy} initialChange={wf.steps.python ? "code" : "steps"} />
+				? <VariantSheetBody key={wf.id} app={app} spec={spec} save={save} appName={spec.title || appTitle(app)} edit={wf} initialTab={editTab} onClose={onClose} onBusy={setBusy} initialChange={wf.steps.python ? "code" : "steps"} />
 				: <div className="flex-1 px-5 py-4"><p role="alert" className="text-caption text-brick-700">This workflow is no longer in the app — close this and pick it again.</p></div>}
 		</Shell>
 	);
