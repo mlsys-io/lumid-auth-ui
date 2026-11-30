@@ -26,8 +26,9 @@ import { me } from "@/api/me";
 import { AuthContext } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { fieldCls } from "@/components/ui/form-dialog";
 import { WorkflowDataPicker } from "@/components/research/DataDialog";
+import StepsCanvas from "@/components/research/StepsCanvas";
+import { FormFooter, FormTabs, fieldCls } from "@/components/ui/form-dialog";
 import { ComputePicker } from "@/components/compute/ComputePicker";
 import { addWorkflows, nodeIdFrom, type AppSpec, type FeedbackStep, type SpecWorkflow } from "@/lib/app-spec";
 import { plainCause } from "@/lib/activity";
@@ -37,7 +38,6 @@ import {
 } from "@/lib/variant-form";
 
 // The DAG editor (canvas + inspector) is heavy; load it only when "Edit the steps" opens.
-const WorkflowEditor = lazy(() => import("@/workflow/WorkflowEditor"));
 
 export interface VariantSheetProps {
 	app: string;
@@ -56,6 +56,8 @@ export interface VariantSheetBodyProps extends VariantSheetProps {
 	onBack?: () => void;
 	/** Reports whether a save is in flight (the dialog mustn't close mid-save). */
 	onBusy?: (busy: boolean) => void;
+	/** A new workflow's way of making its steps, already chosen on the first page ("steps" | "code"). */
+	initialChange?: ChangeKind;
 }
 
 type Loaded = { state: "idle" } | { state: "loading" } | { state: "ok"; text: string } | { state: "error"; why: string };
@@ -94,13 +96,13 @@ export function VariantSheet(props: VariantSheetProps) {
 export const SHEET_CLASS = "top-0 right-0 left-auto h-full max-h-screen w-full max-w-full sm:max-w-2xl translate-x-0 translate-y-0 rounded-none sm:rounded-l-2xl flex flex-col gap-0 p-0 overflow-hidden";
 
 /** The sheet's sections and footer, without the dialog around them. */
-export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, appName, onBack, onBusy }: VariantSheetBodyProps) {
+export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, appName, onBack, onBusy, initialChange }: VariantSheetBodyProps) {
 	const role = useContext(AuthContext)?.user?.role;
 	const isAdmin = role === "admin" || role === "super_admin";
 	const taken = useMemo(() => spec.workflows.map((w) => w.id), [spec.workflows]);
 
 	// 1 · how it changes
-	const [change, setChange] = useState<ChangeKind>(parent ? "same" : "steps");
+	const [change, setChange] = useState<ChangeKind>(initialChange ?? (parent ? "same" : "steps"));
 	const [description, setDescription] = useState("");
 	const [dag, setDag] = useState<Loaded>({ state: "idle" });
 	const [code, setCode] = useState<Loaded>({ state: "idle" });
@@ -211,12 +213,35 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		...(parent ? [{ key: "same" as const, title: "Same steps, other inputs", hint: "Keep the steps; change inputs, data or compute below.", icon: Shuffle }] : []),
 	];
 
+	// The form's parts as tabs (2026-11-30, operator: "the workflow spec page needs
+	// redesign, and streamline with the previous page"): one part at a time, each
+	// tab saying what it's set to; the steps get the whole body. A new workflow
+	// chose graph or code on the first page, so its first tab is just "Steps".
+	type Tab = "how" | "data" | "compute" | "feedback" | "name";
+	const [tab, setTab] = useState<Tab>("how");
+	const [seen, setSeen] = useState<Set<Tab>>(() => new Set<Tab>(["how"]));
+	const pick = (t: Tab) => { setTab(t); setSeen((v) => new Set(v).add(t)); };
+	const metricsN = feedback.reduce((n, f) => n + f.metrics.length, 0);
+	const howWords = change === "steps" ? (parent ? "edit the steps" : "a step graph") : change === "code" ? (parent ? "edit the code" : "Python code") : change === "same" ? "same steps" : "describe it";
+	const tabs: Array<{ k: Tab; title: string; status: string; done: boolean }> = [
+		{ k: "how", title: parent ? "How it changes" : "Steps", status: howWords, done: seen.has("how") && tab !== "how" },
+		{ k: "data", title: "Data", status: data.length ? `${data.length} picked` : "none", done: seen.has("data") && tab !== "data" && data.length > 0 },
+		{ k: "compute", title: "Compute", status: compute.site ? `${compute.site}${compute.gpu ? ` · ${compute.gpu}` : ""}` : "app default", done: seen.has("compute") && tab !== "compute" },
+		{ k: "feedback", title: "Feedback", status: metricsN ? `${metricsN} metric${metricsN === 1 ? "" : "s"}` : "none yet", done: seen.has("feedback") && tab !== "feedback" && metricsN > 0 },
+		{ k: "name", title: rows.length > 1 ? "Names" : "Name", status: rows[0]?.title.trim() || rows[0]?.id || "—", done: seen.has("name") && tab !== "name" },
+	];
+	const at = tabs.findIndex((t) => t.k === tab);
+	const describing = change === "describe";
+	const fillSteps = tab === "how" && change === "steps" && !describing;
+	const chooseHere = !!parent || !initialChange;
+
 	return (
 		<>
-			<div className="flex-1 overflow-y-auto px-5 py-4 space-y-6">
-				{/* 1 · How it changes */}
-				<section aria-label="How it changes" className="space-y-3">
-					<SectionTitle n={1} title={parent ? "How it changes" : "How it works"} />
+			{!describing && <FormTabs tabs={tabs} active={tab} onPick={pick} />}
+			<div className={cn("min-h-0 flex-1 overflow-y-auto px-5 py-4", fillSteps ? "flex flex-col gap-3" : "space-y-4")}>
+				{tab === "how" && (
+					<>
+						{chooseHere ? (<>
 					<div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
 						{cards.map((c) => {
 							const on = change === c.key;
@@ -261,37 +286,46 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 					)}
 
 					{change === "steps" && (
-						<StepsPane parent={parent} loaded={dag} value={dagText} onChange={setDagText} onUseCode={() => setChange("code")} />
+						<StepsPane parent={parent} loaded={dag} value={dagText} onChange={setDagText} onUseCode={() => setChange("code")} fill />
 					)}
 
 					{change === "code" && (
 						<CodePane parent={parent} loaded={code} value={codeText} onChange={setCodeText} canSave={isAdmin} newPath={codePath(rows[0]?.id || "new")} />
 					)}
-				</section>
-
-				{change !== "describe" && (
-					<>
-						{/* 2 · Data */}
-						<section aria-label="Data" className="space-y-3">
-							<SectionTitle n={2} title="Data" hint={parent ? `Starts from what ${wfName(parent)} reads.` : undefined} />
-							<WorkflowDataPicker app={app} entries={spec.dataEntries} value={data} onChange={setData} />
-						</section>
-
-						{/* 3 · Compute */}
-						<section aria-label="Compute" className="space-y-3">
-							<SectionTitle n={3} title="Compute" hint={parent ? `Starts from where ${wfName(parent)} runs.` : undefined} />
-							<ComputePicker value={compute} onChange={setCompute} inheritedLabel={spec.compute.site ? `App default (${spec.compute.site})` : "App default"} />
-						</section>
-
-						{/* 4 · Feedback & metrics */}
-						<section aria-label="Feedback and metrics" className="space-y-3">
-							<SectionTitle n={4} title="Feedback & metrics" hint={parent ? `Inherited from ${wfName(parent)}; change what this one is judged on.` : "What judges each run, and which way is better."} />
-							<FeedbackEditor value={feedback} onChange={setFeedback} />
-						</section>
-
-						{/* 5 · Name and node */}
-						<section aria-label="Name and node" className="space-y-3">
-							<SectionTitle n={5} title="Name and node" />
+						</>) : (
+							<>
+								<p className="text-caption text-ink-600">
+									{change === "code" ? "Write the Python step." : "Add steps with + Add, connect them, and set each one in the panel."}{" "}
+									<button type="button" onClick={() => setChange(change === "code" ? "steps" : "code")} className="font-medium text-gold-700 underline-offset-2 hover:underline">
+										{change === "code" ? "Draw them on a graph instead" : isAdmin ? "Write code instead" : ""}
+									</button>
+								</p>
+								{change === "steps" && <StepsPane parent={parent} loaded={dag} value={dagText} onChange={setDagText} onUseCode={() => setChange("code")} fill bare />}
+								{change === "code" && <CodePane parent={parent} loaded={code} value={codeText} onChange={setCodeText} canSave={isAdmin} newPath={codePath(rows[0]?.id || "new")} />}
+							</>
+						)}
+					</>
+				)}
+				{tab === "data" && (
+					<section aria-label="Data" className="space-y-3">
+						{parent && <p className="text-caption text-ink-600">Starts from what {wfName(parent)} reads.</p>}
+						<WorkflowDataPicker app={app} entries={spec.dataEntries} value={data} onChange={setData} />
+					</section>
+				)}
+				{tab === "compute" && (
+					<section aria-label="Compute" className="space-y-3">
+						<p className="text-caption text-ink-600">{parent ? `Starts from where ${wfName(parent)} runs.` : "Where each run goes. The app's default is fine to start with."}</p>
+						<ComputePicker value={compute} onChange={setCompute} inheritedLabel={spec.compute.site ? `App default (${spec.compute.site})` : "App default"} />
+					</section>
+				)}
+				{tab === "feedback" && (
+					<section aria-label="Feedback and metrics" className="space-y-3">
+						<p className="text-caption text-ink-600">{parent ? `Inherited from ${wfName(parent)}; change what this one is judged on.` : "What judges each run, and which way is better."}</p>
+						<FeedbackEditor value={feedback} onChange={setFeedback} />
+					</section>
+				)}
+				{tab === "name" && (
+					<section aria-label="Name and node" className="space-y-4">
 							<div className="space-y-3">
 								{rows.map((r, i) => (
 									<VariantRowEditor
@@ -325,7 +359,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 							</div>
 
 							<fieldset className="space-y-2">
-								<legend className="text-caption font-medium text-ink-700 mb-1">Where it goes on the map</legend>
+								<legend className="mb-1.5 text-meta font-medium text-ink-800">Where it goes on the map</legend>
 								{parent && (
 									<Choice name="placement" checked={placementMode === "new"} onPick={() => setPlacementMode("new")}>
 										<span className="flex-1 flex flex-wrap items-center gap-2">
@@ -360,36 +394,28 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 									</Choice>
 								)}
 							</fieldset>
-						</section>
-					</>
+					</section>
 				)}
 			</div>
 
-			<footer className="border-t border-ink-200 px-5 py-3 space-y-2 bg-ink-50/60">
-				{error && <p role="alert" className="text-caption text-brick-700">{error}</p>}
-				{!error && blocked && change !== "describe" && <p className="text-caption text-ink-600">{blocked}</p>}
-				{!error && !blocked && !parent && (
-					<p data-creates className="text-caption text-ink-800">{createsSentence(newName, appName || spec.title || app)}</p>
+			<FormFooter
+				error={error}
+				note={!describing && blocked ? blocked : !describing && !blocked && !parent ? <span data-creates className="text-ink-800">{createsSentence(newName, appName || spec.title || app)}</span> : undefined}
+				busy={busy}
+				left={(at > 0 || onBack) && (
+					<Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => (at > 0 && !describing ? pick(tabs[at - 1].k) : onBack?.())}>
+						<ArrowLeft className="h-3.5 w-3.5" />Back
+					</Button>
 				)}
-				<div className="flex items-center justify-end gap-2">
-					{onBack && (
-						<Button variant="ghost" size="sm" onClick={onBack} disabled={busy} className="mr-auto">
-							<ArrowLeft className="w-3.5 h-3.5" />Back
-						</Button>
-					)}
-					<Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>Cancel</Button>
-					{change === "describe" ? (
-						<Button variant="accent" size="sm" onClick={askChat}>
-							<MessagesSquare className="w-3.5 h-3.5" />Send to the chat
-						</Button>
-					) : (
-						<Button variant="accent" size="sm" onClick={create} disabled={busy || !!blocked}>
-							{busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <GitBranch className="w-3.5 h-3.5" />}
-							{parent ? (rows.length > 1 ? `Create ${rows.length} variants` : "Create variant") : "Create workflow"}
-						</Button>
-					)}
-				</div>
-			</footer>
+				onCancel={onClose}
+				next={!describing && at < tabs.length - 1 && (
+					<Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => pick(tabs[at + 1].k)}>Next: {tabs[at + 1].title}</Button>
+				)}
+				action={describing ? "Send to the chat" : parent ? (rows.length > 1 ? `Create ${rows.length} variants` : "Create variant") : "Create workflow"}
+				actionIcon={describing ? <MessagesSquare className="h-3.5 w-3.5" /> : <GitBranch className="h-3.5 w-3.5" />}
+				actionDisabled={!describing && !!blocked}
+				onAction={describing ? askChat : create}
+			/>
 		</>
 	);
 }
@@ -423,8 +449,10 @@ function Waiting({ loaded, what }: { loaded: Loaded; what: string }) {
 	return null;
 }
 
-function StepsPane({ parent, loaded, value, onChange, onUseCode }: {
+function StepsPane({ parent, loaded, value, onChange, onUseCode, fill, bare }: {
 	parent?: SpecWorkflow; loaded: Loaded; value: string; onChange: (t: string) => void; onUseCode: () => void;
+	/** Take the rest of the body's height (the Steps tab). */ fill?: boolean;
+	/** No intro line (the tab already says what to do). */ bare?: boolean;
 }) {
 	// A Python workflow: its steps are its code — show them, don't pretend they're a graph.
 	if (parent && !parent.steps.dag) {
@@ -445,19 +473,15 @@ function StepsPane({ parent, loaded, value, onChange, onUseCode }: {
 		);
 	}
 	return (
-		<div className="space-y-2">
-			<p className="text-caption text-ink-600">
+		<div className={fill ? "flex min-h-0 flex-1 flex-col gap-2" : "space-y-2"}>
+			{!bare && <p className="text-caption text-ink-600">
 				{parent?.steps.dag
 					? <>Starts as a copy of <code>{dagPath(parent.steps.dag)}</code>. Saved as the variant's own file; the original is untouched.</>
 					: <>Add steps with + Add, connect them, and set each one in the panel.</>}
-			</p>
+			</p>}
 			<Waiting loaded={loaded} what="the steps" />
 			{loaded.state === "ok" && (
-				<div className="h-96 rounded-xl border border-ink-200 overflow-hidden bg-card">
-					<Suspense fallback={<p className="p-3 text-caption text-ink-600 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" />Opening the editor…</p>}>
-						<WorkflowEditor value={value || loaded.text} onChange={onChange} height="100%" />
-					</Suspense>
-				</div>
+				<StepsCanvas value={value || loaded.text} onChange={onChange} fill={fill} />
 			)}
 			{loaded.state === "ok" && value !== loaded.text && <p className="text-caption text-ink-600">Changed from the original.</p>}
 		</div>
