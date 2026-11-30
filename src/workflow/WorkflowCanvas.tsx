@@ -227,6 +227,24 @@ function WorkflowCanvasInner({
 		return () => { if (t) clearTimeout(t); obs.disconnect(); };
 	}, [showcase, vertical]);
 
+	// The selected step stays in view: a step added at the end, or picked in a
+	// narrow pane beside the panel, is panned to (zoom kept) when it is off-screen.
+	useEffect(() => {
+		if (!selection || showcase) return;
+		const t = setTimeout(() => {
+			const inst = rf.current, el = wrap.current;
+			const n = inst?.getInternalNode?.(selection);
+			if (!inst || !el || !n) return;
+			const { x, y, zoom } = inst.getViewport();
+			const w = (n.measured?.width ?? 224), h = (n.measured?.height ?? 64);
+			const px = n.internals.positionAbsolute.x * zoom + x, py = n.internals.positionAbsolute.y * zoom + y;
+			const W = el.clientWidth, H = el.clientHeight;
+			const inside = px >= 0 && py >= 0 && px + w * zoom <= W && py + h * zoom <= H;
+			if (!inside) inst.setCenter(n.internals.positionAbsolute.x + w / 2, n.internals.positionAbsolute.y + h / 2, { zoom, duration: 250 });
+		}, 400); // after the panel-open refit (120 ms debounce + 200 ms ease)
+		return () => clearTimeout(t);
+	}, [selection, showcase, g.nodes.length]);
+
 	if (!g.nodes.length) return emptyState ?? null;
 
 	const showMinimap = chrome?.minimap ?? (!showcase && g.nodes.length > 12);

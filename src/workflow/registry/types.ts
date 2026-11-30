@@ -75,6 +75,9 @@ export interface Field {
 	 *  (undefined removes the key) — e.g. Runs on: config.api present ⇔ "lum.id/llm". */
 	read?: (v: unknown) => string;
 	write?: (option: string) => unknown;
+	/** `switch` fields: other keys an option changes with it, given the step's params —
+	 *  e.g. lum.id/llm can't serve a fleet model, so switching Runs on swaps the model. */
+	alsoSet?: (option: string, p: Params) => Array<[(string | number)[], unknown]>;
 	/** Returns an error string, or undefined when the value is fine. */
 	validate?: (v: unknown, p: Params) => string | undefined;
 }

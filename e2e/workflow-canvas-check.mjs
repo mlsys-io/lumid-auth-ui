@@ -272,6 +272,40 @@ try {
 	const yamlAfterAdd = await page.getByTestId("yaml-out").innerText();
 	ok("a new node is wired up, not orphaned", /inputs:\s*\[/.test(yamlAfterAdd.split("MessageOp")[0].slice(-200)) || yamlAfterAdd.includes("- message"), "no inputs on the new op");
 
+	// --- 8b. Runs on, and "+" after the last step (found live 2026-12-01) ------
+	{
+		await editor.scrollIntoViewIfNeeded();
+		const backToCanvas = editor.getByRole("button", { name: /^Canvas$/ });
+		if (await backToCanvas.count()) { await backToCanvas.first().click(); await page.waitForTimeout(600); }
+		await editor.locator(".react-flow__node-wf").filter({ hasText: "Reply" }).first().click();
+		await page.waitForTimeout(500);
+		const sw = editor.locator('aside [data-switch="config.api"]');
+		// Clicking the step that is already selected closes the panel: click again.
+		if (!(await sw.count())) { await editor.locator(".react-flow__node-wf").filter({ hasText: "Reply" }).first().click(); await page.waitForTimeout(500); }
+		ok("a model step says where it runs", await sw.count() === 1);
+		const models = () => editor.locator("aside input").evaluateAll((els) => els.map((e) => e.value));
+		await sw.getByRole("radio", { name: "lum.id/llm" }).click();
+		await page.waitForTimeout(500);
+		ok("switching to lum.id/llm swaps the fleet model for one lum.id/llm serves",
+			(await models()).includes("qwen3.8-27b"), JSON.stringify(await models()));
+		await editor.locator('aside [data-switch="config.api"]').getByRole("radio", { name: "Fleet GPU" }).click();
+		await page.waitForTimeout(500);
+		ok("switching back to the fleet takes a HuggingFace id again",
+			(await models()).includes("Qwen/Qwen2.5-7B-Instruct"), JSON.stringify(await models()));
+		await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+
+		const plus = editor.locator("[data-append-step]");
+		ok("the last step offers + to add the next one", await plus.count() >= 1);
+		if (await plus.count()) {
+			await plus.last().click({ force: true });
+			await page.waitForTimeout(500);
+			await page.locator("[data-step-picker]").getByText("Web request", { exact: true }).first().click();
+			await page.waitForTimeout(900);
+			const panel = await editor.locator("aside").filter({ hasText: "Parameters" }).first().innerText().catch(() => "");
+			ok("a step added with + opens in the panel", /HttpFetchOp/.test(panel), panel.slice(0, 120));
+		}
+	}
+
 	// --- 9. diagnostics --------------------------------------------------------
 	await editor.locator('button[title="Toggle the YAML pane"]').click();
 	await page.waitForTimeout(300);
@@ -601,7 +635,7 @@ if (failures.length) {
 // a check that cannot reach its subject reports success, not failure.
 //
 // Raise this when you add assertions. It is a ratchet, not a target.
-const EXPECTED_MIN_ASSERTIONS = 90;
+const EXPECTED_MIN_ASSERTIONS = 98;
 const ran = pass + failures.length;
 if (ran < EXPECTED_MIN_ASSERTIONS) {
 	console.log(

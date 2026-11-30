@@ -214,10 +214,18 @@ export default function WorkflowEditor({
 		setPlacing(null);
 		if (!adapter || !p) return;
 		const kind = adapter.kindOf(entry);
-		if (p.mode === "append") { runEdit({ t: "addNode", id: "", kind, after: p.node }); return; }
+		const id = freshStepId(entry);
+		// The new step opens in the panel either way (live 2026-12-01: "+" after
+		// the last step added it but left the panel on the old one).
+		if (p.mode === "append") {
+			const r = adapter.apply(docRef.current, graph, { t: "addNode", id, kind, after: p.node });
+			if (!r.ok) { toast.info(r.reason); return; }
+			sync();
+			setSelected(id);
+			return;
+		}
 		const e = graph.edges.find((x) => x.id === p.edge);
 		if (!e) return;
-		const id = freshStepId(entry);
 		const index = e.sourcePort !== undefined && /^\d+$/.test(String(e.sourcePort)) ? Number(e.sourcePort) : undefined;
 		// One gesture, three document edits, against the graph it was made on:
 		// the new step reads the old source and takes its place in the target.
@@ -231,7 +239,7 @@ export default function WorkflowEditor({
 		}
 		sync();
 		setSelected(id);
-	}, [placing, adapter, graph, runEdit, freshStepId, sync]);
+	}, [placing, adapter, graph, freshStepId, sync]);
 
 	const [tried, setTried] = useState<Parameters<NonNullable<React.ComponentProps<typeof RunOnFleet>["onOutcome"]>>[0]>(null);
 	// What Try it showed, on the steps: done everywhere and each output's line
