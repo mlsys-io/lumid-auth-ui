@@ -786,7 +786,7 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 										identity={identity}
 										onChanged={load}
 										runId={routeLoop && effSelected === routeLoop ? (routeRunId ?? null) : null}
-										canDelete={isTenantApp && rows.length > 1}
+										canDelete={isTenantApp}
 										onDelete={() => delLoop(selectedRow.loop, loopLabel(selectedRow.wf.name, selectedRow.loop))}
 									/>
 								)}
