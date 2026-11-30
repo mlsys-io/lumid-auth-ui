@@ -51,6 +51,8 @@ import {
 	extendSandbox,
 	getSandboxWhy,
 	listMyImages,
+	getDockerCache,
+	clearDockerCache,
 	deleteMyImage,
 	saveSandbox,
 	type MyImages,
@@ -93,6 +95,7 @@ import PortsEditor from "./ports-editor";
 import { portNote } from "../../lib/username";
 import { machineName } from "../../lib/fleet-view";
 import { containerLine, endedLine, extendChoices, imageLine, saveDefaults } from "../../lib/sandbox-life";
+import { cacheLine, cacheRules, clearBlock, createHint, type DockerCacheInfo } from "../../lib/docker-cache";
 import { httpsUrl, inUseLine, poolLine, portsButtonLabel, portsNextStep, portsProblem } from "../../lib/ports";
 import { PUBLIC_SITE } from "./fleet-tab";
 
@@ -334,6 +337,17 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 		for (const site of IMAGE_SITES) {
 			try { setMyImages(await listMyImages(site)); return; } catch (e: any) { setImagesErr(e?.response?.data?.detail ?? "the registry did not answer"); }
 		}
+	}
+	// NUS persistent Docker (2026-11-30): the user's kept /var/lib/docker per machine. Only where the site offers it.
+	const [dcOpen, setDcOpen] = useState(false);
+	const [dockerCache, setDockerCache] = useState<DockerCacheInfo | null>(null);
+	const [dcErr, setDcErr] = useState<string | null>(null);
+	const dcSite = sites.find((x) => dockerForSite(x)?.cache);
+	async function loadDockerCache() {
+		if (!dcSite) return;
+		setDcErr(null);
+		try { setDockerCache(await getDockerCache(dcSite)); }
+		catch (e: any) { setDcErr(e?.response?.data?.detail ?? "the site did not answer"); }
 	}
 	const [dsBusy, setDsBusy] = useState(false);
 	const [dsName, setDsName] = useState("");
@@ -581,6 +595,10 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	// GPU Docker box: one card model per MIG machine (H100 on h0, H200 on s0); the chosen one rides in gpu_product.
 	const dockerCards = dockerInfo?.gpu_cards ?? [];
 	const dockerCard = dockerCards.find((c) => (c.product ?? "") === gpuProduct) ?? dockerCards[0];
+	useEffect(() => {
+		if (docker && dockerInfo?.cache && target === dcSite) void loadDockerCache();
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [docker, target, Boolean(dockerInfo?.cache)]);
 	// Old /research-fleet/gpus links land on #gpus; scroll there once the section exists.
 	useEffect(() => {
 		if (window.location.hash !== "#gpus") return;
@@ -723,7 +741,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 			const chosen = image === CUSTOM_IMAGE ? customImage.trim() : image;
 			// Omit the field entirely when empty: sandbox-control reads "absent" as
 			// "use this site's default", and an empty string is not the same thing.
-			await createSandbox(target, {
+			const created = await createSandbox(target, {
 				name, gpu, ttl_hours: ttl,
 				// A Docker box omits `image` so the server picks its Docker-enabled image (a plain image has no dockerd).
 				image: docker ? undefined : chosen || undefined,
@@ -746,6 +764,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				ports: wantedPorts.length ? wantedPorts : undefined,
 			});
 			toast.success(`creating ${name} on ${target}`);
+			// NUS Docker box: whether it got the kept Docker cache, and if not why (in use by another box).
+			if (created?.docker_note) toast(created.docker_note, { duration: 12000 });
 			// Close only on SUCCESS. A failed create keeps the dialog open with the
 			// values still in it -- the common failures here (name taken, pool full,
 			// GPU refused) are ones you fix by changing one field, and dropping the
@@ -862,6 +882,13 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 						className={`rounded-md border px-3 py-1.5 text-sm ${imagesOpen ? "border-plum-300 bg-plum-50 text-plum-700" : "border-ink-300 bg-card text-ink-700 hover:bg-ink-50"}`}>
 						My images{myImages ? ` · ${myImages.images.length}` : ""}
 					</button>
+					{dcSite && (
+						<button onClick={() => { const v = !dcOpen; setDcOpen(v); if (v) void loadDockerCache(); }} data-testid="docker-cache-toggle"
+							title="The Docker images, containers and build cache your Docker boxes keep between boxes"
+							className={`rounded-md border px-3 py-1.5 text-sm ${dcOpen ? "border-plum-300 bg-plum-50 text-plum-700" : "border-ink-300 bg-card text-ink-700 hover:bg-ink-50"}`}>
+							Docker cache
+						</button>
+					)}
 					<button onClick={() => setDsOpen((v) => !v)}
 						title={`Publish, add to or remove file datasets on ${target} — mounted read-only at /datasets in every sandbox there`}
 						className="ml-auto rounded-md border border-ink-300 bg-card px-3 py-1.5 text-sm text-ink-700 hover:bg-ink-50">
@@ -927,6 +954,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 												images and containers, uses the sandbox home.
 												{dockerInfo?.gpu && " For GPUs in your containers, choose Whole GPU and tick Docker inside."}
 											</span>
+											{docker && dockerInfo?.cache && createHint(dockerCache) && (
+												<span className="mt-0.5 block text-ink-700" data-testid="docker-cache-hint">{createHint(dockerCache)}</span>
+											)}
 										</span>
 									</label>
 								)}
@@ -962,6 +992,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 										<span>
 											<span className="font-medium text-ink-800">Docker inside, card cut into slices</span>
 											<span className="block">{gpuDockerLine(dockerCard?.slices ?? dockerInfo.gpu_slices)}</span>
+											{docker && dockerInfo?.cache && createHint(dockerCache) && (
+												<span className="mt-0.5 block text-ink-700">{createHint(dockerCache)}</span>
+											)}
 										</span>
 									</label>
 								)}
@@ -1273,6 +1306,44 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 										</span>
 									</li>
 								))}
+							</ul>
+						)}
+					</div>
+				)}
+				{dcOpen && dcSite && (
+					<div className="mt-3 rounded-md border border-ink-200 bg-card p-3" data-testid="docker-cache-panel">
+						<div className="text-sm font-medium text-ink-800">Docker cache · {dcSite.toUpperCase()}</div>
+						<p className="mt-1 max-w-3xl text-xs text-ink-600">
+							{cacheRules(dockerCache ?? dockerForSite(dcSite)?.cache)}{" "}
+							{dockerForSite(dcSite)?.mirror && <>Pulls from Docker Hub, nvcr.io, ghcr.io and quay.io go through the {dcSite.toUpperCase()} mirror,
+								so a base image anyone fetched before comes over the local network.</>}
+						</p>
+						{dcErr && !dockerCache && <p className="mt-2 text-xs text-brick-700">{dcErr}</p>}
+						{dockerCache?.in_use_by && (
+							<p className="mt-2 text-xs text-ink-700">In use by your box <span className="font-mono">{dockerCache.in_use_by}</span>.</p>
+						)}
+						{dockerCache && !dockerCache.caches.length && (
+							<p className="mt-2 text-xs text-ink-600">No cache yet — your first Docker box here makes one. Sizes update every 10 minutes.</p>
+						)}
+						{!!dockerCache?.caches.length && (
+							<ul className="mt-2 divide-y divide-ink-100 text-xs">
+								{dockerCache.caches.map((c) => {
+									const why = clearBlock(dockerCache, c.machine);
+									return (
+										<li key={c.machine} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+											<span className="min-w-0 text-ink-800">{cacheLine(c)}</span>
+											<button disabled={!!why} title={why ?? "Delete every image, container and build cache kept on this machine"}
+												className="rounded-md border border-ink-200 px-2 py-0.5 text-ink-600 hover:bg-brick-50 hover:text-brick-700 disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-ink-600"
+												onClick={async () => {
+													if (!confirm(`Delete your Docker cache on ${machineName(c.machine)}? Every image, container and build cache kept there goes; the next Docker box there starts empty.`)) return;
+													try { const r = await clearDockerCache(dcSite, c.machine); toast.success(r.note); void loadDockerCache(); }
+													catch (e: any) { toast.error(e?.response?.data?.detail ?? "could not clear"); }
+												}}>
+												{why === "being cleared" ? "Clearing…" : "Clear"}
+											</button>
+										</li>
+									);
+								})}
 							</ul>
 						)}
 					</div>

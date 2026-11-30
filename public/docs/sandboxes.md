@@ -285,7 +285,7 @@ sysbox). Available on home, office and NUS.
   that home show as owned by `nobody` — expected (the box runs in its own user namespace); you can
   still read and write them.
 - **It shares the sandbox's CPU and memory.** Images, containers and build cache count against a
-  **50 GiB** box disk; `docker system prune` frees it.
+  **50 GiB** box disk; `docker system prune` frees it. At NUS they live in your Docker cache instead (below).
 
 **GPU Docker box (NUS).** Choose **Whole GPU** and tick **Docker inside** (API: `"docker": true, "gpu": 1`). The box
 gets one H100 cut into MIG slices — 3 × 2g.24gb + 1 × 1g.24gb — and its Docker gives one slice to each container:
@@ -300,6 +300,23 @@ docker run --rm --device nvidia.com/gpu=all ubuntu:24.04 nvidia-smi -L   # all f
 Each slice has its own memory and compute (MIG, enforced by the hardware); a container that names no slice sees
 no GPU. If no card's slices are free, an idle whole card is cut for you first (about a minute). A GPU Docker box is
 not stopped for low use; it ends with its lifetime (24 h max).
+
+**Docker cache and mirror (NUS).** At NUS a Docker box (CPU or GPU) does not start from an empty image store:
+
+- **Your Docker cache.** The box's `/var/lib/docker` — images, containers, volumes and build cache — is kept on the
+  machine it ran on (s0 or h0) after you delete the box, so the next Docker box there starts warm. **300 GB per
+  person per machine**; a cache nobody used for **30 days** is deleted. A new Docker box prefers the machine where
+  your cache is, but is not forced there.
+- **One box at a time.** Two Docker daemons cannot share one store, so only one of your boxes uses the cache. A second
+  Docker box started meanwhile gets an empty store and says so when you create it.
+- **See or clear it:** **Docker cache** on the Sandboxes page (sizes update every 10 min), or
+  `GET /sbx/nus/api/docker-cache` and `DELETE /sbx/nus/api/docker-cache/<machine>`. Clearing is refused while a box
+  uses the cache. Inside a box, `docker system prune -a` frees space as usual.
+- **Mirror.** Pulls from **Docker Hub, nvcr.io, ghcr.io and quay.io** go through the NUS mirror: a base image anyone
+  at NUS pulled before (CUDA, PyTorch, NGC containers) comes over the local network in seconds; a new one is fetched
+  from the internet once. Nothing changes in your commands — `docker pull nvidia/cuda:12.4.1-devel-ubuntu22.04` just
+  works. If the mirror is down, Docker falls back to the real registry. An image that brings its own
+  `/etc/docker/daemon.json` keeps it, and then pulls directly.
 
 ---
 

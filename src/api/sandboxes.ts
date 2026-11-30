@@ -103,6 +103,8 @@ export interface Sandbox {
 	 *  `StartError`, `ImagePullBackOff`, `OOMKilled`, `Evicted`, `NodeLost`,
 	 *  `NodeUnreachable`. `phase` is unchanged; these are additive. */
 	reason?: string;
+	/** NUS: this box's /var/lib/docker is the user's kept Docker cache. */
+	docker_cache?: boolean;
 	/** The verbatim kubelet/runtime message behind `reason`. */
 	message?: string;
 	/** A plain-language reading of `reason`/`message`, when the cause is recognised.
@@ -457,6 +459,11 @@ export interface SiteDockerInfo {
 	gpu_slices?: Record<string, number> | null;
 	/** The cards a GPU Docker box can be (one per MIG machine), each with its slice shape. */
 	gpu_cards?: { node: string | null; product: string | null; slices: Record<string, number> }[];
+	/** NUS (sandbox-control 2026-11-30+): pulls go through this site mirror (docker.io, nvcr.io, ghcr.io, quay.io). */
+	mirror?: string | null;
+	mirror_registries?: string[];
+	/** NUS: a Docker box keeps /var/lib/docker per user per machine. Absent/null = boxes start empty. */
+	cache?: { cap_gb: number; idle_days: number; machines: string[] } | null;
 }
 
 const siteDocker = new Map<string, SiteDockerInfo>();
@@ -752,7 +759,7 @@ export async function listAllSandboxesForSite(site: string): Promise<AdminSandbo
 	return (r.data?.sandboxes ?? []).map((b) => ({ ...b, site }));
 }
 
-export async function createSandbox(site: string, req: CreateSandboxRequest): Promise<Sandbox> {
+export async function createSandbox(site: string, req: CreateSandboxRequest): Promise<Sandbox & { gpu_note?: string; docker_note?: string }> {
 	return (await sbx.post(sbxUrl(site, "/api/sandboxes"), req)).data;
 }
 
@@ -1029,4 +1036,14 @@ export async function deleteMyImage(site: string, repo: string, reference: strin
 /** Commit a running box and push it to your registry project (home and office; up to the site's size cap). */
 export async function saveSandbox(site: string, name: string, image: string, tag: string): Promise<{ job?: string; ref?: string }> {
 	return (await sbx.post(sbxUrl(site, `/api/sandboxes/${encodeURIComponent(name)}/save`), { image, tag })).data;
+}
+
+/** NUS persistent Docker: your cache per machine, who is using it, the rules (`GET /api/docker-cache`). */
+export async function getDockerCache(site: string): Promise<import("../lib/docker-cache").DockerCacheInfo> {
+	return (await sbx.get(sbxUrl(site, "/api/docker-cache"))).data;
+}
+
+/** Delete your Docker cache on one machine (`DELETE /api/docker-cache/{machine}`); refused while a box uses it. */
+export async function clearDockerCache(site: string, machine: string): Promise<{ clearing: string; note: string }> {
+	return (await sbx.delete(sbxUrl(site, `/api/docker-cache/${encodeURIComponent(machine)}`))).data;
 }
