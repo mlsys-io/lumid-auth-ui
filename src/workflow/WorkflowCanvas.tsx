@@ -75,6 +75,8 @@ function WorkflowCanvasInner({
 	const editing = mode === "edit";
 	const rf = useRef<ReactFlowInstance | null>(null);
 	const wrap = useRef<HTMLDivElement | null>(null);
+	const selectionRef = useRef(selection);
+	selectionRef.current = selection;
 	// Focus-by-dimming keys off SELECTION, not hover.
 	//
 	// It was hover, and that made the canvas flicker: every mouse move across the
@@ -216,11 +218,7 @@ function WorkflowCanvasInner({
 			if (first) { first = false; return; }
 			if (t) clearTimeout(t);
 			t = setTimeout(() => {
-				rf.current?.fitView({ padding: 0.12, minZoom: vertical ? 1 : 0.4, maxZoom: 1, duration: 200 });
-				if (vertical) {
-					const vp = rf.current?.getViewport();
-					if (vp) rf.current?.setViewport({ ...vp, y: 8 });
-				}
+				if (rf.current && wrap.current) frameGraph(rf.current, wrap.current, vertical, selectionRef.current, 200);
 			}, 120);
 		});
 		obs.observe(el);
@@ -270,11 +268,7 @@ function WorkflowCanvasInner({
 						// A tall pipeline must be pinned to the TOP: fitView centres
 						// both axes, which hides the first steps. Fit for the
 						// horizontal centring and zoom, then override y.
-						i.fitView({ padding: 0.12, minZoom: vertical ? 1 : 0.4, maxZoom: 1 });
-						if (vertical) {
-							const vp = i.getViewport();
-							i.setViewport({ ...vp, y: 8 });
-						}
+						if (wrap.current) frameGraph(i, wrap.current, vertical, selectionRef.current);
 					});
 				}}
 				fitView={showcase}
@@ -360,6 +354,38 @@ function WorkflowCanvasInner({
  * The provider is mounted here rather than by every caller, so `useReactFlow`
  * works inside the controls pill without each surface remembering to wrap.
  */
+/**
+ * Frame the graph so its steps can be READ (2026-12-01, seen live: beside the
+ * step panel a 5-step pipeline fitted at 0.45× and no label was legible).
+ * Fit the whole graph when that keeps zoom ≥ READABLE_ZOOM; otherwise hold that
+ * zoom and frame the selected step, or the pipeline's start, and let the rest
+ * pan — a map you move, not a picture you squint at. Vertical graphs keep
+ * zoom 1 pinned to the top, as before.
+ */
+const READABLE_ZOOM = 0.75;
+function frameGraph(inst: ReactFlowInstance, el: HTMLElement, vertical: boolean, selection: string | null | undefined, duration?: number) {
+	const opts = duration ? { duration } : undefined;
+	if (vertical) {
+		inst.fitView({ padding: 0.12, minZoom: 1, maxZoom: 1 });
+		const vp = inst.getViewport();
+		inst.setViewport({ ...vp, y: 8 }, opts);
+		return;
+	}
+	const all = inst.getNodes();
+	if (!all.length) return;
+	const b = inst.getNodesBounds(all);
+	const W = el.clientWidth, H = el.clientHeight, pad = 0.12;
+	const fitZoom = Math.min(1, (W * (1 - 2 * pad)) / Math.max(1, b.width), (H * (1 - 2 * pad)) / Math.max(1, b.height));
+	if (fitZoom >= READABLE_ZOOM) { inst.fitView({ padding: pad, minZoom: READABLE_ZOOM, maxZoom: 1, ...opts }); return; }
+	const z = READABLE_ZOOM;
+	const sel = selection ? inst.getInternalNode(selection) : undefined;
+	const x = sel
+		? W / 2 - (sel.internals.positionAbsolute.x + (sel.measured?.width ?? 224) / 2) * z
+		: 24 - b.x * z;
+	const y = b.height * z > H ? 16 - b.y * z : H / 2 - (b.y + b.height / 2) * z;
+	inst.setViewport({ x, y, zoom: z }, opts);
+}
+
 export default function WorkflowCanvas(props: WorkflowCanvasProps) {
 	return (
 		<ReactFlowProvider>
