@@ -28,7 +28,7 @@ import { readShape, setWorkflowShape, shapeChanged, shapeProblems, shapeSavedWor
 import { cn } from "@/lib/utils";
 
 
-type Loaded = { state: "idle" } | { state: "loading" } | { state: "ok"; text: string; sha: string; editable: boolean } | { state: "missing" } | { state: "error"; why: string };
+type Loaded = { state: "idle" } | { state: "loading" } | { state: "ok"; text: string; sha: string; editable: boolean; fresh?: boolean } | { state: "missing" } | { state: "error"; why: string };
 
 const field = "h-7 min-w-0 rounded-md border border-ink-200 bg-card px-2 text-caption text-ink-900 disabled:bg-ink-50 disabled:text-ink-600";
 const iconBtn = "rounded p-1 text-ink-600 hover:bg-ink-100 hover:text-ink-900 disabled:opacity-40 disabled:hover:bg-transparent";
@@ -69,6 +69,13 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 			.catch((e) => {
 				if (!live) return;
 				const status = (e as { status?: number }).status;
+				// A missing step graph isn't a dead end: start it empty, and Save creates it.
+				if (status === 404 && !startFile.startsWith("commands/")) {
+					const blank = "# The steps of this workflow.\nops: []\n";
+					setFile({ state: "ok", text: blank, sha: "", editable: true, fresh: true });
+					setFileText(blank);
+					return;
+				}
 				setFile(status === 404 ? { state: "missing" } : { state: "error", why: `Couldn't read ${startFile}: ${plainCause((e as Error)?.message)}` });
 			});
 		return () => { live = false; };
@@ -172,7 +179,8 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 						{file.state === "ok" && !isPython && (
 							<StepsCanvas value={fileText} onChange={setFileText} readOnly={!canEditFile} title={`The steps of ${startFile}`} />
 						)}
-						{fileChanged && <p className="text-micro text-ink-600">Changed from the saved file.</p>}
+						{file.state === "ok" && file.fresh && <p className="text-micro text-ink-600"><code className="font-mono">{startFile}</code> isn&apos;t in this app&apos;s files yet — draw or paste its steps here (YAML view: the toolbar&apos;s YAML button), and Save creates it.</p>}
+						{fileChanged && !(file.state === "ok" && file.fresh) && <p className="text-micro text-ink-600">Changed from the saved file.</p>}
 					</div>
 				)}
 				{draft.kind === "none" && <p className="text-caption text-ink-600">It declares no steps. Add some with Make a variant, or in Manage → Spec.</p>}
