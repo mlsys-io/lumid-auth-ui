@@ -11,8 +11,10 @@ import { useAppGraph } from "@/hooks/useAppGraph";
 import type { DataEntry } from "@/lib/app-spec";
 import { AddDataDialog, DataEntryDialog, sourceWords } from "@/components/research/DataDialog";
 
-export default function DataCard({ app, editable, frame = "card" }: {
+export default function DataCard({ app, editable, frame = "card", addClass }: {
 	app: string; editable: boolean;
+	/** The "Add data" button's look (a setup step colours it with its own hue). */
+	addClass?: string;
 	/** "card": a bordered card; "tile": inside a dashboard tile body; "bare": no frame, no heading. */
 	frame?: "card" | "tile" | "bare";
 }) {
@@ -44,8 +46,8 @@ export default function DataCard({ app, editable, frame = "card" }: {
 				</ul>
 			)}
 			{editable && (
-				<button type="button" onClick={() => setAdding(true)} className="inline-flex items-center gap-1 text-micro font-medium text-plum-700 hover:underline">
-					<Plus className="h-3 w-3" aria-hidden />Add data
+				<button type="button" onClick={() => setAdding(true)} data-setup-action="data" className={addClass ?? "inline-flex items-center gap-1 text-micro font-medium text-plum-700 hover:underline"}>
+					<Plus className="h-3.5 w-3.5" aria-hidden />Add data
 				</button>
 			)}
 			{adding && <AddDataDialog app={app} taken={entries.map((e) => e.id)} onClose={() => setAdding(false)} onSaved={(e) => setHeld((h) => [...h, e])} />}

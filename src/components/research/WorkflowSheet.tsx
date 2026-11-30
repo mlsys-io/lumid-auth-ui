@@ -19,10 +19,11 @@
 // useNewWorkflowRequests, useNewWorkflowParam for ?new=1).
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, GitBranch, Link2, Loader2, MessagesSquare, Plus, Trash2, Workflow as WorkflowIcon } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, GitBranch, Link2, Loader2, Plus, Trash2, Workflow as WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { AskChatLink } from "@/components/ui/form-dialog";
 import { appTitle } from "@/components/workflow/AppCard";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { addWorkflows, nodeIdFrom, type AppSpec, type FeedbackStep, type SpecWorkflow } from "@/lib/app-spec";
@@ -149,10 +150,7 @@ function Sheet({ app, spec, save, onClose, onCreated, start = "choose" }: Workfl
 								onPick={() => setStep("chain")}
 							/>
 						</div>
-						<button type="button" onClick={askChat} data-path="chat"
-							className="inline-flex items-center gap-1.5 text-caption text-gold-700 hover:text-gold-800 font-medium underline-offset-2 hover:underline">
-							<MessagesSquare className="w-3.5 h-3.5" />or describe it in chat
-						</button>
+						<span data-path="chat" className="block"><AskChatLink onClick={askChat}>or describe it in chat — it asks what to measure and drafts the workflow for you to approve</AskChatLink></span>
 					</div>
 					<footer className="border-t border-ink-200 px-5 py-3 bg-ink-50/60 flex items-center justify-end">
 						<Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
