@@ -18,8 +18,8 @@
 // offers the chat as a link on its first step — so the body then drops the
 // "Describe it" card and says, before saving, exactly what will be created.
 
-import { lazy, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowLeft, Code2, GitBranch, Loader2, MessagesSquare, Plus, Shuffle, Trash2, Workflow as WorkflowIcon } from "lucide-react";
+import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Code2, GitBranch, Loader2, MessagesSquare, Plus, Redo2, Shuffle, Trash2, Undo2, Workflow as WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { me } from "@/api/me";
@@ -28,13 +28,13 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { WorkflowDataPicker } from "@/components/research/DataDialog";
 import StepsCanvas from "@/components/research/StepsCanvas";
-import { DRAFT_APPLY_EVENT, classifyDraftPiece, markDraftOpen } from "@/lib/draft-bus";
+import { DRAFT_APPLY_EVENT, WORKFLOW_DRAFT_EVENT, classifyDraftPiece, markDraftOpen, setDraftSnapshot, takeWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { AskChatLink, FormFooter, FormTabs, fieldCls } from "@/components/ui/form-dialog";
 import { ComputePicker } from "@/components/compute/ComputePicker";
 import { addWorkflows, nodeIdFrom, type AppSpec, type FeedbackStep, type SpecWorkflow } from "@/lib/app-spec";
 import { plainCause } from "@/lib/activity";
 import {
-	BLANK_CODE, BLANK_DAG, buildVariants, codePath, createdToast, createsSentence, dagPath, describePrompt, draftChatPrompt, idProblem, inputRowsFrom,
+	BLANK_CODE, BLANK_DAG, buildVariants, codePath, createdToast, createsSentence, dagPath, describePrompt, draftChatPrompt, draftSnapshotText, idProblem, inputRowsFrom,
 	newWorkflowName, saveErrorWords, suggestId, type ChangeKind, type InputRow, type Placement, type VariantRow,
 } from "@/lib/variant-form";
 
@@ -129,7 +129,8 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// Load the parent's definition the first time its card opens.
 	useEffect(() => {
 		if (change === "steps" && dag.state === "idle") {
-			if (!parent) { setDag({ state: "ok", text: BLANK_DAG }); setDagText(BLANK_DAG); return; }
+			// Only fills an empty form: a chat draft applied in the same mount must win (functional updates).
+			if (!parent) { setDag((d) => (d.state === "idle" ? { state: "ok", text: BLANK_DAG } : d)); setDagText((t) => t || BLANK_DAG); return; }
 			const path = parent.steps.dag ? dagPath(parent.steps.dag) : parent.steps.python ? codePath(parent.steps.python) : null;
 			if (!path) return;
 			setDag({ state: "loading" });
@@ -138,7 +139,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				.catch((e) => setDag({ state: "error", why: `Couldn't read ${path}: ${plainCause((e as Error)?.message)}` }));
 		}
 		if (change === "code" && code.state === "idle") {
-			if (!parent?.steps.python) { setCode({ state: "ok", text: BLANK_CODE }); setCodeText(BLANK_CODE); return; }
+			if (!parent?.steps.python) { setCode((c) => (c.state === "idle" ? { state: "ok", text: BLANK_CODE } : c)); setCodeText((t) => t || BLANK_CODE); return; }
 			const path = codePath(parent.steps.python);
 			setCode({ state: "loading" });
 			me.appFile(app, path)
@@ -239,14 +240,83 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// registers — Make a variant still opens over the chat.
 	const [stepsVersion, setStepsVersion] = useState(0);
 	useEffect(() => (parent ? undefined : markDraftOpen()), [parent]);
+
+	// ── The chat's whole drafts (draft_workflow), n8n-style ──
+	// Applied straight into the tabs; the state before is kept so one press undoes it.
+	type Snap = { change: ChangeKind; dagText: string; codeText: string; data: string[]; compute: { site?: string; gpu?: string }; feedback: FeedbackStep[]; rows: VariantRow[] };
+	const [chatNotes, setChatNotes] = useState<{ title: string; problems: string[] } | null>(null);
+	const live = { change, dagText, codeText, data, compute, feedback, rows };
+	const liveRef = useRef(live);
+	liveRef.current = live;
+	const restore = (b: Snap) => {
+		setChange(b.change); setDag({ state: "ok", text: b.dagText }); setDagText(b.dagText); setStepsVersion((v) => v + 1);
+		setCodeText(b.codeText); setData(b.data); setCompute(b.compute); setFeedback(b.feedback); setRows(b.rows);
+	};
+	// Undo / Redo for the chat's changes (operator 2026-11-30: "need a button for
+	// undo … and redo"): each applied draft is one step; the step graph keeps its
+	// own Undo/Redo for hand edits.
+	const [past, setPast] = useState<Snap[]>([]);
+	const [future, setFuture] = useState<Snap[]>([]);
+	const undoChat = () => {
+		if (!past.length) return;
+		const prev = past[past.length - 1];
+		setFuture((f) => [...f, { ...liveRef.current }]);
+		setPast((p) => p.slice(0, -1));
+		restore(prev);
+		if (past.length === 1) setChatNotes(null);
+	};
+	const redoChat = () => {
+		if (!future.length) return;
+		const next = future[future.length - 1];
+		setPast((p) => [...p, { ...liveRef.current }]);
+		setFuture((f) => f.slice(0, -1));
+		restore(next);
+	};
+	const applyChatDraft = (d: ChatWorkflowDraft) => {
+		const before: Snap = { ...liveRef.current };
+		setPast((p) => [...p, before]);
+		setFuture([]);
+		setChange("steps"); setDag({ state: "ok", text: d.steps_yaml }); setDagText(d.steps_yaml); setStepsVersion((v) => v + 1);
+		if (d.data) setData(d.data);
+		if (d.compute) setCompute(d.compute);
+		if (d.feedback) setFeedback(d.feedback.map((f) => ({ step: f.step, metrics: f.metrics.map((m) => ({ ...m })) })));
+		setRows((rs) => rs.map((r, i) => (i ? r : { ...r, title: d.title, id: autoId(d.title) })));
+		setChatNotes({ title: d.title, problems: d.problems ?? [] });
+		pick("how");
+		toast.success(`The chat's draft is in the form: ${d.title}`, {
+			description: "Check the tabs, then Create workflow. Nothing is saved yet. Undo is beside the tabs.",
+		});
+	};
+	useEffect(() => {
+		if (parent) return;
+		const waiting = takeWorkflowDraft();
+		if (waiting) applyChatDraft(waiting);
+		const on = (e: Event) => { const d = (e as CustomEvent<ChatWorkflowDraft>).detail; if (!d) return; takeWorkflowDraft(); applyChatDraft(d); };
+		window.addEventListener(WORKFLOW_DRAFT_EVENT, on);
+		return () => window.removeEventListener(WORKFLOW_DRAFT_EVENT, on);
+	}, [parent]); // eslint-disable-line react-hooks/exhaustive-deps
+
+	// Keep the chat looking at THIS draft (context.workflow_draft on every turn).
+	useEffect(() => {
+		if (parent) return;
+		setDraftSnapshot(draftSnapshotText({
+			id: rows[0]?.id ?? "", title: rows[0]?.title ?? "", how: change,
+			stepsText: change === "code" ? codeText : dagText, data, compute,
+			metrics: feedback.flatMap((f) => f.metrics.map((m) => ({ name: m.name, better: m.better }))),
+		}));
+	}, [parent, rows, change, codeText, dagText, data, compute, feedback]);
+	useEffect(() => () => setDraftSnapshot(null), []);
 	useEffect(() => {
 		if (parent) return;
 		const onApply = (e: Event) => {
 			const { text, lang } = (e as CustomEvent<{ text: string; lang: string }>).detail ?? { text: "", lang: "" };
 			const piece = classifyDraftPiece(text, lang);
 			if (piece.kind === "unknown") { toast.info(piece.why); return; }
+			if (piece.kind === "code" && !isAdmin) { toast.info("That's Python code — only admins can save code. Ask the chat for a step graph instead."); return; }
+			// One Undo step per "Use in the form", like a whole chat draft.
+			setPast((p) => [...p, { ...liveRef.current }]);
+			setFuture([]);
 			if (piece.kind === "code") {
-				if (!isAdmin) { toast.info("That's Python code — only admins can save code. Ask the chat for a step graph instead."); return; }
 				setCode({ state: "ok", text: piece.text }); setCodeText(piece.text); setChange("code"); pick("how");
 				toast.success("The chat's code is in the Steps tab — check it, then Create.");
 				return;
@@ -288,9 +358,34 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	return (
 		<>
 			{!describing && <FormTabs tabs={tabs} active={tab} onPick={pick} aside={!parent && (
-				<AskChatLink onClick={askAboutDraft}>Ask the chat about this draft</AskChatLink>
+				<div className="flex items-center gap-3">
+					{(past.length > 0 || future.length > 0) && (
+						<span className="flex items-center gap-1" role="group" aria-label="The chat's changes">
+							<Button type="button" variant="ghost" size="sm" onClick={undoChat} disabled={!past.length || busy} data-undo-chat
+								title={past.length ? "Put the form back as it was before the chat's last change" : "Nothing to undo"}>
+								<Undo2 className="h-3.5 w-3.5" />Undo
+							</Button>
+							<Button type="button" variant="ghost" size="sm" onClick={redoChat} disabled={!future.length || busy} data-redo-chat
+								title={future.length ? "Bring the chat's change back" : "Nothing to redo"}>
+								<Redo2 className="h-3.5 w-3.5" />Redo
+							</Button>
+						</span>
+					)}
+					<AskChatLink onClick={askAboutDraft}>Ask the chat about this draft</AskChatLink>
+				</div>
 			)} />}
 			<div className={cn("min-h-0 flex-1 overflow-y-auto px-5 py-4", fillSteps ? "flex flex-col gap-3" : "space-y-4")}>
+				{chatNotes && (
+					<div className="flex items-start gap-2 rounded-lg border border-plum-200 bg-plum-50 px-3 py-2 text-caption" data-chat-notes>
+						<div className="min-w-0 flex-1">
+							<p className="font-medium text-plum-800">Drafted in the chat: {chatNotes.title}. Check each tab, then Create.</p>
+							{chatNotes.problems.length > 0 && (
+								<ul className="mt-1 list-disc pl-4 text-ember-800">{chatNotes.problems.slice(0, 5).map((p) => <li key={p}>{p}</li>)}</ul>
+							)}
+						</div>
+						<button type="button" onClick={() => setChatNotes(null)} className="text-micro text-ink-600 hover:text-ink-900 hover:underline">Hide</button>
+					</div>
+				)}
 				{tab === "how" && (
 					<>
 						{chooseHere ? (<>

@@ -288,6 +288,20 @@ export function draftChatPrompt(appName: string, d: {
 	return lines.join("\n");
 }
 
+/** The open draft for the chat's context on every turn (context.workflow_draft):
+ *  compact — the same facts as draftChatPrompt, without the request. */
+export function draftSnapshotText(d: Parameters<typeof draftChatPrompt>[1]): string {
+	const steps = d.stepsText.trim();
+	return [
+		`title: ${d.title.trim() || d.id || "(none yet)"}`,
+		`data: ${d.data.length ? d.data.join(", ") : "none"}`,
+		`compute: ${d.compute.site ? `${d.compute.site}${d.compute.gpu ? `, ${d.compute.gpu}` : ""}` : "app default"}`,
+		`feedback: ${d.metrics.length ? d.metrics.map((m) => `${m.name} (${m.better ?? "higher"})`).join(", ") : "none"}`,
+		`steps (${d.how === "code" ? "python" : "step graph"}):`,
+		steps.slice(0, 5000) || "(empty)",
+	].join("\n");
+}
+
 // ── a chain of workflows ("Chain other workflows") ───────────────────────
 
 /** One stage being built: which workflow, and its inputs as editable rows. */

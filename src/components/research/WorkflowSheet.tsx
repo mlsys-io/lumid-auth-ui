@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { AskChatLink, FormFooter } from "@/components/ui/form-dialog";
+import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { appTitle } from "@/components/workflow/AppCard";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { addWorkflows, nodeIdFrom, type AppSpec, type FeedbackStep, type SpecWorkflow } from "@/lib/app-spec";
@@ -123,6 +124,13 @@ function Sheet({ app, spec, save, onClose, onCreated, start = "choose" }: Workfl
 	const [how, setHow] = useState<"steps" | "code">("steps");
 	const role = useContext(AuthContext)?.user?.role;
 	const isAdmin = role === "admin" || role === "super_admin";
+	// A draft from the chat while this page shows "How is it made?": go to the steps,
+	// where the form takes it (lib/draft-bus).
+	useEffect(() => {
+		const on = (e: Event) => { const d = (e as CustomEvent<ChatWorkflowDraft>).detail; if (d) holdWorkflowDraft(d); setHow("steps"); setStep("steps"); };
+		window.addEventListener(WORKFLOW_DRAFT_EVENT, on);
+		return () => window.removeEventListener(WORKFLOW_DRAFT_EVENT, on);
+	}, []);
 
 	const askChat = () => {
 		window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt: newWorkflowChatPrompt(appName), context: { app } } }));

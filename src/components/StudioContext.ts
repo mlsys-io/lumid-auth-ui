@@ -90,6 +90,8 @@ export function subscribeStudioPickedTarget(l: (t: StudioPickedTarget | null) =>
 // backend renders it into a per-request system block plus tool
 // grounding hints ("'this run' → cycle_detail app=… loop=… ts=…").
 
+import { getDraftSnapshot } from "@/lib/draft-bus";
+
 export interface ViewingContext {
 	path: string;
 	/** Page family: apps | app | app-surface | data | runs | run-detail | inbox |
@@ -110,6 +112,9 @@ export interface ViewingContext {
 	case_id?: string;
 	/** Which of the app's modes the surface launched. Override-only. */
 	mode?: string;
+	/** The unsaved New workflow draft while its canvas is open (lib/draft-bus), so
+	 *  the chat edits THAT draft (draft_workflow) — the n8n builder pattern. */
+	workflow_draft?: string;
 }
 
 /**
@@ -176,6 +181,8 @@ export function buildViewingContext(
 	// so it rides alongside, not instead of, the selection.
 	if (current) ctx.selection = current;
 	if (picked) ctx.picked = picked;
+	const draft = getDraftSnapshot();
+	if (draft) ctx.workflow_draft = draft;
 
 	return override ? { ...ctx, ...override } : ctx;
 }

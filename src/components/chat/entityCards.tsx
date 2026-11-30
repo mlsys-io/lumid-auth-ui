@@ -19,6 +19,8 @@ import { appTitle } from '@/components/workflow/AppCard';
 import { loopLabel } from '@/lib/workflow-names';
 import AppSurfaceCard from './AppSurfaceCard';
 import { ArtifactCard } from './ArtifactCard';
+import ChatDraftCard from './ChatDraftCard';
+import { asChatDraft } from '@/lib/draft-bus';
 
 const MAX_ROWS = 6;
 
@@ -257,6 +259,7 @@ function workersCard(r: Record<string, any>): React.ReactNode {
 }
 
 const RENDERERS: Record<string, Renderer> = {
+	draft_workflow: (r) => { const d = asChatDraft(r); return d ? <ChatDraftCard d={d} /> : null; },
 	optimize_workflow: (r) => workflowResultCard('halo', r),
 	run_workflow: (r) => workflowResultCard('run', r),
 	list_workers: (r) => workersCard(r),
