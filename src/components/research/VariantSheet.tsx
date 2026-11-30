@@ -26,6 +26,7 @@ import { me } from "@/api/me";
 import { AuthContext } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { fieldCls } from "@/components/ui/form-dialog";
 import { DatasetPicker, type DatasetRef } from "@/components/data/DatasetPicker";
 import { ComputePicker } from "@/components/compute/ComputePicker";
 import { addWorkflows, nodeIdFrom, type AppSpec, type FeedbackStep, type SpecWorkflow } from "@/lib/app-spec";
@@ -59,7 +60,8 @@ export interface VariantSheetBodyProps extends VariantSheetProps {
 
 type Loaded = { state: "idle" } | { state: "loading" } | { state: "ok"; text: string } | { state: "error"; why: string };
 
-export const field = "w-full px-3 py-2 text-meta rounded-lg border border-ink-200 bg-card text-ink-900 placeholder:text-ink-500 focus:outline-none focus:ring-4 focus:ring-gold-400/15 focus:border-gold-400";
+/** The shared input look (components/ui/form-dialog), kept under its old name for callers. */
+export const field = fieldCls;
 
 const wfName = (w: SpecWorkflow) => w.title || w.id;
 

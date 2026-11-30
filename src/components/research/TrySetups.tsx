@@ -4,14 +4,14 @@
 // the N untried versions" in the experiment's panel (manual dispatch).
 
 import { useMemo, useState } from "react";
-import { X } from "lucide-react";
-import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { me } from "@/api/me";
 import type { AppSpec, SpecWorkflow } from "@/lib/app-spec";
 import { humanMetric } from "@/lib/run-answer";
 import { wfLabel } from "@/components/research/WorkflowPanel";
 import { Button } from "@/components/ui/button";
+import { Field, FormDialog, fieldCls } from "@/components/ui/form-dialog";
+import { cn } from "@/lib/utils";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
 
@@ -54,66 +54,50 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 		} finally { setBusy(false); }
 	};
 	return (
-		<div className="space-y-3">
+		<div className="space-y-4">
 			<p className="text-caption text-ink-700">Same workflow, different settings: one setup per value. They're compared on one metric.</p>
-			<label className="block space-y-1 text-caption">
-				<span className="text-ink-700">The question (optional)</span>
-				<input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={`Which ${input || "setting"} works best?`} className="h-8 w-full rounded-md border border-ink-200 bg-card px-2 text-caption" />
-			</label>
-			<div className="grid grid-cols-2 gap-2">
-				<label className="block space-y-1 text-caption">
-					<span className="text-ink-700">Vary</span>
+			<Field label="The question" optional htmlFor="ts-q">
+				<input id="ts-q" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={`Which ${input || "setting"} works best?`} className={fieldCls} />
+			</Field>
+			<div className="grid grid-cols-2 gap-3">
+				<Field label="Vary" htmlFor="ts-vary">
 					{inputs.length ? (
-						<select value={input} onChange={(e) => setInput(e.target.value)} className="h-8 w-full rounded-md border border-ink-200 bg-card px-1.5 text-caption">
+						<select id="ts-vary" value={input} onChange={(e) => setInput(e.target.value)} className={fieldCls}>
 							{inputs.map((k) => <option key={k} value={k}>{k}</option>)}
 						</select>
 					) : (
-						<input value={input} onChange={(e) => setInput(e.target.value.trim())} placeholder="an input name" className="h-8 w-full rounded-md border border-ink-200 bg-card px-2 font-mono text-micro" />
+						<input id="ts-vary" value={input} onChange={(e) => setInput(e.target.value.trim())} placeholder="an input name" className={cn(fieldCls, "font-mono")} />
 					)}
-				</label>
-				<label className="block space-y-1 text-caption">
-					<span className="text-ink-700">Judged on</span>
+				</Field>
+				<Field label="Judged on" htmlFor="ts-metric">
 					{metrics.length ? (
-						<select value={metric} onChange={(e) => setMetric(e.target.value)} className="h-8 w-full rounded-md border border-ink-200 bg-card px-1.5 text-caption">
+						<select id="ts-metric" value={metric} onChange={(e) => setMetric(e.target.value)} className={fieldCls}>
 							{metrics.map((m) => <option key={m.name} value={m.name}>{humanMetric(m.name).label} ({m.better} is better)</option>)}
 						</select>
 					) : (
-						<input value={metric} onChange={(e) => setMetric(e.target.value.trim())} placeholder="a metric name" className="h-8 w-full rounded-md border border-ink-200 bg-card px-2 font-mono text-micro" />
+						<input id="ts-metric" value={metric} onChange={(e) => setMetric(e.target.value.trim())} placeholder="a metric name" className={cn(fieldCls, "font-mono")} />
 					)}
-				</label>
+				</Field>
 			</div>
-			<label className="block space-y-1 text-caption">
-				<span className="text-ink-700">Values, separated by commas</span>
-				<input value={values} onChange={(e) => setValues(e.target.value)} placeholder="e.g. 8, 16, 32" aria-label="Values" className="h-8 w-full rounded-md border border-ink-200 bg-card px-2 font-mono text-micro" />
-			</label>
+			<Field label="Values" htmlFor="ts-values" hint="Separated by commas — two or more.">
+				<input id="ts-values" value={values} onChange={(e) => setValues(e.target.value)} placeholder="e.g. 8, 16, 32" className={cn(fieldCls, "font-mono")} />
+			</Field>
 			{!data && <p className="text-caption text-ember-700">This workflow names no data to run on — add it in its definition first.</p>}
-			<div className="flex items-center gap-2 pt-1">
-				<span className="text-micro text-ink-600">{vals.length ? `${vals.length} setups on ${data || "—"}` : "Two values or more"}</span>
-				<Button size="sm" className="ml-auto" onClick={create} disabled={!ready || busy}>{busy ? "Setting up…" : "Set up the experiment"}</Button>
+			<div className="flex items-center gap-2 border-t border-ink-100 pt-3">
+				<span className="text-caption text-ink-600">{vals.length ? `${vals.length} setups on ${data || "—"}` : "Two values or more"}</span>
+				<Button variant="accent" size="sm" className="ml-auto" onClick={create} disabled={!ready || busy}>{busy ? "Setting up…" : "Set up the experiment"}</Button>
 			</div>
 		</div>
 	);
 }
 
-// A portal: the panel that opens this sheet animates with a transform,
-// which made it the containing block of this fixed overlay — the sheet was
-// clipped inside the panel (round 10, 2026-11-28).
-/** The popup form, for a caller with no panel to show it in. */
+/** The pop-up form, for a caller with no panel to show it in (the one form format). */
 export default function TrySetups({ app, wf, spec, onClose, onCreated }: {
 	app: string; wf: SpecWorkflow; spec: AppSpec; onClose: () => void; onCreated: (experimentId: string) => void;
 }) {
-	return createPortal((
-		<div role="dialog" aria-label="Try setups" className="fixed inset-0 z-[7000] flex items-center justify-center bg-ink-900/30 p-4" onClick={onClose}>
-			<div className="w-full max-w-md space-y-3 rounded-xl border border-ink-200 bg-card p-4 shadow-e3 map-panel-in" onClick={(e) => e.stopPropagation()}>
-				<div className="flex items-center gap-2">
-					<div>
-						<div className="eyebrow text-plum-700">Try setups</div>
-						<div className="text-title font-semibold text-ink-900">{wfLabel(wf)}</div>
-					</div>
-					<button type="button" onClick={onClose} aria-label="Close" className="ml-auto inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-600 hover:bg-ink-100"><X className="h-4 w-4" /></button>
-				</div>
-				<TrySetupsBody app={app} wf={wf} spec={spec} onCreated={onCreated} />
-			</div>
-		</div>
-	), document.body);
+	return (
+		<FormDialog size="sm" label="Try setups" title="Try setups" description={wfLabel(wf)} onClose={onClose}>
+			<TrySetupsBody app={app} wf={wf} spec={spec} onCreated={onCreated} />
+		</FormDialog>
+	);
 }

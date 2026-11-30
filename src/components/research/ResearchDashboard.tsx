@@ -51,6 +51,8 @@ import { DEFAULT_TILES, setDashboard, setGoal, type AppGoal, type AppSpec, type 
 import { experimentLabel } from "@/lib/research-map";
 import DataCard from "@/components/research/DataCard";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Field, FormDialog, FormFooter, fieldCls } from "@/components/ui/form-dialog";
 
 type TileId = "goal" | "best" | "needs" | "week" | "metric" | "data";
 const TILE_TITLE: Record<TileId, string> = { goal: "Goal", best: "Best results", needs: "Needs you", week: "This week", metric: "Metric", data: "Data" };
@@ -414,9 +416,10 @@ export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, onHide
 			: "Help me set this app's goal: ask me what I'm trying to find out, then propose a `goal:` (a sentence, the metric, higher or lower is better, limits, a target) for me to approve.",
 		context: { app },
 	} }));
-	const body = editing ? (
-		<GoalForm goal={goal} metrics={metrics} onSave={save} onCancel={() => setEditing(false)} />
-	) : !goal ? (
+	// Setting or editing the goal is a pop-up (operator, 2026-11-30: "add a goal
+	// should also be pop up panel"), the same as adding data.
+	const dialog = editing && <GoalDialog goal={goal} metrics={metrics} onSave={save} onClose={() => setEditing(false)} />;
+	const body = !goal ? (
 		<div className="space-y-1">
 			<p className="text-caption text-ink-700">What is this app trying to find out? A goal lets every result say how close it gets.</p>
 			{editable && (
@@ -463,14 +466,15 @@ export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, onHide
 			) : null}
 		</div>
 	);
-	if (plain) return body;
-	if (bare) return <div className="rounded-xl border border-ink-200 bg-card px-3 py-2.5 shadow-e1">{body}</div>;
-	return <Tile id="goal" onHide={onHide}>{body}</Tile>;
+	if (plain) return <>{body}{dialog}</>;
+	if (bare) return <><div className="rounded-xl border border-ink-200 bg-card px-3 py-2.5 shadow-e1">{body}</div>{dialog}</>;
+	return <><Tile id="goal" onHide={onHide}>{body}</Tile>{dialog}</>;
 }
 
 const inputCls = "w-full rounded-md border border-ink-200 bg-card px-2 py-1 text-caption text-ink-900 placeholder:text-ink-500 focus:border-plum-400 focus:outline-none focus:ring-2 focus:ring-plum-400/20";
 
-function GoalForm({ goal, metrics, onSave, onCancel }: { goal: AppGoal | null; metrics: string[]; onSave: (g: AppGoal | null) => Promise<void>; onCancel: () => void }) {
+/** The goal pop-up, in the one form format (components/ui/form-dialog). */
+function GoalDialog({ goal, metrics, onSave, onClose }: { goal: AppGoal | null; metrics: string[]; onSave: (g: AppGoal | null) => Promise<void>; onClose: () => void }) {
 	const [statement, setStatement] = useState(goal?.statement ?? "");
 	const [metric, setMetric] = useState(goal?.metric ?? "");
 	const [better, setBetter] = useState<"higher" | "lower">(goal?.better ?? "higher");
@@ -481,43 +485,46 @@ function GoalForm({ goal, metrics, onSave, onCancel }: { goal: AppGoal | null; m
 	const [limValue, setLimValue] = useState(lim0 ? String(lim0.value) : "");
 	const [busy, setBusy] = useState(false);
 	const listId = useMemo(() => `goal-metrics-${Math.random().toString(36).slice(2, 8)}`, []);
-	const submit = async () => {
-		if (!statement.trim()) return;
-		setBusy(true);
+	const run = async (g: AppGoal | null) => { setBusy(true); try { await onSave(g); } finally { setBusy(false); } };
+	const submit = () => {
+		if (!statement.trim() || busy) return;
 		const g: AppGoal = { statement: statement.trim() };
 		if (metric.trim()) { g.metric = metric.trim(); g.better = better; }
 		if (target.trim() && Number.isFinite(Number(target))) g.target = Number(target);
 		const extra = (goal?.limits ?? []).slice(1);
 		if (limMetric.trim() && Number.isFinite(Number(limValue)) && limValue.trim()) g.limits = [{ metric: limMetric.trim(), op: limOp, value: Number(limValue) }, ...extra];
 		else if (extra.length) g.limits = extra;
-		await onSave(g);
-		setBusy(false);
+		void run(g);
 	};
 	return (
-		<form className="space-y-1.5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-			<textarea autoFocus rows={2} value={statement} onChange={(e) => setStatement(e.target.value)} maxLength={300}
-				placeholder="e.g. Find the serving design with the most goodput that keeps TTFT p99 under 2 s" className={cn(inputCls, "resize-y")} />
+		<FormDialog title={goal ? "Your goal" : "Add a goal"} busy={busy} onClose={onClose} onSubmit={submit}
+			description="What is this app trying to find out? Say it in a sentence. Make it measurable and every result says how close it gets — or leave that to the chat."
+			footer={<FormFooter busy={busy} onCancel={onClose} submit action="Save goal" busyAction="Saving…" actionDisabled={!statement.trim()}
+				left={goal && <Button type="button" variant="ghost" size="sm" className="text-brick-700 hover:bg-brick-50" disabled={busy} onClick={() => void run(null)}>Remove goal</Button>} />}>
 			<datalist id={listId}>{metrics.map((m) => <option key={m} value={m} />)}</datalist>
-			<div className="flex items-center gap-1.5">
-				<input list={listId} value={metric} onChange={(e) => setMetric(e.target.value)} placeholder="metric (optional)" className={cn(inputCls, "font-mono")} />
-				<select value={better} onChange={(e) => setBetter(e.target.value as "higher" | "lower")} className={cn(inputCls, "w-auto")} aria-label="Which way is better">
-					<option value="higher">higher is better</option><option value="lower">lower is better</option>
-				</select>
-				<input value={target} onChange={(e) => setTarget(e.target.value)} inputMode="decimal" placeholder="target" className={cn(inputCls, "w-20")} aria-label="Target (optional)" />
-			</div>
-			<div className="flex items-center gap-1.5">
-				<input list={listId} value={limMetric} onChange={(e) => setLimMetric(e.target.value)} placeholder="limit: metric (optional)" className={cn(inputCls, "font-mono")} />
-				<select value={limOp} onChange={(e) => setLimOp(e.target.value as GoalLimit["op"])} className={cn(inputCls, "w-auto")} aria-label="Limit">
-					<option value="<=">≤</option><option value=">=">≥</option><option value="<">&lt;</option><option value=">">&gt;</option>
-				</select>
-				<input value={limValue} onChange={(e) => setLimValue(e.target.value)} inputMode="decimal" placeholder="value" className={cn(inputCls, "w-20")} aria-label="Limit value" />
-			</div>
-			<div className="flex items-center gap-2 pt-0.5 text-micro">
-				<button type="submit" disabled={busy || !statement.trim()} className="rounded-md bg-ink-900 px-2 py-0.5 font-medium text-white hover:bg-ink-800 disabled:opacity-50">{busy ? "Saving…" : "Save goal"}</button>
-				<button type="button" onClick={onCancel} className="text-ink-600 hover:text-ink-900 hover:underline">Cancel</button>
-				{goal && <button type="button" onClick={() => void onSave(null)} className="ml-auto text-ink-600 hover:text-brick-700 hover:underline">Remove goal</button>}
-			</div>
-		</form>
+			<Field label="What are you trying to find out?" htmlFor={`${listId}-s`}>
+				<textarea id={`${listId}-s`} autoFocus rows={3} value={statement} onChange={(e) => setStatement(e.target.value)} maxLength={300}
+					placeholder="e.g. Find the serving design with the most goodput that keeps TTFT p99 under 2 s" className={cn(fieldCls, "resize-y")} />
+			</Field>
+			<Field label="Make it measurable" optional htmlFor={`${listId}-m`} hint="The metric it moves, which way is better, and a target to aim for.">
+				<div className="flex items-center gap-2">
+					<input id={`${listId}-m`} list={listId} value={metric} onChange={(e) => setMetric(e.target.value)} placeholder="metric, e.g. goodput_tok_s" className={cn(fieldCls, "font-mono")} />
+					<select value={better} onChange={(e) => setBetter(e.target.value as "higher" | "lower")} className={cn(fieldCls, "w-auto")} aria-label="Which way is better">
+						<option value="higher">higher is better</option><option value="lower">lower is better</option>
+					</select>
+					<input value={target} onChange={(e) => setTarget(e.target.value)} inputMode="decimal" placeholder="target" className={cn(fieldCls, "w-24")} aria-label="Target (optional)" />
+				</div>
+			</Field>
+			<Field label="A limit it must stay within" optional htmlFor={`${listId}-l`} hint="A result that breaks it doesn't count, however good it is.">
+				<div className="flex items-center gap-2">
+					<input id={`${listId}-l`} list={listId} value={limMetric} onChange={(e) => setLimMetric(e.target.value)} placeholder="metric, e.g. ttft_ms_p99" className={cn(fieldCls, "font-mono")} />
+					<select value={limOp} onChange={(e) => setLimOp(e.target.value as GoalLimit["op"])} className={cn(fieldCls, "w-auto")} aria-label="Limit">
+						<option value="<=">≤</option><option value=">=">≥</option><option value="<">&lt;</option><option value=">">&gt;</option>
+					</select>
+					<input value={limValue} onChange={(e) => setLimValue(e.target.value)} inputMode="decimal" placeholder="value" className={cn(fieldCls, "w-24")} aria-label="Limit value" />
+				</div>
+			</Field>
+		</FormDialog>
 	);
 }
 

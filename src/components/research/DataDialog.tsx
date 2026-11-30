@@ -20,9 +20,10 @@
 // replace it, and remove the entry.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Copy as CopyIcon, Database, FileUp, Loader2, MessagesSquare, Pencil, Trash2, Warehouse } from "lucide-react";
+import { Copy as CopyIcon, Database, FileUp, MessagesSquare, Pencil, Trash2, Warehouse } from "lucide-react";
 import { toast } from "sonner";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { ChoiceCard, Field, FormDialog, FormFooter, fieldCls } from "@/components/ui/form-dialog";
 import { me, type MeDatasetFileRef } from "@/api/me";
 import { LAKE_INSTANCES, instanceById, lake, type SchemaEntry, type TableEntry } from "@/api/dataLake";
 import { useAppGraph } from "@/hooks/useAppGraph";
@@ -32,7 +33,6 @@ import { cn } from "@/lib/utils";
 
 const MAX_BYTES = 256 * 1024;
 const DATA_EXT = /\.(json|jsonl|csv)$/i;
-const inputCls = "w-full rounded-md border border-ink-200 bg-card px-2 py-1.5 text-caption text-ink-900 placeholder:text-ink-500 focus:border-plum-400 focus:outline-none focus:ring-2 focus:ring-plum-400/20 disabled:opacity-50";
 export const kb = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB`);
 const bytesOf = (s: string) => new Blob([s]).size;
 
@@ -239,100 +239,94 @@ export function AddDataDialog({ app, taken, onClose, onSaved }: {
 	};
 
 	return (
-		<Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
-			<DialogContent className="max-w-2xl gap-0 p-0" onInteractOutside={(e) => { if (busy) e.preventDefault(); }}>
-				<header className="border-b border-ink-200 px-5 pb-3 pt-5 pr-12">
-					<DialogTitle className="font-display text-h3 font-normal text-ink-900">Add data to {appTitle(app)}</DialogTitle>
-					<DialogDescription className="mt-1 text-caption text-ink-600">
-						Data is what your workflows read — the cases, exercises, traces or tables they run on. Where does yours come from?
-					</DialogDescription>
-				</header>
-				<form className="max-h-[70vh] space-y-3 overflow-y-auto px-5 py-4" onSubmit={(e) => { e.preventDefault(); if (how === "describe") askChat(); else void submit(); }}>
-					<div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Where the data comes from">
-						{SOURCES.map(({ k, label, hint, Icon }) => (
-							<button key={k} type="button" role="radio" aria-checked={how === k} onClick={() => { setHow(k); setError(null); }}
-								className={cn("flex items-start gap-2 rounded-lg border px-3 py-2 text-left transition-colors", how === k ? "border-plum-400 bg-plum-50" : "border-ink-200 hover:border-ink-300 hover:bg-ink-50")}>
-								<Icon className={cn("mt-0.5 h-4 w-4 flex-shrink-0", how === k ? "text-plum-700" : "text-ink-600")} aria-hidden />
-								<span className="min-w-0"><span className="block text-caption font-medium text-ink-900">{label}</span><span className="block text-micro leading-snug text-ink-600">{hint}</span></span>
-							</button>
-						))}
+		<FormDialog size="lg" title={`Add data to ${appTitle(app)}`} busy={busy} onClose={onClose}
+			onSubmit={() => { if (how === "describe") askChat(); else void submit(); }}
+			description="Data is what your workflows read — the cases, exercises, traces or tables they run on. Where does yours come from?"
+			footer={<FormFooter error={error} busy={busy} onCancel={onClose} submit
+				action={how === "describe" ? "Ask the chat" : "Add data"} busyAction="Saving…"
+				actionIcon={how === "describe" ? <MessagesSquare className="h-3.5 w-3.5" /> : undefined} />}>
+			<div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Where the data comes from">
+				{SOURCES.map(({ k, label, hint, Icon }) => (
+					<ChoiceCard key={k} checked={how === k} onPick={() => { setHow(k); setError(null); }} icon={Icon} label={label} hint={hint} />
+				))}
+			</div>
+
+			{how === "warehouse" && (
+				<>
+					<Field label="Table" hint={instance?.blurb}>
+						<div className="grid gap-2 sm:grid-cols-3">
+							<select value={inst} onChange={(e) => setInst(e.target.value)} className={fieldCls} aria-label="Warehouse">
+								{LAKE_INSTANCES.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
+							</select>
+							<select value={schema} onChange={(e) => setSchema(e.target.value)} className={fieldCls} aria-label="Schema" disabled={!schemas?.length}>
+								<option value="">{schemas === null ? "Reading…" : schemas.length ? "Schema…" : "No schemas"}</option>
+								{(schemas ?? []).map((s) => <option key={s.schema} value={s.schema}>{s.schema} ({s.tables})</option>)}
+							</select>
+							<select value={table} onChange={(e) => setTable(e.target.value)} className={fieldCls} aria-label="Table" disabled={!tables?.length}>
+								<option value="">{!schema ? "then a table" : tables === null ? "Reading…" : tables.length ? "Table…" : "No tables"}</option>
+								{(tables ?? []).map((t) => <option key={t.table} value={t.table}>{t.table}</option>)}
+							</select>
+						</div>
+					</Field>
+					{whError && <p className="text-caption text-ember-700">{whError}</p>}
+					{table && (sample === null ? <p className="text-caption text-ink-600">Reading a few rows…</p> : <RowsTable rows={sample} max={5} />)}
+					{table && (
+						<div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Link or copy">
+							<ChoiceCard checked={mode === "link"} onPick={() => setMode("link")} label="Link it" hint="Workflows read the table where it lives; nothing is copied." />
+							<ChoiceCard checked={mode === "copy"} onPick={() => setMode("copy")} label="Copy a sample" hint="Up to 1,000 rows, saved into the app." />
+						</div>
+					)}
+				</>
+			)}
+
+			{how === "app" && (
+				apps !== null && apps.length === 0 ? (
+					<p className="rounded-lg bg-ink-50 px-3 py-2 text-caption text-ink-700">You have no other apps yet. Link a table from the Data Warehouse, upload a file, or describe what you need and the chat will help you make it.</p>
+				) : (
+					<div className="grid gap-3 sm:grid-cols-2">
+						<Field label="From app" htmlFor="data-from-app">
+							<select id="data-from-app" value={fromApp} onChange={(e) => setFromApp(e.target.value)} className={fieldCls}>
+								<option value="">{apps === null ? "Reading your apps…" : "Choose an app…"}</option>
+								{(apps ?? []).map((a) => <option key={a.name} value={a.name}>{appTitle(a.name)}</option>)}
+							</select>
+						</Field>
+						<Field label="File" htmlFor="data-from-file">
+							<select id="data-from-file" value={fromPath} onChange={(e) => setFromPath(e.target.value)} disabled={!fromApp} className={fieldCls}>
+								<option value="">{!fromApp ? "then one of its files" : files === null ? "Reading its data…" : files.length ? "Choose a file…" : "No data files in that app"}</option>
+								{(files ?? []).map((f) => <option key={f.path} value={f.path}>{f.path} · {kb(f.bytes)}</option>)}
+							</select>
+						</Field>
 					</div>
+				)
+			)}
 
-					{how === "warehouse" && (
-						<div className="space-y-2">
-							<div className="grid gap-2 sm:grid-cols-3">
-								<select value={inst} onChange={(e) => setInst(e.target.value)} className={inputCls} aria-label="Warehouse">
-									{LAKE_INSTANCES.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
-								</select>
-								<select value={schema} onChange={(e) => setSchema(e.target.value)} className={inputCls} aria-label="Schema" disabled={!schemas?.length}>
-									<option value="">{schemas === null ? "Reading…" : schemas.length ? "Schema…" : "No schemas"}</option>
-									{(schemas ?? []).map((s) => <option key={s.schema} value={s.schema}>{s.schema} ({s.tables})</option>)}
-								</select>
-								<select value={table} onChange={(e) => setTable(e.target.value)} className={inputCls} aria-label="Table" disabled={!tables?.length}>
-									<option value="">{!schema ? "then a table" : tables === null ? "Reading…" : tables.length ? "Table…" : "No tables"}</option>
-									{(tables ?? []).map((t) => <option key={t.table} value={t.table}>{t.table}</option>)}
-								</select>
-							</div>
-							{instance?.blurb && <p className="text-micro text-ink-600">{instance.blurb}</p>}
-							{whError && <p className="text-micro text-ember-700">{whError}</p>}
-							{table && (sample === null ? <p className="text-micro text-ink-600">Reading a few rows…</p> : <RowsTable rows={sample} max={5} />)}
-							{table && (
-								<div className="flex flex-wrap gap-3 text-caption" role="radiogroup" aria-label="Link or copy">
-									<label className="inline-flex items-center gap-1.5"><input type="radio" checked={mode === "link"} onChange={() => setMode("link")} />Link it — workflows read the table where it lives; nothing is copied</label>
-									<label className="inline-flex items-center gap-1.5"><input type="radio" checked={mode === "copy"} onChange={() => setMode("copy")} />Copy a sample (up to 1,000 rows) into the app</label>
-								</div>
-							)}
-						</div>
-					)}
-
-					{how === "app" && (
-						apps !== null && apps.length === 0 ? (
-							<p className="rounded-md bg-ink-50 px-3 py-2 text-caption text-ink-700">You have no other apps yet. Link a table from the Data Warehouse, upload a file, or describe what you need and the chat will help you make it.</p>
-						) : (
-							<div className="grid gap-2 sm:grid-cols-2">
-								<select value={fromApp} onChange={(e) => setFromApp(e.target.value)} className={inputCls} aria-label="App to copy from">
-									<option value="">{apps === null ? "Reading your apps…" : "Choose an app…"}</option>
-									{(apps ?? []).map((a) => <option key={a.name} value={a.name}>{appTitle(a.name)}</option>)}
-								</select>
-								<select value={fromPath} onChange={(e) => setFromPath(e.target.value)} disabled={!fromApp} className={inputCls} aria-label="File to copy">
-									<option value="">{!fromApp ? "then one of its files" : files === null ? "Reading its data…" : files.length ? "Choose a file…" : "No data files in that app"}</option>
-									{(files ?? []).map((f) => <option key={f.path} value={f.path}>{f.path} · {kb(f.bytes)}</option>)}
-								</select>
-							</div>
-						)
-					)}
-
-					{how === "upload" && (
-						<div className="flex items-center gap-2">
-							<input ref={fileInput} type="file" accept=".json,.jsonl,.csv,application/json,text/csv" className="hidden" onChange={(e) => pickFile(e.target.files?.[0])} />
-							<button type="button" onClick={() => fileInput.current?.click()} className="rounded-md border border-ink-200 bg-card px-2.5 py-1.5 text-caption text-ink-800 hover:bg-ink-100">Choose a file…</button>
-							<span className="min-w-0 truncate text-micro text-ink-600">{upload ? `${upload.name} · ${kb(bytesOf(upload.content))}` : "JSON, JSONL or CSV, up to 256 KB"}</span>
-						</div>
-					)}
-
-					{how === "describe" ? (
-						<div className="space-y-1.5">
-							<textarea rows={3} value={what} onChange={(e) => setWhat(e.target.value)} className={cn(inputCls, "resize-y")}
-								placeholder="e.g. the three serving exercises: each with an objective, its latency limits and the workloads to run" aria-label="What the data is" />
-							<p className="text-micro text-ink-600">The chat opens with this filled in; you press send. It proposes the fields and a few rows, and where the data should live.</p>
-						</div>
-					) : (
-						<div className="grid gap-2 sm:grid-cols-2">
-							<input value={name} onChange={(e) => { setNamed(true); setName(e.target.value); }} placeholder="Name, e.g. MLSys exercises" className={inputCls} aria-label="Name" />
-							<input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What's in it (optional)" className={inputCls} aria-label="Description" />
-							<p className="text-nano text-ink-600 sm:col-span-2">Workflows refer to it as <span className="font-mono">{id}</span>{how === "warehouse" && mode === "link" ? "" : <> · saved as <span className="font-mono">data/sets/{id}</span></>}.</p>
-						</div>
-					)}
-					{error && <p role="alert" className="text-caption text-brick-700">{error}</p>}
-					<div className="flex items-center gap-2 border-t border-ink-100 pt-3">
-						<button type="submit" disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg bg-ink-900 px-3 py-1.5 text-caption font-medium text-white hover:bg-ink-800 disabled:opacity-50">
-							{busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{how === "describe" ? "Ask the chat" : busy ? "Saving…" : "Add data"}
-						</button>
-						<button type="button" onClick={onClose} disabled={busy} className="text-caption text-ink-600 hover:text-ink-900 hover:underline">Cancel</button>
+			{how === "upload" && (
+				<Field label="File" hint="JSON, JSONL or CSV, up to 256 KB.">
+					<div className="flex items-center gap-2">
+						<input ref={fileInput} type="file" accept=".json,.jsonl,.csv,application/json,text/csv" className="hidden" onChange={(e) => pickFile(e.target.files?.[0])} />
+						<Button type="button" variant="secondary" size="sm" onClick={() => fileInput.current?.click()}><FileUp className="h-3.5 w-3.5" />Choose a file…</Button>
+						{upload && <span className="min-w-0 truncate text-caption text-ink-700">{upload.name} · {kb(bytesOf(upload.content))}</span>}
 					</div>
-				</form>
-			</DialogContent>
-		</Dialog>
+				</Field>
+			)}
+
+			{how === "describe" ? (
+				<Field label="What is the data?" htmlFor="data-describe" hint="The chat opens with this filled in; you press send. It proposes the fields and a few rows, and where the data should live.">
+					<textarea id="data-describe" rows={3} value={what} onChange={(e) => setWhat(e.target.value)} className={cn(fieldCls, "resize-y")}
+						placeholder="e.g. the three serving exercises: each with an objective, its latency limits and the workloads to run" />
+				</Field>
+			) : (
+				<div className="grid gap-3 sm:grid-cols-2">
+					<Field label="Name" htmlFor="data-name"
+						hint={<>Workflows refer to it as <span className="font-mono">{id}</span>{how === "warehouse" && mode === "link" ? "" : <> · saved as <span className="font-mono">data/sets/{id}</span></>}.</>}>
+						<input id="data-name" value={name} onChange={(e) => { setNamed(true); setName(e.target.value); }} placeholder="e.g. MLSys exercises" className={fieldCls} />
+					</Field>
+					<Field label="What's in it" optional htmlFor="data-desc">
+						<input id="data-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. 3 exercises with their limits" className={fieldCls} />
+					</Field>
+				</div>
+			)}
+		</FormDialog>
 	);
 }
 
@@ -376,60 +370,64 @@ export function DataEntryDialog({ app, entry, editable, onClose }: { app: string
 		}
 	};
 
+	const descChanged = editable && desc.trim() !== (entry.description ?? "").trim();
+	const dirty = descChanged || editing;
+	// One Save for both edits (the description and the file), in one spec edit.
+	const saveAll = async () => {
+		let files: { path: string; content: string }[] | undefined;
+		if (editing && path) {
+			if (bytesOf(draft) > MAX_BYTES) { setError("Over 256 KB."); return; }
+			if (/\.json$/i.test(path)) { try { JSON.parse(draft); } catch (e) { setError(`Not valid JSON: ${String((e as Error).message).split("\n")[0]}`); return; } }
+			files = [{ path, content: draft }];
+		}
+		if (await run(() => graph.save((t) => (descChanged ? updateData(t, entry.id, { description: desc.trim() }) : t), files), `Saved ${entry.id}`)) {
+			if (files) { setFile({ content: draft, bytes: bytesOf(draft), from: "saved", saved_at: new Date().toISOString() }); setEditing(false); }
+		}
+	};
+	const canEditFile = editable && !!path && !!file && file !== "missing" && bytesOf(file.content) <= 64 * 1024;
+
 	return (
-		<Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
-			<DialogContent className="max-w-3xl gap-0 p-0">
-				<header className="border-b border-ink-200 px-5 pb-3 pt-5 pr-12">
-					<DialogTitle className="flex items-center gap-2 font-display text-h3 font-normal text-ink-900"><Database className="h-4 w-4 text-plum-600" aria-hidden /><span className="font-mono text-title">{entry.id}</span></DialogTitle>
-					<DialogDescription className="mt-1 text-caption text-ink-600">{sourceWords(entry)}{file && file !== "missing" ? ` · ${kb(file.bytes)}${file.from === "saved" ? " · as last saved in Studio" : ""}` : ""}</DialogDescription>
-				</header>
-				<div className="max-h-[70vh] space-y-3 overflow-y-auto px-5 py-4">
-					<div className="flex items-center gap-2">
-						<input value={desc} onChange={(e) => setDesc(e.target.value)} disabled={!editable || busy} placeholder="What's in it" className={inputCls} aria-label="Description" />
-						{editable && desc !== (entry.description ?? "") && (
-							<button type="button" disabled={busy} onClick={() => void run(() => graph.save((t) => updateData(t, entry.id, { description: desc.trim() })), "Description saved")}
-								className="flex-shrink-0 rounded-md bg-ink-900 px-2.5 py-1.5 text-micro font-medium text-white hover:bg-ink-800 disabled:opacity-50">Save</button>
-						)}
-					</div>
+		<FormDialog size="xl" busy={busy} onClose={onClose} onSubmit={() => { if (dirty) void saveAll(); }} label={entry.id}
+			title={<span className="inline-flex items-center gap-2"><Database className="h-4 w-4 text-plum-600" aria-hidden /><span className="font-mono text-title">{entry.id}</span></span>}
+			description={`${sourceWords(entry)}${file && file !== "missing" ? ` · ${kb(file.bytes)}${file.from === "saved" ? " · as last saved in Studio" : ""}` : ""}`}
+			footer={<FormFooter error={error} busy={busy}
+				cancelLabel={dirty ? "Cancel" : "Close"} onCancel={editing ? () => setEditing(false) : onClose}
+				action={editable && dirty ? "Save changes" : undefined} submit busyAction="Saving…"
+				left={editable && !editing && (
+					<Button type="button" variant="ghost" size="sm" className="text-brick-700 hover:bg-brick-50" disabled={busy}
+						onClick={() => { if (!window.confirm(`Remove ${entry.id} from this app's data? Workflows that read it will stop finding it.`)) return; void run(() => graph.save((t) => removeData(t, entry.id)), `Removed ${entry.id}`).then((ok) => ok && onClose()); }}>
+						<Trash2 className="h-3.5 w-3.5" />Remove
+					</Button>
+				)} />}>
+			<Field label="What's in it" htmlFor="data-entry-desc">
+				<input id="data-entry-desc" value={desc} onChange={(e) => setDesc(e.target.value)} disabled={!editable || busy} placeholder="e.g. 3 exercises with their limits" className={fieldCls} />
+			</Field>
 
-					{path && (
-						file === null ? <p className="text-caption text-ink-600">Reading the file…</p>
-						: file === "missing" ? <p className="text-caption text-ink-700">This file can't be read here yet (it was added outside Studio). Workflows still read it; replace it below to see it here.</p>
-						: editing ? (
-							<textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={16} spellCheck={false} className={cn(inputCls, "font-mono text-micro")} aria-label="File content" />
-						) : preview?.error ? <p className="text-caption text-ember-700">{preview.error}</p>
-						: preview?.rows ? <RowsTable rows={preview.rows} />
-						: <pre className="max-h-72 overflow-auto rounded-md border border-ink-200 bg-ink-50 p-2 text-micro text-ink-800">{(preview?.pretty ?? "").slice(0, 8000)}{(preview?.pretty?.length ?? 0) > 8000 ? "\n…" : ""}</pre>
-					)}
-					{wh && (rows === null ? <p className="text-caption text-ink-600">Reading a few rows from {instanceById(wh.instance)?.label ?? wh.instance}…</p> : <RowsTable rows={rows} />)}
-					{wh && <p className="text-micro text-ink-600">Linked: workflows read <span className="font-mono">{wh.schema}.{wh.table}</span> where it lives. This preview is a live sample of up to 12 rows.</p>}
-					{error && <p role="alert" className="text-caption text-brick-700">{error}</p>}
-
-					{editable && (
-						<div className="flex flex-wrap items-center gap-2 border-t border-ink-100 pt-3 text-caption">
-							{path && file && file !== "missing" && !editing && bytesOf(file.content) <= 64 * 1024 && (
-								<button type="button" onClick={() => { setDraft(file.content); setEditing(true); }} className="inline-flex items-center gap-1 rounded-md border border-ink-200 px-2.5 py-1 hover:bg-ink-50"><Pencil className="h-3 w-3" />Edit</button>
+			<div className="space-y-1.5">
+				<div className="flex flex-wrap items-center gap-2">
+					<span className="text-meta font-medium text-ink-800">{wh ? "A live sample" : editing ? "Editing the file" : "Contents"}</span>
+					{editable && path && !editing && (
+						<span className="ml-auto flex items-center gap-2">
+							{canEditFile && (
+								<Button type="button" variant="secondary" size="sm" onClick={() => { setDraft(file.content); setEditing(true); }}><Pencil className="h-3.5 w-3.5" />Edit</Button>
 							)}
-							{editing && (
-								<>
-									<button type="button" disabled={busy} onClick={() => void saveContent(draft)} className="inline-flex items-center gap-1 rounded-md bg-ink-900 px-2.5 py-1 font-medium text-white hover:bg-ink-800 disabled:opacity-50">{busy && <Loader2 className="h-3 w-3 animate-spin" />}Save changes</button>
-									<button type="button" onClick={() => setEditing(false)} className="text-ink-600 hover:text-ink-900 hover:underline">Cancel</button>
-								</>
-							)}
-							{path && !editing && (
-								<>
-									<input ref={replaceInput} type="file" accept=".json,.jsonl,.csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) f.text().then((c) => void saveContent(c)); }} />
-									<button type="button" onClick={() => replaceInput.current?.click()} className="inline-flex items-center gap-1 rounded-md border border-ink-200 px-2.5 py-1 hover:bg-ink-50"><FileUp className="h-3 w-3" />Replace with a file…</button>
-								</>
-							)}
-							{!editing && (
-								<button type="button" disabled={busy} onClick={() => { if (!window.confirm(`Remove ${entry.id} from this app's data? Workflows that read it will stop finding it.`)) return; void run(() => graph.save((t) => removeData(t, entry.id)), `Removed ${entry.id}`).then((ok) => ok && onClose()); }}
-									className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-brick-700 hover:bg-brick-50"><Trash2 className="h-3 w-3" />Remove</button>
-							)}
-						</div>
+							<input ref={replaceInput} type="file" accept=".json,.jsonl,.csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) f.text().then((c) => void saveContent(c)); }} />
+							<Button type="button" variant="secondary" size="sm" onClick={() => replaceInput.current?.click()} disabled={busy}><FileUp className="h-3.5 w-3.5" />Replace with a file…</Button>
+						</span>
 					)}
 				</div>
-			</DialogContent>
-		</Dialog>
+				{path && (
+					file === null ? <p className="text-caption text-ink-600">Reading the file…</p>
+					: file === "missing" ? <p className="text-caption text-ink-700">This file can't be read here yet (it was added outside Studio). Workflows still read it; replace it to see it here.</p>
+					: editing ? (
+						<textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={16} spellCheck={false} className={cn(fieldCls, "font-mono text-micro")} aria-label="File content" />
+					) : preview?.error ? <p className="text-caption text-ember-700">{preview.error}</p>
+					: preview?.rows ? <RowsTable rows={preview.rows} />
+					: <pre className="max-h-72 overflow-auto rounded-lg border border-ink-200 bg-ink-50 p-2 text-micro text-ink-800">{(preview?.pretty ?? "").slice(0, 8000)}{(preview?.pretty?.length ?? 0) > 8000 ? "\n…" : ""}</pre>
+				)}
+				{wh && (rows === null ? <p className="text-caption text-ink-600">Reading a few rows from {instanceById(wh.instance)?.label ?? wh.instance}…</p> : <RowsTable rows={rows} />)}
+				{wh && <p className="text-micro text-ink-600">Linked: workflows read <span className="font-mono">{wh.schema}.{wh.table}</span> where it lives. This is a live sample of up to 12 rows.</p>}
+			</div>
+		</FormDialog>
 	);
 }
