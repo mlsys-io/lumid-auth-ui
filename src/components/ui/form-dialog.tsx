@@ -13,7 +13,7 @@
 // can use the same Field / fieldCls / FormFooter.
 
 import type { FormEvent, ReactNode } from "react";
-import { Loader2, type LucideIcon } from "lucide-react";
+import { Loader2, MessagesSquare, type LucideIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -37,18 +37,28 @@ export function Field({ label, optional, hint, htmlFor, className, children }: {
 }
 
 /** One option of a "which one?" choice, as a card (selected = gold, like every other choice). */
-export function ChoiceCard({ checked, onPick, icon: Icon, label, hint }: {
-	checked: boolean; onPick: () => void; icon?: LucideIcon; label: ReactNode; hint?: ReactNode;
+export function ChoiceCard({ checked, onPick, icon: Icon, label, hint, className }: {
+	checked: boolean; onPick: () => void; icon?: LucideIcon; label: ReactNode; hint?: ReactNode; className?: string;
 }) {
 	return (
 		<button type="button" role="radio" aria-checked={checked} onClick={onPick}
 			className={cn("flex items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors",
-				checked ? "border-gold-300 bg-gold-50/60" : "border-ink-200 bg-card hover:border-gold-200 hover:bg-ink-50")}>
+				checked ? "border-gold-300 bg-gold-50/60" : "border-ink-200 bg-card hover:border-gold-200 hover:bg-ink-50", className)}>
 			{Icon && <Icon className={cn("mt-0.5 h-4 w-4 flex-shrink-0", checked ? "text-gold-700" : "text-ink-600")} aria-hidden />}
 			<span className="min-w-0">
 				<span className="block text-meta font-medium text-ink-900">{label}</span>
 				{hint && <span className="block text-caption leading-snug text-ink-600">{hint}</span>}
 			</span>
+		</button>
+	);
+}
+
+/** "or ask the chat …": the chat as an option INSIDE a form, never a second button beside it. */
+export function AskChatLink({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+	return (
+		<button type="button" onClick={onClick} data-ask-chat
+			className="inline-flex items-center gap-1.5 text-left text-caption font-medium text-gold-700 underline-offset-2 hover:text-gold-800 hover:underline">
+			<MessagesSquare className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />{children}
 		</button>
 	);
 }

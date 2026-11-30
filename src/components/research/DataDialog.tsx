@@ -20,7 +20,7 @@
 // replace it, and remove the entry.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Copy as CopyIcon, Database, FileUp, MessagesSquare, Pencil, Trash2, Warehouse } from "lucide-react";
+import { Copy as CopyIcon, Database, FilePlus2, FileUp, MessagesSquare, Pencil, Trash2, Warehouse } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ChoiceCard, Field, FormDialog, FormFooter, fieldCls } from "@/components/ui/form-dialog";
@@ -96,11 +96,34 @@ function parsePreview(path: string, text: string): { rows?: Record<string, unkno
 	}
 }
 
-type Source = "warehouse" | "app" | "upload" | "describe";
+/** True when a data file holds no rows yet (an empty list, a CSV with only its header, blank). */
+export function isEmptyData(path: string, text: string): boolean {
+	const t = text.trim();
+	if (!t) return true;
+	if (/\.json$/i.test(path)) return t === "[]" || t === "{}";
+	if (/\.csv$/i.test(path)) return t.split("\n").filter((l) => l.trim()).length <= 1;
+	return false;
+}
+
+/** What to type when filling a file by hand, per format. */
+export function formatHint(path: string): string {
+	if (/\.csv$/i.test(path)) return "The first line is the column names; then one row per line, values separated by commas.";
+	if (/\.jsonl$/i.test(path)) return "One JSON object per line, e.g. {\"task\": \"9.1\", \"limit_ms\": 2000}.";
+	return "A JSON list of rows, e.g. [{\"task\": \"9.1\", \"limit_ms\": 2000}].";
+}
+
+/** An empty data set: a CSV with just its header when columns are given, else an empty JSON list. */
+export function emptyDataFile(id: string, columns: string): { path: string; content: string } {
+	const cols = columns.split(",").map((c) => c.trim()).filter(Boolean);
+	return cols.length ? { path: `data/sets/${id}.csv`, content: `${cols.join(",")}\n` } : { path: `data/sets/${id}.json`, content: "[]\n" };
+}
+
+type Source = "warehouse" | "app" | "upload" | "empty" | "describe";
 const SOURCES: Array<{ k: Source; label: string; hint: string; Icon: typeof Database }> = [
 	{ k: "warehouse", label: "Data Warehouse", hint: "A table in Lumid's warehouses — link it, or copy a sample", Icon: Warehouse },
 	{ k: "app", label: "One of your apps", hint: "Copy a data file another app already has", Icon: CopyIcon },
 	{ k: "upload", label: "Upload a file", hint: "JSON, JSONL or CSV from your computer, up to 256 KB", Icon: FileUp },
+	{ k: "empty", label: "Start empty", hint: "A named, empty data set — add its rows by hand later, or replace it with a file", Icon: FilePlus2 },
 	{ k: "describe", label: "Describe it", hint: "Not sure yet — the chat asks what your workflows read and drafts it with you", Icon: MessagesSquare },
 ];
 
@@ -182,6 +205,9 @@ export function AddDataDialog({ app, taken, onClose, onSaved }: {
 		f.text().then((content) => { setUpload({ name: f.name, content }); suggest(f.name); }).catch(() => setError("Couldn't read that file."));
 	};
 
+	// ── Start empty ──
+	const [columns, setColumns] = useState("");
+
 	// ── Describe ──
 	const [what, setWhat] = useState("");
 	const askChat = () => {
@@ -195,7 +221,7 @@ export function AddDataDialog({ app, taken, onClose, onSaved }: {
 	const save = async (entry: DataEntry, file?: { path: string; content: string }) => {
 		await graph.save((t) => addData(t, entry), file ? [file] : undefined);
 		onSaved(entry);
-		toast.success(`Added ${entry.id}`, { description: "Saved with the app; workflows can read it by this name." });
+		toast.success(`Added ${entry.id}`, { description: how === "empty" ? "It's empty for now — open it from the Data card to add rows, or replace it with a file." : "Saved with the app; workflows can read it by this name." });
 		onClose();
 	};
 
@@ -231,6 +257,11 @@ export function AddDataDialog({ app, taken, onClose, onSaved }: {
 				const path = `data/sets/${id}.${ext}`;
 				return await save({ id, source: `path:${path}`, ...desc }, { path, content: upload.content });
 			}
+			if (how === "empty") {
+				if (!name.trim()) throw new Error("Give it a name first.");
+				const file = emptyDataFile(id, columns);
+				return await save({ id, source: `path:${file.path}`, ...desc }, file);
+			}
 		} catch (e) {
 			setError(String((e as Error)?.message ?? e));
 		} finally {
@@ -246,8 +277,9 @@ export function AddDataDialog({ app, taken, onClose, onSaved }: {
 				action={how === "describe" ? "Ask the chat" : "Add data"} busyAction="Saving…"
 				actionIcon={how === "describe" ? <MessagesSquare className="h-3.5 w-3.5" /> : undefined} />}>
 			<div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Where the data comes from">
-				{SOURCES.map(({ k, label, hint, Icon }) => (
-					<ChoiceCard key={k} checked={how === k} onPick={() => { setHow(k); setError(null); }} icon={Icon} label={label} hint={hint} />
+				{SOURCES.map(({ k, label, hint, Icon }, i) => (
+					<ChoiceCard key={k} checked={how === k} onPick={() => { setHow(k); setError(null); }} icon={Icon} label={label} hint={hint}
+						className={i === SOURCES.length - 1 && SOURCES.length % 2 ? "sm:col-span-2" : undefined} />
 				))}
 			</div>
 
@@ -307,6 +339,13 @@ export function AddDataDialog({ app, taken, onClose, onSaved }: {
 						<Button type="button" variant="secondary" size="sm" onClick={() => fileInput.current?.click()}><FileUp className="h-3.5 w-3.5" />Choose a file…</Button>
 						{upload && <span className="min-w-0 truncate text-caption text-ink-700">{upload.name} · {kb(bytesOf(upload.content))}</span>}
 					</div>
+				</Field>
+			)}
+
+			{how === "empty" && (
+				<Field label="Columns" optional htmlFor="data-columns"
+					hint={columns.trim() ? <>Starts as a CSV with just these column names: <span className="font-mono">{emptyDataFile(id, columns).content.trim()}</span></> : "Leave it blank to start an empty JSON list instead."}>
+					<input id="data-columns" value={columns} onChange={(e) => setColumns(e.target.value)} placeholder="e.g. task, objective, limit_ms" className={cn(fieldCls, "font-mono")} />
 				</Field>
 			)}
 
@@ -420,7 +459,14 @@ export function DataEntryDialog({ app, entry, editable, onClose }: { app: string
 					file === null ? <p className="text-caption text-ink-600">Reading the file…</p>
 					: file === "missing" ? <p className="text-caption text-ink-700">This file can't be read here yet (it was added outside Studio). Workflows still read it; replace it to see it here.</p>
 					: editing ? (
-						<textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={16} spellCheck={false} className={cn(fieldCls, "font-mono text-micro")} aria-label="File content" />
+						<>
+							<textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={16} spellCheck={false} className={cn(fieldCls, "font-mono text-micro")} aria-label="File content" />
+							<p className="text-micro text-ink-600">{formatHint(path)}</p>
+						</>
+					) : isEmptyData(path, file.content) ? (
+						<p className="rounded-lg border border-dashed border-ink-300 bg-ink-50 px-3 py-2 text-caption text-ink-700">
+							Empty so far{/\.csv$/i.test(path) && file.content.trim() ? <> — columns <span className="font-mono">{file.content.trim()}</span></> : ""}. {editable ? "Press Edit to add rows by hand, or Replace with a file." : "Rows appear here once they're added."}
+						</p>
 					) : preview?.error ? <p className="text-caption text-ember-700">{preview.error}</p>
 					: preview?.rows ? <RowsTable rows={preview.rows} />
 					: <pre className="max-h-72 overflow-auto rounded-lg border border-ink-200 bg-ink-50 p-2 text-micro text-ink-800">{(preview?.pretty ?? "").slice(0, 8000)}{(preview?.pretty?.length ?? 0) > 8000 ? "\n…" : ""}</pre>

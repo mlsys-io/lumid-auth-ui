@@ -52,7 +52,7 @@ import { experimentLabel } from "@/lib/research-map";
 import DataCard from "@/components/research/DataCard";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Field, FormDialog, FormFooter, fieldCls } from "@/components/ui/form-dialog";
+import { AskChatLink, Field, FormDialog, FormFooter, fieldCls } from "@/components/ui/form-dialog";
 
 type TileId = "goal" | "best" | "needs" | "week" | "metric" | "data";
 const TILE_TITLE: Record<TileId, string> = { goal: "Goal", best: "Best results", needs: "Needs you", week: "This week", metric: "Metric", data: "Data" };
@@ -383,13 +383,15 @@ function WeekTile({ app, exps, rows, usage, instruments, onHide }: { app: string
  *  so far, and how far that is from the target. Never in the way: without a
  *  goal it is one quiet line; editing opens in place, and the chat is only
  *  offered (pre-filled, you press send). */
-export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, onHide, bare, plain }: {
+export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, onHide, bare, plain, addClass }: {
 	app: string; goal: AppGoal | null; exps: MeExperiment[]; editable: boolean;
 	onSelect?: (id: string) => void; onHide?: () => void;
 	/** A bordered card without the tile's heading. */
 	bare?: boolean;
 	/** No frame at all (inside a setup step). */
 	plain?: boolean;
+	/** The "Add a goal" button's look (a setup step colours it with its own hue). */
+	addClass?: string;
 }) {
 	const graph = useAppGraph(app);
 	const [editing, setEditing] = useState(false);
@@ -418,15 +420,17 @@ export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, onHide
 	} }));
 	// Setting or editing the goal is a pop-up (operator, 2026-11-30: "add a goal
 	// should also be pop up panel"), the same as adding data.
-	const dialog = editing && <GoalDialog goal={goal} metrics={metrics} onSave={save} onClose={() => setEditing(false)} />;
+	// One button opens the pop-up; asking the chat is an option inside it (operator,
+	// 2026-11-30: "Ask the chat to help — move it to 'add a goal'").
+	const dialog = editing && <GoalDialog goal={goal} metrics={metrics} onSave={save} onClose={() => setEditing(false)} onAskChat={() => { setEditing(false); askChat(); }} />;
 	const body = !goal ? (
 		<div className="space-y-1">
 			<p className="text-caption text-ink-700">What is this app trying to find out? A goal lets every result say how close it gets.</p>
 			{editable && (
-				<div className="flex flex-wrap gap-x-3 gap-y-1 text-micro">
-					<button type="button" onClick={() => setEditing(true)} className="font-medium text-plum-700 hover:underline">Add a goal</button>
-					<button type="button" onClick={askChat} className="text-ink-600 hover:text-ink-900 hover:underline">Ask the chat to help</button>
-				</div>
+				<button type="button" onClick={() => setEditing(true)} data-setup-action="goal"
+					className={addClass ?? "inline-flex items-center gap-1 text-micro font-medium text-plum-700 hover:underline"}>
+					<Target className="h-3.5 w-3.5" aria-hidden />Add a goal
+				</button>
 			)}
 		</div>
 	) : (
@@ -459,10 +463,7 @@ export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, onHide
 					)}
 				</>
 			) : editable ? (
-				<div className="flex flex-wrap gap-x-3 gap-y-1 text-micro">
-					<button type="button" onClick={askChat} className="font-medium text-plum-700 hover:underline">Make it measurable with the chat</button>
-					<button type="button" onClick={() => setEditing(true)} className="text-ink-600 hover:text-ink-900 hover:underline">or set the metric yourself</button>
-				</div>
+				<button type="button" onClick={() => setEditing(true)} className="text-micro font-medium text-plum-700 hover:underline">Make it measurable</button>
 			) : null}
 		</div>
 	);
@@ -474,7 +475,7 @@ export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, onHide
 const inputCls = "w-full rounded-md border border-ink-200 bg-card px-2 py-1 text-caption text-ink-900 placeholder:text-ink-500 focus:border-plum-400 focus:outline-none focus:ring-2 focus:ring-plum-400/20";
 
 /** The goal pop-up, in the one form format (components/ui/form-dialog). */
-function GoalDialog({ goal, metrics, onSave, onClose }: { goal: AppGoal | null; metrics: string[]; onSave: (g: AppGoal | null) => Promise<void>; onClose: () => void }) {
+function GoalDialog({ goal, metrics, onSave, onClose, onAskChat }: { goal: AppGoal | null; metrics: string[]; onSave: (g: AppGoal | null) => Promise<void>; onClose: () => void; onAskChat: () => void }) {
 	const [statement, setStatement] = useState(goal?.statement ?? "");
 	const [metric, setMetric] = useState(goal?.metric ?? "");
 	const [better, setBetter] = useState<"higher" | "lower">(goal?.better ?? "higher");
@@ -524,6 +525,7 @@ function GoalDialog({ goal, metrics, onSave, onClose }: { goal: AppGoal | null; 
 					<input value={limValue} onChange={(e) => setLimValue(e.target.value)} inputMode="decimal" placeholder="value" className={cn(fieldCls, "w-24")} aria-label="Limit value" />
 				</div>
 			</Field>
+			<AskChatLink onClick={onAskChat}>{goal ? "or ask the chat to make it measurable" : "or ask the chat to help — it asks what you're after and proposes a goal for you to approve"}</AskChatLink>
 		</FormDialog>
 	);
 }
