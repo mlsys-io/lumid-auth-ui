@@ -260,9 +260,10 @@ the new name (the old folder stays on that machine — ask Yao to move it across
 **Same paths as a machine login, on every cluster.** `/mnt/datasets`, `/mnt/models` and `/mnt/images`
 are the cluster's shared stores — the very same folders you see when you SSH straight into a machine — and
 every sandbox at every site has them at those paths, so code that reads `/mnt/datasets/...` runs unchanged
-in a box, on a login and on another cluster. **In a sandbox they are entirely read-only**; to add something,
-write to `shared/` from a machine login ([Shared folders](/studio/docs/storage#shared-folders)) or publish
-files on the Sandboxes page (they appear at `/datasets`). A box started before 2026-11-30 gets them when it is
+in a box, on a login and on another cluster. **In a sandbox your own folders `/mnt/datasets/<you>` and `/mnt/images/<you>` are writable** (the
+sandbox creates them the first time) and everything else stays read-only: the top, `shared/` (curated by admins),
+other people's folders and `/mnt/models` ([Your folder and shared/](/studio/docs/storage#your-folder-and-shared)). A
+Docker-inside box keeps all of them read-only. Files published on the Sandboxes page appear at `/datasets`. A box started before 2026-11-30 gets them when it is
 re-created. Models already in `/mnt/models` load without a download — point `HF_HUB_CACHE=/mnt/models/hub`
 at it; anything else downloads once per site through the mirror (`HF_ENDPOINT` is set in every box).
 

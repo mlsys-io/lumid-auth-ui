@@ -468,7 +468,7 @@ export interface SiteDockerInfo {
 	cache?: { cap_gb: number; idle_days: number; machines: string[] } | null;
 }
 
-export interface SiteStores { paths: string[]; hf_endpoint: string | null }
+export interface SiteStores { paths: string[]; /** stores where the box can write `<store>/<you>` (2026-11-30+) */ writable_own?: string[]; hf_endpoint: string | null }
 const siteStores = new Map<string, SiteStores>();
 /** `/mnt/datasets`, `/mnt/models`, `/mnt/images` (read-only in every box) and the HF mirror, when the site reports them. */
 export function storesForSite(site: string): SiteStores | undefined {
