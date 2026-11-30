@@ -239,6 +239,10 @@ function WorkflowCanvasInner({
 					});
 				}}
 				fitView={showcase}
+				// No zoom wall: zoom out far enough to see a big graph whole, in close
+				// enough to read a node (React Flow's default stops at 0.5×–2×).
+				minZoom={0.1}
+				maxZoom={2.5}
 				fitViewOptions={{ padding: showcase ? 0.1 : 0.12, maxZoom: 1, minZoom: showcase ? 0.2 : 0.4 }}
 				proOptions={{ hideAttribution: true }}
 				nodesDraggable={editing}

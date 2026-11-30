@@ -29,7 +29,10 @@ export default function StepsCanvas({ value, onChange, readOnly, title = "The st
 	const [full, setFull] = useState(false);
 	return (
 		<>
-			<div className={cn("relative overflow-hidden rounded-xl border border-ink-200 bg-card", fill ? "min-h-[22rem] flex-1" : "h-[60vh] min-h-[26rem]")} data-steps-canvas>
+			{/* fill (the Steps tab): no boundary — edge to edge across the form,
+			    under its intro, down to the footer (2026-11-30, operator: "the canvas
+			    should have no boundary"). Elsewhere it stays a framed box. */}
+			<div className={cn("relative overflow-hidden bg-card", fill ? "-mx-5 -mb-4 min-h-[22rem] flex-1 border-t border-ink-100" : "h-[60vh] min-h-[26rem] rounded-xl border border-ink-200")} data-steps-canvas>
 				{full ? (
 					<p className="flex h-full items-center justify-center text-caption text-ink-600">Open full screen — press Done there to come back.</p>
 				) : (
@@ -37,12 +40,20 @@ export default function StepsCanvas({ value, onChange, readOnly, title = "The st
 						<WorkflowEditor value={value} onChange={onChange} readOnly={readOnly} height="100%" runnable={false} trySite={trySite} />
 					</Suspense>
 				)}
+				{fill && !full && (
+					<Button type="button" variant="secondary" size="sm" onClick={() => setFull(true)}
+						className="absolute right-3 top-12 z-10 shadow-e1" data-full-screen>
+						<Maximize2 className="h-3.5 w-3.5" />Full screen
+					</Button>
+				)}
 			</div>
-			<div className="-mt-1 flex justify-end">
-				<Button type="button" variant="ghost" size="sm" onClick={() => setFull(true)} disabled={full}>
-					<Maximize2 className="h-3.5 w-3.5" />Full screen
-				</Button>
-			</div>
+			{!fill && (
+				<div className="-mt-1 flex justify-end">
+					<Button type="button" variant="ghost" size="sm" onClick={() => setFull(true)} disabled={full}>
+						<Maximize2 className="h-3.5 w-3.5" />Full screen
+					</Button>
+				</div>
+			)}
 			{full && (
 				<Dialog open onOpenChange={(o) => { if (!o) setFull(false); }}>
 					<DialogContent aria-label={`${title}, full screen`} data-steps-full
