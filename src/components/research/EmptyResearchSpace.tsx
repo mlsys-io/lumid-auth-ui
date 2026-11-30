@@ -13,12 +13,10 @@
 // workflow for approval; nothing is saved without a press) or build it step by
 // step (the New workflow sheet, opened by the map around this — openNewWorkflow).
 
-import { Database, Sparkles, Target, Workflow as WorkflowIcon, type LucideIcon } from "lucide-react";
+import { Sparkles, Workflow as WorkflowIcon } from "lucide-react";
 import { appTitle } from "@/components/workflow/AppCard";
 import { useStageHeight } from "@/components/research/stage-height";
 import { openNewWorkflow } from "@/components/research/new-workflow";
-import { GoalTile } from "@/components/research/ResearchDashboard";
-import DataCard from "@/components/research/DataCard";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { cn } from "@/lib/utils";
 
@@ -61,36 +59,28 @@ export default function EmptyResearchSpace({ app }: { app: string }) {
 			    three numbered steps, each ticked when done — what it's trying to find
 			    out, the data it reads, and the first workflow. None is required to
 			    move on; each works on its own. */}
-			{graph.graph && (() => {
-				const spec = graph.graph.spec;
-				const done = [!!spec.goal, spec.dataEntries.length > 0, spec.workflows.length > 0];
-				return (
-					<div className="space-y-1.5" data-setup-guide>
-						<div className="flex items-baseline gap-2 px-0.5">
-							<h2 className="text-meta font-medium text-ink-900">Set up {title}</h2>
-							<span className="text-micro text-ink-600">{done.filter(Boolean).length} of 3 done · any order</span>
+			{/* One step, planned first (2026-11-30, operator: goal and data "mergeable into
+			    the add workflow procedure … then those serve as 'plan first'"): the first
+			    workflow's form asks the goal, then the data, then its steps — built by hand
+			    or by the chat from that plan. The Goal and Data tiles come back on the
+			    dashboard once the app has a workflow. */}
+			{graph.graph && (
+				<div data-setup-guide data-setup-step={1} data-tone="plum" className="overflow-hidden rounded-xl border border-plum-200 border-t-4 border-t-plum-400 bg-card shadow-e1">
+					<div className="flex flex-wrap items-start gap-4 px-4 py-3">
+						<div className="min-w-0 flex-1 space-y-1.5">
+							<h2 className="flex items-center gap-2 text-meta font-semibold text-ink-900"><WorkflowIcon className="h-4 w-4 text-plum-700" aria-hidden />Set up {title}: add its first workflow</h2>
+							<ol className="grid gap-x-6 gap-y-1 text-caption text-ink-700 sm:grid-cols-3">
+								<li><span className="font-medium text-ink-900">1 · Plan</span> — what it should find out, and how a run is judged{graph.graph.spec.goal ? " (goal set)" : ""}</li>
+								<li><span className="font-medium text-ink-900">2 · Data</span> — what it reads: pick, link a warehouse table, or type it in{graph.graph.spec.dataEntries.length ? ` (${graph.graph.spec.dataEntries.length} ready)` : ""}</li>
+								<li><span className="font-medium text-ink-900">3 · Steps</span> — draw them, or let the chat build them from the plan</li>
+							</ol>
 						</div>
-						<div className="grid gap-2 lg:grid-cols-3">
-							<SetupStep n={1} done={done[0]} tone="ember" icon={Target} title="Goal" hint="What it's trying to find out">
-								<GoalTile app={app} goal={spec.goal} exps={[]} editable={graph.graph.editable} plain addClass={TONE.ember.button} />
-							</SetupStep>
-							<SetupStep n={2} done={done[1]} tone="lagoon" icon={Database} title="Data" hint="What its workflows read">
-								<DataCard app={app} editable={graph.graph.editable} frame="bare" addClass={TONE.lagoon.button} />
-							</SetupStep>
-							<SetupStep n={3} done={done[2]} tone="plum" icon={WorkflowIcon} title="First workflow" hint="What runs and how a result is judged">
-								<p className="text-caption leading-relaxed text-ink-700">
-									A workflow runs, its results are measured, and every setup you try appears below as a dot on its branch. Nothing runs until you press Run.
-								</p>
-								{/* One button, like the goal and the data; describing it to the chat
-								    is an option inside (operator, 2026-11-30). */}
-								<button type="button" onClick={() => openNewWorkflow(app)} data-setup-action="workflow" data-empty-action="build" className={cn("mt-2", TONE.plum.button)}>
-									<WorkflowIcon className="h-3.5 w-3.5" aria-hidden />Add a workflow
-								</button>
-							</SetupStep>
-						</div>
+						<button type="button" onClick={() => openNewWorkflow(app)} data-setup-action="workflow" data-empty-action="build" className={cn("self-center", TONE.plum.button)}>
+							<WorkflowIcon className="h-3.5 w-3.5" aria-hidden />Add a workflow
+						</button>
 					</div>
-				);
-			})()}
+				</div>
+			)}
 			<div className="flex items-center gap-2 px-0.5">
 				<Sparkles className="h-3.5 w-3.5 text-plum-500" aria-hidden />
 				<h2 className="whitespace-nowrap text-meta font-medium text-ink-800">Research space</h2>
@@ -171,19 +161,3 @@ const TONE = {
 		button: "inline-flex items-center gap-1.5 rounded-lg border border-plum-300 bg-plum-50 px-2.5 py-1 text-caption font-medium text-plum-800 transition-colors hover:bg-plum-100",
 	},
 } as const;
-
-/** One numbered setup step: a tinted header (number, icon, title) over its content; the number becomes a tick when it's done. */
-function SetupStep({ n, done, tone, icon: Icon, title, hint, children }: { n: number; done: boolean; tone: keyof typeof TONE; icon: LucideIcon; title: string; hint: string; children: React.ReactNode }) {
-	const t = TONE[tone];
-	return (
-		<div data-setup-step={n} data-tone={tone} className={cn("overflow-hidden rounded-xl border bg-card shadow-e1", t.edge)}>
-			<div className={cn("flex items-center gap-2 border-b px-3 py-1.5", t.head)}>
-				<span aria-hidden className={cn("flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full text-micro font-semibold", done ? t.tick : cn("border border-dashed bg-card", t.ring))}>{done ? "✓" : n}</span>
-				<Icon className={cn("h-3.5 w-3.5 flex-shrink-0", t.icon)} aria-hidden />
-				<h3 className="text-caption font-semibold text-ink-900">{title}</h3>
-				<span className="min-w-0 truncate text-micro text-ink-700">{done ? "done" : hint}</span>
-			</div>
-			<div className="px-3 py-2.5">{children}</div>
-		</div>
-	);
-}

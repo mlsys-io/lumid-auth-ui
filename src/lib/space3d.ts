@@ -31,8 +31,12 @@ export const DISTANCE = 4060;
 // Looked at from a little higher than eye level (−0.45 rad ≈ 26°): the ring
 // of experiments opens into a disc instead of a flat band, so the space uses
 // the box's height, not only its width.
-// The tree reads left to right (yaw 0) on a table seen from above and in front.
-export const HOME: Camera = { yaw: 0, pitch: -0.95, zoom: 1, focusX: 0, focusY: 0 };
+// The tree reads left to right on a table seen from above and in front — turned
+// a little (yaw −0.45 ≈ 26°) so it runs from the app at the upper left down to
+// the lower right, its branches coming toward the viewer: an angled look down
+// that fills the box's height as well as its width (operator, 2026-11-30: "the
+// default view … can be an angled look down, to fully leverage the display area").
+export const HOME: Camera = { yaw: -0.45, pitch: -0.85, zoom: 1, focusX: 0, focusY: 0 };
 
 const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const norm = (a: Vec3): Vec3 => { const l = Math.hypot(a.x, a.y, a.z) || 1; return v(a.x / l, a.y / l, a.z / l); };
