@@ -18,12 +18,11 @@
 // Opened by the app's research home: see ./new-workflow (openNewWorkflow,
 // useNewWorkflowRequests, useNewWorkflowParam for ?new=1).
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, GitBranch, Link2, Loader2, MessagesSquare, Plus, Trash2, Workflow as WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { appTitle } from "@/components/workflow/AppCard";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { addWorkflows, nodeIdFrom, type AppSpec, type FeedbackStep, type SpecWorkflow } from "@/lib/app-spec";
@@ -31,7 +30,7 @@ import {
 	buildChain, chainEnabled, chainFeedback, chainRowFor, chainable, createdToast, createsSentence, idProblem,
 	newWorkflowChatPrompt, newWorkflowName, passesOn, saveErrorWords, type ChainRow,
 } from "@/lib/variant-form";
-import { Choice, FeedbackEditor, InputRowsEditor, SHEET_CLASS, SectionTitle, VariantSheetBody, field, type VariantSheetProps } from "./VariantSheet";
+import { Choice, FeedbackEditor, InputRowsEditor, SectionTitle, VariantSheetBody, field, type VariantSheetProps } from "./VariantSheet";
 
 export { openNewWorkflow, newWorkflowPath, useNewWorkflowParam, useNewWorkflowRequests, NEW_WORKFLOW_EVENT } from "./new-workflow";
 
@@ -78,17 +77,35 @@ function SheetReadingSpec(props: WorkflowSheetProps) {
 	);
 }
 
+/** The frame: Studio's middle canvas, in place of the Research tab (2026-11-30,
+ *  operator: "the 'new workflow' panel, use the studio middle canvas") — not a
+ *  sheet over the page. The chat stays docked beside it; "← Research" and Esc
+ *  go back (not while saving). */
 function Shell({ title, subtitle, busy, onClose, children }: { title: string; subtitle: string; busy: boolean; onClose: () => void; children: ReactNode }) {
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key !== "Escape" || busy) return;
+			const t = e.target as HTMLElement | null;
+			// Esc inside a field or an open menu belongs to it.
+			if (t && (t.closest("[role=dialog]") || t.closest("[role=listbox]"))) return;
+			onClose();
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [busy, onClose]);
 	return (
-		<Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
-			<DialogContent aria-label={title} data-workflow-sheet onInteractOutside={(e) => { if (busy) e.preventDefault(); }} className={SHEET_CLASS}>
-				<header className="px-5 pt-5 pb-3 border-b border-ink-200 pr-12">
-					<DialogTitle className="font-display text-h3 text-ink-900 font-normal">{title}</DialogTitle>
-					<DialogDescription className="text-caption text-ink-600 mt-1">{subtitle}</DialogDescription>
-				</header>
-				{children}
-			</DialogContent>
-		</Dialog>
+		<section aria-label={title} data-workflow-sheet data-canvas
+			className="flex min-h-[calc(100vh-11rem)] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e1 animate-in fade-in slide-in-from-bottom-1 duration-200">
+			<header className="border-b border-ink-200 px-5 pb-3 pt-3">
+				<button type="button" onClick={() => { if (!busy) onClose(); }} disabled={busy}
+					className="mb-1.5 inline-flex items-center gap-1 text-micro text-ink-600 hover:text-ink-900 hover:underline disabled:opacity-50">
+					<ArrowLeft className="h-3 w-3" aria-hidden />Research
+				</button>
+				<h2 className="font-display text-h3 font-normal text-ink-900">{title}</h2>
+				<p className="mt-1 text-caption text-ink-600">{subtitle}</p>
+			</header>
+			{children}
+		</section>
 	);
 }
 

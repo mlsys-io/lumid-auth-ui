@@ -921,7 +921,9 @@ export default function ResearchMap({ app }: { app: string }) {
 	const setPanelWide = (w: boolean) => { setPanelWideState(w); try { localStorage.setItem("studio:panel-wide", w ? "1" : "0"); } catch { /* private mode */ } };
 	if (!data && !graph) return null;
 	// Nothing yet: the same stage, showing what will grow there and how to start.
-	if (workflows.length === 0 && exps.length === 0 && pending.length === 0) return <><EmptyResearchSpace app={app} />{newSheet}</>;
+	// New workflow takes the Research tab's place in the middle canvas (not a sheet over it).
+	if (newSheet) return <section aria-label="New workflow">{newSheet}</section>;
+	if (workflows.length === 0 && exps.length === 0 && pending.length === 0) return <EmptyResearchSpace app={app} />;
 
 	const selKind = selected?.split(":")[0];
 	const selWf = selKind === "wf" ? workflows.find((w) => `wf:${w.id}` === selected) : undefined;
@@ -1147,7 +1149,6 @@ export default function ResearchMap({ app }: { app: string }) {
 			)}
 			{variantFor && graph && <VariantSlot app={app} parent={variantFor === "new" ? undefined : variantFor} spec={graph.spec} save={save}
 				onClose={() => setVariantFor(null)} onCreated={(ids) => { setVariantFor(null); if (ids[0]) setSelected(`wf:${ids[0]}`); }} />}
-			{newSheet}
 		</section>
 	);
 }
