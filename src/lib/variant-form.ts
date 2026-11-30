@@ -434,7 +434,8 @@ function dataStepFor(d: DataStepSource): Record<string, unknown> {
 	const wh = /^warehouse:([a-z0-9-]+)\/([^.]+)\.(.+)$/.exec(d.source ?? "");
 	if (wh && wh[3] === "*") return q(`SELECT table_name FROM information_schema.tables WHERE table_schema = '${wh[2].replace(/'/g, "''")}' ORDER BY 1`);
 	if (wh) return q(`SELECT * FROM ${wh[2]}.${wh[3]} LIMIT 1000`);
-	return { id: dataStepId(d.id), op: "DataOp", data: (d.rows ?? []).slice(0, 200) };
+	// Lumilake takes DataOp data as a list of strings ("requires 'data: list[str]'"): one JSON text per row.
+	return { id: dataStepId(d.id), op: "DataOp", data: (d.rows ?? []).slice(0, 200).map((r) => JSON.stringify(r)) };
 }
 
 /** Add a read step for each newly picked data set, drop the ones this added for unpicked sets. */
