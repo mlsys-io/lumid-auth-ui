@@ -501,7 +501,8 @@ export function datasetsWritableForSite(site: string): boolean {
 
 export interface DatasetLimits {
 	max_file_mb: number;
-	max_size_gb: number;
+	/** null = no per-dataset size cap (every site since 2026-11-30). */
+	max_size_gb: number | null;
 	max_per_user: number;
 }
 
