@@ -1231,6 +1231,19 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 							</Button>
 						</div>
 					</div>
+					{/* WHERE YOUR FILES GO (operator 2026-11-30: "30 days scratch cleanup. make it clear on the sandbox page"). */}
+					<div className="mt-3 rounded-md border border-ink-200 bg-ink-50/60 px-3 py-2 text-xs text-ink-700" data-testid="files-note">
+						<span className="font-medium text-ink-800">Where your files go. </span>
+						<code className="rounded bg-card px-1">/home/&lt;you&gt;</code> is kept when the box ends.{" "}
+						<code className="rounded bg-card px-1">/scratch</code> is the machine's fast local disk
+						({target === "nus" ? "200" : "50"} GiB per person): it stays on that machine after the box ends, but{" "}
+						<strong>a /scratch folder with no box of yours on that machine for 30 days is deleted</strong> — copy what you
+						want to keep to your home or your own store folder.
+						{(storesForSite(target)?.writable_own?.length ?? 0) > 0 && <>{" "}Your own folders{" "}
+							{storesForSite(target)!.writable_own!.map((x, i) => (
+								<Fragment key={x}>{i > 0 && ", "}<code className="rounded bg-card px-1">{x}/&lt;you&gt;</code></Fragment>
+							))}{" "}are kept and are not cleaned up.</>}
+					</div>
 				</div>
 				{/* CLAIM AN EXISTING HOST LOGIN — the alternative to choosing a name, for someone who
 				    already has an account on this site's hosts. Proof, not a form: the code has to

@@ -163,7 +163,7 @@ ${site === "nus" ? "- NUS is admin+: other accounts get 403 from every call exce
 ## Where files go (same paths on every cluster)
 Inside a sandbox:
 - \`/home/<you>\` — KEEP WORK HERE. ${SANDBOX_HOME[site]}. Survives deleting the sandbox; per site.
-- \`/scratch\` — ${SCRATCH[site]}. Fast, temporary, not backed up; tied to one machine.
+- \`/scratch\` — ${SCRATCH[site]}. Fast, temporary, not backed up; tied to one machine; deleted after 30 days with no box of yours on that machine.
 - \`$HOME\` is \`/root\` and is LOST when the sandbox is deleted — \`cd /home/<you>\` first.
 ${site === "nus" ? "- `/models` — shared model weights, read-only.\n" : "- `/datasets` — published file datasets, read-only (publish/upload via the API below).\n"}On a machine you log into directly:
 - \`/home/<you>\` — 500 GiB hard cap; at the cap writes fail until you delete.
