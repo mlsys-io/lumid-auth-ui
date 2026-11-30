@@ -93,6 +93,26 @@ function Control({
 				/>
 			);
 
+		case "switch": {
+			// Segmented choice (n8n's options with displayOptions downstream): the
+			// option is READ from the stored value and WRITES its own value.
+			const current = field.read ? field.read(value) : String(value ?? field.default ?? "");
+			return (
+				<div role="radiogroup" aria-label={field.label} className="flex w-full overflow-hidden rounded-md border border-ink-200" data-switch={field.path.join(".")}>
+					{field.options?.map((o) => {
+						const on = o.value === current;
+						return (
+							<button key={o.value} type="button" role="radio" aria-checked={on} disabled={readOnly} title={o.hint}
+								onClick={() => { if (!on) set(field.write ? field.write(o.value) : o.value); }}
+								className={`flex-1 px-2 py-1 text-micro transition-colors ${on ? "bg-ink-900 font-medium text-white" : "bg-card text-ink-700 hover:bg-ink-50"}`}>
+								{o.label}
+							</button>
+						);
+					})}
+				</div>
+			);
+		}
+
 		case "enum":
 			return (
 				<select

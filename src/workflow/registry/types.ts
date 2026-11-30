@@ -31,7 +31,8 @@ export type FieldType =
 	| "code"      // Monaco — prompts, lambda bodies, SQL, templates
 	| "keyValue"  // Record<string, string> — args, env, format_kwargs
 	| "list"      // string[] — inputs, symbols, skills
-	| "resource"; // async options: models, workers, datasets, skills
+	| "resource"  // async options: models, workers, datasets, skills
+	| "switch";   // segmented choice whose options read/write any value (read/write below)
 
 export type Params = Record<string, unknown>;
 
@@ -46,7 +47,7 @@ export interface EnumOption {
  * so the registry stays free of network concerns and the inspector decides how
  * to fetch (and can render a plain text input when nothing is wired yet).
  */
-export type ResourceLoader = "models" | "workers" | "datasets" | "skills" | "knowledgeAgents";
+export type ResourceLoader = "models" | "llmModels" | "workers" | "datasets" | "skills" | "knowledgeAgents";
 
 export interface Field {
 	/** Path RELATIVE to the node's params, e.g. ["config", "model"]. */
@@ -70,6 +71,10 @@ export interface Field {
 	step?: number;
 	/** The one conditional primitive. */
 	when?: (p: Params) => boolean;
+	/** `switch` fields: which option the stored value means, and what an option writes
+	 *  (undefined removes the key) — e.g. Runs on: config.api present ⇔ "lum.id/llm". */
+	read?: (v: unknown) => string;
+	write?: (option: string) => unknown;
 	/** Returns an error string, or undefined when the value is fine. */
 	validate?: (v: unknown, p: Params) => string | undefined;
 }

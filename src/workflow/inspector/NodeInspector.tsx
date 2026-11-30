@@ -32,8 +32,8 @@ import { FieldRow } from "./FieldRow";
 import { iconFor } from "../icons";
 import type { WfNode } from "../model";
 import { ACCENT, accentOf, STATUS_COLOR, withAlpha } from "../theme";
-import type { NodeRegistry, Params } from "../registry/types";
-import { unmodelledKeys, validateParams, visibleFields } from "../registry/types";
+import type { Field, NodeRegistry, Params } from "../registry/types";
+import { getAt, unmodelledKeys, validateParams } from "../registry/types";
 
 type Tab = "params" | "run" | "yaml";
 
@@ -224,6 +224,19 @@ export function NodeInspector({
 								{spec.sections.map((section) => {
 									const fields = section.fields.filter((f) => !f.when || f.when(params));
 									if (!fields.length) return null;
+									if (section.collapsed) {
+										return (
+											<OptionSection key={section.title} title={section.title} fields={fields} params={params}
+												readOnly={readOnly || !onChangeParam} full={full}
+												render={(f) => (
+													<FieldRow field={f} params={params} readOnly={readOnly}
+														resourceOptions={f.loader ? resourceOptions?.[f.loader] : undefined}
+														error={errorFor(f.label)} onChange={(path, v) => onChangeParam?.(path, v)} />
+												)}
+												onAdd={(f) => onChangeParam?.(f.path, f.default !== undefined ? f.default : f.type === "boolean" ? true : f.type === "keyValue" ? {} : f.type === "list" ? [] : "")}
+												onRemove={(f) => onChangeParam?.(f.path, undefined)} />
+										);
+									}
 									return (
 										<section key={section.title} className="space-y-3">
 											<h4 className="text-nano font-semibold uppercase tracking-wider text-ink-600">{section.title}</h4>
@@ -320,6 +333,43 @@ export function NodeInspector({
 				</footer>
 			)}
 		</aside>
+	);
+}
+
+/** n8n's "Add option" collection: the settings already set, each removable, and a
+ *  menu of the rest. Nothing optional clutters the panel until it's wanted. */
+function OptionSection({ title, fields, params, readOnly, full, render, onAdd, onRemove }: {
+	title: string; fields: Field[]; params: Params; readOnly?: boolean; full?: boolean;
+	render: (f: Field) => React.ReactNode; onAdd: (f: Field) => void; onRemove: (f: Field) => void;
+}) {
+	const isSet = (f: Field) => getAt(params, f.path) !== undefined && getAt(params, f.path) !== null;
+	const shown = fields.filter(isSet);
+	const rest = fields.filter((f) => !isSet(f));
+	return (
+		<section className="space-y-2" data-option-section={title}>
+			<h4 className="text-nano font-semibold uppercase tracking-wider text-ink-600">{title}</h4>
+			{shown.length > 0 && (
+				<div className={full ? "grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2" : "space-y-3"}>
+					{shown.map((f) => (
+						<div key={f.path.join(".")} className="relative">
+							{render(f)}
+							{!readOnly && (
+								<button type="button" onClick={() => onRemove(f)} aria-label={`Remove ${f.label}`} title={`Remove ${f.label}`}
+									className="absolute right-0 top-0 rounded p-0.5 text-ink-500 hover:bg-ink-100 hover:text-brick-700"><X size={11} /></button>
+							)}
+						</div>
+					))}
+				</div>
+			)}
+			{!readOnly && rest.length > 0 && (
+				<select value="" aria-label={`Add ${title.toLowerCase()}`} data-add-option
+					onChange={(e) => { const f = rest.find((x) => x.path.join(".") === e.target.value); if (f) onAdd(f); }}
+					className="h-7 w-full rounded-md border border-dashed border-ink-300 bg-card px-2 text-micro text-ink-700 hover:border-gold-500 focus:outline-none focus:ring-1 focus:ring-gold-500">
+					<option value="">+ Add {title === "Options" ? "option" : title.toLowerCase()}…</option>
+					{rest.map((f) => <option key={f.path.join(".")} value={f.path.join(".")}>{f.label}</option>)}
+				</select>
+			)}
+		</section>
 	);
 }
 

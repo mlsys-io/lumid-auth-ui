@@ -17,7 +17,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { legacyAppQueryTarget, routeLoopMissing, workflowPath } from "@/lib/run-routes";
-import { ChevronRight, ChevronDown, Check, ArrowRight, Boxes, AlertTriangle, Trash2, Plus, MoreHorizontal, SlidersHorizontal, Settings, Cpu, Cloud, Workflow, Clock, Database, GitBranch, FlaskConical, MessagesSquare } from "lucide-react";
+import { ChevronRight, ChevronDown, Check, ArrowRight, Boxes, AlertTriangle, Trash2, Plus, MoreHorizontal, SlidersHorizontal, Settings, Cpu, Cloud, Workflow, Database, MessagesSquare } from "lucide-react";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -433,20 +433,6 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 		}
 	};
 
-	// The open workflow's rarer actions (⋯ → "This workflow") are owned by
-	// the workflow panel; reach it by event. It tells us back whether an
-	// experiment already runs there (so "Start an experiment…" can hide).
-	const wfAction = (loop: string, action: "plan" | "schedule" | "experiment") =>
-		window.dispatchEvent(new CustomEvent("studio:wf-action", { detail: { loop, action } }));
-	const [wfHasExperiment, setWfHasExperiment] = useState(false);
-	useEffect(() => {
-		const h = (e: Event) => {
-			const d = (e as CustomEvent<{ app?: string; hasExperiment?: boolean }>).detail;
-			if (d?.app === app) setWfHasExperiment(!!d.hasExperiment);
-		};
-		window.addEventListener("studio:workflow-selected", h);
-		return () => window.removeEventListener("studio:workflow-selected", h);
-	}, [app]);
 	// Per-workflow (loop) hard-delete — only for the user's own apps, and never
 	// the last loop (the backend blocks that; we also hide the button then).
 	const [deletingLoop, setDeletingLoop] = useState<string | null>(null);
@@ -635,37 +621,9 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 										    it acts on. (The embedded surface and the workflow panel each
 										    used to carry their own near-identical copy.) "+ New workflow"
 										    stays in the workflow picker. */}
-										{!overviewMode && selectedRow && (
-											<>
-												<DropdownMenuLabel className="eyebrow px-2 pt-1.5 pb-1">This workflow</DropdownMenuLabel>
-												<DropdownMenuItem onSelect={() => wfAction(selectedRow.loop, "plan")}>
-													<GitBranch className="w-3.5 h-3.5" />
-													<span className="flex flex-col">
-														<span>Run with changes…</span>
-														<span className="text-micro text-ink-600">another version, some cases, several at once</span>
-													</span>
-												</DropdownMenuItem>
-												<DropdownMenuItem onSelect={() => wfAction(selectedRow.loop, "schedule")}>
-													<Clock className="w-3.5 h-3.5" /> Change schedule…
-												</DropdownMenuItem>
-												{!wfHasExperiment && (
-													<DropdownMenuItem onSelect={() => wfAction(selectedRow.loop, "experiment")}>
-														<FlaskConical className="w-3.5 h-3.5" />
-														<span className="flex flex-col">
-															<span>Start an experiment…</span>
-															<span className="text-micro text-ink-600">compare versions on a score</span>
-														</span>
-													</DropdownMenuItem>
-												)}
-												<DropdownMenuItem
-													onSelect={() => delLoop(selectedRow.loop, loopLabel(selectedRow.wf.name, selectedRow.loop))}
-													className="text-brick-600 focus:text-brick-700 focus:bg-brick-50"
-												>
-													<Trash2 className="w-3.5 h-3.5" /> Delete workflow…
-												</DropdownMenuItem>
-												<DropdownMenuSeparator />
-											</>
-										)}
+										{/* "This workflow" went (2026-12-01, operator: the ⋯ items "already exist
+										    outside"): Run, New experiment, New variant, Edit and Delete are the
+										    workflow's own buttons; a schedule isn't offered while runs are manual. */}
 										<DropdownMenuLabel className="eyebrow px-2 pt-1.5 pb-1">This app</DropdownMenuLabel>
 										{/* Polished 2026-11-30 (operator): "Edit this page", "Usage insights", "Publish…", "Get updates",
 										    "Compute modules" and the second publish item ("Publish changes…",

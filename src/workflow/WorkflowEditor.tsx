@@ -113,9 +113,34 @@ interface Props {
 	trySite?: RunSite;
 }
 
+/** Models a fleet GPU has run (HuggingFace ids) — the picker's suggestions; any id can be typed. */
+const FLEET_MODELS = ["Qwen/Qwen2.5-7B-Instruct", "Qwen/Qwen2.5-0.5B-Instruct", "Qwen/Qwen2.5-VL-7B-Instruct", "BAAI/bge-small-en-v1.5", "stabilityai/sdxl-turbo"];
+/** lum.id/llm's names when its list can't be read (it is read live below). */
+const LLM_MODELS_FALLBACK = ["qwen3.8-27b", "qwen3.8-flash-next", "deepseek-v4.1-flash"];
+let llmModelsCache: string[] | null = null;
+
 export default function WorkflowEditor({
-	value, onChange, plan, overlay, readOnly, height = "100%", resourceOptions, runnable = true, trySite,
+	value, onChange, plan, overlay, readOnly, height = "100%", resourceOptions: resourceOptionsProp, runnable = true, trySite,
 }: Props) {
+	// The model pickers' options (n8n's resourceLocator): lum.id/llm's live list, the fleet's known ids.
+	const [llmModels, setLlmModels] = useState<string[]>(llmModelsCache ?? LLM_MODELS_FALLBACK);
+	useEffect(() => {
+		if (llmModelsCache) return;
+		// Only where lum.id/llm is reachable (lum.id itself, or the live preview
+		// that proxies it); elsewhere the built-in names stand.
+		const onLumid = /(^|\.)lum\.id$/.test(window.location.hostname) || !!import.meta.env.VITE_API_BASE_URL;
+		if (!onLumid) return;
+		let live = true;
+		fetch("/llm/v1/models", { credentials: "include" })
+			.then((r) => (r.ok ? r.json() : null))
+			.then((d: { data?: Array<{ id?: string }> } | null) => {
+				const ids = (d?.data ?? []).map((m) => String(m.id ?? "")).filter((x) => x && !x.includes("/"));
+				if (live && ids.length) { llmModelsCache = ids; setLlmModels(ids); }
+			})
+			.catch(() => {});
+		return () => { live = false; };
+	}, []);
+	const resourceOptions = useMemo(() => ({ models: FLEET_MODELS, llmModels, ...(resourceOptionsProp ?? {}) }), [llmModels, resourceOptionsProp]);
 	const docRef = useRef<WorkflowDoc>(WorkflowDoc.parse(value));
 	const [text, setText] = useState(value);
 	const [selected, setSelected] = useState<string | null>(null);

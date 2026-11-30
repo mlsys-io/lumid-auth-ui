@@ -6,7 +6,7 @@
 // platform, do not inherit colour, and read as a hackathon demo.
 
 import {
-	Bot, Box, Braces, Brain, CircleDot, Clock, Code2, Cpu, Database, FileInput,
+	Bot, Box, Braces, Brain, CircleDot, Clock, Code2, Cpu, Database, FileInput, Globe, Tags,
 	FileOutput, FlaskConical, Image, MessageSquare, Play, Radio, Regex, Rocket,
 	Search, Server, Sparkles, Terminal, Type, Wand2, type LucideIcon,
 } from "lucide-react";
@@ -23,6 +23,9 @@ const LUMILAKE_ICON: Record<string, LucideIcon> = {
 	MessageOp: MessageSquare,
 	DataRetrievalOp: Database,
 	DataOp: Database,
+	LLMCompletionOp: Sparkles,
+	ClassificationOp: Tags,
+	HttpFetchOp: Globe,
 };
 
 const FLOWMESH_ICON: Record<string, LucideIcon> = {

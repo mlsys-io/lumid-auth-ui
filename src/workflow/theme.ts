@@ -139,6 +139,9 @@ const LUMILAKE_ACCENT: Record<string, AccentKey> = {
 	DataRetrievalOp: "data",
 	DataOp: "data",
 	InputOp: "io",
+	LLMCompletionOp: "compute",
+	ClassificationOp: "compute",
+	HttpFetchOp: "serve",
 };
 
 // FlowMesh's 16 kinds collapse into FOUR buckets on purpose. Sixteen hues is
