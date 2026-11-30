@@ -66,6 +66,7 @@ import {
 	cpuForSite,
 	ttlForSite,
 	dockerForSite,
+	storesForSite,
 	sizeDefaultsForSite,
 	gpuProfileForSite,
 	gpuEvictForSite,
@@ -1424,6 +1425,15 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 							because that mount stays read-only inside the sandboxes — so one careless{" "}
 							<code className="rounded bg-ink-50 px-1">rm</code> cannot take out a corpus
 							everyone else is using. Per site, not replicated.
+							{(storesForSite(target)?.paths.length ?? 0) > 0 && (
+								<span className="mt-1 block">
+									The site's big stores are in every box too, read-only, at the same paths as on a machine login:{" "}
+									{storesForSite(target)!.paths.map((x, i) => (
+										<Fragment key={x}>{i > 0 && ", "}<code className="rounded bg-ink-50 px-1">{x}</code></Fragment>
+									))}
+									{storesForSite(target)?.hf_endpoint && <>; Hugging Face downloads go through the site mirror (<code className="rounded bg-ink-50 px-1">HF_ENDPOINT</code> is set)</>}.
+								</span>
+							)}
 						</div>
 						{siteDatasets.length > 0 ? (
 							<ul className="mb-3 divide-y divide-ink-100">

@@ -245,18 +245,26 @@ credential at **Account → FinData SQL**.
 |---|---|---|---|
 | `/home/<you>` — keep your work here | network storage (n5-max), survives delete | network storage (luyao4's SSD), survives delete | 100 GiB on the storage array, survives delete — **or, if you also have a login on the machine, your raw machine home**, with the sandbox home inside it at `~/sandbox-home` (§11) |
 | `/scratch` — fast, temporary | the machine's local disk, 50 GiB per person | the machine's local disk, 50 GiB per person | the machine's local NVMe, 200 GiB per person |
-| `/datasets` — published files, read-only | yes | yes | — |
-| `/models` — shared model weights, read-only | — | — | yes |
+| `/mnt/datasets` — the cluster's big data store, read-only | n5-max `tank/datasets` | QNAP NAS | storage-head `/data/data` |
+| `/mnt/models` — shared model weights (Hugging Face cache layout), read-only | n5-max `tank/models` | QNAP NAS (luyao4: its local model cache) | storage-head `/data/huggingface` |
+| `/mnt/images` — image tarballs, disk/VM images, read-only | n5-max `tank/images` | QNAP NAS | storage-head `/data/images` |
+| `HF_ENDPOINT` — Hugging Face downloads go through the site mirror | `http://192.168.7.155:31890` | `http://192.168.6.204:31890` | `http://10.10.40.2:31890` |
+| `/datasets` — files published from the Sandboxes page, read-only | yes | yes | — |
+| `/models` — the models NUS serves (DeepSeek V4.1 Flash, Qwen3 embeddings), read-only | — | — | yes |
 | `$HOME` = `/root` | **gone on delete** | **gone on delete** | **gone on delete** |
 
 `/scratch` belongs to **one machine and one username**: your next sandbox may land on another
 machine and start with an empty `/scratch`, and after a username change it starts empty under
 the new name (the old folder stays on that machine — ask Yao to move it across).
 
-**Machines vs sandboxes.** When you SSH straight into a machine (not a sandbox) you also get the
-cluster's shared stores, at the same paths on every cluster: `/mnt/datasets`, `/mnt/models`,
-`/mnt/images`, each read-only at the top with a writable `shared/` folder. A sandbox does not
-mount those (yet) — use `/datasets` and `/models` above, or copy into `/home/<you>`.
+**Same paths as a machine login, on every cluster.** `/mnt/datasets`, `/mnt/models` and `/mnt/images`
+are the cluster's shared stores — the very same folders you see when you SSH straight into a machine — and
+every sandbox at every site has them at those paths, so code that reads `/mnt/datasets/...` runs unchanged
+in a box, on a login and on another cluster. **In a sandbox they are entirely read-only**; to add something,
+write to `shared/` from a machine login ([Shared folders](/studio/docs/storage#shared-folders)) or publish
+files on the Sandboxes page (they appear at `/datasets`). A box started before 2026-11-30 gets them when it is
+re-created. Models already in `/mnt/models` load without a download — point `HF_HUB_CACHE=/mnt/models/hub`
+at it; anything else downloads once per site through the mirror (`HF_ENDPOINT` is set in every box).
 
 **SSH drops you in `/` with `HOME=/root`.** Work where you land and you lose it.
 `cd /home/<you>` first — this is the single most common way to lose work here.
@@ -266,8 +274,8 @@ home on home. They are not replicated, deliberately — live multi-writer sync o
 ordinary dev files is a much larger problem than it looks.
 
 **`/scratch` is the machine's local disk** — fast, for build output, temporary data and
-caches. At the office it is capped at **50 GiB per person per machine** (writes stop at the
-limit; delete files to continue); at NUS it is uncapped; home has none. Never backed up — copy
+caches. It is capped at **50 GiB per person per machine** at home and the office and **200 GiB**
+at NUS (writes stop at the limit; delete files to continue). Never backed up — copy
 what you want to keep to `/home/<you>`. Where every kind of file belongs, across sandboxes, bare-metal
 logins and FlowMesh sessions: [Where your files live](/studio/docs/storage).
 
