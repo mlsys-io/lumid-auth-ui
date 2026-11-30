@@ -131,8 +131,10 @@ export default function RunContextMenu({
 	onToggleCompare: (ts: string) => void;
 	onClose: () => void;
 	onAfterRuntimeOp?: () => void;
-	/** observe → only the read-only Observe section; improve → also the Improve ops. */
-	mode?: "observe" | "improve";
+	/** observe → only the read-only Observe section; improve → also the Improve ops;
+	 *  page → the run page's ⋯ (2026-11-30): only what its own buttons don't
+	 *  offer — compare, the run log, discard. */
+	mode?: "observe" | "improve" | "page";
 }) {
 	// Per-item pending flag — set when a runtime op 404/501s so the item shows it
 	// won't work yet. Keyed by op name.
@@ -190,6 +192,38 @@ export default function RunContextMenu({
 		>
 			<div className="px-3 py-1 text-nano uppercase tracking-wide text-ink-600 truncate">{target.label}</div>
 
+			{mode === "page" ? (
+				<>
+					{isRun && actions.viewLog && (
+						<Row icon={MessageSquare} label="View run log" sub="everything it printed, step by step" onClick={wired(() => actions.viewLog!(target.ts))} />
+					)}
+					{isRun && (
+						<Row icon={GitCompare} tone="sky"
+							label={selectedForCompare.includes(target.ts!) ? "Remove from compare" : "Compare with…"}
+							sub={selectedForCompare.includes(target.ts!) ? undefined : "pick it, then pick other runs to compare"}
+							onClick={() => { onToggleCompare(target.ts!); onClose(); }} />
+					)}
+					{isRun && picked.length >= 2 && (
+						<Row icon={GitCompare} tone="sky" label={`Compare ${picked.length} runs`} sub="side by side, differences first"
+							onClick={() => { onClose(); navigate(compareHref(actions.app, { runs: picked.map((ts) => ({ loop: actions.loop, ts })) })); }} />
+					)}
+					{isRun && (
+						<div className="mt-1 border-t border-ink-100 pt-1">
+							<Row icon={XCircle}
+								label={armed === "discard" ? "Discard — click again to confirm" : "Discard this run"}
+								tone="danger"
+								sub={armed === "discard" ? "what it learned won't carry forward" : "what it learned won't carry forward"}
+								busy={busy === "discard"} pending={pending["discard"]}
+								onClick={() => {
+									if (armed !== "discard") { setArmed("discard"); return; }
+									setArmed(null);
+									runtimeOp("discard", () => me.discardRun(actions.app, target.ts!), "Discarded — what this run learned won't carry forward.");
+								}} />
+							{armed && <button onClick={() => setArmed(null)} className="w-full px-3 py-1 text-micro text-ink-600 hover:text-ink-800 text-left">Cancel</button>}
+						</div>
+					)}
+				</>
+			) : (<>
 			{/* ── OBSERVE — inspect what happened ── */}
 			<Section label="Observe" />
 			{isRun && actions.openPipeline && (
@@ -247,14 +281,14 @@ export default function RunContextMenu({
 				<div className="mt-2 bg-ink-50/60 pb-0.5">
 					<Section label="Change this run" />
 					<Row icon={ArrowUpCircle}
-						label={armed === "promote" ? "Promote — click again to confirm" : "Promote to champion"}
+						label={armed === "promote" ? "Keep — click again to confirm" : "Keep this run"}
 						tone="gold"
-						sub={armed === "promote" ? "this run's config becomes the default carried forward" : "make this run the default config carried forward"}
+						sub="what it learned carries forward"
 						busy={busy === "promote"} pending={pending["promote"]}
 						onClick={() => {
 							if (armed !== "promote") { setArmed("promote"); return; }
 							setArmed(null);
-							runtimeOp("promote", () => me.promoteRun(actions.app, target.ts!), "Promoted — this run is now the champion carried forward.");
+							runtimeOp("promote", () => me.promoteRun(actions.app, target.ts!), "Kept — what this run learned carries forward.");
 						}} />
 					<Row icon={XCircle}
 						label={armed === "discard" ? "Discard — click again to confirm" : "Discard this run"}
@@ -271,6 +305,7 @@ export default function RunContextMenu({
 					)}
 				</div>
 			)}
+			</>)}
 		</div>
 	);
 }

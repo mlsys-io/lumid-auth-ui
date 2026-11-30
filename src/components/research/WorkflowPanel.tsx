@@ -51,6 +51,8 @@ const TrySetupsBody = lazy(() => import("@/components/research/TrySetups").then(
 const WorkflowShapeEditor = lazy(() => import("@/components/research/WorkflowShapeEditor"));
 import { Segmented } from "@/components/ui/segmented";
 import { readShape, stepsFile } from "@/lib/workflow-shape";
+import { liveRunLine, type LiveJob } from "@/lib/run-live";
+import { fleet } from "@/api/fleet";
 import { parse as parseYaml } from "yaml";
 import { openEditWorkflow, type EditTab } from "@/components/research/new-workflow";
 import { Button } from "@/components/ui/button";
@@ -83,12 +85,18 @@ export function useCycles(app: string, loop: string | null, limit = 40) {
 	}, [app, loop, key, limit]);
 	useEffect(() => { setCycles(loop ? cyclesCache.get(key)?.cycles ?? null : null); void load(); }, [key, loop, load]);
 	const running = !!cycles?.some((c) => c.running);
+	// After Run is pressed, watch for a while even before the run shows up: the
+	// list used to be read once 1.5 s after the press, and a run that took longer
+	// to appear was never seen until the page was reloaded (2026-11-30).
+	const [watchUntil, setWatchUntil] = useState(0);
+	const watching = running || watchUntil > Date.now();
 	useEffect(() => {
-		if (!running) return;
-		const t = window.setInterval(() => void load(), 5000);
+		if (!watching) return;
+		const t = window.setInterval(() => { void load(); if (!running && watchUntil <= Date.now()) setWatchUntil(0); }, 4000);
 		return () => window.clearInterval(t);
-	}, [running, load]);
-	return { cycles, reload: load };
+	}, [watching, running, watchUntil, load]);
+	const watch = useCallback(() => { setWatchUntil(Date.now() + 90_000); void load(); }, [load]);
+	return { cycles, reload: load, watch };
 }
 
 /** The run's value for `metric` from the list row (its headline metric). */
@@ -198,7 +206,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	onForm?: (open: boolean) => void;
 }) {
 	const [limit, setLimit] = useState(40);
-	const { cycles, reload } = useCycles(app, wf.id, limit);
+	const { cycles, reload, watch } = useCycles(app, wf.id, limit);
 	// A form shown in this panel in place of its tabs (Back returns).
 	const [form, setForm] = useState<null | "variant" | "setups">(null);
 	useEffect(() => { setForm(null); }, [wf.id]);
@@ -219,7 +227,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 			await me.launchRun(app, wf.id, {});
 			toast.success(`${wfLabel(wf)} started`, { description: "It shows under Runs as it goes." });
 			onView("runs");
-			window.setTimeout(() => void reload(), 1500);
+			watch();
 		} catch (e) {
 			toast.error(`Couldn't start ${wfLabel(wf)}`, { description: String((e as Error).message || e) });
 		} finally { setBusy(false); }
@@ -709,6 +717,34 @@ const siteWords = (s: string) => ({ home: "Home", office: "Office", nus: "NUS" }
 
 // ── Runs ──────────────────────────────────────────────────────────────────
 
+/** A run pressed but not finished (identity's in-flight row): what it is doing
+ *  now, from its fleet job's status, read every 4 s while it shows. */
+function InFlightRun({ row, onCancel, cancelling }: { row: MeCycleListItem; onCancel: () => void; cancelling: boolean }) {
+	const [job, setJob] = useState<LiveJob | null>(null);
+	const jobId = row.job?.id;
+	useEffect(() => {
+		if (!jobId) { setJob(null); return; }
+		let live = true;
+		const read = () => fleet.status(jobId).then((j) => { if (live) setJob({ status: j.status, site: j.site, progress: j.progress }); }).catch(() => {});
+		void read();
+		const t = window.setInterval(read, 4000);
+		return () => { live = false; window.clearInterval(t); };
+	}, [jobId]);
+	const sec = dirIdToSec(row.ts);
+	return (
+		<li className="rounded-lg border border-lagoon-200 bg-lagoon-50/40" data-run-in-flight>
+			<div className="flex items-center gap-2 px-2 py-1.5 text-caption">
+				<span className="h-2 w-2 flex-shrink-0 rounded-[2px] bg-lagoon-500 animate-lumen-breathe" aria-hidden />
+				<span className="font-medium text-lagoon-700">{row.queued ? "Queued" : "Running"}</span>
+				<span className="whitespace-nowrap text-ink-600">{sec ? `pressed ${fmtAgo(sec)}` : ""}</span>
+				<button type="button" onClick={onCancel} disabled={cancelling}
+					className="ml-auto flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-brick-300 hover:text-brick-700 disabled:opacity-50">Cancel</button>
+			</div>
+			<p className="border-t border-lagoon-100 px-2.5 py-1.5 text-micro text-ink-800" role="status">{liveRunLine(row, job)}</p>
+		</li>
+	);
+}
+
 function RunsView({ app, wf, cycles, canMore, onMore, onChanged }: {
 	app: string; wf: SpecWorkflow; cycles: MeCycleListItem[] | null;
 	canMore: boolean; onMore: () => void; onChanged: () => void;
@@ -729,6 +765,7 @@ function RunsView({ app, wf, cycles, canMore, onMore, onChanged }: {
 	if (cycles === null) return <p className="text-caption text-ink-600" role="status">Reading its runs…</p>;
 	if (!cycles.length) return <p className="text-caption text-ink-600">No runs yet. Press Run to start one.</p>;
 	const ordered = [...cycles.filter((c) => c.running), ...cycles.filter((c) => !c.running)];
+	const inFlight = ordered.filter((c) => c.in_flight);
 	const pick = (ts: string) => setPicked((p) => (p.includes(ts) ? p.filter((x) => x !== ts) : p.length >= 5 ? p : [...p, ts]));
 	const cancel = async () => {
 		setBusy("cancel");
@@ -748,7 +785,8 @@ function RunsView({ app, wf, cycles, canMore, onMore, onChanged }: {
 	return (
 		<div className="space-y-2">
 			<ul className="space-y-1" aria-label={`Runs of ${wfLabel(wf)}`}>
-				{ordered.map((c) => {
+				{inFlight.map((c) => <InFlightRun key={`live-${c.ts}`} row={c} onCancel={cancel} cancelling={busy === "cancel"} />)}
+				{ordered.filter((c) => !c.in_flight).map((c) => {
 					const sec = dirIdToSec(c.ts);
 					const v = keyValue(c);
 					const label = c.running ? "Running" : c.ok ? "Succeeded" : c.ok === false ? "Failed" : "Ended";

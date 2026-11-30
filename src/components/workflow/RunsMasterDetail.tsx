@@ -17,13 +17,14 @@ import { useRunContext, versionWords } from "@/hooks/useRunContext";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { AuthContext } from "@/hooks/useAuth";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Loader2, MoreHorizontal, RefreshCw, ScrollText, FileJson, Layers } from "lucide-react";
-import type { MeCycleDetail, MeCycleListItem, MeCycleStep } from "@/api/me";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Loader2, MoreHorizontal, Play, RefreshCw, ScrollText, FileJson, Layers } from "lucide-react";
+import { toast } from "sonner";
+import { me, type MeCycleDetail, type MeCycleListItem, type MeCycleStep } from "@/api/me";
 import AskAbout from "@/components/AskAbout";
 import RunAnswerCard from "@/components/workflow/RunAnswerCard";
 import RunTimeline from "@/components/workflow/RunTimeline";
 import { timelineWorthShowing } from "@/lib/run-timeline";
-import { stepFailed, stepHeld, stepFiltered, stepLabel, stepLine, humanMetric, runAnswer } from "@/lib/run-answer";
+import { stepFailed, stepHeld, stepFiltered, stepLabel, stepLine, humanMetric, runAnswer, runSaid, runMark, runStepsShown, type RunSaidPart } from "@/lib/run-answer";
 import { triageFailure } from "@/lib/failure-triage";
 import StepInspectorPanel from "@/components/workflow/StepInspectorPanel";
 import TrajectoryLogView from "@/components/workflow/TrajectoryLogView";
@@ -303,6 +304,10 @@ export function RunDetail({
 	const authRole = useContext(AuthContext)?.user?.role;
 	const isAdminRole = authRole === 'admin' || authRole === 'super_admin';
 	const [showStages, setShowStages] = useState(false);
+	// Keep / Run again from the page itself (2026-11-30: "I hit 'keep it', and no change thereafter").
+	const [keptNow, setKeptNow] = useState<"kept" | null>(null);
+	const [acting, setActing] = useState<null | "again" | "keep">(null);
+	useEffect(() => { setKeptNow(null); }, [runId]);
 	// Columns by the card's own width (the chat rail and sidebar decide that,
 	// not the window): Novix's job page when there's room —
 	//   ≥1100  the answer | how it ran (steps, timeline) | what it produced
@@ -335,7 +340,29 @@ export function RunDetail({
 		: cycleStatus({ ok: detail?.ok ?? listRow?.ok, running: false, outcome: answer.tone === "not_run" || answer.tone === "stopped" || answer.tone === "cancelled" ? answer.tone : null });
 	const failed = info.status === "failed";
 	const chatCtaInCard = answer.tone === "failed" && !!triageFailure(answer.raw || answer.sentence, app, loop).cta?.ask;
-	const steps = detail?.steps || [];
+	// The keep/discard marks are said in the header, not listed as steps.
+	const steps = runStepsShown(detail?.steps || []);
+	const said = runSaid(detail);
+	const mark = keptNow ?? runMark(detail);
+	const runAgain = async () => {
+		setActing("again");
+		try {
+			await me.launchRun(app, loop, {});
+			toast.success("Started — it shows under Runs as it goes.");
+		} catch (e) {
+			toast.error("Couldn't start it", { description: String((e as Error)?.message ?? e).slice(0, 200) });
+		} finally { setActing(null); }
+	};
+	const keep = async () => {
+		setActing("keep");
+		try {
+			await me.promoteRun(app, runId, undefined, loop);
+			setKeptNow("kept");
+			toast.success("Kept — what this run learned carries forward.");
+		} catch (e) {
+			toast.error("Couldn't keep it", { description: String((e as Error)?.message ?? e).slice(0, 200) });
+		} finally { setActing(null); }
+	};
 	const duration = listRow?.duration_s ?? (typeof detail?.summary?.duration_s === "number" ? detail.summary.duration_s as number : undefined);
 	// Which step is open. The URL wins (?step=<id>, or ?step=none after a
 	// collapse); otherwise see defaultStep below.
@@ -363,6 +390,7 @@ export function RunDetail({
 					<h2 className="text-body font-semibold text-ink-900">Run · {runLocalTime(runId)}</h2>
 					<span className="text-micro text-ink-600">{runAgo(runId)}</span>
 					<span className="text-micro text-ink-600 tabular-nums" title="duration">· {fmtDur(duration)}</span>
+					{mark === "discarded" && <span className="rounded-full border border-ink-200 bg-ink-50 px-1.5 text-micro text-ink-700" title="Discarded: what it learned doesn't carry forward">Discarded</span>}
 					{listRow?.branch_label && (
 						<span className="text-micro text-ink-700 bg-ink-50 border border-ink-200 rounded px-1.5" title={`the version this run tried (${listRow.branch_label})`}>Version: {versionWords(runCtx, listRow.branch_label)}</span>
 					)}
@@ -370,14 +398,32 @@ export function RunDetail({
 					    local one (first-glance test) — an operator detail. */}
 					{isAdminRole && <span className="ml-auto text-nano font-mono text-ink-600" title="run id (UTC)">{runId}</span>}
 				</div>
-				{/* ACTIONS — visible, not hidden in a node menu. State-changing
-				    Promote / Discard stay behind RunContextMenu's two-step confirm. */}
+				{/* ACTIONS (redesigned 2026-11-30, operator: the run page "is obscure …
+				    especially the '...' menu"): what people do with a run, in plain
+				    view — run it again, run it with a change, keep it, ask about it.
+				    The ⋯ holds only the rare ones: compare, the run log, discard. */}
 				<div className="flex items-center gap-1.5 flex-wrap">
-					<button type="button" onClick={onRerun}
-						className="inline-flex items-center gap-1 px-2 py-1 text-micro rounded-lg border border-gold-300 bg-gold-50 text-gold-800 hover:bg-gold-100"
-						title="Plan a new run starting from this one (nothing starts until you confirm)">
-						<RefreshCw className="w-3 h-3" /> Re-run…
+					<button type="button" onClick={() => void runAgain()} disabled={acting !== null}
+						className="inline-flex items-center gap-1 px-2 py-1 text-micro rounded-lg bg-gold-700 text-white hover:bg-gold-800 disabled:opacity-50"
+						title="Run this workflow again as it is now">
+						{acting === "again" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />} Run again
 					</button>
+					<button type="button" onClick={onRerun}
+						className="inline-flex items-center gap-1 px-2 py-1 text-micro rounded-lg border border-ink-200 bg-card text-ink-800 hover:bg-ink-50"
+						title="Start from this run and change something (nothing starts until you confirm)">
+						<RefreshCw className="w-3 h-3" /> Run with changes…
+					</button>
+					{!failed && (mark === "kept" ? (
+						<span className="inline-flex items-center gap-1 px-2 py-1 text-micro rounded-lg border border-gold-300 bg-gold-50 text-gold-800" data-kept>
+							<Check className="w-3 h-3" /> Kept
+						</span>
+					) : (
+						<button type="button" onClick={() => void keep()} disabled={acting !== null} data-keep
+							className="inline-flex items-center gap-1 px-2 py-1 text-micro rounded-lg border border-ink-200 bg-card text-ink-800 hover:bg-ink-50 disabled:opacity-50"
+							title="Keep this run: what it learned carries forward">
+							{acting === "keep" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />} Keep
+						</button>
+					))}
 					{/* A failed run's answer card already offers "Diagnose in chat"; two
 					    chat buttons for one question read as two different actions. */}
 					{!chatCtaInCard && <AskAbout
@@ -391,8 +437,8 @@ export function RunDetail({
 					<button type="button"
 						onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); menu(r.left, r.bottom + 4); }}
 						className="ml-auto inline-flex items-center px-1.5 py-1 text-micro rounded-lg border border-ink-200 bg-card text-ink-600 hover:bg-ink-50"
-						aria-label="More: compare, promote, discard, branch"
-						title="Compare with another run, promote, discard, branch — each confirmed">
+						aria-label="More: compare, run log, discard"
+						title="Compare with other runs, open the run log, or discard this run">
 						<MoreHorizontal className="w-3.5 h-3.5" />
 					</button>
 				</div>
@@ -400,6 +446,7 @@ export function RunDetail({
 				    error one click away. Replaces the "Outcome: <snake_case>" strip
 				    and the generic failure card. */}
 				<RunAnswerCard app={app} loop={loop} runId={runId} detail={detail} listRow={listRow} cycles={cycles} durationS={duration} />
+				{said.length > 0 && <RunSaid parts={said} />}
 			</div>
 
 			{/* BODY — compare, the run log, or the step timeline. */}
@@ -502,5 +549,29 @@ export function RunDetail({
 			<RunOutputs detail={detail} runRef={{ app, loop, ts: runId, trigger: listRow?.trigger }} onFullOutput={steps[0] ? () => onQuery({ step: stepIdOf(steps[0], 0), pane: "output" }) : undefined} />
 		</div>
 		</div>
+	);
+}
+
+/** What the run said (its outputs): the plain line first, as a quote; records as label/value rows. */
+function RunSaid({ parts }: { parts: RunSaidPart[] }) {
+	return (
+		<section aria-label="What it said" className="space-y-2 rounded-lg border border-ink-200 bg-card p-2.5" data-run-said>
+			<h3 className="text-micro font-semibold uppercase tracking-wide text-ink-600">It said</h3>
+			{parts.map((p) => p.text != null ? (
+				<blockquote key={p.name} className="border-l-2 border-gold-400 pl-2.5 text-body text-ink-900">
+					{p.text}
+					<span className="ml-1.5 align-middle font-mono text-nano text-ink-600">{p.name}</span>
+				</blockquote>
+			) : (
+				<div key={p.name} className="space-y-0.5">
+					<div className="font-mono text-nano text-ink-600">{p.name}</div>
+					<dl className="grid grid-cols-[minmax(0,10rem)_1fr] gap-x-2 gap-y-0.5 text-caption">
+						{(p.fields ?? []).slice(0, 12).map((f) => (
+							<div key={f.key} className="contents"><dt className="truncate text-ink-600" title={f.key}>{f.label}</dt><dd className="min-w-0 break-words text-ink-900">{f.value}</dd></div>
+						))}
+					</dl>
+				</div>
+			))}
+		</section>
 	);
 }

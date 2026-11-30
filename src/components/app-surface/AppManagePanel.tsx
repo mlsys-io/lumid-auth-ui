@@ -194,7 +194,18 @@ function UpdateSection({ app, readOnly, onUpdated }: { app: string; readOnly: bo
 		setSaid(null);
 		try {
 			const before = await me.appConfig(app).catch(() => null);
-			await me.updateApp(app);
+			const q = await me.updateApp(app);
+			// The update is a queued job: its refusal arrives on the intent, not as an
+			// HTTP error (an app made here has no published version to update from).
+			const done = await waitForIntent(q.intent_id, { timeoutMs: 90_000 }).catch(() => null);
+			const res = (done?.result ?? {}) as { ok?: boolean; data?: { error?: string }; error?: string };
+			const why = String(res.data?.error ?? res.error ?? "");
+			if (res.ok === false || why) {
+				setSaid(/origin\.slug|installed from xp\.io|scaffolded/i.test(why)
+					? "This app was made here, not installed from the Marketplace or someone else's app, so there is nothing to update from."
+					: `Couldn't get updates: ${why.slice(0, 160) || "the update didn't finish"}`);
+				return;
+			}
 			// The merge lands on the scheduler ~10-60 s later: wait for the install to change.
 			let after: Awaited<ReturnType<typeof me.appConfig>> | null = null;
 			const t0 = Date.now();
