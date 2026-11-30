@@ -197,6 +197,20 @@ check("an input's values and a web input's address write where they live", () =>
 	eq((web.toJS() as { inputs: Record<string, unknown> }).inputs.forecast, ["fetch:https://example.org/x"]);
 });
 
+// Direction B's "+" on an edge (2026-11-30): insert a step where the old input was.
+check("inserting a step on an edge keeps the downstream input's position", () => {
+	const doc = WorkflowDoc.parse("ops:\n  - {id: a, op: LambdaOp}\n  - {id: b, op: LambdaOp}\n  - {id: c, op: LambdaOp, inputs: [a, b]}\n");
+	const g = parseLumilake(doc.toString());
+	const edge = g.edges.find((e) => e.source === "a" && e.target === "c")!;
+	const at = edge.sourcePort !== undefined ? Number(edge.sourcePort) : 0;
+	ok(applyLumilakeEdit(doc, g, { t: "disconnect", edge: edge.id }).ok, "disconnect");
+	ok(applyLumilakeEdit(doc, g, { t: "addNode", id: "clean", kind: { family: "lumilake-op", op: "LambdaOp" }, after: "a" }).ok, "add");
+	ok(applyLumilakeEdit(doc, g, { t: "connect", source: "clean", target: "c", index: at }).ok, "connect");
+	const ops = (doc.toJS() as { ops: Array<{ id: string; inputs?: string[] }> }).ops;
+	eq(ops.find((o) => o.id === "c")?.inputs, ["clean", "b"]);
+	eq(ops.find((o) => o.id === "clean")?.inputs, ["a"]);
+});
+
 export function run(): number {
 	let failed = 0;
 	for (const c of checks) {

@@ -884,7 +884,8 @@ function StepsPane({ parent, loaded, value, onChange, onUseCode, fill, bare, ver
 			{loaded.state === "ok" && (
 				<StepsCanvas key={version} value={value || loaded.text} onChange={onChange} fill={fill} trySite={trySite} />
 			)}
-			{loaded.state === "ok" && value !== loaded.text && <p className="text-caption text-ink-600">Changed from the original.</p>}
+			{/* Edge to edge (fill), Save already says a change is pending. */}
+			{!fill && loaded.state === "ok" && value !== loaded.text && <p className="text-caption text-ink-600">Changed from the original.</p>}
 		</div>
 	);
 }

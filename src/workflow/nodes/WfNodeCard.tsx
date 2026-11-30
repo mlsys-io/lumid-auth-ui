@@ -18,6 +18,7 @@
 import { memo } from "react";
 import { Handle, Position, type NodeProps, type Node } from "@xyflow/react";
 import { motion } from "framer-motion";
+import { Globe } from "lucide-react";
 import { iconFor, BADGE_ICON } from "../icons";
 import type { WfNode, WfStatus } from "../model";
 import { ACCENT, STATUS_COLOR, accentOf, withAlpha } from "../theme";
@@ -35,11 +36,27 @@ export interface WfCardData extends Record<string, unknown> {
 	/** Dim everything that is not the hovered/selected neighbourhood. */
 	dimmed?: boolean;
 	interactive?: boolean;
+	/** A run is on the canvas and this step hasn't been reached: shown dimmed. */
+	notReached?: boolean;
+	/** The last step (nothing reads its output): offer "+" to add the next one. */
+	onAppend?: (nodeId: string) => void;
 }
 
 export const CARD_SIZE = {
-	comfortable: { w: 216, minH: 64 },
+	comfortable: { w: 224, minH: 64 },
 	compact: { w: 168, minH: 44 },
+};
+
+// Direction B "Instrumented" (2026-11-30, operator picked it from n8n / Dify /
+// Rivet / ComfyUI research): a type TILE (no rail — one type cue, not two),
+// the step's key setting, a footer that says how it ran ("✓ Done · 1.2s") and
+// what it gave ("→ …"); a lagoon ring circles a running step; steps a run
+// hasn't reached are dimmed; "+" after the last step adds the next.
+const STATUS_WORDS: Partial<Record<WfStatus, { icon: string; word: string; cls: string }>> = {
+	running: { icon: "◌", word: "Running", cls: "text-lagoon-700" },
+	succeeded: { icon: "✓", word: "Done", cls: "text-gold-700" },
+	failed: { icon: "✕", word: "Failed", cls: "text-brick-700" },
+	skipped: { icon: "–", word: "Skipped", cls: "text-ink-600" },
 };
 
 /** A subtitle that is an identifier reads better in mono; prose does not. */
@@ -73,8 +90,9 @@ function statusRingStyle(status: WfStatus | undefined, selected: boolean): React
 }
 
 function WfNodeCardImpl({ data, selected, isConnectable }: NodeProps<Node<WfCardData>>) {
-	const { node, density, dimmed, interactive, direction } = data;
-	const Icon = iconFor(node.kind);
+	const { node, density, dimmed, interactive, direction, notReached, onAppend } = data;
+	const web = node.kind.family === "io" && typeof (node.params as Record<string, unknown>)?.address === "string";
+	const Icon = web ? Globe : iconFor(node.kind);
 	const accent = ACCENT[accentOf(node.kind)];
 	const size = CARD_SIZE[density];
 	const status = node.status;
@@ -89,10 +107,11 @@ function WfNodeCardImpl({ data, selected, isConnectable }: NodeProps<Node<WfCard
 			// Enter animation only — position is React Flow's job, so there is no
 			// `layout` prop here to fight it.
 			initial={{ opacity: 0, scale: 0.96 }}
-			animate={{ opacity: dimmed ? 0.3 : 1, scale: 1 }}
+			animate={{ opacity: dimmed ? 0.3 : notReached ? 0.55 : 1, scale: 1 }}
 			transition={{ duration: 0.18, ease: "easeOut" }}
 			className={[
-				"group relative flex flex-col overflow-hidden rounded-xl border border-ink-200 bg-card text-left",
+				"group relative flex flex-col rounded-xl border bg-card text-left",
+				status === "failed" ? "border-brick-300" : "border-ink-200",
 				"transition-[transform,box-shadow] duration-[120ms]",
 				interactive ? "hover:-translate-y-px hover:shadow-md cursor-pointer" : "",
 				status === "skipped" ? "opacity-55 grayscale" : "",
@@ -102,8 +121,15 @@ function WfNodeCardImpl({ data, selected, isConnectable }: NodeProps<Node<WfCard
 			data-pick-id={node.label}
 			title={node.label}
 		>
-			{/* Type rail — full height, left edge. */}
-			<span aria-hidden className="absolute inset-y-0 left-0 w-[3px]" style={{ background: accent }} />
+			{status === "running" && <span aria-hidden className="wf-running-ring" />}
+			{onAppend && interactive && !compact && (
+				<button type="button" data-append-step
+					onClick={(e) => { e.stopPropagation(); onAppend(node.id); }}
+					title={`Add a step after ${node.label}`} aria-label={`Add a step after ${node.label}`}
+					className="nodrag absolute -right-7 top-1/2 z-10 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full border border-ink-300 bg-card text-micro leading-none text-ink-600 shadow-e1 transition-colors hover:border-gold-500 hover:text-gold-700">
+					+
+				</button>
+			)}
 
 			{/* Handles are invisible until the node is hovered: a canvas peppered
 			    with grey dots looks unfinished, and in view mode they do nothing. */}
@@ -132,15 +158,16 @@ function WfNodeCardImpl({ data, selected, isConnectable }: NodeProps<Node<WfCard
 				/>
 			)}
 
-			<div className={compact ? "flex items-center gap-2 py-1.5 pl-3 pr-2.5" : "flex items-center gap-2 px-3 pt-2 pl-3.5"}>
+			<div className={compact ? "flex items-center gap-2 py-1.5 pl-2.5 pr-2.5" : "flex items-center gap-2.5 px-3 pt-2.5"}>
 				<span
 					aria-hidden
-					className="flex h-[22px] w-[22px] flex-shrink-0 items-center justify-center rounded-md"
-					style={{ background: withAlpha(accent, 0.1), color: accent }}
+					data-type-tile
+					className={compact ? "flex h-[22px] w-[22px] flex-shrink-0 items-center justify-center rounded-md" : "flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg"}
+					style={{ background: withAlpha(accent, 0.12), color: accent }}
 				>
-					<Icon size={14} strokeWidth={2} />
+					<Icon size={compact ? 14 : 15} strokeWidth={2} />
 				</span>
-				<span className="min-w-0 flex-1 truncate text-meta font-medium text-ink-900">{node.label}</span>
+				<span className="min-w-0 flex-1 truncate text-meta font-semibold text-ink-900">{node.label}</span>
 				{marks.map((b) => {
 					const BIcon = BADGE_ICON[b.kind];
 					// A badge whose label carries a VALUE (a GPU request, a dataset)
@@ -167,7 +194,7 @@ function WfNodeCardImpl({ data, selected, isConnectable }: NodeProps<Node<WfCard
 						</span>
 					);
 				})}
-				{status && status !== "pending" && (
+				{compact && status && status !== "pending" && (
 					<span
 						title={status}
 						className={`h-2 w-2 flex-shrink-0 rounded-full ${status === "running" ? "animate-pulse" : ""}`}
@@ -176,33 +203,38 @@ function WfNodeCardImpl({ data, selected, isConnectable }: NodeProps<Node<WfCard
 				)}
 			</div>
 
-			{!compact && (node.subtitle || node.run?.duration_s !== undefined) && (
-				<div className="flex items-baseline gap-2 px-3 pb-2 pl-3.5">
-					{node.subtitle && (
-						<span
-							className={`min-w-0 flex-1 truncate text-micro text-ink-600 ${isIdentifier(node.subtitle) ? "font-mono" : ""}`}
-							title={node.subtitle}
-						>
-							{node.subtitle}
-						</span>
-					)}
+			{!compact && node.subtitle && (
+				<div className="px-3 pb-2 pl-[3.25rem] -mt-0.5">
+					<span
+						className={`block truncate text-micro text-ink-600 ${isIdentifier(node.subtitle) ? "font-mono" : ""}`}
+						title={node.subtitle}
+					>
+						{node.subtitle}
+					</span>
+				</div>
+			)}
+
+			{/* How it ran, in words — never colour alone. */}
+			{!compact && status && STATUS_WORDS[status] && (
+				<div className={`flex items-center gap-1.5 border-t border-ink-100 px-3 py-1 text-nano font-medium ${STATUS_WORDS[status]!.cls}`} data-step-status={status}>
+					<span aria-hidden>{STATUS_WORDS[status]!.icon}</span>
+					<span>{STATUS_WORDS[status]!.word}</span>
 					{node.run?.duration_s !== undefined && (
-						<span className="ml-auto flex-shrink-0 font-mono text-micro tabular-nums text-ink-600">
-							{node.run.duration_s.toFixed(1)}s
-						</span>
+						<span className="font-mono tabular-nums text-ink-600">· {node.run.duration_s.toFixed(1)}s</span>
 					)}
 				</div>
 			)}
 
-			{/* The run's result, AS TEXT inside the node, so a finished pipeline is
-			    self-explanatory without clicking each box. Error wins over summary. */}
+			{/* What it gave, AS TEXT on the card, so a finished pipeline reads
+			    without clicking each box. Error wins over summary. */}
 			{!compact && detail && (
 				<div
-					className={`border-t border-ink-100 px-3 py-1.5 pl-3.5 text-nano leading-snug ${node.run?.error ? "text-brick-600" : "text-ink-600"}`}
+					className={`border-t border-ink-100 px-3 py-1.5 text-nano leading-snug ${node.run?.error ? "text-brick-700" : "text-ink-800"}`}
 					style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}
 					title={detail}
+					data-step-output
 				>
-					{detail}
+					{node.run?.error ? "" : "→ "}{detail}
 				</div>
 			)}
 

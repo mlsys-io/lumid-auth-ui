@@ -275,6 +275,19 @@ export function jobOutputs(result: unknown): Record<string, unknown> | undefined
 	return Object.keys(out).length ? out : undefined;
 }
 
+/** Each output's first row as ONE line for its step's card (direction B):
+ *  text → its first line; a record → its first few "label value" pairs. */
+export function stepOutputLines(outs: Record<string, unknown> | undefined, max = 90): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const p of saidParts(outs)) {
+		const line = p.text != null
+			? p.text.split("\n").map((l) => l.trim()).find(Boolean) ?? ""
+			: (p.fields ?? []).slice(0, 3).map((f) => `${f.label} ${f.value}`).join(" · ");
+		if (line) out[p.name] = line.length > max ? line.slice(0, max - 1) + "…" : line;
+	}
+	return out;
+}
+
 /** {name: rows} as "It said" parts: plain lines first, then records as fields. */
 export function saidParts(outs: Record<string, unknown> | undefined): RunSaidPart[] {
 	if (!outs) return [];

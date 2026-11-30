@@ -42,7 +42,7 @@ export default function StepsCanvas({ value, onChange, readOnly, title = "The st
 				)}
 				{fill && !full && (
 					<Button type="button" variant="secondary" size="sm" onClick={() => setFull(true)}
-						className="absolute right-3 top-12 z-10 shadow-e1" data-full-screen>
+						className="absolute left-3 top-12 z-10 shadow-e1" data-full-screen>
 						<Maximize2 className="h-3.5 w-3.5" />Full screen
 					</Button>
 				)}

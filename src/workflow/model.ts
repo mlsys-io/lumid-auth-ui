@@ -164,7 +164,9 @@ export type WfEdit =
 	| { t: "addNode"; id: string; kind: WfNodeKind; after?: string }
 	| { t: "removeNode"; id: string }
 	| { t: "renameNode"; id: string; to: string }
-	| { t: "connect"; source: string; sourcePort?: string; target: string }
+	/** `index`: where in the target's inputs the source goes (default: last). Inserting a
+	 *  step on an edge keeps the old input's position — a Python step reads by position. */
+	| { t: "connect"; source: string; sourcePort?: string; target: string; index?: number }
 	| { t: "disconnect"; edge: string }
 	| { t: "reorder"; id: string; index: number };
 

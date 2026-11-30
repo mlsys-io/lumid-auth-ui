@@ -25,11 +25,13 @@ const TONE: Record<FleetStatus, string> = {
 };
 
 export default function RunOnFleet({
-	yaml, format, disabled, className, fixedSite, label = "Run",
+	yaml, format, disabled, className, fixedSite, label = "Run", onOutcome,
 }: {
 	yaml: string; format: "flowmesh" | "lumilake"; disabled?: boolean; className: string;
 	/** Inside a workflow form: where it runs comes from the form's Compute — no picker here. */
 	fixedSite?: RunSite; label?: string;
+	/** What the run is doing, for the canvas (direction B): its status, then its outputs or error. */
+	onOutcome?: (o: { status: string; outputs?: Record<string, unknown>; error?: string; failedStep?: string; seconds?: number } | null) => void;
 }) {
 	const [phase, setPhase] = useState<"idle" | "validating" | "starting">("idle");
 	// Where it runs. Each site has its own FlowMesh and Lumilake; the Lumid Data
@@ -49,6 +51,8 @@ export default function RunOnFleet({
 	const [said, setSaid] = useState<RunSaidPart[] | null>(null);
 	const [open, setOpen] = useState(false);
 	const [startedAt, setStartedAt] = useState(0);
+	// The polling closure outlives renders: read the start time from a ref.
+	const startRef = useRef(0);
 	const [, tick] = useState(0);
 
 	useEffect(() => () => clearTimeout(timer.current), []);
@@ -67,12 +71,15 @@ export default function RunOnFleet({
 				setLive({ status: s.status, site: s.site, progress: s.progress });
 				if (s.status === "failed" && s.error) {
 					setFailure(`${s.failed_step ? `${s.failed_step}: ` : ""}${String(s.error)}`);
+					onOutcome?.({ status: "failed", error: String(s.error), failedStep: s.failed_step, seconds: Math.round((Date.now() - startRef.current) / 1000) });
 				}
 				if (s.status === "succeeded") {
 					const r = await fleet.result(id).catch(() => null);
-					setSaid(saidParts(jobOutputs(r?.outputs ?? r)));
+					const outs = jobOutputs(r?.outputs ?? r);
+					setSaid(saidParts(outs));
+					onOutcome?.({ status: "succeeded", outputs: outs, seconds: Math.round((Date.now() - startRef.current) / 1000) });
 				}
-				if (!s.terminal) follow(id);
+				if (!s.terminal) { onOutcome?.({ status: s.status }); follow(id); }
 			} catch {
 				follow(id); // a missed poll is not a failed job
 			}
@@ -87,6 +94,8 @@ export default function RunOnFleet({
 		setLive(null);
 		setOpen(true);
 		setStartedAt(Date.now());
+		startRef.current = Date.now();
+		onOutcome?.(null);
 		try {
 			setPhase("validating");
 			await fleet.validate({ workflow: yaml, format, site });

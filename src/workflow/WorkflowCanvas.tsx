@@ -25,11 +25,12 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { WfNodeCard, type WfCardData } from "./nodes/WfNodeCard";
+import { WfEdge } from "./nodes/WfEdge";
 import { StageBand, StageLabel } from "./nodes/StageBand";
 import { CanvasControls, DiagnosticsStrip } from "./nodes/CanvasChrome";
 import { layoutGraph, layoutKey, LAYOUT_GEOMETRY } from "./layout";
-import { applyOverlay, type WfEdit, type WfNode, type WfOverlay, type WorkflowGraph } from "./model";
-import { ACCENT, CANVAS_DOT, CANVAS_GRID, EDGE_LABEL, accentOf, edgeDash, edgeStroke, edgeWidth } from "./theme";
+import { applyOverlay, type WfEdit, type WfNode, type WfOverlay, type WfRun, type WorkflowGraph } from "./model";
+import { ACCENT, CANVAS_DOT, EDGE_LABEL, accentOf, edgeDash, edgeStroke, edgeWidth } from "./theme";
 
 export type CanvasMode = "view" | "edit" | "run" | "showcase";
 
@@ -55,14 +56,20 @@ export interface WorkflowCanvasProps {
 	onEdit?: (edit: WfEdit) => void;
 	/** Adapter-supplied. False for xpio, whose contract has no drawable edge. */
 	canConnect?: boolean;
+	/** Edit mode: "+" on an edge inserts a step there; "+" after the last step adds the next. */
+	onInsertBetween?: (edgeId: string) => void;
+	onAppend?: (nodeId: string) => void;
+	/** What each step did on a run shown on the canvas (Try it): summary / error / duration. */
+	runs?: Record<string, WfRun>;
 }
 
 const nodeTypes = { wf: WfNodeCard, band: StageBand, bandlabel: StageLabel };
+const edgeTypes = { wf: WfEdge };
 
 function WorkflowCanvasInner({
 	graph, overlay, mode = "view", density = "comfortable", height: heightProp,
 	selection, onSelectionChange, onNodeDoubleClick, chrome, className, emptyState,
-	onEdit, canConnect = false,
+	onEdit, canConnect = false, onInsertBetween, onAppend, runs,
 }: WorkflowCanvasProps) {
 	const showcase = mode === "showcase";
 	const editing = mode === "edit";
@@ -78,7 +85,14 @@ function WorkflowCanvasInner({
 	//
 	// Selection changes only on click, so the graph settles and stays settled.
 
-	const g = useMemo(() => applyOverlay(graph, overlay), [graph, overlay]);
+	const g = useMemo(() => {
+		const withStatus = applyOverlay(graph, overlay);
+		if (!runs) return withStatus;
+		return { ...withStatus, nodes: withStatus.nodes.map((n) => (runs[n.id] ? { ...n, run: { ...n.run, ...runs[n.id] } } : n)) };
+	}, [graph, overlay, runs]);
+	// A run is on the canvas: steps it hasn't reached are dimmed (Dify's 70%).
+	const runShown = g.nodes.some((n) => n.status && n.status !== "pending" && n.status !== "declared");
+	const hasOutgoing = useMemo(() => new Set(g.edges.filter((e) => e.rel === "data").map((e) => e.source)), [g.edges]);
 	const vertical = g.direction === "TB";
 
 	// The memo key MUST be structural. Keying on the graph object re-runs dagre
@@ -140,11 +154,13 @@ function WorkflowCanvasInner({
 					direction: g.direction,
 					dimmed: neighbourhood ? !neighbourhood.has(n.id) : false,
 					interactive: !showcase,
+					notReached: runShown && (!n.status || n.status === "pending"),
+					onAppend: editing && onAppend && n.outputs.length > 0 && !hasOutgoing.has(n.id) && !n.synthetic ? onAppend : undefined,
 				} satisfies WfCardData,
 			});
 		}
 		return out;
-	}, [g.nodes, g.direction, laid, density, selection, showcase, neighbourhood, editing, canConnect]);
+	}, [g.nodes, g.direction, laid, density, selection, showcase, neighbourhood, editing, canConnect, runShown, hasOutgoing, onAppend]);
 
 	const edges = useMemo<Edge[]>(
 		() => g.edges.map((e) => {
@@ -154,10 +170,14 @@ function WorkflowCanvasInner({
 				id: e.id,
 				source: e.source,
 				target: e.target,
-				// smoothstep everywhere: beziers crossing at odd angles is the
-				// other classic stock-demo tell, and orthogonal routing keeps a
-				// fan-out tidy.
-				type: "smoothstep",
+				// Soft curves with a "+" at the middle to insert a step (direction B,
+				// 2026-11-30); low curvature keeps a fan-out tidy.
+				type: "wf",
+				data: {
+					onInsert: editing && onInsertBetween && e.rel === "data" ? onInsertBetween : undefined,
+					sourceLabel: g.nodes.find((x) => x.id === e.source)?.label,
+					targetLabel: g.nodes.find((x) => x.id === e.target)?.label,
+				},
 				// Animate ONLY the in-edges of a running node. Animating the whole
 				// graph says "everything is moving"; this points at where the run is.
 				animated: e.status === "running",
@@ -178,7 +198,7 @@ function WorkflowCanvasInner({
 				zIndex: e.rel === "attach" ? 0 : 1,
 			};
 		}),
-		[g.edges, neighbourhood],
+		[g.edges, g.nodes, neighbourhood, editing, onInsertBetween],
 	);
 
 	// Refit when the canvas itself changes size. Without this, opening the
@@ -224,6 +244,7 @@ function WorkflowCanvasInner({
 				nodes={nodes}
 				edges={edges}
 				nodeTypes={nodeTypes}
+				edgeTypes={edgeTypes}
 				onInit={(i) => {
 					rf.current = i;
 					if (showcase) return;
@@ -296,11 +317,8 @@ function WorkflowCanvasInner({
 				{showBackground && (
 					<Background variant={BackgroundVariant.Dots} gap={16} size={1} color={CANVAS_DOT} />
 				)}
-				{showBackground && !showcase && (
-					// A second, coarser grid. Two stacked Backgrounds is supported and
-					// reads as graph paper rather than as a dotted void.
-					<Background id="major" variant={BackgroundVariant.Lines} gap={80} color={CANVAS_GRID} />
-				)}
+				{/* Faint dots only (direction B, 2026-11-30): the graph-paper grid
+				    competed with the cards. */}
 				{showMinimap && (
 					<MiniMap
 						pannable
