@@ -94,8 +94,10 @@ export function FormFooter({ error, note, left, next, busy, cancelLabel = "Cance
 /** A long form's parts as tabs under the header: number (a tick once visited and
  *  filled), name, and what it's set to in words — so the whole form is readable
  *  at a glance and each part gets the room it needs (the step graph above all). */
-export function FormTabs<K extends string>({ tabs, active, onPick }: {
+export function FormTabs<K extends string>({ tabs, active, onPick, aside }: {
 	tabs: Array<{ k: K; title: string; status?: ReactNode; done?: boolean }>; active: K; onPick: (k: K) => void;
+	/** Something at the row's right end (e.g. "Ask the chat about this draft"). */
+	aside?: ReactNode;
 }) {
 	return (
 		<nav role="tablist" aria-label="Parts of this form" className="flex gap-1 overflow-x-auto border-b border-ink-200 bg-card px-4">
@@ -114,6 +116,7 @@ export function FormTabs<K extends string>({ tabs, active, onPick }: {
 					</button>
 				);
 			})}
+			{aside && <div className="ml-auto flex flex-shrink-0 items-center pl-3">{aside}</div>}
 		</nav>
 	);
 }

@@ -9,7 +9,7 @@
 // no per-page nav reimplementation.
 
 import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { isChatMounted, stashAsk } from "@/components/chat/askBus";
+import { isChatMounted, isRailMounted, stashAsk } from "@/components/chat/askBus";
 import ErrorBoundary from './ErrorBoundary';
 import {
 	Boxes,
@@ -802,7 +802,7 @@ export function StudioShell() {
 	// pages that do dock a chat and navigated away from them.
 	useEffect(() => {
 		const onAsk = (e: Event) => {
-			if (isChatMounted()) return;
+			if (isChatMounted() || isRailMounted()) return;
 			const detail = (e as CustomEvent).detail;
 			if (!detail?.prompt) return;
 			stashAsk(detail);

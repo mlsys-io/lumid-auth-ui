@@ -260,6 +260,28 @@ export function newWorkflowChatPrompt(appName: string): string {
 		+ "then draft it for me to approve before anything is saved. It will be created to run only when I press Run (run: manual), so start nothing.";
 }
 
+/** The unsaved New workflow draft, handed to the docked chat (2026-11-30: "the
+ *  workflow creation — can chat with AI?"). Everything the form holds, in words,
+ *  plus the steps file (capped); the chat advises tab by tab and saves nothing. */
+export function draftChatPrompt(appName: string, d: {
+	id: string; title: string; how: "steps" | "code" | string; stepsText: string;
+	data: string[]; compute: { site?: string; gpu?: string }; metrics: Array<{ name: string; better?: string }>;
+}): string {
+	const cap = 3000;
+	const steps = d.stepsText.trim();
+	const lines = [
+		`I'm making a new workflow in ${appName}. It isn't saved yet; here is the draft in the form:`,
+		`- Name: ${d.title.trim() || d.id || "(none yet)"}${d.title.trim() && d.id ? ` (id ${d.id})` : ""}`,
+		`- Steps: ${d.how === "code" ? "one Python step" : "a step graph"}${steps ? "" : " (empty so far)"}`,
+		`- Data it reads: ${d.data.length ? d.data.join(", ") : "none picked"}`,
+		`- Compute: ${d.compute.site ? `${d.compute.site}${d.compute.gpu ? `, ${d.compute.gpu}` : ""}` : "the app's default"}`,
+		`- Feedback: ${d.metrics.length ? d.metrics.map((m) => `${m.name}${m.better ? ` (${m.better} is better)` : ""}`).join(", ") : "no metrics yet"}`,
+	];
+	if (steps) lines.push("", `The steps file${steps.length > cap ? ` (first ${cap} characters)` : ""}:`, "```" + (d.how === "code" ? "python" : "yaml"), steps.slice(0, cap), "```");
+	lines.push("", "Help me finish it: what's missing or wrong, and what to put in each tab (Steps, Data, Compute, Feedback, Name). Give the steps as a file I can paste. Don't save or run anything — I'll press Create myself.");
+	return lines.join("\n");
+}
+
 // ── a chain of workflows ("Chain other workflows") ───────────────────────
 
 /** One stage being built: which workflow, and its inputs as editable rows. */
