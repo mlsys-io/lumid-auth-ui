@@ -278,7 +278,13 @@ export function draftChatPrompt(appName: string, d: {
 		`- Feedback: ${d.metrics.length ? d.metrics.map((m) => `${m.name}${m.better ? ` (${m.better} is better)` : ""}`).join(", ") : "no metrics yet"}`,
 	];
 	if (steps) lines.push("", `The steps file${steps.length > cap ? ` (first ${cap} characters)` : ""}:`, "```" + (d.how === "code" ? "python" : "yaml"), steps.slice(0, cap), "```");
-	lines.push("", "Help me finish it: what's missing or wrong, and what to put in each tab (Steps, Data, Compute, Feedback, Name). Give the steps as a file I can paste. Don't save or run anything — I'll press Create myself.");
+	lines.push(
+		"",
+		"Help me finish it: say briefly what's missing or wrong. Then give what to fill in as code blocks — each gets a \"Use in the form\" button that fills the form for me:",
+		"1. the steps, as one ```yaml block (the whole steps file, in the same format as above);",
+		"2. the rest, as one ```yaml block with only these keys: title, data (a list of this app's data ids), compute (site, gpu — or leave it out for the app's default), feedback (a list of {step, metrics: [{name, better: higher|lower}]}).",
+		"Don't propose saving or run anything — I'll review the tabs and press Create myself.",
+	);
 	return lines.join("\n");
 }
 

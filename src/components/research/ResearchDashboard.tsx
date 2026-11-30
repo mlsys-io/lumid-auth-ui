@@ -407,7 +407,9 @@ export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, onHide
 	}, [held, specKey]);
 	const goal = held ? held.goal : goalProp;
 	const standing = useMemo(() => goalStanding(goal, exps), [goal, exps]);
-	const metrics = useMemo(() => [...new Set(exps.map((e) => e.metric?.name || e.metric_name || "").filter(Boolean))], [exps]);
+	// The names to offer: what this app's workflows report (their Feedback) and what its experiments compare on.
+	const wfMetrics = graph.graph?.spec.workflows.flatMap((w) => w.feedback.flatMap((f) => f.metrics.map((m) => m.name))) ?? [];
+	const metrics = useMemo(() => [...new Set([...wfMetrics, ...exps.map((e) => e.metric?.name || e.metric_name || "")].filter(Boolean))], [exps, wfMetrics.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
 	const save = async (g: AppGoal | null) => {
 		try { await graph.save((t) => setGoal(t, g)); setHeld({ goal: g }); setEditing(false); }
 		catch (e) { toast.error("Couldn't save the goal", { description: String((e as Error)?.message ?? e) }); }
@@ -507,9 +509,12 @@ function GoalDialog({ goal, metrics, onSave, onClose, onAskChat }: { goal: AppGo
 				<textarea id={`${listId}-s`} autoFocus rows={3} value={statement} onChange={(e) => setStatement(e.target.value)} maxLength={300}
 					placeholder="e.g. Find the serving design with the most goodput that keeps TTFT p99 under 2 s" className={cn(fieldCls, "resize-y")} />
 			</Field>
-			<Field label="Make it measurable" optional htmlFor={`${listId}-m`} hint="The metric it moves, which way is better, and a target to aim for.">
+			<Field label="Make it measurable" optional htmlFor={`${listId}-m`}
+				hint={metrics.length
+					? <>A number each run reports, which way is better, and a target. Your workflows report: <span className="font-mono">{metrics.slice(0, 6).join(", ")}</span>.</>
+					: "A number each run reports — a workflow's Feedback names them (the MLSys simulator, for one, reports goodput_tok_s and ttft_ms_p99). Not sure yet? Leave it: once a workflow has metrics, they're offered here."}>
 				<div className="flex items-center gap-2">
-					<input id={`${listId}-m`} list={listId} value={metric} onChange={(e) => setMetric(e.target.value)} placeholder="metric, e.g. goodput_tok_s" className={cn(fieldCls, "font-mono")} />
+					<input id={`${listId}-m`} list={listId} value={metric} onChange={(e) => setMetric(e.target.value)} placeholder={metrics[0] ? `metric, e.g. ${metrics[0]}` : "metric (from a workflow's feedback)"} className={cn(fieldCls, "font-mono")} />
 					<select value={better} onChange={(e) => setBetter(e.target.value as "higher" | "lower")} className={cn(fieldCls, "w-auto")} aria-label="Which way is better">
 						<option value="higher">higher is better</option><option value="lower">lower is better</option>
 					</select>
@@ -518,7 +523,7 @@ function GoalDialog({ goal, metrics, onSave, onClose, onAskChat }: { goal: AppGo
 			</Field>
 			<Field label="A limit it must stay within" optional htmlFor={`${listId}-l`} hint="A result that breaks it doesn't count, however good it is.">
 				<div className="flex items-center gap-2">
-					<input id={`${listId}-l`} list={listId} value={limMetric} onChange={(e) => setLimMetric(e.target.value)} placeholder="metric, e.g. ttft_ms_p99" className={cn(fieldCls, "font-mono")} />
+					<input id={`${listId}-l`} list={listId} value={limMetric} onChange={(e) => setLimMetric(e.target.value)} placeholder={metrics[1] ? `metric, e.g. ${metrics[1]}` : "metric"} className={cn(fieldCls, "font-mono")} />
 					<select value={limOp} onChange={(e) => setLimOp(e.target.value as GoalLimit["op"])} className={cn(fieldCls, "w-auto")} aria-label="Limit">
 						<option value="<=">≤</option><option value=">=">≥</option><option value="<">&lt;</option><option value=">">&gt;</option>
 					</select>

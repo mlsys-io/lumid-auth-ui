@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { WorkflowDataPicker } from "@/components/research/DataDialog";
 import StepsCanvas from "@/components/research/StepsCanvas";
+import { DRAFT_APPLY_EVENT, classifyDraftPiece, markDraftOpen } from "@/lib/draft-bus";
 import { AskChatLink, FormFooter, FormTabs, fieldCls } from "@/components/ui/form-dialog";
 import { ComputePicker } from "@/components/compute/ComputePicker";
 import { addWorkflows, nodeIdFrom, type AppSpec, type FeedbackStep, type SpecWorkflow } from "@/lib/app-spec";
@@ -234,6 +235,43 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const describing = change === "describe";
 	const fillSteps = tab === "how" && change === "steps" && !describing;
 	const chooseHere = !!parent || !initialChange;
+	// The chat's "Use in the form" (lib/draft-bus): only a NEW workflow's draft
+	// registers — Make a variant still opens over the chat.
+	const [stepsVersion, setStepsVersion] = useState(0);
+	useEffect(() => (parent ? undefined : markDraftOpen()), [parent]);
+	useEffect(() => {
+		if (parent) return;
+		const onApply = (e: Event) => {
+			const { text, lang } = (e as CustomEvent<{ text: string; lang: string }>).detail ?? { text: "", lang: "" };
+			const piece = classifyDraftPiece(text, lang);
+			if (piece.kind === "unknown") { toast.info(piece.why); return; }
+			if (piece.kind === "code") {
+				if (!isAdmin) { toast.info("That's Python code — only admins can save code. Ask the chat for a step graph instead."); return; }
+				setCode({ state: "ok", text: piece.text }); setCodeText(piece.text); setChange("code"); pick("how");
+				toast.success("The chat's code is in the Steps tab — check it, then Create.");
+				return;
+			}
+			if (piece.kind === "steps") {
+				setDag({ state: "ok", text: piece.text }); setDagText(piece.text); setChange("steps"); setStepsVersion((v) => v + 1); pick("how");
+				toast.success("The chat's steps are on the graph — check them, then Create.");
+				return;
+			}
+			const f = piece.fields;
+			const filled: string[] = [];
+			if (f.data?.length) { setData(f.data); filled.push("Data"); }
+			if (f.compute && (f.compute.site || f.compute.gpu)) { setCompute(f.compute); filled.push("Compute"); }
+			if (f.feedback?.length) { setFeedback(f.feedback); filled.push("Feedback"); }
+			if (f.title || f.id) {
+				setRows((rs) => rs.map((r, i) => (i ? r : { ...r, title: f.title ?? r.title, id: f.id ?? (f.title ? autoId(f.title) : r.id) })));
+				filled.push("Name");
+			}
+			if (!filled.length) { toast.info("Nothing in that block for the form."); return; }
+			pick(({ Data: "data", Compute: "compute", Feedback: "feedback", Name: "name" } as const)[filled[0] as "Data" | "Compute" | "Feedback" | "Name"]);
+			toast.success(`Filled from the chat: ${filled.join(", ")}. Check each tab, then Create.`);
+		};
+		window.addEventListener(DRAFT_APPLY_EVENT, onApply);
+		return () => window.removeEventListener(DRAFT_APPLY_EVENT, onApply);
+	}, [parent, isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
 	// The chat is docked beside the canvas: hand it the draft, pre-filled; you press send.
 	const askAboutDraft = () => {
 		window.dispatchEvent(new CustomEvent("studio:ask", { detail: {
@@ -300,7 +338,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 					)}
 
 					{change === "steps" && (
-						<StepsPane parent={parent} loaded={dag} value={dagText} onChange={setDagText} onUseCode={() => setChange("code")} fill />
+						<StepsPane parent={parent} loaded={dag} value={dagText} onChange={setDagText} onUseCode={() => setChange("code")} fill version={stepsVersion} />
 					)}
 
 					{change === "code" && (
@@ -314,7 +352,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 										{change === "code" ? "Draw them on a graph instead" : isAdmin ? "Write code instead" : ""}
 									</button>
 								</p>
-								{change === "steps" && <StepsPane parent={parent} loaded={dag} value={dagText} onChange={setDagText} onUseCode={() => setChange("code")} fill bare />}
+								{change === "steps" && <StepsPane parent={parent} loaded={dag} value={dagText} onChange={setDagText} onUseCode={() => setChange("code")} fill bare version={stepsVersion} />}
 								{change === "code" && <CodePane parent={parent} loaded={code} value={codeText} onChange={setCodeText} canSave={isAdmin} newPath={codePath(rows[0]?.id || "new")} />}
 							</>
 						)}
@@ -334,7 +372,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				)}
 				{tab === "feedback" && (
 					<section aria-label="Feedback and metrics" className="space-y-3">
-						<p className="text-caption text-ink-600">{parent ? `Inherited from ${wfName(parent)}; change what this one is judged on.` : "What judges each run, and which way is better."}</p>
+						<p className="text-caption text-ink-600">{parent
+							? `Inherited from ${wfName(parent)}; change what this one is judged on.`
+							: <>What judges each run: the numbers its steps report in their results, by name — a step that returns <span className="font-mono">{"{\"goodput_tok_s\": 412}"}</span> reports <span className="font-mono">goodput_tok_s</span> — and which way is better. Not sure what yours report? Ask the chat, or come back after a first run.</>}</p>
 						<FeedbackEditor value={feedback} onChange={setFeedback} />
 					</section>
 				)}
@@ -463,8 +503,9 @@ function Waiting({ loaded, what }: { loaded: Loaded; what: string }) {
 	return null;
 }
 
-function StepsPane({ parent, loaded, value, onChange, onUseCode, fill, bare }: {
+function StepsPane({ parent, loaded, value, onChange, onUseCode, fill, bare, version = 0 }: {
 	parent?: SpecWorkflow; loaded: Loaded; value: string; onChange: (t: string) => void; onUseCode: () => void;
+	/** Bumped when the steps are replaced from outside (the chat's "Use in the form"): the editor re-reads them. */ version?: number;
 	/** Take the rest of the body's height (the Steps tab). */ fill?: boolean;
 	/** No intro line (the tab already says what to do). */ bare?: boolean;
 }) {
@@ -495,7 +536,7 @@ function StepsPane({ parent, loaded, value, onChange, onUseCode, fill, bare }: {
 			</p>}
 			<Waiting loaded={loaded} what="the steps" />
 			{loaded.state === "ok" && (
-				<StepsCanvas value={value || loaded.text} onChange={onChange} fill={fill} />
+				<StepsCanvas key={version} value={value || loaded.text} onChange={onChange} fill={fill} />
 			)}
 			{loaded.state === "ok" && value !== loaded.text && <p className="text-caption text-ink-600">Changed from the original.</p>}
 		</div>

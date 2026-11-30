@@ -29,6 +29,7 @@ import { LAKE_INSTANCES, instanceById, lake, type SchemaEntry, type TableEntry }
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { addData, dataIdFrom, removeData, updateData, type DataEntry } from "@/lib/app-spec";
 import { appTitle } from "@/components/workflow/AppCard";
+import RowsEditor, { blankTable, parseTable, tableProblem, tableText, type Table } from "@/components/research/RowsEditor";
 import { cn } from "@/lib/utils";
 
 const MAX_BYTES = 256 * 1024;
@@ -112,18 +113,12 @@ export function formatHint(path: string): string {
 	return "A JSON list of rows, e.g. [{\"task\": \"9.1\", \"limit_ms\": 2000}].";
 }
 
-/** An empty data set: a CSV with just its header when columns are given, else an empty JSON list. */
-export function emptyDataFile(id: string, columns: string): { path: string; content: string } {
-	const cols = columns.split(",").map((c) => c.trim()).filter(Boolean);
-	return cols.length ? { path: `data/sets/${id}.csv`, content: `${cols.join(",")}\n` } : { path: `data/sets/${id}.json`, content: "[]\n" };
-}
-
-type Source = "warehouse" | "app" | "upload" | "empty" | "describe";
+type Source = "warehouse" | "app" | "upload" | "type" | "describe";
 const SOURCES: Array<{ k: Source; label: string; hint: string; Icon: typeof Database }> = [
 	{ k: "warehouse", label: "Data Warehouse", hint: "A table in Lumid's warehouses — link it, or copy a sample", Icon: Warehouse },
 	{ k: "app", label: "One of your apps", hint: "Copy a data file another app already has", Icon: CopyIcon },
 	{ k: "upload", label: "Upload a file", hint: "JSON, JSONL or CSV from your computer, up to 256 KB", Icon: FileUp },
-	{ k: "empty", label: "Start empty", hint: "A named, empty data set — add its rows by hand later, or replace it with a file", Icon: FilePlus2 },
+	{ k: "type", label: "Type it in", hint: "A small table you fill in right here — columns and rows. Leave it empty to fill in later", Icon: FilePlus2 },
 	{ k: "describe", label: "Describe it", hint: "Not sure yet — the chat asks what your workflows read and drafts it with you", Icon: MessagesSquare },
 ];
 
@@ -205,8 +200,8 @@ export function AddDataDialog({ app, taken, onClose, onSaved }: {
 		f.text().then((content) => { setUpload({ name: f.name, content }); suggest(f.name); }).catch(() => setError("Couldn't read that file."));
 	};
 
-	// ── Start empty ──
-	const [columns, setColumns] = useState("");
+	// ── Type it in: one form, a table (2026-11-30: "why two steps? just use a form") ──
+	const [typedTable, setTypedTable] = useState<Table>(blankTable);
 
 	// ── Describe ──
 	const [what, setWhat] = useState("");
@@ -221,7 +216,7 @@ export function AddDataDialog({ app, taken, onClose, onSaved }: {
 	const save = async (entry: DataEntry, file?: { path: string; content: string }) => {
 		await graph.save((t) => addData(t, entry), file ? [file] : undefined);
 		onSaved(entry);
-		toast.success(`Added ${entry.id}`, { description: how === "empty" ? "It's empty for now — open it from the Data card to add rows, or replace it with a file." : "Saved with the app; workflows can read it by this name." });
+		toast.success(`Added ${entry.id}`, { description: how === "type" && !typedTable.rows.some((r) => r.some((x) => x.trim())) ? "No rows yet — open it from the Data card to add some." : "Saved with the app; workflows can read it by this name." });
 		onClose();
 	};
 
@@ -257,10 +252,12 @@ export function AddDataDialog({ app, taken, onClose, onSaved }: {
 				const path = `data/sets/${id}.${ext}`;
 				return await save({ id, source: `path:${path}`, ...desc }, { path, content: upload.content });
 			}
-			if (how === "empty") {
+			if (how === "type") {
 				if (!name.trim()) throw new Error("Give it a name first.");
-				const file = emptyDataFile(id, columns);
-				return await save({ id, source: `path:${file.path}`, ...desc }, file);
+				const why = tableProblem(typedTable);
+				if (why) throw new Error(why);
+				const path = `data/sets/${id}.csv`;
+				return await save({ id, source: `path:${path}`, ...desc }, { path, content: tableText(path, typedTable) });
 			}
 		} catch (e) {
 			setError(String((e as Error)?.message ?? e));
@@ -342,13 +339,11 @@ export function AddDataDialog({ app, taken, onClose, onSaved }: {
 				</Field>
 			)}
 
-			{how === "empty" && (
-				<Field label="Columns" optional htmlFor="data-columns"
-					hint={columns.trim() ? <>Starts as a CSV with just these column names: <span className="font-mono">{emptyDataFile(id, columns).content.trim()}</span></> : "Leave it blank to start an empty JSON list instead."}>
-					<input id="data-columns" value={columns} onChange={(e) => setColumns(e.target.value)} placeholder="e.g. task, objective, limit_ms" className={cn(fieldCls, "font-mono")} />
+			{how === "type" && (
+				<Field label="The table" hint="Name the columns along the top, then one row per line. Saved as a CSV; edit it any time from the Data card.">
+					<RowsEditor value={typedTable} onChange={setTypedTable} />
 				</Field>
 			)}
-
 			{how === "describe" ? (
 				<Field label="What is the data?" htmlFor="data-describe" hint="The chat opens with this filled in; you press send. It proposes the fields and a few rows, and where the data should live.">
 					<textarea id="data-describe" rows={3} value={what} onChange={(e) => setWhat(e.target.value)} className={cn(fieldCls, "resize-y")}
@@ -378,6 +373,14 @@ export function DataEntryDialog({ app, entry, editable, onClose }: { app: string
 	const [desc, setDesc] = useState(entry.description ?? "");
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState("");
+	// A flat table is edited as a table (the same form as "Type it in"); anything else as text.
+	const [grid, setGrid] = useState<Table | null>(null);
+	const startEdit = (content: string, asText = false) => {
+		const tb = asText || !path ? null : parseTable(path, content);
+		setGrid(tb && !tb.rows.length ? { cols: tb.cols, rows: [tb.cols.map(() => "")] } : tb);
+		setDraft(content);
+		setEditing(true);
+	};
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const replaceInput = useRef<HTMLInputElement>(null);
@@ -414,13 +417,19 @@ export function DataEntryDialog({ app, entry, editable, onClose }: { app: string
 	// One Save for both edits (the description and the file), in one spec edit.
 	const saveAll = async () => {
 		let files: { path: string; content: string }[] | undefined;
+		let text = draft;
+		if (editing && path && grid) {
+			const why = tableProblem(grid);
+			if (why) { setError(why); return; }
+			text = tableText(path, grid);
+		}
 		if (editing && path) {
-			if (bytesOf(draft) > MAX_BYTES) { setError("Over 256 KB."); return; }
-			if (/\.json$/i.test(path)) { try { JSON.parse(draft); } catch (e) { setError(`Not valid JSON: ${String((e as Error).message).split("\n")[0]}`); return; } }
-			files = [{ path, content: draft }];
+			if (bytesOf(text) > MAX_BYTES) { setError("Over 256 KB."); return; }
+			if (/\.json$/i.test(path)) { try { JSON.parse(text); } catch (e) { setError(`Not valid JSON: ${String((e as Error).message).split("\n")[0]}`); return; } }
+			files = [{ path, content: text }];
 		}
 		if (await run(() => graph.save((t) => (descChanged ? updateData(t, entry.id, { description: desc.trim() }) : t), files), `Saved ${entry.id}`)) {
-			if (files) { setFile({ content: draft, bytes: bytesOf(draft), from: "saved", saved_at: new Date().toISOString() }); setEditing(false); }
+			if (files) { setFile({ content: text, bytes: bytesOf(text), from: "saved", saved_at: new Date().toISOString() }); setEditing(false); }
 		}
 	};
 	const canEditFile = editable && !!path && !!file && file !== "missing" && bytesOf(file.content) <= 64 * 1024;
@@ -448,7 +457,7 @@ export function DataEntryDialog({ app, entry, editable, onClose }: { app: string
 					{editable && path && !editing && (
 						<span className="ml-auto flex items-center gap-2">
 							{canEditFile && (
-								<Button type="button" variant="secondary" size="sm" onClick={() => { setDraft(file.content); setEditing(true); }}><Pencil className="h-3.5 w-3.5" />Edit</Button>
+								<Button type="button" variant="secondary" size="sm" onClick={() => startEdit(file.content)}><Pencil className="h-3.5 w-3.5" />Edit</Button>
 							)}
 							<input ref={replaceInput} type="file" accept=".json,.jsonl,.csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) f.text().then((c) => void saveContent(c)); }} />
 							<Button type="button" variant="secondary" size="sm" onClick={() => replaceInput.current?.click()} disabled={busy}><FileUp className="h-3.5 w-3.5" />Replace with a file…</Button>
@@ -459,13 +468,20 @@ export function DataEntryDialog({ app, entry, editable, onClose }: { app: string
 					file === null ? <p className="text-caption text-ink-600">Reading the file…</p>
 					: file === "missing" ? <p className="text-caption text-ink-700">This file can't be read here yet (it was added outside Studio). Workflows still read it; replace it to see it here.</p>
 					: editing ? (
-						<>
-							<textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={16} spellCheck={false} className={cn(fieldCls, "font-mono text-micro")} aria-label="File content" />
-							<p className="text-micro text-ink-600">{formatHint(path)}</p>
-						</>
+						grid ? (
+							<>
+								<RowsEditor value={grid} onChange={setGrid} disabled={busy} />
+								<button type="button" onClick={() => startEdit(grid ? tableText(path, grid) : draft, true)} className="text-micro text-ink-600 underline-offset-2 hover:text-ink-900 hover:underline">Edit as text instead</button>
+							</>
+						) : (
+							<>
+								<textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={16} spellCheck={false} className={cn(fieldCls, "font-mono text-micro")} aria-label="File content" />
+								<p className="text-micro text-ink-600">{formatHint(path)}</p>
+							</>
+						)
 					) : isEmptyData(path, file.content) ? (
 						<p className="rounded-lg border border-dashed border-ink-300 bg-ink-50 px-3 py-2 text-caption text-ink-700">
-							Empty so far{/\.csv$/i.test(path) && file.content.trim() ? <> — columns <span className="font-mono">{file.content.trim()}</span></> : ""}. {editable ? "Press Edit to add rows by hand, or Replace with a file." : "Rows appear here once they're added."}
+							Empty so far{/\.csv$/i.test(path) && file.content.trim() ? <> — columns <span className="font-mono">{file.content.trim()}</span></> : ""}. {editable ? "Press Edit to add rows, or Replace with a file." : "Rows appear here once they're added."}
 						</p>
 					) : preview?.error ? <p className="text-caption text-ember-700">{preview.error}</p>
 					: preview?.rows ? <RowsTable rows={preview.rows} />
