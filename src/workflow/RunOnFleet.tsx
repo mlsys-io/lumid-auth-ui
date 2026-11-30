@@ -16,6 +16,16 @@ import { DEFAULT_RUN_SITE, RUN_SITES, isRunSite, runSiteNote, type RunSite } fro
 
 const POLL_MS = 4000;
 
+/** What Try it remembers for one set of steps (sessionStorage). */
+interface TryMemo { job?: FleetJob; startedAt?: number; outputs?: Record<string, unknown>; failure?: string; failedStep?: string; seconds?: number }
+
+/** A short stable key for a text (djb2). */
+function hashText(t: string): string {
+	let h = 5381;
+	for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
+	return (h >>> 0).toString(36);
+}
+
 const TONE: Record<FleetStatus, string> = {
 	queued: "bg-ink-100 text-ink-600",
 	running: "bg-plum-50 text-plum-700",
@@ -56,6 +66,37 @@ export default function RunOnFleet({
 	const [, tick] = useState(0);
 
 	useEffect(() => () => clearTimeout(timer.current), []);
+
+	// Kept for this browser session, per set of steps (2026-11-30, operator:
+	// "the try it — leave and come back it disappeared"): coming back to the same
+	// steps shows the last Try it again, and a job still running keeps reporting.
+	const memoKey = `lumid:tryit:${format}:${site}:${hashText(yaml)}`;
+	const outsRef = useRef<Record<string, unknown> | undefined>(undefined);
+	const remember = (patch: Partial<TryMemo>) => {
+		try {
+			const cur = JSON.parse(sessionStorage.getItem(memoKey) || "null") as TryMemo | null;
+			sessionStorage.setItem(memoKey, JSON.stringify({ ...(cur ?? {}), ...patch }));
+		} catch { /* private window: it just won't survive a visit */ }
+	};
+	useEffect(() => {
+		let m: TryMemo | null = null;
+		try { m = JSON.parse(sessionStorage.getItem(memoKey) || "null") as TryMemo | null; } catch { m = null; }
+		if (!m?.job) return;
+		setJob(m.job);
+		setOpen(true);
+		setStartedAt(m.startedAt ?? 0);
+		startRef.current = m.startedAt ?? 0;
+		setFailure(m.failure ?? null);
+		if (m.outputs) { outsRef.current = m.outputs; setSaid(saidParts(m.outputs)); }
+		if (m.job.terminal) {
+			onOutcome?.(m.job.status === "succeeded" ? { status: "succeeded", outputs: m.outputs, seconds: m.seconds }
+				: { status: m.job.status, error: m.failure ?? undefined, failedStep: m.failedStep, seconds: m.seconds });
+		} else {
+			follow(m.job.id);
+		}
+	// Restore once per set of steps; follow/onOutcome are stable enough here.
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [memoKey]);
 	useEffect(() => {
 		if (!open || !job || job.terminal) return;
 		const t = window.setInterval(() => tick((n) => n + 1), 1000);
@@ -67,17 +108,25 @@ export default function RunOnFleet({
 		timer.current = setTimeout(async () => {
 			try {
 				const s = await fleet.status(id);
-				setJob((j) => (j ? { ...j, status: s.status, terminal: s.terminal } : j));
+				setJob((j) => {
+					const next = j ? { ...j, status: s.status, terminal: s.terminal } : j;
+					if (next) remember({ job: next });
+					return next;
+				});
 				setLive({ status: s.status, site: s.site, progress: s.progress });
 				if (s.status === "failed" && s.error) {
 					setFailure(`${s.failed_step ? `${s.failed_step}: ` : ""}${String(s.error)}`);
-					onOutcome?.({ status: "failed", error: String(s.error), failedStep: s.failed_step, seconds: Math.round((Date.now() - startRef.current) / 1000) });
+					const seconds = Math.round((Date.now() - startRef.current) / 1000);
+					onOutcome?.({ status: "failed", error: String(s.error), failedStep: s.failed_step, seconds });
+					remember({ failure: `${s.failed_step ? `${s.failed_step}: ` : ""}${String(s.error)}`, failedStep: s.failed_step, seconds });
 				}
 				if (s.status === "succeeded") {
 					const r = await fleet.result(id).catch(() => null);
 					const outs = jobOutputs(r?.outputs ?? r);
 					setSaid(saidParts(outs));
-					onOutcome?.({ status: "succeeded", outputs: outs, seconds: Math.round((Date.now() - startRef.current) / 1000) });
+					const seconds = Math.round((Date.now() - startRef.current) / 1000);
+					onOutcome?.({ status: "succeeded", outputs: outs, seconds });
+					remember({ outputs: outs, seconds });
 				}
 				if (!s.terminal) { onOutcome?.({ status: s.status }); follow(id); }
 			} catch {
@@ -102,6 +151,7 @@ export default function RunOnFleet({
 			setPhase("starting");
 			const started = await fleet.run({ workflow: yaml, format, site });
 			setJob(started);
+			try { sessionStorage.setItem(memoKey, JSON.stringify({ job: started, startedAt: startRef.current } satisfies TryMemo)); } catch { /* ignore */ }
 			if (!started.terminal) follow(started.id);
 			else follow(started.id); // read its status and result once
 		} catch (e) {
