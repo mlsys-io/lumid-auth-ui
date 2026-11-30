@@ -50,7 +50,9 @@ Homes are **not a backup**. Keep anything you cannot lose in git as well.
 - In a sandbox, `/scratch` is the machine's own fast disk: build output, temporary data, caches.
 - **50 GiB per person per machine.** It is a separate volume, so filling it never fills the
   machine; writes stop at the limit — delete files to continue.
-- It stays on that machine, is never backed up, and goes with the sandbox. Copy results home.
+- It stays on that machine and is never backed up. **A folder with no box of yours on that machine for 30 days
+  (and nothing in it changed in that time) is deleted** by a daily sweep — copy results home or to your own
+  `/mnt/datasets/<you>` folder.
 - Office: every machine (luyao0–luyao4) has one. NUS: s0 uses its NVMe array, h0 its HDD array.
 
 ---
@@ -123,26 +125,25 @@ published from the Sandboxes page appear read-only at `/datasets` in sandboxes.
 
 ## Your folder and shared/
 
-`/mnt/datasets` and `/mnt/images` work the same on every machine of every cluster, and in every sandbox:
+`/mnt/datasets`, `/mnt/models` and `/mnt/images` work the same way on every cluster:
 
-| Path | You can |
-|---|---|
-| `/mnt/datasets/<you>`, `/mnt/images/<you>` | **write** — your own folder; everyone can read it |
-| `/mnt/datasets/shared`, `/mnt/images/shared` | read — curated by admins |
-| the top of `/mnt/datasets`, `/mnt/images`, and other people's folders | read only |
+| Path | From a machine login | In a sandbox |
+|---|---|---|
+| `/mnt/datasets/<you>`, `/mnt/images/<you>`, `/mnt/models/<you>` | **write** — your own folder | **write** (`/mnt/models/<you>`: home and NUS) |
+| the top of each store | **write** — add a folder (only its owner can delete it, like `/tmp`) | read |
+| `shared/` in each (models: `/mnt/models/shared` → `/mnt/models-shared`) | read — curated by admins | read |
+| other people's folders | read | read |
 
-- **Your folder already exists** at each cluster where you have a machine login; a sandbox creates it the first time
-  you start one there. It is yours (your user, group `users`), so nobody else can change or delete what is in it.
-- **In a sandbox** your own folder is writable too and everything else stays read-only. Files a sandbox writes there
-  belong to the sandbox user; from a machine login you can still delete them. A Docker-inside box keeps the stores
-  read-only.
-- Folders that already sat at the top of `/mnt/datasets` before this (NUS) stay where they are, with their old owners
-  and permissions.
-- Make one folder per project, for example `/mnt/datasets/<you>/<project>/`, with a short `README` saying what it is.
+- **Your folder already exists** where you have a machine login; a sandbox creates it the first time you start one.
+  It is yours (your user, group `users`), so nobody else can change or delete what is in it.
+- **A sandbox writes only your own folder** — it runs as root, so giving it the whole store would let it delete anyone's
+  data. Files it writes belong to the sandbox user; from a machine login you can still delete them. A Docker-inside box
+  keeps the stores read-only.
+- `/mnt/models/hub` is the curated Hugging Face cache (`HF_HUB_CACHE=/mnt/models/hub`). Office's `/mnt/models` lives on
+  luyao4's home disk and stays read-only there for now.
+- Folders that already sat at the top before this (NUS) stay where they are, with their old owners and permissions.
 - Per cluster: something written at NUS is not visible at the office or at home. **Not backed up.**
-- **Want something in `shared/`** (a canonical dataset everyone uses)? Ask Yao — admins put it there.
-- **Models** are unchanged for now: `/mnt/models` is the curated model cache, and `/mnt/models/shared` is still where
-  you can add a model.
+- **Want something in `shared/`** (a canonical dataset or model everyone uses)? Ask Yao — admins put it there.
 
 **Tables: query them, do not copy them.** FinData and Lumid Data answer queries in place — see
 [Sandboxes §5](/studio/docs/sandboxes#5-data--query-it-do-not-copy-it) and
