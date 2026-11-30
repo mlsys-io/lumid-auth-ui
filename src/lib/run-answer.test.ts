@@ -1,7 +1,8 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 // Fixtures are trimmed copies of real lum.id cycles (2026-11-24).
 import type { MeCycleDetail } from "@/api/me";
-import { gateReasonWords, stepFiltered, userStopped, humanMetric, fmtMetricValue, primaryMetricKey, runMetrics, stepFailed, stepLabel, stepLine, runAnswer, vsUsual, runOutputs, runLimits, measuredOn, measuredLine, runFiles,
+import { liveRunLine } from "@/lib/run-live";
+import { runSaid, runMark, runStepsShown, gateReasonWords, stepFiltered, userStopped, humanMetric, fmtMetricValue, primaryMetricKey, runMetrics, stepFailed, stepLabel, stepLine, runAnswer, vsUsual, runOutputs, runLimits, measuredOn, measuredLine, runFiles,
 	notRun, retryWords, retryAtSec, runEndSec, gateStop, gateMissing, stepHeld, runGate, gateBasis, gateWords, meetsOp, runExperiment, primaryHigherIsBetter, isMeasuredRun,
 	isFlagKey, isCountKey, beforeAfter, notApplied, sameVersionRuns } from "./run-answer";
 import { RUN_NOT_MEASURED, RUN_GPU_ENERGY, RUN_GATE_STOPPED, RUN_CALIBRATE_TOO_FEW, RUN_PAGE_CONTEXT } from "@/dev/run-page-fixtures";
@@ -294,6 +295,45 @@ check("a run stopped by hand is cancelled, not failed", () => {
 check("when the run ended", () => {
 	eq(runEndSec(RUN_NOT_MEASURED), 1795865046.765);
 	eq(runEndSec({ ts: "20261128T000000Z", summary: { duration_s: 5 }, steps: [] } as unknown as MeCycleDetail), Date.UTC(2026, 10, 28) / 1000 + 5);
+});
+
+// The operator's umbrella run (2026-11-30): it succeeded but read "rows 1".
+const UMBRELLA = {
+	ok: true,
+	steps: [
+		{ step_id: "compute", ok: true, output: { rows: 1, job_id: "home:ll:req-1", outputs: {
+			verdict: ['{"umbrella_needed": 1, "verdict_confidence": 1.0, "headline": "Yes - take an umbrella"}'],
+			brief: ["Yes, bring an umbrella. High chance of showers."],
+		} } },
+		{ step_id: "promoted", ok: true },
+	],
+	summary: { metrics: { rows: 1, umbrella_needed: 1, verdict_confidence: 1 } },
+} as unknown as MeCycleDetail;
+check("what the run said: the line first, then the record; no 'rows' tile", () => {
+	const said = runSaid(UMBRELLA);
+	eq(said.map((p) => p.name), ["brief", "verdict"]);
+	eq(said[0].text, "Yes, bring an umbrella. High chance of showers.");
+	eq(said[1].fields?.find((f) => f.key === "headline")?.value, "Yes - take an umbrella");
+	eq(said[1].fields?.find((f) => f.key === "verdict_confidence")?.value, "1");
+	eq(runMetrics(UMBRELLA).some((m) => m.key === "rows"), false);
+	eq(runSaid(null), []);
+	eq(runSaid({ ok: true, steps: [{ step_id: "compute", ok: true, output: { rows: 3 } }] } as unknown as MeCycleDetail), []);
+});
+check("a kept run says so; its mark isn't a step", () => {
+	eq(runMark(UMBRELLA), "kept");
+	eq(runStepsShown(UMBRELLA.steps ?? []).map((s) => s.step_id), ["compute"]);
+	eq(runMark({ steps: [{ step_id: "discarded" }] } as unknown as MeCycleDetail), "discarded");
+	eq(runMark({ steps: [] } as unknown as MeCycleDetail), null);
+});
+
+check("a run in flight, in words", () => {
+	eq(liveRunLine({ queued: true }), "Queued — it starts when the scheduler picks it up");
+	eq(liveRunLine({}), "Starting — getting its steps ready");
+	eq(liveRunLine({ job: { site: "home", status: "queued" } }), "Waiting for a machine on Home");
+	const prog = { batch_progress: { overall_progress: { completed_nodes: 2, raw_nodes: 3, percentage: 66.7 } } };
+	eq(liveRunLine({ job: { site: "home", status: "running" } }, { status: "running", site: "home", progress: prog }), "Running on Home · 2 of 3 steps done");
+	eq(liveRunLine({ job: { site: "office" } }, { status: "running", progress: { "data probing": { completed: true }, execution: { completed: false } } }), "Running on Office · running the steps");
+	eq(liveRunLine({ job: { site: "home", status: "succeeded" } }), "Finishing — saving what it found");
 });
 
 export function run(): number {

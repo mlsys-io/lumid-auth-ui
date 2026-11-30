@@ -1084,6 +1084,7 @@ export default function WorkflowObservabilityPanel({
 					selectedForCompare={compareSel} onToggleCompare={toggleCompare}
 					onClose={() => setRunMenu(null)}
 					onAfterRuntimeOp={() => loadLatestCycle(true)}
+					mode="page"
 				/>,
 				document.body,
 			)}

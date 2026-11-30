@@ -182,7 +182,8 @@ export default function BranchTreeView({
 
 	const load = useCallback(() => {
 		me.cyclesList(app, loop, 50)
-			.then((r) => setRows((r.cycles || []).filter((c) => c.ts)))
+			// A run still in flight is a queue row, not a cycle: nothing to draw yet.
+			.then((r) => setRows((r.cycles || []).filter((c) => c.ts && !c.in_flight)))
 			.catch(() => setRows([]));
 	}, [app, loop]);
 	useEffect(() => { setRows(null); load(); }, [load]);

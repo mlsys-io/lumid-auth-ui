@@ -195,7 +195,9 @@ export function runMetrics(d: MeCycleDetail | null, max = 8, experiment?: RunExp
 	const primary = primaryMetricKey(d, experiment);
 	const measured = isMeasuredRun(d);
 	const paired = new Set(beforeAfter(d).flatMap((p) => [p.beforeKey, p.afterKey]));
-	const keys = Object.keys(m).filter((k) => typeof m[k] === "number" && isFinite(m[k] as number) && !NOT_A_FINDING.test(k) && !paired.has(k));
+	// A run that kept what it said shows that instead of its row count ("rows 1").
+	const said = runSaid(d).length > 0;
+	const keys = Object.keys(m).filter((k) => typeof m[k] === "number" && isFinite(m[k] as number) && !NOT_A_FINDING.test(k) && !paired.has(k) && !(said && k === "rows"));
 	// Findings before bookkeeping: a cap of 6 used to fill with counters
 	// (backtests_open, prints_replayed, …) and drop the P&L.
 	const pinned = constraintKeys(d).filter((k) => k !== primary && keys.includes(k));
@@ -217,6 +219,74 @@ export function runMetrics(d: MeCycleDetail | null, max = 8, experiment?: RunExp
 		if (out.length >= max) break;
 	}
 	return out;
+}
+
+// ── what the run said (2026-11-30) ──────────────────────────────────────────
+// A step-graph run keeps each output's first rows (LumidOS #203:
+// compute.outputs). Shown first on the run page: "rows 1" told nobody whether
+// to take an umbrella.
+
+export interface RunSaidPart {
+	/** The output's name (a step id). */
+	name: string;
+	/** Plain text it returned (the model's line), when it isn't a record. */
+	text?: string;
+	/** A record it returned (JSON text or an object), as label/value pairs. */
+	fields?: Array<{ key: string; label: string; value: string }>;
+}
+
+function computeRecord(d: MeCycleDetail | null): Record<string, unknown> | undefined {
+	if (!d) return undefined;
+	const sm = (d.summary ?? {}) as Record<string, unknown>;
+	const fromSummary = objOf(sm.compute) ?? objOf(objOf(sm.compute_engine)?.compute);
+	if (fromSummary && objOf(fromSummary.outputs)) return fromSummary;
+	for (const st of d.steps ?? []) {
+		const o = st.output as Record<string, unknown> | undefined;
+		if (o && objOf(o.outputs)) return o;
+	}
+	return undefined;
+}
+
+function fieldValue(v: unknown): string {
+	if (v == null) return "—";
+	if (typeof v === "number") return Number.isInteger(v) ? String(v) : String(Math.round(v * 1000) / 1000);
+	if (typeof v === "string") return v;
+	return JSON.stringify(v);
+}
+
+/** What the run's outputs said, first row each, in the order they were declared. */
+export function runSaid(d: MeCycleDetail | null): RunSaidPart[] {
+	const outs = objOf(computeRecord(d)?.outputs);
+	if (!outs) return [];
+	const parts: RunSaidPart[] = [];
+	for (const [name, rows] of Object.entries(outs)) {
+		const first = Array.isArray(rows) ? rows[0] : rows;
+		if (first == null) continue;
+		let rec: Record<string, unknown> | undefined = objOf(first);
+		if (!rec && typeof first === "string" && /^\s*\{/.test(first)) {
+			try { rec = objOf(JSON.parse(first)); } catch { rec = undefined; }
+		}
+		if (rec) {
+			parts.push({ name, fields: Object.entries(rec).map(([k, v]) => ({ key: k, label: humanMetric(k).label, value: fieldValue(v) })) });
+		} else {
+			parts.push({ name, text: typeof first === "string" ? first : fieldValue(first) });
+		}
+	}
+	// Plain words first: the line a person reads, then the records behind it.
+	return [...parts.filter((p) => p.text != null), ...parts.filter((p) => p.text == null)];
+}
+
+/** Whether the run was kept or discarded (the runner records the mark as a step). */
+export function runMark(d: MeCycleDetail | null): "kept" | "discarded" | null {
+	const ids = (d?.steps ?? []).map((st) => String(st.step_id ?? "").toLowerCase());
+	if (ids.includes("promoted") || ids.includes("kept")) return "kept";
+	if (ids.includes("discarded")) return "discarded";
+	return null;
+}
+
+/** The steps worth listing: the keep/discard marks are said in the header instead. */
+export function runStepsShown(steps: MeCycleStep[]): MeCycleStep[] {
+	return steps.filter((st) => !/^(promoted|kept|discarded)$/i.test(String(st.step_id ?? "")));
 }
 
 // ── steps ─────────────────────────────────────────────────────────────────

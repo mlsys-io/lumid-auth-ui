@@ -37,7 +37,8 @@ function loadArmRuns(app: string, loop: string): Promise<ArmRuns> {
 	const key = `${app} ${loop}`;
 	const hit = armRunsCache.get(key);
 	if (hit && Date.now() - hit.at < 30_000) return hit.p;
-	const p = me.cyclesList(app, loop, 200).then(({ cycles }) => {
+	const p = me.cyclesList(app, loop, 200).then(({ cycles: all }) => {
+		const cycles = (all || []).filter((c) => !c.in_flight); // a run in flight has no result yet
 		const out: ArmRuns = { all: null, arms: {} };
 		const add = (cur: RunRef | null | undefined, ts: string, ok: boolean): RunRef => {
 			if (!cur) return { n: 1, latest: ts, latestOk: ok };

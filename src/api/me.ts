@@ -1490,6 +1490,12 @@ export interface MeCycleListItem {
   ts: string;             // cycle dir-id (→ me.cycleDetail) — the node id
   ok?: boolean;
   running?: boolean;
+  /** Pressed but not finished: its queue row, not a cycle — watch it, don't open it (identity #234). */
+  in_flight?: boolean;
+  /** Pressed, not started yet. */
+  queued?: boolean;
+  /** The fleet job a running run submitted (named <app>:<workflow>:<run>). */
+  job?: { id: string; site?: string; status?: string } | null;
   duration_s?: number;
   step_count?: number;
   cost_usd?: number;
