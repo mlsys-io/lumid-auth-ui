@@ -74,7 +74,7 @@ export const FLEET_API: FleetApiGroup[] = [
 			{ method: "GET", path: "/gpu-map", does: "every GPU machine, how its cards are split (whole / MIG slices / shares) and every rental — anyone signed in" },
 			{ method: "GET", path: "/datasets", does: "file datasets mounted read-only at /datasets" },
 			{ method: "POST", path: "/datasets", does: "create an empty dataset", scope: "sandbox:sandboxes:write", body: '{"name":"my-data","note":"what it is"}' },
-			{ method: "PUT", path: "/datasets/{name}/files/{path}", does: "upload a file (request body = the file; the cap is limits.max_file_mb in GET /datasets — 1 GB at home and office, 512 MB at NUS)", scope: "sandbox:sandboxes:write", body: "@file.csv" },
+			{ method: "PUT", path: "/datasets/{name}/files/{path}", does: "upload a file (request body = the file; the cap is limits.max_file_mb in GET /datasets — 10 GB on every cluster; no size cap per dataset)", scope: "sandbox:sandboxes:write", body: "@file.csv" },
 			{ method: "DELETE", path: "/datasets/{name}/files/{path}", does: "delete one file of your dataset", scope: "sandbox:sandboxes:write" },
 			{ method: "DELETE", path: "/datasets/{name}", does: "delete your dataset", scope: "sandbox:sandboxes:write" },
 			{ method: "GET", path: "/username", does: "your username at this site, and whether a rename is pending" },

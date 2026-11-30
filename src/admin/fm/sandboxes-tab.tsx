@@ -1497,7 +1497,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 						<p className="mt-2 text-xs text-ink-600">
 							Lowercase name: letters, digits, dot, dash, underscore.
 							{dsLimits && (
-								<> Limits: {dsLimits.max_file_mb} MB per file,{" "}
+								<> Limits: {dsLimits.max_file_mb >= 1024 ? `${Math.round(dsLimits.max_file_mb / 1024)} GB` : `${dsLimits.max_file_mb} MB`} per file,{" "}
 								{dsLimits.max_size_gb ? `${dsLimits.max_size_gb} GB per dataset` : "no size limit per dataset"},{" "}
 								{dsLimits.max_per_user} datasets each.</>
 							)}{" "}

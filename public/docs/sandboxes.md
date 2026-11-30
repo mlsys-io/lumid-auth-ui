@@ -200,7 +200,7 @@ files. It appears in every sandbox on that site immediately — no restart, no
 re-create, and no NAS access needed. You may delete or add to anything you
 published; datasets an operator published show as read-only to you.
 
-Limits: **1 GB** a file at home and office (**512 MB** at NUS), **no size limit per dataset**, **10 datasets** each. For
+Limits: **10 GB** a file, **no size limit per dataset**, **10 datasets** each — the same on every cluster. For
 a bulk corpus, `scp` to the NAS instead — the browser path goes through a single
 pod.
 
