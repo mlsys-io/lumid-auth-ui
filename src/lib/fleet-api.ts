@@ -65,6 +65,8 @@ export const FLEET_API: FleetApiGroup[] = [
 			{ method: "GET", path: "/sandboxes/{name}/save", does: "how that save is going" },
 			{ method: "GET", path: "/images", does: "your saved images (one registry for home and office): tags, size, when saved, and the reference to start a box from" },
 			{ method: "DELETE", path: "/images/{repo}/{reference}", does: "delete one of your saved images (a tag, or its sha256 digest)", scope: "sandbox:sandboxes:write" },
+			{ method: "GET", path: "/docker-cache", does: "NUS: your kept Docker store per machine (size, 300 GB cap), which box is using it, the mirror" },
+			{ method: "DELETE", path: "/docker-cache/{machine}", does: "NUS: delete your Docker cache on one machine (refused while a box uses it)", scope: "sandbox:sandboxes:write" },
 			{ method: "GET", path: "/quota", does: "your limits and what you are using at this site" },
 			{ method: "PUT", path: "/sandboxes/{name}/ports", does: "set a running sandbox's public ports (not 22 — SSH uses the gateway)", scope: "sandbox:sandboxes:write", body: '{"ports":[{"port":8888,"label":"jupyter"}]}' },
 			{ method: "POST", path: "/keys/sync", does: "push your lum.id SSH keys to this site's gateway" },
@@ -184,7 +186,9 @@ To publish a web app / notebook: PUT ${sbx}/sandboxes/job1/ports  {"ports":[{"po
 -> the answer's \`connect\` (lum.id:<number>) is public, and the same port is HTTPS at https://<number>.sbx.lum.id/
    (web apps and notebooks; your lum.id login is never forwarded to it). Protect the service with a password/token.
 Docker inside: add "docker":true (its own dockerd, images on a 50 GiB disk)${site === "nus" ? `. Add "gpu":1 as well for
-one whole card cut into MIG slices, one per container: docker run --device nvidia.com/gpu=0 …` : " — CPU only at this site."}
+one whole card cut into MIG slices, one per container: docker run --device nvidia.com/gpu=0 …
+At NUS the box's /var/lib/docker is your kept Docker cache (300 GB per machine, one box at a time; GET ${sbx}/docker-cache),
+and pulls from docker.io, nvcr.io, ghcr.io and quay.io go through the NUS mirror.` : " — CPU only at this site."}
 
 ## Limits
 - ${LIMITS[site]}; lifetime ≤ 48 h (CPU) / 24 h (GPU).

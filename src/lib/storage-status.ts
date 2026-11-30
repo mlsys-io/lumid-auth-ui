@@ -4,6 +4,8 @@
 // the site's shared folders + mirror + registry (everyone); `mine` is the caller's own usage rows; `all` is
 // every user's rows (admins only).
 
+import { machineName } from "./fleet-view";
+
 export interface StorageFolder {
 	kind: string;
 	label: string;
@@ -54,11 +56,12 @@ export const KIND_LABEL: Record<string, string> = {
 	home: "Home",
 	scratch: "Local disk (/scratch)",
 	"sandbox-home": "Sandbox home",
+	"docker-cache": "Docker cache",
 };
 
 /** What a usage row means for the person, in words. */
 export function usageLine(u: StorageUsage): string {
-	const where = u.kind === "sandbox-home" ? "your sandboxes" : u.machine;
+	const where = u.kind === "sandbox-home" ? "your sandboxes" : machineName(u.machine);
 	const base = `${formatBytes(u.used_bytes)} of ${formatBytes(u.limit_bytes)} on ${where}`;
 	const t = usageTone(u.used_bytes, u.limit_bytes);
 	if (t === "failing") return `${base} — over the limit: writes fail until you delete files`;
