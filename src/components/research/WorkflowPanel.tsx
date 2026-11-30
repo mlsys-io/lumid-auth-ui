@@ -29,7 +29,7 @@ import { compareVerdict, runMetricValues, sideStats, type SideStats } from "@/li
 import { workflowStatusLine, fmtAgo, fmtDuration, dirIdToSec } from "@/lib/activity";
 import { humanId, versionsOf, experimentLabel, shortStatus, workflowPress } from "@/lib/research-map";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { humanMetric, fmtMetricValue, measuredLine } from "@/lib/run-answer";
+import { humanMetric, fmtMetricValue, measuredLine, runSaid } from "@/lib/run-answer";
 import { instrumentChoices, instrumentName, measuredBy } from "@/lib/measure";
 import { useInstruments } from "@/hooks/useInstruments";
 
@@ -108,23 +108,28 @@ export function keyValue(c: MeCycleListItem, metric?: string): number | null {
 }
 
 const detailCache = new Map<string, MeCycleDetail>();
-function useLatestMetrics(app: string, loop: string, cycles: MeCycleListItem[] | null) {
+function useLatestDetail(app: string, loop: string, cycles: MeCycleListItem[] | null) {
 	// The newest run that MEASURED something (list rows carry key_metric when it
 	// did): a poll with nothing to resolve is still a run, and used to blank the
 	// feedback block although the run before it had a P&L.
-	const done = cycles?.filter((c) => !c.running && c.ok !== undefined) ?? [];
+	const done = cycles?.filter((c) => !c.running && !c.in_flight && c.ok !== undefined) ?? [];
 	const last = done.find((c) => c.key_metric != null) ?? done[0];
-	const [m, setM] = useState<Record<string, unknown> | null>(null);
+	const [d, setD] = useState<MeCycleDetail | null>(null);
 	useEffect(() => {
-		if (!last) { setM(null); return; }
+		if (!last) { setD(null); return; }
 		const k = `${app}:${loop}:${last.ts}`;
 		const hit = detailCache.get(k);
-		if (hit) { setM(hit.summary?.metrics ?? null); return; }
+		if (hit) { setD(hit); return; }
 		let live = true;
-		me.cycleDetail(app, loop, last.ts).then((d) => { detailCache.set(k, d); if (live) setM(d.summary?.metrics ?? null); }).catch(() => {});
+		me.cycleDetail(app, loop, last.ts).then((x) => { detailCache.set(k, x); if (live) setD(x); }).catch(() => {});
 		return () => { live = false; };
 	}, [app, loop, last?.ts, last]);
-	return m;
+	return d;
+}
+
+function useLatestMetrics(app: string, loop: string, cycles: MeCycleListItem[] | null) {
+	const d = useLatestDetail(app, loop, cycles);
+	return (d?.summary?.metrics as Record<string, unknown> | undefined) ?? null;
 }
 
 // ── shell ─────────────────────────────────────────────────────────────────
@@ -404,7 +409,8 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 	app: string; wf: SpecWorkflow; spec: AppSpec; row?: MeWorkflowRow; cycles: MeCycleListItem[] | null;
 	variants: SpecWorkflow[]; exps: MeExperiment[]; onSelect: (id: string) => void; onView: (v: PanelView) => void;
 }) {
-	const latest = useLatestMetrics(app, wf.id, cycles);
+	const latestDetail = useLatestDetail(app, wf.id, cycles);
+	const latest = (latestDetail?.summary?.metrics as Record<string, unknown> | undefined) ?? null;
 	const measured = measuredLine(latest);
 	const found = feedbackSteps(wf).flatMap((st) => st.metrics.map((m) => ({ m, l: metricLine(m.name, latest?.[m.name], m.target, m.better) }))).filter((x) => x.l.has);
 	const parent = wf.parent ? spec.workflows.find((w) => w.id === wf.parent) : undefined;
@@ -416,7 +422,19 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 		? <span className="line-clamp-3" title={wf.goal.statement}>{wf.goal.statement}</span>
 		: <button type="button" onClick={() => onView("feedback")} className="text-left text-ink-600 hover:underline">None yet — set it in Setup</button>]);
 	if (wf.about) lines.push(["Asks", <span className="line-clamp-3" title={wf.about}>{wf.about}</span>]);
-	lines.push(["Found", found.length ? (
+	// No metrics, but the run said something (2026-12-01: Summary read "recorded
+	// no results" beside an umbrella answer): say what it said.
+	const saidNow = found.length ? [] : runSaid(latestDetail);
+	lines.push(["Found", saidNow.length && !found.length ? (
+		<span className="space-y-0.5" data-summary-said>
+			{saidNow.slice(0, 2).map((p) => (
+				<span key={p.name} className="block text-ink-900">
+					{p.text != null ? <>&ldquo;{p.text.split("\n")[0].slice(0, 160)}&rdquo;</> : (p.fields ?? []).slice(0, 3).map((f) => `${f.label} ${f.value}`).join(" · ")}
+					<span className="ml-1 font-mono text-nano text-ink-600">{p.name}</span>
+				</span>
+			))}
+		</span>
+	) : found.length ? (
 		<span className="space-y-0.5">
 			{found.slice(0, 4).map(({ m, l }) => (
 				<span key={m.name} className="flex flex-wrap items-baseline gap-x-1.5">

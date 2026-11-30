@@ -54,8 +54,10 @@ type Parsed = {
 
 /** The op catalog, as offered in the add palette. Order is the menu order. */
 export const LUMILAKE_OPS = [
-	"DataRetrievalOp", "FormatOp", "LambdaOp", "LLMChatOp", "LLMVisionOp",
-	"EmbeddingOp", "ImageGenerationOp", "MessageOp", "DataOp",
+	// The everyday ones first (2026-12-01): ask a model, run Python, call a web
+	// API, read the warehouse; then shaping text and data; then the specialised.
+	"LLMChatOp", "LambdaOp", "HttpFetchOp", "DataRetrievalOp", "FormatOp", "DataOp", "MessageOp",
+	"ClassificationOp", "LLMCompletionOp", "EmbeddingOp", "LLMVisionOp", "ImageGenerationOp",
 ] as const;
 
 export const LUMILAKE_CAPABILITIES: WfCapabilities = {
@@ -76,7 +78,10 @@ export const LUMILAKE_CAPABILITIES: WfCapabilities = {
  */
 export function opDetail(o: ParsedOp): string {
 	const cfg = o.config && typeof o.config === "object" ? (o.config as Record<string, unknown>) : undefined;
-	if (cfg?.model) return String(cfg.model);
+	if (cfg?.model) return cfg.api !== undefined && cfg.api !== null ? `${String(cfg.model)} · lum.id/llm` : String(cfg.model);
+	if (o.op === "HttpFetchOp" && typeof o.url === "string") {
+		try { return `${String(o.method ?? "GET")} ${new URL(o.url.replace("{query}", "x")).host}`; } catch { return o.url; }
+	}
 	if (o.op === "FormatOp" && typeof o.template === "string") {
 		return `"${o.template.slice(0, 30)}${o.template.length > 30 ? "…" : ""}"`;
 	}
