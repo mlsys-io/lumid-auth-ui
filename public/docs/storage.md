@@ -7,6 +7,8 @@ they are the same on every machine you log into.
 > dataset folder and one shared model folder per cluster, and a model/dataset mirror at every site.
 > Later the same day: `/mnt/datasets`, `/mnt/models` and `/mnt/images` became read-only at the top,
 > each with a **`shared/`** folder that anyone can write to — see [Shared folders](#shared-folders).
+> **2026-11-30:** every **sandbox** at every site now has `/mnt/datasets`, `/mnt/models` and `/mnt/images`
+> too — the same folders, at the same paths, read-only in a box — and `HF_ENDPOINT` set to the site mirror.
 
 | Kind | Path (every cluster) | For | Limit |
 |---|---|---|---|
@@ -14,9 +16,9 @@ they are the same on every machine you log into.
 | **Datasets** | `/mnt/datasets` · write in `/mnt/datasets/shared` | big data, anything shared | the cluster's big store |
 | **Models** | `/mnt/models` · write in `/mnt/models/shared` | shared model weights | 20 TB for `shared/` (NUS) |
 | **Image files** | `/mnt/images` · write in `/mnt/images/shared` | image tarballs, disk/VM images, other big binaries | 20 TB for `shared/` (NUS) |
-| **Model/dataset downloads** | `HF_ENDPOINT` (already set) | Hugging Face downloads go through the site mirror | — |
+| **Model/dataset downloads** | `HF_ENDPOINT` (already set, machines and sandboxes) | Hugging Face downloads go through the site mirror | — |
 | **Model cache** | `/huggingface` | this machine's own cache | 100 GB (office) |
-| **Local disk** | `/scratch` (sandbox) | build output, temporary data | 50 GiB per person per machine |
+| **Local disk** | `/scratch` (sandbox) | build output, temporary data | 50 GiB per person per machine (NUS 200 GiB) |
 | **Images** | `harbor.lum.id/<project>/<name>:<tag>` | container images | 150 GB per office machine |
 
 ---
@@ -73,6 +75,7 @@ Homes are **not a backup**. Keep anything you cannot lose in git as well.
   so do not fetch anything you may not share within the group.
 - Each office machine also keeps a cache at **`/huggingface`**, capped at **100 GB**; the least recently
   used models are removed when it is full.
+- **Sandboxes** see `/mnt/models` read-only and have `HF_ENDPOINT` set, like a machine login.
 - A FlowMesh SSH session does **not** see `/mnt/models` or `/huggingface` and has no `HF_ENDPOINT`;
   `export HF_ENDPOINT=<your site's mirror>` to download through the mirror.
 - A private copy in `~/.cache/huggingface` counts against your 500 GiB home. If several people need a
@@ -105,13 +108,14 @@ Large datasets and anything shared belong here, not in your home or on a local d
 
 | Cluster | Where | Space | Notes |
 |---|---|---|---|
-| **Office** | QNAP NAS (`192.168.6.150`) | ~43 TB free | **`/mnt/datasets`** on luyao0–luyao4. About 110 MB/s today (the NAS link is 1 Gb/s), so copy what a job reads hard to `/scratch` first. luyao4's SSD (homes) is nearly full — do not put datasets there. |
-| **NUS** | storage-head `/data/data` (disk array, over InfiniBand) | ~48 TB free | **`/mnt/datasets`** on s0 and h0 (also at `/data/data` on s0). Models in `/data/huggingface`. |
-| **Home** | n5-max pool `tank` (10 Gb/s) | ~76 TB free | **`/mnt/datasets`** on n5-max, luyaobox9 and luyaomini–luyaomini5. |
+| **Office** | QNAP NAS (`192.168.6.150`) | ~43 TB free | **`/mnt/datasets`** on luyao0–luyao4 and in every office sandbox. The NAS has two 2.5 Gb/s links since 2026-11-30: about 285 MB/s for one machine, so copy what a job reads hard to `/scratch` first. luyao4's SSD (homes) is nearly full — do not put datasets there. |
+| **NUS** | storage-head `/data/data` (disk array, over InfiniBand) | ~48 TB free | **`/mnt/datasets`** on s0 and h0 and in every NUS sandbox (also at `/data/data` on s0). Models in `/data/huggingface`. |
+| **Home** | n5-max pool `tank` (10 Gb/s) | ~76 TB free | **`/mnt/datasets`** on n5-max, luyaobox9, luyaomini–luyaomini5 and in every home sandbox. |
 
-The same path on every cluster. New data goes in **`/mnt/datasets/shared/<project>`** (see below);
-folders that already sit at the top of `/mnt/datasets` stay where they are and stay writable by their
-owners. **Not backed up.** In sandboxes, published datasets appear read-only at `/datasets`.
+The same path on every cluster, on machines and in sandboxes. New data goes in **`/mnt/datasets/shared/<project>`**
+(see below) — from a machine login: **in a sandbox all three stores are read-only**. Folders that already sit at
+the top of `/mnt/datasets` stay where they are and stay writable by their owners. **Not backed up.** Files
+published from the Sandboxes page appear read-only at `/datasets` in sandboxes.
 
 ---
 

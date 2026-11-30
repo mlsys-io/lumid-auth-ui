@@ -185,6 +185,8 @@ Rules: query tables (FinData, Lumid Data) instead of copying them; never put lar
 To publish a web app / notebook: PUT ${sbx}/sandboxes/job1/ports  {"ports":[{"port":8888,"label":"jupyter"}]}
 -> the answer's \`connect\` (lum.id:<number>) is public, and the same port is HTTPS at https://<number>.sbx.lum.id/
    (web apps and notebooks; your lum.id login is never forwarded to it). Protect the service with a password/token.
+In every box: /mnt/datasets, /mnt/models, /mnt/images (the cluster's shared stores, read-only, same paths as a
+machine login) and HF_ENDPOINT = the site's Hugging Face mirror.
 Docker inside: add "docker":true (its own dockerd, images on a 50 GiB disk)${site === "nus" ? `. Add "gpu":1 as well for
 one whole card cut into MIG slices, one per container: docker run --device nvidia.com/gpu=0 …
 At NUS the box's /var/lib/docker is your kept Docker cache (300 GB per machine, one box at a time; GET ${sbx}/docker-cache),

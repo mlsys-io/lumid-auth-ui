@@ -326,6 +326,8 @@ export interface SandboxList {
 	ttl?: SiteTtlInfo;
 	/** Docker inside a sandbox; absent on servers without Docker mode. See SiteDockerInfo. */
 	docker?: SiteDockerInfo;
+	/** The site's bulk stores, read-only in every box at the machine-login paths, and its HF mirror (2026-11-30+). */
+	stores?: SiteStores;
 	/** The rule for dedicated cards; absent on servers older than 2026-11-29. */
 	gpu_evict?: import("../lib/gpu-rental").GpuEvictPolicy;
 }
@@ -464,6 +466,13 @@ export interface SiteDockerInfo {
 	mirror_registries?: string[];
 	/** NUS: a Docker box keeps /var/lib/docker per user per machine. Absent/null = boxes start empty. */
 	cache?: { cap_gb: number; idle_days: number; machines: string[] } | null;
+}
+
+export interface SiteStores { paths: string[]; hf_endpoint: string | null }
+const siteStores = new Map<string, SiteStores>();
+/** `/mnt/datasets`, `/mnt/models`, `/mnt/images` (read-only in every box) and the HF mirror, when the site reports them. */
+export function storesForSite(site: string): SiteStores | undefined {
+	return siteStores.get(site);
 }
 
 const siteDocker = new Map<string, SiteDockerInfo>();
@@ -734,6 +743,7 @@ export async function listSandboxesForSite(site: string): Promise<Sandbox[]> {
 	if (r.data?.size_defaults) siteSizeDefaults.set(site, r.data.size_defaults);
 	if (r.data?.ttl && typeof r.data.ttl.cpu_max_hours === "number") siteTtl.set(site, r.data.ttl);
 	if (r.data?.docker && typeof r.data.docker.enabled === "boolean") siteDocker.set(site, r.data.docker);
+	if (r.data?.stores && Array.isArray(r.data.stores.paths)) siteStores.set(site, r.data.stores);
 	if (r.data?.gpu_evict && typeof r.data.gpu_evict.enabled === "boolean") siteGpuEvict.set(site, r.data.gpu_evict);
 	if (Array.isArray(r.data?.ended)) siteEnded.set(site, r.data.ended);
 	return (r.data?.sandboxes ?? []).map((s) => ({ ...s, site, gpus_free: s.gpus_free ?? gpusFree }));
