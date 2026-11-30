@@ -96,11 +96,11 @@ export default function NewAppPage() {
 					<ul role="alert" className="space-y-0.5 text-caption text-brick-700">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
 				)}
 				{error && <p role="alert" className="text-caption text-brick-700">Couldn&apos;t create it: {error}</p>}
-				<div className="flex flex-wrap items-center gap-2 border-t border-ink-100 pt-4">
-					<Button type="submit" disabled={problems.length > 0 || phase === "creating"}>
-						{phase === "creating" ? <><Loader2 className="h-4 w-4 animate-spin" />Creating…</> : "Create app"}
+				<div className="flex flex-wrap items-center justify-end gap-2 border-t border-ink-100 pt-4">
+					<Button type="button" variant="ghost" size="sm" asChild><Link to="/studio/apps">Cancel</Link></Button>
+					<Button type="submit" variant="accent" size="sm" disabled={problems.length > 0 || phase === "creating"}>
+						{phase === "creating" ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Creating…</> : "Create app"}
 					</Button>
-					<Button type="button" variant="secondary" asChild><Link to="/studio/apps">Cancel</Link></Button>
 				</div>
 			</form>
 			{/* Starters (2026-11-29): they lived on "My apps & runs" (/studio/apps/all), the only place a returning user
