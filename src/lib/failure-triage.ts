@@ -14,6 +14,7 @@ export type FailureKind =
 	| 'oauth_microsoft'
 	| 'skill_import'
 	| 'missing_secret'
+	| 'auth'
 	| 'rate_limit'
 	| 'llm_backend'
 	| 'unknown';
@@ -64,6 +65,20 @@ export function triageFailure(error: string, app?: string, loop?: string): Failu
 			},
 		};
 	}
+	// A credential a service REFUSED is not transient — running again won't fix it
+	// (2026-11-30: "no PAT-shaped credential" read as "Model backend hiccup …
+	// usually transient", because LUMID_LLM_GATEWAY_TOKEN contains "LLM").
+	if (/PAT-shaped|no usable credential|not PAT|credential.*(rejected|refused|invalid)|\b401\b|\b403\b|unauthori[sz]ed|forbidden/i.test(e)) {
+		return {
+			kind: 'auth',
+			label: 'Credential refused',
+			explanation: 'A service this workflow calls did not accept its credential. This is not a passing glitch — running again gives the same error until the credential is fixed.',
+			cta: {
+				label: 'Ask what to fix',
+				ask: `My workflow${where} failed because a service refused its credential: "${e.slice(0, 180)}". Which service, why, and what fixes it?`,
+			},
+		};
+	}
 	if (/missing (api[_ ]?key|secret|token)|API key|credential.* (missing|empty|not set)|env(ironment)? var/i.test(e)) {
 		return {
 			kind: 'missing_secret',
@@ -86,7 +101,7 @@ export function triageFailure(error: string, app?: string, loop?: string): Failu
 			},
 		};
 	}
-	if (/IncompleteRead|claude exited|no text \(stream\)|LLM|model.*(offline|unavailable)|503/i.test(e)) {
+	if (/IncompleteRead|claude exited|no text \(stream\)|\bLLM\b|model.*(offline|unavailable)|\b503\b/i.test(e)) {
 		return {
 			kind: 'llm_backend',
 			label: 'Model backend hiccup',
