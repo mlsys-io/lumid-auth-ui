@@ -12,12 +12,10 @@ import AppPageTabs from "@/components/AppPageTabs";
 import { cn } from "@/lib/utils";
 import { useCallback, useEffect, useRef, useState, Suspense, type ComponentProps } from "react";
 import { recordInteraction } from "@/api/interactions";
-import { useAuth } from "@/hooks/useAuth";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { MoreHorizontal, Pencil, Settings, SlidersHorizontal, Sparkles, Trash2, DownloadCloud, UploadCloud, Loader2, BarChart3, Cpu } from "lucide-react";
+import { MoreHorizontal, Settings, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import apiClient from "@/api/client";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -106,9 +104,6 @@ function AppSurfaceImpl({
   const app = appProp ?? routeParams.app ?? "";
   const surface = surfaceProp ?? routeParams.surface;
   const navigate = useNavigate();
-  // Same test AdminGuard applies, so a visible link never leads to a bounce.
-  const { user } = useAuth();
-  const isAdmin = user?.role === "admin" || user?.role === "super_admin";
   const [state, setState] = useState<{
     data?: MeAppSurface;
     loading: boolean;
@@ -262,26 +257,6 @@ function AppSurfaceImpl({
   // line.
   const stripSlot = usePortalTarget("topstrip-app-slot", !inlineChrome && !embedded);
 
-  // Share/publish actions — moved off the Manage page's "Share & publish" box
-  // into this top "⋯" menu so the loop (pull upstream / publish / fork /
-  // propose) is one click from any app surface.
-  const [shareBusy, setShareBusy] = useState<null | "pull" | "publish">(null);
-  const shareAction = async (
-    kind: "pull" | "publish", path: string,
-    body: Record<string, unknown>, okMsg: (d: Record<string, unknown>) => string,
-  ) => {
-    setShareBusy(kind);
-    try {
-      const r = await apiClient.post(`/api/v1/me/apps/${encodeURIComponent(app)}/${path}`, body);
-      const data = (r.data?.data ?? {}) as Record<string, unknown>;
-      toast.success(okMsg(data));
-    } catch (e) {
-      /* eslint-disable @typescript-eslint/no-explicit-any */
-      const msg = (e as any)?.response?.data?.message || (e instanceof Error ? e.message : String(e));
-      toast.error(`Failed: ${String(msg).slice(0, 180)}`);
-    } finally { setShareBusy(null); }
-  };
-
   // ONE CHROME ROW, ONE MENU (2026-09-25). Inside the studio workspace
   // (`embedded`) the header above already carries the app's "⋯" — Edit,
   // Manage, Advanced, Pull, Publish, Insights, Remove — so this row is ONLY the
@@ -306,81 +281,27 @@ function AppSurfaceImpl({
             <MoreHorizontal className="w-4 h-4" />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-52">
-          {isAdmin && (
-            <DropdownMenuItem asChild>
-              <Link to={`/studio/admin/apps/${encodeURIComponent(app)}/insights`}
-                title="Usage insights for this app — submissions, runs, and what people do on the page">
-                <BarChart3 className="w-3.5 h-3.5" />
-                <span className="flex flex-col">
-                  <span>Insights</span>
-                  <span className="text-micro text-ink-600">usage, runs, arm rollup</span>
-                </span>
-              </Link>
-            </DropdownMenuItem>
-          )}
-          {hasMd && (
-            <DropdownMenuItem asChild>
-              <Link to={editTo}>
-                <Pencil className="w-3.5 h-3.5" /> Edit this page
-              </Link>
-            </DropdownMenuItem>
-          )}
+        <DropdownMenuContent align="end" className="w-64">
+          {/* The same items, words and order as the workspace header's app menu
+              (apps.tsx). "Edit this page", Insights, Compute modules, Publish and
+              Get updates were removed 2026-11-30 (operator); publishing is on Manage app. */}
           <DropdownMenuItem asChild>
-            <Link to={`/studio/a/${encodeURIComponent(app)}/manage`} title="create workflows, rename, skills">
+            <Link to={`/studio/a/${encodeURIComponent(app)}/manage`}>
               <SlidersHorizontal className="w-3.5 h-3.5" />
               <span className="flex flex-col">
                 <span>Manage app</span>
-                <span className="text-micro text-ink-600">new workflow, name, skills</span>
-              </span>
-            </Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link to={`/studio/a/${encodeURIComponent(app)}/manage#modules`}>
-              <Cpu className="w-3.5 h-3.5" />
-              <span className="flex flex-col">
-                <span>Compute modules</span>
-                <span className="text-micro text-ink-600">small compute lum.id runs for it</span>
-              </span>
-            </Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link to={`/studio/a/${encodeURIComponent(app)}/manage#publish`}>
-              <UploadCloud className="w-3.5 h-3.5" />
-              <span className="flex flex-col">
-                <span>Publish…</span>
-                <span className="text-micro text-ink-600">to the Marketplace, or privately</span>
+                <span className="text-micro text-ink-600">its name, summary, data and skills</span>
               </span>
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
             <Link to={configTo}>
-              <Settings className="w-3.5 h-3.5" /> Advanced (YAML)
+              <Settings className="w-3.5 h-3.5" />
+              <span className="flex flex-col">
+                <span>Settings (YAML)</span>
+                <span className="text-micro text-ink-600">the app&apos;s whole spec, for advanced edits</span>
+              </span>
             </Link>
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            disabled={!!shareBusy}
-            onSelect={() => shareAction("pull", "update", {}, () => "Update queued — upstream changes merge in ~a minute (your edits are preserved).")}
-          >
-            {shareBusy === "pull" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <DownloadCloud className="w-3.5 h-3.5" />}
-            <span className="flex flex-col">
-              <span>Pull updates</span>
-              <span className="text-micro text-ink-600">merge the latest version; your edits stay</span>
-            </span>
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={!!shareBusy}
-            onSelect={() => {
-              if (!window.confirm(`Publish your local changes to ${app}'s repo? The version bumps and anyone who installed it can pull them.`)) return;
-              void shareAction("publish", "publish", {}, () => "Publish queued — your repo updates in ~a minute.");
-            }}
-          >
-            {shareBusy === "publish" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UploadCloud className="w-3.5 h-3.5" />}
-            <span className="flex flex-col">
-              <span>Publish changes…</span>
-              <span className="text-micro text-ink-600">push your edits to the app&apos;s repo</span>
-            </span>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
@@ -463,8 +384,8 @@ function AppSurfaceImpl({
         {actionBar(false, undefined, stripTitle)}
         <div className="px-6 py-2">
           <p className="mb-3 rounded-lg border border-ink-200 bg-ink-50 px-3 py-2 text-caption text-ink-700">
-            This guide was added to {state.published.doc.appTitle} after you installed it. Choose <b>Get updates</b> on the
-            app to keep it with your copy.
+            This guide was added to {state.published.doc.appTitle} after you installed it. Open <b>Manage app</b> (the app&apos;s ⋯ menu) and
+            press <b>Get updates</b> to keep it with your copy.
           </p>
           <LumidMarkdown source={body} params={{}} wide />
         </div>

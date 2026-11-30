@@ -20,8 +20,11 @@ import { parseDocument, YAMLSeq } from "yaml";
 import { toast } from "sonner";
 import {
 	Loader2, Play, Trash2, Plus, Puzzle, Pencil, Check,
-	CalendarClock, BookOpen, Database, Search, ArrowLeft,
+	CalendarClock, BookOpen, Database, Search, ArrowLeft, DownloadCloud,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { updateWords } from "@/lib/app-update";
+import { APP_NAV_INVALIDATE } from "@/components/useAppNav";
 import { me, MeApiError, waitForIntent } from "@/api/me";
 import { runNowOutcome, workflowPath } from "@/lib/run-routes";
 import { deleteWorkflow } from "@/lib/delete-workflow";
@@ -85,14 +88,6 @@ function XpioRef({ ref, className, children }: { ref: string; className?: string
 	);
 }
 
-const SCHEDULE_PRESETS: { label: string; value: string }[] = [
-	{ label: "Only when you press Run", value: "@trigger" },
-	{ label: "Every 30 minutes", value: "*/30 * * * *" },
-	{ label: "Hourly", value: "0 * * * *" },
-	{ label: "Daily at 08:00", value: "0 8 * * *" },
-	{ label: "Weekdays at 08:00", value: "0 8 * * 1-5" },
-	{ label: "Weekly (Mon 09:00)", value: "0 9 * * 1" },
-];
 
 /** The app's name and its Rename button. Wraps at phone width (390 px pushed
  *  Rename out of the card, 2026-11-28). Exported for the design gallery. */
@@ -126,7 +121,7 @@ export function ManageWorkflowRows({ loops, readOnly, saving, runningLoop, onMod
 	onModel: (key: string, model: string) => void; onRun: (key: string) => void; onRemove: (key: string) => void;
 }) {
 	return loops.length === 0 ? (
-		<p className="text-caption text-ink-600">No workflows yet. A workflow is a sequence of skill steps — create one, then press Run.</p>
+		<p className="text-caption text-ink-600">No workflows yet. Make one with New workflow, then press Run.</p>
 	) : (
 		<div className="divide-y divide-ink-100 rounded-lg border border-ink-200">
 			{loops.map((l, i) => (
@@ -140,7 +135,8 @@ export function ManageWorkflowRows({ loops, readOnly, saving, runningLoop, onMod
 						</div>
 					</div>
 					<div className="ml-auto flex items-center gap-1.5">
-						<select
+						{/* A step graph sets its model per step; only a skill-based workflow has one runtime model. */}
+						{Array.isArray(l.skills) && l.skills.length > 0 && <select
 							value={l.model || ""}
 							onChange={(e) => onModel(loopKey(l), e.target.value)}
 							disabled={readOnly || saving || !loopKey(l)}
@@ -148,7 +144,7 @@ export function ManageWorkflowRows({ loops, readOnly, saving, runningLoop, onMod
 							className="text-micro rounded-lg border border-ink-200 bg-card px-1.5 py-1 text-ink-600 disabled:opacity-40 max-w-[150px] min-w-0"
 						>
 							{WORKFLOW_MODELS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-						</select>
+						</select>}
 						<button
 							onClick={() => onRun(loopKey(l))}
 							disabled={!loopKey(l) || runningLoop === loopKey(l)}
@@ -172,6 +168,67 @@ export function ManageWorkflowRows({ loops, readOnly, saving, runningLoop, onMod
 	);
 }
 
+/** One part of Manage: a titled card with a one-line hint and its action on the right. */
+function ManageSection({ icon, title, hint, action, children }: { icon: ReactNode; title: string; hint?: ReactNode; action?: ReactNode; children: ReactNode }) {
+	return (
+		<section aria-label={title} className="space-y-2.5 rounded-xl border border-ink-200 bg-card p-4">
+			<div className="flex items-start gap-2">
+				<span className="mt-0.5 text-ink-600" aria-hidden>{icon}</span>
+				<div className="min-w-0 flex-1">
+					<h2 className="text-meta font-semibold text-ink-900">{title}</h2>
+					{hint && <p className="text-caption text-ink-600">{hint}</p>}
+				</div>
+				{action && <div className="flex-shrink-0">{action}</div>}
+			</div>
+			{children}
+		</section>
+	);
+}
+
+/** Get updates: merge the published version this app was installed from; the owner's edits stay. */
+function UpdateSection({ app, readOnly, onUpdated }: { app: string; readOnly: boolean; onUpdated: () => void }) {
+	const [busy, setBusy] = useState(false);
+	const [said, setSaid] = useState<string | null>(null);
+	const pull = async () => {
+		setBusy(true);
+		setSaid(null);
+		try {
+			const before = await me.appConfig(app).catch(() => null);
+			await me.updateApp(app);
+			// The merge lands on the scheduler ~10-60 s later: wait for the install to change.
+			let after: Awaited<ReturnType<typeof me.appConfig>> | null = null;
+			const t0 = Date.now();
+			while (Date.now() - t0 < 90_000) {
+				await new Promise((r) => setTimeout(r, 3_000));
+				after = await me.appConfig(app).catch(() => null);
+				if (after?.sha && after.sha !== before?.sha) break;
+			}
+			const w = updateWords(before, after, !(after?.sha && after.sha !== before?.sha));
+			setSaid(w.text);
+			if (w.changed) {
+				window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["apps", "workflows", "loops", "experiments"] } }));
+				window.dispatchEvent(new Event(APP_NAV_INVALIDATE));
+				onUpdated();
+			}
+		} catch (e) {
+			setSaid(`Couldn't get updates: ${String((e as Error)?.message ?? e).slice(0, 160)}`);
+		} finally {
+			setBusy(false);
+		}
+	};
+	return (
+		<ManageSection icon={<DownloadCloud className="h-3.5 w-3.5" />} title="Get updates"
+			hint="For an app installed from the Marketplace or someone else's app: merge in its latest version. Your own changes stay."
+			action={(
+				<Button size="sm" variant="secondary" disabled={readOnly || busy} onClick={() => void pull()}>
+					{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <DownloadCloud className="h-3.5 w-3.5" />}{busy ? "Getting updates…" : "Get updates"}
+				</Button>
+			)}>
+			{said && <p className="text-caption text-ink-800" role="status">{said}</p>}
+		</ManageSection>
+	);
+}
+
 export default function AppManagePanel() {
 	const { app = "" } = useParams<{ app: string }>();
 	const [yamlText, setYamlText] = useState<string | null>(null);
@@ -181,7 +238,6 @@ export default function AppManagePanel() {
 	const [loadErr, setLoadErr] = useState("");
 	const [saving, setSaving] = useState(false);
 	const [pickerOpen, setPickerOpen] = useState(false);
-	const [wfFormOpen, setWfFormOpen] = useState(false);
 	// ?new=1 — an old link to "New workflow": that is the New workflow sheet on
 	// the app's research home now (WorkflowSheet), so go there and open it.
 	const [params] = useSearchParams();
@@ -274,15 +330,6 @@ export default function AppManagePanel() {
 
 	// ── Workflows ───────────────────────────────────────────────────
 	const loopsKey = Array.isArray(js?.loops) ? "loops" : Array.isArray(js?.workflows) ? "workflows" : "loops";
-	const addWorkflow = (wf: { name: string; schedule: string; skills: string[]; goal: string }) =>
-		mutate((d) => {
-			if (!d.has(loopsKey)) d.set(loopsKey, []);
-			const seq = d.get(loopsKey, true) as YAMLSeq;
-			const entry: Record<string, unknown> = { name: wf.name, schedule: wf.schedule };
-			if (wf.skills.length) entry.skills = wf.skills;
-			if (wf.goal.trim()) entry.goal = wf.goal.trim();
-			seq.add(d.createNode(entry));
-		}, `Workflow "${wf.name}" added — the scheduler discovers it on its next tick.`);
 
 	// Per-workflow model switch — writes loops[].model (comment-preserving).
 	// The scheduler reads it and routes this loop's LLM calls accordingly.
@@ -368,69 +415,56 @@ export default function AppManagePanel() {
 		return <div className="p-8 text-sm text-ink-600"><Loader2 className="w-4 h-4 animate-spin inline mr-2" />Loading {app}…</div>;
 	}
 
+	const title = effectiveName || appTitle(app);
+	const modules = Array.isArray(js?.modules) ? (js?.modules as unknown[]) : [];
 	return (
-		<div className="px-6 py-4 max-w-3xl space-y-5">
-			{/* Header */}
-			<div className="flex items-center gap-3">
-				<Link to={`/studio/a/${encodeURIComponent(app)}`} className="text-caption text-ink-600 hover:text-ink-800 inline-flex items-center gap-1">
-					<ArrowLeft className="w-3.5 h-3.5" /> {app}
+		<div className="mx-auto w-full max-w-3xl space-y-4 px-6 py-5" data-manage-page>
+			{/* Header (polished 2026-11-30): where you are, what this page is for. */}
+			<header className="space-y-1">
+				<Link to={`/studio/apps/${encodeURIComponent(app)}`} className="inline-flex items-center gap-1 text-caption text-ink-600 hover:text-ink-900 hover:underline">
+					<ArrowLeft className="h-3.5 w-3.5" /> {title}
 				</Link>
-				<span className="text-ink-600">/</span>
-				<span className="text-meta font-medium text-ink-800">Manage</span>
-				{readOnly && (
-					<span className="ml-auto text-micro px-2 py-0.5 rounded-full bg-gold-50 text-gold-700 border border-gold-200">
-						operator-shared — read-only (install your own copy to edit)
-					</span>
-				)}
-			</div>
-
-			{/* Rename — drives the My Apps card + sidebar label */}
-			<section className="rounded-xl border border-ink-200 bg-card p-4 space-y-2">
-				<div className="flex items-center gap-1.5 text-meta font-medium text-ink-800">
-					<Pencil className="w-3.5 h-3.5 text-ink-600" /> Name
+				<div className="flex flex-wrap items-baseline gap-2">
+					<h1 className="font-display text-h2 font-normal text-ink-900">Manage {title}</h1>
+					{readOnly && (
+						<span className="rounded-full border border-gold-200 bg-gold-50 px-2 py-0.5 text-micro text-gold-800">
+							shared — read-only (install your own copy to change it)
+						</span>
+					)}
 				</div>
-				<p className="text-caption text-ink-600">Shown on its card in Your Apps and in the sidebar. The install id (<code className="text-micro">{app}</code>) doesn&apos;t change.</p>
+				<p className="text-caption text-ink-600">Its name, workflows, skills, credentials and publishing. Its research lives on the app&apos;s home.</p>
+			</header>
+
+			<ManageSection icon={<Pencil className="h-3.5 w-3.5" />} title="Name"
+				hint={<>Shown in Your Apps and the sidebar. Its id, <code className="font-mono text-micro">{app}</code>, stays.</>}>
 				<ManageNameRow value={effectiveName} onChange={setNameDraft} onSave={saveRename} dirty={renameDirty} readOnly={readOnly} saving={saving} />
-			</section>
+			</ManageSection>
 
-			{/* Workflows */}
-			<section className="rounded-xl border border-ink-200 bg-card p-4 space-y-2.5">
-				<div className="flex items-center gap-1.5 text-meta font-medium text-ink-800">
-					<CalendarClock className="w-3.5 h-3.5 text-ink-600" /> Workflows
-					<button
-						onClick={() => setWfFormOpen(true)}
-						disabled={readOnly}
-						className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-caption font-medium bg-gold-700 text-white hover:bg-gold-800 disabled:opacity-40 transition-all"
-					>
-						<Plus className="w-3 h-3" /> New workflow
-					</button>
-				</div>
+			<ManageSection icon={<CalendarClock className="h-3.5 w-3.5" />} title="Workflows"
+				hint="What this app runs. To change one, open it on the app's home and press Edit."
+				action={(
+					<Button size="sm" variant="accent" disabled={readOnly} onClick={() => toNewSheet(newWorkflowPath(app))}>
+						<Plus className="h-3.5 w-3.5" />New workflow
+					</Button>
+				)}>
 				<ManageWorkflowRows loops={loops} readOnly={readOnly} saving={saving} runningLoop={runningLoop}
 					onModel={setLoopModel} onRun={runNow} onRemove={removeWorkflow} />
-			</section>
+			</ManageSection>
 
-			{/* Compute modules — small CPU compute lum.id runs for this app (spec `modules:`) */}
-			<ModulesPanel app={app} readOnly={readOnly} onSaved={reload} />
-
-			{/* Skills */}
-			<section className="rounded-xl border border-ink-200 bg-card p-4 space-y-2.5">
-				<div className="flex items-center gap-1.5 text-meta font-medium text-ink-800">
-					<Puzzle className="w-3.5 h-3.5 text-ink-600" /> Imported skills
-					<button
-						onClick={() => setPickerOpen(true)}
-						disabled={readOnly}
-						className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-caption font-medium bg-plum-600 text-white hover:bg-plum-700 disabled:opacity-40 transition-all"
-					>
-						<Plus className="w-3 h-3" /> Import skill…
-					</button>
-				</div>
+			<ManageSection icon={<Puzzle className="h-3.5 w-3.5" />} title="Skills"
+				hint="Shared skill repos this app's workflows can call."
+				action={(
+					<Button size="sm" variant="secondary" disabled={readOnly} onClick={() => setPickerOpen(true)}>
+						<Plus className="h-3.5 w-3.5" />Import skill…
+					</Button>
+				)}>
 				{skillImports.length === 0 ? (
-					<p className="text-caption text-ink-600">No imported skills. Imports pull shared skill repos into this app — its workflows can then call them.</p>
+					<p className="text-caption text-ink-600">None imported.</p>
 				) : (
 					<div className="divide-y divide-ink-100 rounded-lg border border-ink-200">
-						{skillImports.map((s, i) => {
-							const repo = importRepoOf(s);
-							const ver = typeof s === "object" ? s.version : undefined;
+						{skillImports.map((sk, i) => {
+							const repo = importRepoOf(sk);
+							const ver = typeof sk === "object" ? sk.version : undefined;
 							return (
 								<div key={i} className="flex items-center gap-3 px-3 py-2">
 									<XpioRef ref={repo} className="flex-1 min-w-0 font-mono text-caption text-plum-700 truncate">{repo}{ver ? <span className="text-ink-600"> @ {ver}</span> : null}</XpioRef>
@@ -438,6 +472,7 @@ export default function AppManagePanel() {
 										onClick={() => removeImport(repo)}
 										disabled={readOnly}
 										title="Remove import"
+										aria-label={`Remove the import of ${repo}`}
 										className="p-1.5 rounded-lg text-ink-600 hover:text-brick-600 hover:bg-brick-50 disabled:opacity-40 transition-colors"
 									>
 										<Trash2 className="w-4 h-4" />
@@ -447,39 +482,42 @@ export default function AppManagePanel() {
 						})}
 					</div>
 				)}
-			</section>
+			</ManageSection>
 
-			{/* Publish — to the owner's repo; in the Marketplace or private */}
+			{/* Credentials — secret entry driven by the spec's config_schema */}
+			<div className="rounded-xl border border-ink-200 bg-card p-4">
+				<AppSecretsSection app={app} schema={(js?.config_schema as ConfigField[] | undefined) ?? undefined} />
+			</div>
+
+			{/* Publish — to the owner's repo; in the Marketplace or private (the app menu's old "Publish…") */}
 			<PublishSection app={app} summary={String(js?.summary ?? js?.description ?? "")} visibility={String(js?.visibility ?? "")}
 				forkOf={typeof js?.fork_of === "string" ? js.fork_of : undefined} readOnly={readOnly} />
 
-			{/* Credentials — pure-UI secret entry driven by xpcloud.yaml config_schema */}
-			<section className="rounded-xl border border-ink-200 bg-card p-4">
-				<AppSecretsSection app={app} schema={(js?.config_schema as ConfigField[] | undefined) ?? undefined} />
-			</section>
+			{/* Get updates — moved here from the app menu (2026-11-30) */}
+			<UpdateSection app={app} readOnly={readOnly} onUpdated={reload} />
 
-			{/* Knowledge + datasets — read-only context */}
-			{(memoryAgents.length > 0 || datasets.length > 0) && (
-				<section className="rounded-xl border border-ink-200 bg-card p-4 space-y-2">
-					<div className="text-meta font-medium text-ink-800">Also part of this app</div>
+			{/* Advanced — folded: compute modules (when declared), memory + datasets, the raw spec */}
+			<details className="rounded-xl border border-ink-200 bg-card px-4 py-3" data-manage-advanced>
+				<summary className="cursor-pointer text-meta font-medium text-ink-800">Advanced</summary>
+				<div className="mt-3 space-y-3">
+					{modules.length > 0 && <ModulesPanel app={app} readOnly={readOnly} onSaved={reload} />}
 					{memoryAgents.length > 0 && (
 						<div className="text-caption text-ink-600 flex items-start gap-1.5">
 							<BookOpen className="w-3.5 h-3.5 text-plum-600 mt-0.5 flex-shrink-0" />
-							<span>Memory: {memoryAgents.map((a) => { const s = typeof a === "string" ? a : JSON.stringify(a); return <Link key={s} to={`/studio/knowledge/${encodeURIComponent(s)}`} title={`Open the ${s} memory bank`} className="text-micro mr-1.5 font-mono text-plum-700 hover:underline">{s}</Link>; })}</span>
+							<span>Memory: {memoryAgents.map((a) => { const m = typeof a === "string" ? a : JSON.stringify(a); return <Link key={m} to={`/studio/knowledge/${encodeURIComponent(m)}`} title={`Open the ${m} memory bank`} className="text-micro mr-1.5 font-mono text-plum-700 hover:underline">{m}</Link>; })}</span>
 						</div>
 					)}
 					{datasets.length > 0 && (
 						<div className="text-caption text-ink-600 flex items-start gap-1.5">
-							<Database className="w-3.5 h-3.5 text-gold-400 mt-0.5 flex-shrink-0" />
-							<span>Datasets: {datasets.map((d, i) => { const s = String(d.repo || d.id || ""); return <XpioRef key={i} ref={s} className="text-micro mr-1.5 font-mono text-gold-700">{s}</XpioRef>; })}</span>
+							<Database className="w-3.5 h-3.5 text-gold-700 mt-0.5 flex-shrink-0" />
+							<span>Datasets: {datasets.map((d, i) => { const m = String(d.repo || d.id || ""); return <XpioRef key={i} ref={m} className="text-micro mr-1.5 font-mono text-gold-700">{m}</XpioRef>; })}</span>
 						</div>
 					)}
-					<p className="text-micro text-ink-600">Edit these in <Link to={`/studio/a/${encodeURIComponent(app)}/config`} className="underline">Config</Link> (raw xpcloud.yaml).</p>
-				</section>
-			)}
-
-			{/* Share & publish (fork / publish / propose / pull) moved to the app
-			    page's top "⋯" menu — see AppSurface.tsx. */}
+					<p className="text-caption text-ink-600">
+						Everything else is in the app&apos;s spec: <Link to={`/studio/a/${encodeURIComponent(app)}/config`} className="font-medium text-gold-700 hover:underline">Settings (YAML)</Link>.
+					</p>
+				</div>
+			</details>
 
 			{/* Dialogs */}
 			<SkillPickerDialog
@@ -489,13 +527,7 @@ export default function AppManagePanel() {
 				onClose={() => setPickerOpen(false)}
 				onAdded={reload}
 			/>
-			<NewWorkflowDialog
-				open={wfFormOpen}
-				existingNames={loops.map(loopKey)}
-				suggestedSkills={skillImports.map(importRepoOf)}
-				onClose={() => setWfFormOpen(false)}
-				onCreate={(wf) => { setWfFormOpen(false); void addWorkflow(wf); }}
-			/>
+
 		</div>
 	);
 }
@@ -628,104 +660,5 @@ function SkillPickerDialog({
 
 // ── New workflow dialog ──────────────────────────────────────────────
 
-function NewWorkflowDialog({
-	open, existingNames, suggestedSkills, onClose, onCreate,
-}: {
-	open: boolean;
-	existingNames: string[];
-	suggestedSkills: string[];
-	onClose: () => void;
-	onCreate: (wf: { name: string; schedule: string; skills: string[]; goal: string }) => void;
-}) {
-	const [name, setName] = useState("");
-	// Nothing new runs on its own: a new workflow starts as "only when you press Run".
-	const [schedule, setSchedule] = useState("@trigger");
-	const [customCron, setCustomCron] = useState(false);
-	const [skillsText, setSkillsText] = useState("");
-	const [goal, setGoal] = useState("");
-
-	useEffect(() => {
-		if (open) { setName(""); setSchedule("@trigger"); setCustomCron(false); setSkillsText(""); setGoal(""); }
-	}, [open]);
-
-	const slug = name.trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
-	const nameClash = existingNames.includes(slug);
-	const valid = slug.length > 0 && !nameClash && schedule.trim().length > 0;
-
-	return (
-		<Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
-			<DialogContent className="max-w-md">
-				<DialogHeader>
-					<DialogTitle className="flex items-center gap-2 text-read">
-						<CalendarClock className="w-4 h-4 text-gold-600" /> New workflow
-					</DialogTitle>
-					<DialogDescription className="text-meta">
-						A few steps this app runs, in order. It&apos;s saved to the app&apos;s settings. It runs only when you press Run. Not sure what to put? Close this and describe it in the chat instead.
-					</DialogDescription>
-				</DialogHeader>
-				<div className="space-y-3">
-					<label className="block">
-						<span className="text-caption text-ink-600 block mb-1">Name</span>
-						<input
-							value={name} onChange={(e) => setName(e.target.value)} placeholder="morning_brief"
-							className="w-full px-2.5 py-1.5 text-meta rounded-lg border border-ink-200 font-mono focus:outline-none focus:ring-2 focus:ring-gold-400/20 focus:border-gold-400"
-						/>
-						{slug && slug !== name && <span className="text-micro text-ink-600 mt-0.5 block">saved as <code>{slug}</code></span>}
-						{nameClash && <span className="text-micro text-brick-600 mt-0.5 block">a workflow with this name already exists</span>}
-					</label>
-					<label className="block">
-						<span className="text-caption text-ink-600 block mb-1">Schedule</span>
-						{!customCron ? (
-							<div className="flex gap-2">
-								<select
-									value={schedule} onChange={(e) => setSchedule(e.target.value)}
-									className="flex-1 px-2 py-1.5 text-meta rounded-lg border border-ink-200 bg-card"
-								>
-									{SCHEDULE_PRESETS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
-								</select>
-								<button onClick={() => setCustomCron(true)} className="text-micro text-ink-600 hover:text-ink-800 underline">custom cron</button>
-							</div>
-						) : (
-							<input
-								value={schedule} onChange={(e) => setSchedule(e.target.value)} placeholder="0 8 * * *"
-								className="w-full px-2.5 py-1.5 text-meta rounded-lg border border-ink-200 font-mono focus:outline-none focus:ring-2 focus:ring-gold-400/20"
-							/>
-						)}
-					</label>
-					<label className="block">
-						<span className="text-caption text-ink-600 block mb-1">Steps <span className="text-ink-600">— the skills it runs, in order, separated by commas</span></span>
-						<input
-							value={skillsText} onChange={(e) => setSkillsText(e.target.value)}
-							placeholder="observe/fetch, analyze/summarize"
-							className="w-full px-2.5 py-1.5 text-meta rounded-lg border border-ink-200 font-mono focus:outline-none focus:ring-2 focus:ring-gold-400/20"
-						/>
-						{suggestedSkills.length > 0 && (
-							<span className="text-micro text-ink-600 mt-1 block">imported skill repos: {suggestedSkills.join(", ")}</span>
-						)}
-					</label>
-					<label className="block">
-						<span className="text-caption text-ink-600 block mb-1">Goal <span className="text-ink-600">(optional, shown on the app page)</span></span>
-						<input
-							value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="Summarize overnight market moves"
-							className="w-full px-2.5 py-1.5 text-meta rounded-lg border border-ink-200 focus:outline-none focus:ring-2 focus:ring-gold-400/20"
-						/>
-					</label>
-					<button
-						onClick={() => onCreate({
-							name: slug,
-							schedule: schedule.trim(),
-							skills: skillsText.split(",").map((s) => s.trim()).filter(Boolean),
-							goal,
-						})}
-						disabled={!valid}
-						className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-gold-700 text-white hover:bg-gold-800 disabled:opacity-40 transition-all"
-					>
-						<Plus className="w-4 h-4" /> Create workflow
-					</button>
-				</div>
-			</DialogContent>
-		</Dialog>
-	);
-}
 
 

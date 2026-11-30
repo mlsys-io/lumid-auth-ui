@@ -248,14 +248,16 @@ export default function AppSecretsSection({
 
 	return (
 		<section className="space-y-3">
-			<div className="flex items-center gap-2">
-				<KeyRound className="w-4 h-4 text-ink-600" />
-				<h3 className="text-meta font-medium text-ink-800">Credentials</h3>
+			<div className="flex items-start gap-2">
+				<KeyRound className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ink-600" aria-hidden />
+				<div className="min-w-0">
+					<h2 className="text-meta font-semibold text-ink-900">Credentials</h2>
+					<p className="text-caption text-ink-600">
+						Keys this app needs to run. Values are encrypted, never shown again, and passed to the
+						app as environment variables when a run starts.
+					</p>
+				</div>
 			</div>
-			<p className="text-caption text-ink-600">
-				Keys this app needs to run. Values are encrypted, never shown again, and passed to the
-				app as environment variables when a cycle runs.
-			</p>
 
 			{declared.length === 0 && extras.length === 0 && (
 				<p className="text-caption text-ink-600">
