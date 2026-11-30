@@ -58,6 +58,7 @@ check("picked data becomes start steps; unpicking removes only what it added", (
 	eq(a.added, ["exercises", "kol_tweets"]);
 	eq(a.text.includes("# steps"), true, "comments kept");
 	eq(a.text.includes("SELECT * FROM kol.tweets LIMIT 1000"), true);
+	eq((parseYaml(a.text) as { ops: Array<{ data?: unknown[] }> }).ops[0].data, ['{"task":9.1}'], "DataOp rows are JSON strings (Lumilake takes list[str])");
 	const tpl = (t: string) => ((parseYaml(t) as { ops: Array<{ data_spec: { template: string } }> }).ops[0].data_spec.template);
 	eq(tpl(syncDataSteps("ops: []\n", [{ id: "kol", source: "warehouse:lumid-data/kol.*" }], []).text).includes("table_schema = 'kol'"), true, "schema wildcard lists its tables");
 	eq(tpl(syncDataSteps("ops: []\n", [{ id: "all", source: "warehouse:lumid-data/*" }], []).text).includes("information_schema.tables ORDER BY 1, 2"), true, "whole warehouse lists everything");

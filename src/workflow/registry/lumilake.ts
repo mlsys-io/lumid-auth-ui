@@ -174,7 +174,7 @@ const LambdaOp: NodeSpec = {
 					language: "python",
 					required: true,
 					placeholder: "def shout(inputs: tuple[str, ...]) -> str:\n    (x,) = inputs\n    return x.upper()",
-					hint: "Receives `inputs` as a tuple, in the order this op's inputs are listed — reordering them changes what the function sees.",
+					hint: "Receives `inputs` as a tuple of strings, in the order this op's inputs are listed — reordering them changes what the function sees. Return a string (json.dumps a dict). Fleet steps have no internet: to read a web API, add a workflow input whose row is fetch:https://… — lum.id fetches it when the run starts and this step gets the text.",
 					validate: (v, p) => {
 						const fn = str(p, ["fn_name"]);
 						if (typeof v === "string" && fn && !v.includes(`def ${fn}`)) {
@@ -284,7 +284,7 @@ const DataOp: NodeSpec = {
 		{
 			title: "Data",
 			fields: [
-				{ path: ["data"], label: "Data", type: "code", language: "yaml", hint: "Inline literal values." },
+				{ path: ["data"], label: "Data", type: "code", language: "yaml", hint: "A list of strings, one per row — a record goes in as its JSON text, e.g. '{\"city\": \"Singapore\"}'." },
 			],
 		},
 	],
