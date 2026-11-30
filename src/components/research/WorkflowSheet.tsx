@@ -35,7 +35,7 @@ import {
 } from "@/lib/variant-form";
 import { Choice, FeedbackEditor, InputRowsEditor, SectionTitle, VariantSheetBody, field, type VariantSheetProps } from "./VariantSheet";
 
-export { openNewWorkflow, newWorkflowPath, useNewWorkflowParam, useNewWorkflowRequests, NEW_WORKFLOW_EVENT } from "./new-workflow";
+export { openNewWorkflow, newWorkflowPath, useNewWorkflowParam, useNewWorkflowRequests, NEW_WORKFLOW_EVENT, openEditWorkflow, useEditWorkflowRequests, EDIT_WORKFLOW_EVENT } from "./new-workflow";
 
 type Save = VariantSheetProps["save"];
 
@@ -49,6 +49,8 @@ export interface WorkflowSheetProps {
 	onCreated?: (id: string) => void;
 	/** Open straight on one path instead of the question. */
 	start?: Step;
+	/** Edit this workflow (its id) in the same canvas: the same tabs, filled in, and Save. */
+	edit?: string;
 }
 
 type Step = "choose" | "steps" | "chain";
@@ -86,7 +88,7 @@ function SheetReadingSpec(props: WorkflowSheetProps) {
  *  whole time and can be handed the draft. Same header and footer as every form.
  *  "← Research" and Esc go back (not while saving; Esc in a field or an open
  *  dialog belongs to it). Fills the canvas height so the step graph keeps its room. */
-function Shell({ title, subtitle, busy, onClose, children }: { title: string; subtitle: string; busy: boolean; tall?: boolean; onClose: () => void; children: ReactNode }) {
+function Shell({ kicker, title, subtitle, busy, onClose, children }: { kicker?: string; title: string; subtitle: string; busy: boolean; tall?: boolean; onClose: () => void; children: ReactNode }) {
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key !== "Escape" || busy) return;
@@ -106,6 +108,7 @@ function Shell({ title, subtitle, busy, onClose, children }: { title: string; su
 					className="mb-1.5 inline-flex items-center gap-1 text-micro text-ink-600 hover:text-ink-900 hover:underline disabled:opacity-50">
 					<ArrowLeft className="h-3 w-3" aria-hidden />Research
 				</button>
+				{kicker && <p className="eyebrow text-ink-600">{kicker}</p>}
 				<h2 className="font-display text-h3 font-normal text-ink-900">{title}</h2>
 				<p className="mt-1 text-caption text-ink-600">{subtitle}</p>
 			</header>
@@ -114,7 +117,26 @@ function Shell({ title, subtitle, busy, onClose, children }: { title: string; su
 	);
 }
 
-function Sheet({ app, spec, save, onClose, onCreated, start = "choose" }: WorkflowSheetProps & { spec: AppSpec; save: Save }) {
+function Sheet(props: WorkflowSheetProps & { spec: AppSpec; save: Save }) {
+	const editing = props.edit ? props.spec.workflows.find((w) => w.id === props.edit) : undefined;
+	if (props.edit) return <EditSheet {...props} wf={editing} />;
+	return <NewSheet {...props} />;
+}
+
+/** Edit: the New workflow canvas on an existing workflow (same tabs, Save). */
+function EditSheet({ app, spec, save, onClose, wf }: WorkflowSheetProps & { spec: AppSpec; save: Save; wf?: SpecWorkflow }) {
+	const [busy, setBusy] = useState(false);
+	const name = wf ? wfName(wf) : "";
+	return (
+		<Shell kicker="Edit workflow" title={wf ? name : "Edit workflow"} subtitle="Its goal, data, steps, compute and name — the same tabs as New workflow. Nothing runs until you press Run." busy={busy} tall onClose={onClose}>
+			{wf
+				? <VariantSheetBody key={wf.id} app={app} spec={spec} save={save} appName={spec.title || appTitle(app)} edit={wf} onClose={onClose} onBusy={setBusy} initialChange={wf.steps.python ? "code" : "steps"} />
+				: <div className="flex-1 px-5 py-4"><p role="alert" className="text-caption text-brick-700">This workflow is no longer in the app — close this and pick it again.</p></div>}
+		</Shell>
+	);
+}
+
+function NewSheet({ app, spec, save, onClose, onCreated, start = "choose" }: WorkflowSheetProps & { spec: AppSpec; save: Save }) {
 	const appName = spec.title || appTitle(app);
 	const canChain = chainEnabled(spec, chainOptedIn());
 	const pool = chainable(spec);
