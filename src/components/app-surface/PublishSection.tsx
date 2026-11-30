@@ -61,13 +61,17 @@ export default function PublishSection({ app, summary: specSummary, visibility: 
 
 	return (
 		<section ref={ref} id="publish" aria-label="Publish" className="space-y-3 rounded-xl border border-ink-200 bg-card p-4">
-			<div className="flex items-center gap-1.5 text-meta font-medium text-ink-800">
-				<Upload className="h-3.5 w-3.5 text-ink-600" /> Publish
+			{/* Header in the Manage page's one section style (ManageSection). */}
+			<div className="flex items-start gap-2">
+				<Upload className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ink-600" aria-hidden />
+				<div className="min-w-0">
+					<h2 className="text-meta font-semibold text-ink-900">Publish</h2>
+					<p className="text-caption text-ink-600">
+						Saves this app&apos;s current version{forkOf ? <> (a copy of <code className="font-mono text-micro">{forkOf}</code>)</> : null} to your own repository, so you or others can install it.
+						People who install it get their own copy: their runs, data and spend are theirs.
+					</p>
+				</div>
 			</div>
-			<p className="text-caption text-ink-600">
-				Publishing saves this app&apos;s current version{forkOf ? <> (a copy of <code className="font-mono text-micro">{forkOf}</code>)</> : null} to your own repository, so you or others can install it.
-				People who install it get their own copy: their runs, data and spend are theirs.
-			</p>
 			<div className="grid gap-2 sm:grid-cols-2">
 				{choice("public", Globe2, "In the Marketplace", "Anyone can find and install it.")}
 				{choice("private", Lock, "Only me", "Kept private; not listed.")}

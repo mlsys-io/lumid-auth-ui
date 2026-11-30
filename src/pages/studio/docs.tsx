@@ -598,7 +598,7 @@ function DocReader({ doc }: { doc: DocEntry }) {
 			{appDoc && (
 				<p className="mb-5 rounded-md border border-border bg-muted px-3 py-2 text-meta text-ink-700">
 					{installed ? (
-						<>This guide is part of the {appDoc.appTitle} app. Choose <b>Get updates</b> on the app and it opens inside it, beside your work.</>
+						<>This guide is part of the {appDoc.appTitle} app. Open the app&apos;s ⋯ → <b>Manage app</b> → <b>Get updates</b> and it opens inside it, beside your work.</>
 					) : (
 						<>This guide is part of the {appDoc.appTitle} app. Add the app from the{' '}
 						<Link to="/studio/library/marketplace" className="font-medium text-gold-700 hover:text-gold-800">Marketplace</Link>{' '}

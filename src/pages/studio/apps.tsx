@@ -17,7 +17,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { legacyAppQueryTarget, routeLoopMissing, workflowPath } from "@/lib/run-routes";
-import { ChevronRight, ChevronDown, Check, ArrowRight, Boxes, AlertTriangle, Trash2, Loader2, Plus, MoreHorizontal, SlidersHorizontal, Settings, Pencil, Cpu, Cloud, Workflow, Clock, Database, DownloadCloud, UploadCloud, BarChart3, GitBranch, FlaskConical, MessagesSquare } from "lucide-react";
+import { ChevronRight, ChevronDown, Check, ArrowRight, Boxes, AlertTriangle, Trash2, Plus, MoreHorizontal, SlidersHorizontal, Settings, Cpu, Cloud, Workflow, Clock, Database, GitBranch, FlaskConical, MessagesSquare } from "lucide-react";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -28,9 +28,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { me, type MeWorkflowRow, type MeAppCard } from "@/api/me";
-import apiClient from "@/api/client";
 import { iconFor, APP_NAV_INVALIDATE } from "@/components/useAppNav";
-import { updateWords } from "@/lib/app-update";
 import { setStudioSelection } from "@/components/StudioContext";
 import { usePortalTarget } from "@/hooks/usePortalTarget";
 import { useAuth } from "@/hooks/useAuth";
@@ -435,8 +433,6 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 		}
 	};
 
-	// Pull / publish — toolbar buttons (fork + propose happen in xpio, not here).
-	const [shareBusy, setShareBusy] = useState<null | "pull" | "publish">(null);
 	// The open workflow's rarer actions (⋯ → "This workflow") are owned by
 	// the workflow panel; reach it by event. It tells us back whether an
 	// experiment already runs there (so "Start an experiment…" can hide).
@@ -451,40 +447,6 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 		window.addEventListener("studio:workflow-selected", h);
 		return () => window.removeEventListener("studio:workflow-selected", h);
 	}, [app]);
-	const { user: authUser } = useAuth();
-	const isAdmin = authUser?.role === "admin" || authUser?.role === "super_admin";
-	// Pull/publish push the AGENT (app) repo — the buttons now live in the
-	// workflow panel header (passed down via onShare); shareAction stays here.
-	const shareAction = async (kind: "pull" | "publish", path: string, okMsg: string) => {
-		setShareBusy(kind);
-		try {
-			const before = kind === "pull" ? await me.appConfig(app).catch(() => null) : null;
-			await apiClient.post(`/api/v1/me/apps/${encodeURIComponent(app)}/${path}`, {});
-			toast.success(okMsg);
-			if (kind === "pull") {
-				// The merge lands on the scheduler ~10-60 s later: wait for the install
-				// to change, then refresh everything that reads it and say what changed.
-				let after: Awaited<ReturnType<typeof me.appConfig>> | null = null;
-				const t0 = Date.now();
-				while (Date.now() - t0 < 90_000) {
-					await new Promise((r) => setTimeout(r, 3_000));
-					after = await me.appConfig(app).catch(() => null);
-					if (after?.sha && after.sha !== before?.sha) break;
-				}
-				const w = updateWords(before, after, !(after?.sha && after.sha !== before?.sha));
-				if (w.changed) {
-					window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["apps", "workflows", "loops", "experiments"] } }));
-					window.dispatchEvent(new Event(APP_NAV_INVALIDATE));
-					toast.success(w.text);
-				} else toast(w.text);
-			}
-		} catch (e) {
-			/* eslint-disable @typescript-eslint/no-explicit-any */
-			const msg = (e as any)?.response?.data?.message || (e instanceof Error ? e.message : String(e));
-			toast.error(`Failed: ${String(msg).slice(0, 180)}`);
-		} finally { setShareBusy(null); }
-	};
-
 	// Per-workflow (loop) hard-delete — only for the user's own apps, and never
 	// the last loop (the backend blocks that; we also hide the button then).
 	const [deletingLoop, setDeletingLoop] = useState<string | null>(null);
@@ -705,73 +667,27 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 											</>
 										)}
 										<DropdownMenuLabel className="eyebrow px-2 pt-1.5 pb-1">This app</DropdownMenuLabel>
-										<DropdownMenuItem asChild>
-											<Link to={`/studio/a/${encodeURIComponent(app)}/edit`}>
-												<Pencil className="w-3.5 h-3.5" /> Edit this page
-											</Link>
-										</DropdownMenuItem>
+										{/* Polished 2026-11-30 (operator): "Edit this page", "Usage insights", "Publish…", "Get updates",
+										    "Compute modules" and the second publish item ("Publish changes…",
+										    the same publish as "Publish…") are gone; each item says what it does. */}
 										<DropdownMenuItem asChild>
 											<Link to={`/studio/a/${encodeURIComponent(app)}/manage`}>
 												<SlidersHorizontal className="w-3.5 h-3.5" />
 												<span className="flex flex-col">
 													<span>Manage app</span>
-													<span className="text-micro text-ink-600">name, workflows, skills</span>
+													<span className="text-micro text-ink-600">its name, summary, data and skills</span>
 												</span>
 											</Link>
-										</DropdownMenuItem>
-										<DropdownMenuItem asChild>
-											<Link to={`/studio/a/${encodeURIComponent(app)}/manage#modules`}>
-												<Cpu className="w-3.5 h-3.5" />
-												<span className="flex flex-col">
-													<span>Compute modules</span>
-													<span className="text-micro text-ink-600">small compute lum.id runs for it</span>
-												</span>
-											</Link>
-										</DropdownMenuItem>
-										<DropdownMenuItem asChild>
-											<Link to={`/studio/a/${encodeURIComponent(app)}/manage#publish`}>
-												<UploadCloud className="w-3.5 h-3.5" />
-												<span className="flex flex-col">
-													<span>Publish…</span>
-													<span className="text-micro text-ink-600">to the Marketplace, or privately</span>
-												</span>
-											</Link>
-										</DropdownMenuItem>
-										<DropdownMenuItem
-											disabled={!!shareBusy}
-											onSelect={() => shareAction("pull", "update", "Update queued — upstream changes merge in ~a minute (your edits are preserved).")}
-										>
-											{shareBusy === "pull" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <DownloadCloud className="w-3.5 h-3.5" />}
-											<span className="flex flex-col">
-												<span>Get updates</span>
-												<span className="text-micro text-ink-600">merge the latest version; your edits stay</span>
-											</span>
-										</DropdownMenuItem>
-										<DropdownMenuItem
-											disabled={!!shareBusy}
-											onSelect={() => {
-												if (!window.confirm(`Publish your local changes to ${appTitle(app)}'s repo? The version bumps and anyone who installed it can pull them.`)) return;
-												void shareAction("publish", "publish", "Publish queued — your repo updates in ~a minute.");
-											}}
-										>
-											{shareBusy === "publish" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UploadCloud className="w-3.5 h-3.5" />}
-											<span className="flex flex-col">
-												<span>Publish changes…</span>
-												<span className="text-micro text-ink-600">push your edits to the app&apos;s repo</span>
-											</span>
 										</DropdownMenuItem>
 										<DropdownMenuItem asChild>
 											<Link to={`/studio/a/${encodeURIComponent(app)}/config`}>
-												<Settings className="w-3.5 h-3.5" /> Settings (YAML)
+												<Settings className="w-3.5 h-3.5" />
+												<span className="flex flex-col">
+													<span>Settings (YAML)</span>
+													<span className="text-micro text-ink-600">the app&apos;s whole spec, for advanced edits</span>
+												</span>
 											</Link>
 										</DropdownMenuItem>
-										{isAdmin && (
-											<DropdownMenuItem asChild>
-												<Link to={`/studio/admin/apps/${encodeURIComponent(app)}/insights`}>
-													<BarChart3 className="w-3.5 h-3.5" /> Usage insights
-												</Link>
-											</DropdownMenuItem>
-										)}
 										<DropdownMenuSeparator />
 										<DropdownMenuItem
 											disabled={deleting}
