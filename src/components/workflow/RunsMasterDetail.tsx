@@ -17,7 +17,7 @@ import { useRunContext, versionWords } from "@/hooks/useRunContext";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { AuthContext } from "@/hooks/useAuth";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, Loader2, MoreHorizontal, Play, RefreshCw, ScrollText, FileJson, Layers } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, GitCompare, Loader2, Play, RefreshCw, ScrollText, FileJson, Layers, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { me, type MeCycleDetail, type MeCycleListItem, type MeCycleStep } from "@/api/me";
 import AskAbout from "@/components/AskAbout";
@@ -281,7 +281,7 @@ export function stepSummary(st: MeCycleStep): string {
 
 export function RunDetail({
 	app, loop, runId, detail, loading, listRow, cycles, step, pane, compare,
-	onQuery, onRerun, menu, renderStages,
+	onQuery, onRerun, renderStages,
 }: {
 	app: string; loop: string;
 	runId: string | null;
@@ -295,8 +295,8 @@ export function RunDetail({
 	/** Patch the URL query of the run page (null deletes a key). */
 	onQuery: (patch: Record<string, string | null>) => void;
 	onRerun: () => void;
-	/** Opens RunContextMenu ("Change this run") at a screen point. */
-	menu: (x: number, y: number) => void;
+	/** No longer used here: the run page's actions are all in plain view (2026-12-01). */
+	menu?: (x: number, y: number) => void;
 	/** The five-stage view of this run (StageDetail, owned by the host). */
 	renderStages?: (runId: string) => React.ReactNode;
 }) {
@@ -305,9 +305,13 @@ export function RunDetail({
 	const isAdminRole = authRole === 'admin' || authRole === 'super_admin';
 	const [showStages, setShowStages] = useState(false);
 	// Keep / Run again from the page itself (2026-11-30: "I hit 'keep it', and no change thereafter").
-	const [keptNow, setKeptNow] = useState<"kept" | null>(null);
-	const [acting, setActing] = useState<null | "again" | "keep">(null);
-	useEffect(() => { setKeptNow(null); }, [runId]);
+	const [keptNow, setKeptNow] = useState<"kept" | "discarded" | null>(null);
+	const [acting, setActing] = useState<null | "again" | "keep" | "discard">(null);
+	// Discard asks once, in place (no menu to hide it in, 2026-12-01).
+	const [confirmDiscard, setConfirmDiscard] = useState(false);
+	const [picking, setPicking] = useState(false);
+	const navigate = useNavigate();
+	useEffect(() => { setKeptNow(null); setConfirmDiscard(false); setPicking(false); }, [runId]);
 	// Columns by the card's own width (the chat rail and sidebar decide that,
 	// not the window): Novix's job page when there's room —
 	//   ≥1100  the answer | how it ran (steps, timeline) | what it produced
@@ -363,6 +367,18 @@ export function RunDetail({
 			toast.error("Couldn't keep it", { description: String((e as Error)?.message ?? e).slice(0, 200) });
 		} finally { setActing(null); }
 	};
+	const discard = async () => {
+		setActing("discard");
+		try {
+			await me.discardRun(app, runId, undefined, loop);
+			setKeptNow("discarded");
+			toast.success("Discarded — what this run learned won't carry forward.");
+		} catch (e) {
+			toast.error("Couldn't discard it", { description: String((e as Error)?.message ?? e).slice(0, 200) });
+		} finally { setActing(null); setConfirmDiscard(false); }
+	};
+	// Runs this one can be compared with: finished runs of the same workflow.
+	const comparable = cycles.filter((c) => c.ts !== runId && !c.in_flight && !c.queued && !c.running).slice(0, 12);
 	const duration = listRow?.duration_s ?? (typeof detail?.summary?.duration_s === "number" ? detail.summary.duration_s as number : undefined);
 	// Which step is open. The URL wins (?step=<id>, or ?step=none after a
 	// collapse); otherwise see defaultStep below.
@@ -401,7 +417,7 @@ export function RunDetail({
 				{/* ACTIONS (redesigned 2026-11-30, operator: the run page "is obscure …
 				    especially the '...' menu"): what people do with a run, in plain
 				    view — run it again, run it with a change, keep it, ask about it.
-				    The ⋯ holds only the rare ones: compare, the run log, discard. */}
+				    Since 2026-12-01 there is no ⋯: everything is in this row. */}
 				<div className="flex items-center gap-1.5 flex-wrap">
 					<button type="button" onClick={() => void runAgain()} disabled={acting !== null}
 						className="inline-flex items-center gap-1 px-2 py-1 text-micro rounded-lg bg-gold-700 text-white hover:bg-gold-800 disabled:opacity-50"
@@ -434,14 +450,54 @@ export function RunDetail({
 						context={{ app, loop, cycle: { app, loop, ts: runId } }}
 						className="py-1"
 					/>}
-					<button type="button"
-						onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); menu(r.left, r.bottom + 4); }}
-						className="ml-auto inline-flex items-center px-1.5 py-1 text-micro rounded-lg border border-ink-200 bg-card text-ink-600 hover:bg-ink-50"
-						aria-label="More: compare, run log, discard"
-						title="Compare with other runs, open the run log, or discard this run">
-						<MoreHorizontal className="w-3.5 h-3.5" />
+					{/* The ⋯ is gone (2026-12-01, operator: "pull the options out"):
+					    the run log, Compare with… and Discard sit in the row. */}
+					<button type="button" aria-pressed={pane === "log"} data-run-log
+						onClick={() => onQuery(pane === "log" ? { pane: null } : { pane: "log", step: "none" })}
+						className={cn("inline-flex items-center gap-1 px-2 py-1 text-micro rounded-lg border", pane === "log" ? "border-ink-900 bg-ink-900 text-white" : "border-ink-200 bg-card text-ink-800 hover:bg-ink-50")}
+						title={pane === "log" ? "Back to the steps" : "Everything it printed, step by step"}>
+						<ScrollText className="w-3 h-3" /> Run log
 					</button>
+					<button type="button" aria-expanded={picking} data-compare-with
+						onClick={() => setPicking((v) => !v)}
+						className="inline-flex items-center gap-1 px-2 py-1 text-micro rounded-lg border border-ink-200 bg-card text-ink-800 hover:bg-ink-50"
+						title="Put this run side by side with another run of this workflow">
+						<GitCompare className="w-3 h-3" /> Compare with…
+					</button>
+					{mark !== "discarded" && (confirmDiscard ? (
+						<span className="ml-auto inline-flex items-center gap-1" data-discard-confirm>
+							<span className="text-micro text-ink-700">What it learned won't carry forward.</span>
+							<button type="button" onClick={() => void discard()} disabled={acting !== null}
+								className="inline-flex items-center gap-1 px-2 py-1 text-micro rounded-lg bg-brick-700 text-white hover:bg-brick-800 disabled:opacity-50">
+								{acting === "discard" ? <Loader2 className="w-3 h-3 animate-spin" /> : <XCircle className="w-3 h-3" />} Discard
+							</button>
+							<button type="button" onClick={() => setConfirmDiscard(false)} className="px-1.5 py-1 text-micro text-ink-600 hover:text-ink-900">Cancel</button>
+						</span>
+					) : (
+						<button type="button" onClick={() => setConfirmDiscard(true)} data-discard
+							className="ml-auto inline-flex items-center gap-1 px-2 py-1 text-micro rounded-lg border border-ink-200 bg-card text-brick-700 hover:bg-brick-50"
+							title="Discard this run: what it learned won't carry forward">
+							<XCircle className="w-3 h-3" /> Discard
+						</button>
+					))}
 				</div>
+				{picking && (
+					<div role="dialog" aria-label="Compare this run with" className="rounded-lg border border-plum-200 bg-card p-2" data-compare-picker>
+						<div className="mb-1.5 text-micro font-medium text-ink-800">Compare this run with…</div>
+						{comparable.length ? (
+							<div className="flex flex-wrap gap-1.5">
+								{comparable.map((c) => (
+									<button key={c.ts} type="button"
+										onClick={() => navigate(compareHref(app, { runs: [{ loop, ts: runId }, { loop, ts: c.ts }] }))}
+										className="inline-flex items-center gap-1 rounded-md border border-ink-200 px-2 py-1 text-micro text-ink-800 hover:bg-ink-50">
+										<span aria-hidden className={c.ok === false ? "text-brick-700" : "text-gold-700"}>{c.ok === false ? "✕" : "✓"}</span>
+										{runLocalTime(c.ts)}
+									</button>
+								))}
+							</div>
+						) : <p className="text-micro text-ink-600">This workflow has no other finished run yet.</p>}
+					</div>
+				)}
 				{/* THE ANSWER — did it work, what did it find, or why not; the raw
 				    error one click away. Replaces the "Outcome: <snake_case>" strip
 				    and the generic failure card. */}
@@ -469,10 +525,7 @@ export function RunDetail({
 					<div className="flex items-center gap-2 px-1 pb-1.5">
 						<h3 className="text-micro uppercase tracking-wide font-semibold text-ink-600">Steps</h3>
 						<span className="text-micro text-ink-600">{steps.length ? `${steps.length} recorded` : ""}</span>
-						<button type="button" onClick={() => onQuery({ pane: "log", step: "none" })}
-							className="ml-auto inline-flex items-center gap-1 text-micro text-ink-600 hover:text-ink-900">
-							<ScrollText className="w-3 h-3" /> Run log
-						</button>
+						{/* Run log is in the action row above (one button per action). */}
 					</div>
 					{loading && !detail ? (
 						<div className="flex items-center gap-2 text-micro text-ink-600 px-1 py-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading the run…</div>
