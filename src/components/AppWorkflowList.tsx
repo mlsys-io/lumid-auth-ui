@@ -16,7 +16,7 @@ import { newWorkflowPath } from "@/components/research/new-workflow";
 import { newWorkflowChatPrompt } from "@/lib/variant-form";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
-import { deleteWorkflow } from "@/lib/delete-workflow";
+import { deleteWorkflow, deletingIn, WORKFLOW_DELETING_EVENT } from "@/lib/delete-workflow";
 import { useWorkflowColors } from "@/hooks/useWorkflowColors";
 import { workflowPath } from "@/lib/run-routes";
 import { describeSchedule } from "@/lib/schedule";
@@ -55,6 +55,14 @@ export default function AppWorkflowList({ app }: { app: string }) {
 	}, [app, location.pathname, tick]);
 	// A workflow added or deleted anywhere (here, the page's ⋯, Manage app, the chat).
 	useStudioRefetch(["workflows", "loops", "apps"], () => { cache = null; setTick((t) => t + 1); });
+	// A workflow being deleted leaves the list at once (lib/delete-workflow).
+	const [hidden, setHidden] = useState<string[]>(() => deletingIn(app));
+	useEffect(() => {
+		setHidden(deletingIn(app));
+		const on = (e: Event) => { if ((e as CustomEvent<{ app?: string }>).detail?.app === app) setHidden(deletingIn(app)); };
+		window.addEventListener(WORKFLOW_DELETING_EVENT, on);
+		return () => window.removeEventListener(WORKFLOW_DELETING_EVENT, on);
+	}, [app]);
 	if (!rows) return null;
 	const prefix = `/studio/apps/${encodeURIComponent(app)}/w/`;
 	const current = location.pathname.startsWith(prefix) ? decodeURIComponent(location.pathname.slice(prefix.length).split("/")[0]) : null;
@@ -64,7 +72,7 @@ export default function AppWorkflowList({ app }: { app: string }) {
 	} }));
 	return (
 		<nav aria-label={`${app} workflows`} className="ml-5 pl-2 border-l border-sidebar-border mt-0.5 mb-1.5 space-y-px">
-			{rows.map((w) => {
+			{rows.filter((w) => !hidden.includes(loopOf(w))).map((w) => {
 				const loop = loopOf(w);
 				const on = loop === current;
 				const tone = workflowTone(w);
