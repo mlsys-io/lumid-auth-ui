@@ -586,6 +586,10 @@ function terminalStatus(s?: string): SubagentStatus | undefined {
 const PERSIST_RESULT_CAP = 8 * 1024;
 const PERSIST_ARG_CAP = 4 * 1024;
 const SECRET_KEY_RE = /(token|secret|password|passwd|api[_-]?key|authorization|credential|private[_-]?key)/i;
+// Counts and limits that merely mention tokens are not secrets (2026-12-01: a saved
+// draft read `max_tokens: "[redacted]"`, so the transcript no longer said what ran).
+const TOKEN_COUNT_RE = /^(max|min|total|input|output|prompt|completion|cache[_a-z]*|num|n)_?tokens?$|^tokens$/i;
+const isSecretKey = (k: string) => SECRET_KEY_RE.test(k) && !TOKEN_COUNT_RE.test(k);
 
 function redactSecrets(v: unknown, depth = 0): unknown {
 	if (depth > 6 || v == null) return v;
@@ -593,7 +597,7 @@ function redactSecrets(v: unknown, depth = 0): unknown {
 	if (typeof v === 'object') {
 		const out: Record<string, unknown> = {};
 		for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-			out[k] = SECRET_KEY_RE.test(k) ? '[redacted]' : redactSecrets(val, depth + 1);
+			out[k] = isSecretKey(k) ? '[redacted]' : redactSecrets(val, depth + 1);
 		}
 		return out;
 	}
