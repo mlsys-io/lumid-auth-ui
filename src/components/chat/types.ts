@@ -189,6 +189,12 @@ export type Message = {
 	// Suggested next-step chips rendered under an agent-led app opener. Each
 	// fires a grounded studio:ask turn. Set by openAppInChat; not persisted.
 	chips?: Array<{ label: string; prompt: string; context?: { app: string; loop?: string } }>;
+	// A turn that outlives a reload (2026-12-01): the stream_id this reply was
+	// asked under, and whether it is still running. A persisted reply with
+	// inFlight set is picked up again (GET /me/agent/chat/stream/:id) when the
+	// chat loads, instead of being lost.
+	streamId?: string;
+	inFlight?: boolean;
 };
 
 // LumidOS tools reach the chat stream as Claude-Code MCP names
