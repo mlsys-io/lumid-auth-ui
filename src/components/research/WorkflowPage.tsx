@@ -5,7 +5,7 @@
 // inconsistent when clicking around"). A run's own page (/w/:loop/r/:run)
 // keeps the detailed run view.
 
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { me, type MeExperiment } from "@/api/me";
 import WorkflowPanel, { wfLabel, type CompareSide, type PanelView } from "@/components/research/WorkflowPanel";
@@ -32,6 +32,13 @@ export default function WorkflowPage({ app, loop }: { app: string; loop: string 
 	useEffect(() => { setView("overview"); setCompareB(null); setPicking(false); }, [loop]);
 
 	const wf = graph?.spec.workflows.find((w) => w.id === loop);
+	// Deleted while open (here, or anywhere): back to the app, not a blank page.
+	// Only once it WAS here — a just-created workflow may lag the cached spec.
+	const seen = useRef(false);
+	if (wf) seen.current = true;
+	useEffect(() => {
+		if (graph && !wf && seen.current) navigate(`/studio/apps/${encodeURIComponent(app)}`, { replace: true });
+	}, [graph, wf, app, navigate]);
 	if (!graph) return <Skeleton className="h-64 rounded-xl" />;
 	if (!wf) return null;
 	const others = graph.spec.workflows.filter((w) => w.id !== loop && !w.helper);

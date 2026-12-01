@@ -7,7 +7,8 @@
 // reapply. Saves wait until the scheduler has applied the write
 // (me.updateAppConfig → ownerWriteApplied), so the graph re-reads real state.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { deletingIn, WORKFLOW_DELETING_EVENT } from "@/lib/delete-workflow";
 import { me, type MeWorkflowRow } from "@/api/me";
 import { readAppSpec, type AppSpec } from "@/lib/app-spec";
 import { loopOfRow } from "@/hooks/useWorkflowColors";
@@ -77,5 +78,17 @@ export function useAppGraph(app: string) {
 		throw new Error("The spec kept changing while saving — try again");
 	}, [app, load]);
 
-	return { graph, error, reload: load, save };
+	// A workflow whose delete is on its way is already gone from the graph
+	// (lib/delete-workflow): the spec still lists it until the scheduler applies it.
+	const [hidden, setHidden] = useState<string[]>(() => deletingIn(app));
+	useEffect(() => {
+		setHidden(deletingIn(app));
+		const on = (e: Event) => { if ((e as CustomEvent<{ app?: string }>).detail?.app === app) setHidden(deletingIn(app)); };
+		window.addEventListener(WORKFLOW_DELETING_EVENT, on);
+		return () => window.removeEventListener(WORKFLOW_DELETING_EVENT, on);
+	}, [app]);
+	const shown = useMemo(() => (graph && hidden.length
+		? { ...graph, spec: { ...graph.spec, workflows: graph.spec.workflows.filter((w) => !hidden.includes(w.id)) } }
+		: graph), [graph, hidden]);
+	return { graph: shown, error, reload: load, save };
 }
