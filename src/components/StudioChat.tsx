@@ -322,6 +322,12 @@ const CASE_MODE_TO_CHAT: Record<string, 'coach' | 'train_ai' | 'free'> = {
 	practice: 'free',
 };
 
+/** A turn's stream_id (identity: 8–64 of [A-Za-z0-9-]). */
+function newStreamId(): string {
+	try { if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID(); } catch { /* fall through */ }
+	return `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
 export function StudioChat({ docked = false, groundApp, threadId }: { docked?: boolean; groundApp?: string | null; threadId?: string } = {}) {
 	const location = useLocation();
 	// `id` is the user_sub on the UserInfo shape from /api/v1/user; used
@@ -604,6 +610,20 @@ export function StudioChat({ docked = false, groundApp, threadId }: { docked?: b
 	// interrupt instead of just aborting the fetch (which SIGKILLed the process
 	// and threw away partial work).
 	const turnIdRef = useRef<string | null>(null);
+	// The stream_id whose start-of-turn save has been sent (one per turn).
+	const startSavedRef = useRef<string | null>(null);
+	// The running turn's stream_id (identity records the turn under it, so a
+	// reload can pick it up and Stop can reach it — see resumeTurn).
+	const streamIdRef = useRef<string | null>(null);
+	// Set while the page is going away: a fetch the browser aborts on unload is
+	// NOT the user pressing Stop — the turn goes on server-side and resumes.
+	const unloadingRef = useRef(false);
+	useEffect(() => {
+		const on = () => { unloadingRef.current = true; };
+		window.addEventListener('pagehide', on);
+		window.addEventListener('beforeunload', on);
+		return () => { window.removeEventListener('pagehide', on); window.removeEventListener('beforeunload', on); };
+	}, []);
 	// App the active session is grounded on (Studio workspace slug). Drives
 	// per-app session switching + tags saves so the picker can group/route by app.
 	const currentAppRef = useRef<string | null>(null);
@@ -832,16 +852,27 @@ export function StudioChat({ docked = false, groundApp, threadId }: { docked?: b
 			}
 		}
 
-		if (streaming) return;
-		if (messages.length < 2) return;
 		const last = messages[messages.length - 1];
-		if (last.role !== 'assistant' || !last.content) return;
+		// Once per turn, at its start (2026-12-01): the server copy carries the new
+		// question and the running reply's stream_id, so a reload that reads the
+		// thread from the server can pick the turn up (resumeTurn). Immediate, not
+		// debounced — this effect re-runs on every streamed token.
+		const startSave = !!(streaming && chatId && last?.role === 'assistant' && last.inFlight && last.streamId && startSavedRef.current !== last.streamId);
+		if (startSave) startSavedRef.current = last.streamId!;
+		if (!startSave) {
+			if (streaming) return;
+			if (messages.length < 2) return;
+			// A reply with tool cards or a notice but no text is still a reply.
+			if (last.role !== 'assistant' || (!last.content && !last.blocks?.length)) return;
+		}
 		// Cheap signature so we don't re-POST when reordering UI bits.
 		// blocks.length covers reasoning/tools now that they aren't flat fields.
-		const sig = `${messages.length}:${last.content.length}:${last.blocks?.length ?? 0}:${(last.thinking||'').length}`;
+		const sig = startSave
+			? `start:${last.streamId}`
+			: `${messages.length}:${last.content.length}:${last.blocks?.length ?? 0}:${(last.thinking||'').length}:${last.inFlight ? 1 : 0}`;
 		if (sig === lastSavedSigRef.current) return;
 
-		saveTimerRef.current = window.setTimeout(async () => {
+		const save = async () => {
 			try {
 				const r = await fetch('/api/v1/me/chats', {
 					method: 'POST',
@@ -868,7 +899,9 @@ export function StudioChat({ docked = false, groundApp, threadId }: { docked?: b
 				lastSavedSigRef.current = sig;
 				window.dispatchEvent(new CustomEvent('studio:recent-invalidate'));
 			} catch { /* ignore */ }
-		}, 600);
+		};
+		if (startSave) { void save(); return; }
+		saveTimerRef.current = window.setTimeout(save, 600);
 		return () => {
 			if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
 		};
@@ -1374,7 +1407,12 @@ export function StudioChat({ docked = false, groundApp, threadId }: { docked?: b
 		];
 		setTurnStats(null);
 		turnIdRef.current = null;
-		const assistantMsg: Message = { role: 'assistant', content: '', blocks: [] };
+		const streamId = newStreamId();
+		streamIdRef.current = streamId;
+		const assistantMsg: Message = { role: 'assistant', content: '', blocks: [], streamId, inFlight: true };
+		// Set when the turn must stay marked running (the page is unloading, or the
+		// connection dropped mid-turn): resumeTurn picks it up instead.
+		let keepInFlight = false;
 		setMessages(() => [...base, userMsg, assistantMsg]);
 		setStreaming(true);
 		setLastRoute(null);
@@ -1452,6 +1490,9 @@ export function StudioChat({ docked = false, groundApp, threadId }: { docked?: b
 							// claude-code lane and allowlists it; omitted means today's
 							// behaviour everywhere.
 							...(plan ? { permission_mode: 'plan' } : {}),
+							// Names the turn: identity runs it detached from this request
+							// and records it, so a reload resumes it (resumeTurn).
+							stream_id: streamId,
 						}),
 						signal: ctrl.signal,
 					});
@@ -1480,11 +1521,18 @@ export function StudioChat({ docked = false, groundApp, threadId }: { docked?: b
 				}
 			}
 		} catch (e: any) {
-			if (e?.name === 'AbortError') {
+			if (e?.name === 'AbortError' && unloadingRef.current) {
+				// The page is reloading or closing, not Stop: the turn runs on.
+				keepInFlight = true;
+			} else if (e?.name === 'AbortError') {
 				setMessages((prev) => withLastAssistant(prev, (m) => ({
 					...m,
 					content: (m.content || '') + (m.content ? '\n\n_— stopped —_' : '_— stopped —_'),
 				})));
+			} else if (e?.name === 'StreamInterrupted' && streamId) {
+				// The connection dropped mid-turn; the turn itself runs on server-side.
+				// resumeTurn reconnects and replays it.
+				keepInFlight = true;
 			} else if (e?.name === 'StreamInterrupted') {
 				// The connection died mid-turn (proxy/network timeout, backend
 				// restart, etc.) — NOT a normal finish, and NOT the same as
@@ -1513,12 +1561,77 @@ export function StudioChat({ docked = false, groundApp, threadId }: { docked?: b
 			inFlightRef.current = false;
 			setStreaming(false);
 			abortRef.current = null;
-			// Clear any tools that received tool_start but no tool_call (stream
-			// ended or errored before the result landed — leave them as failed).
-			setMessages((prev) => withLastAssistant(prev, failPendingTools));
+			if (!keepInFlight) {
+				streamIdRef.current = null;
+				// Clear any tools that received tool_start but no tool_call (stream
+				// ended or errored before the result landed — leave them as failed).
+				setMessages((prev) => withLastAssistant(prev, (m) => ({ ...failPendingTools(m), inFlight: false })));
+			}
 		}
 		return true;
 	}, [messages, streaming, location.pathname, location.search, model, mode]);
+
+	// ── Resume a turn that outlived a reload (2026-12-01, operator: a refresh
+	// during a 4-minute "build the steps" turn lost the whole turn) ──
+	// The last reply still marked inFlight is replayed from its first event and
+	// followed live (identity: GET /me/agent/chat/stream/:id). Gone (older than
+	// 2 h, or a server that predates it) → said so on the reply.
+	const resumeTriesRef = useRef<Record<string, number>>({});
+	const resumeTurn = useCallback(async (id: string) => {
+		inFlightRef.current = true;
+		setStreaming(true);
+		streamIdRef.current = id;
+		turnIdRef.current = null;
+		const ctrl = new AbortController();
+		abortRef.current = ctrl;
+		let keep = false;
+		try {
+			const r = await fetch('/api/v1/me/agent/chat/stream/' + encodeURIComponent(id), { credentials: 'include', signal: ctrl.signal });
+			if (!r.ok || !r.body) {
+				setMessages((prev) => withLastAssistant(prev, (m) => pushNotice(
+					m, 'error',
+					'This reply was cut off when the page reloaded.',
+					'It can no longer be picked up — send a message to continue where it left off.',
+				)));
+				return;
+			}
+			// Replay starts at the turn's first event: rebuild the reply from it.
+			setMessages((prev) => withLastAssistant(prev, (m) => ({ ...m, content: '', blocks: [] })));
+			await readChatStream(r, setMessages, {
+				onClaudeSession: (sid) => { claudeSessionRef.current = sid; setClaudeSession(sid); },
+				onRoute: (modelUsed, autoRouted) => setLastRoute({ modelUsed, autoRouted }),
+				onTurnStats: setTurnStats,
+				onTurnId: (tid) => { turnIdRef.current = tid; },
+				onCapabilities: setClaudeCaps,
+			}, ctrl.signal);
+		} catch (e: any) {
+			if (e?.name === 'AbortError' && unloadingRef.current) keep = true;
+			else if (e?.name === 'AbortError') {
+				setMessages((prev) => withLastAssistant(prev, (m) => ({ ...m, content: (m.content || '') + (m.content ? '\n\n_— stopped —_' : '_— stopped —_') })));
+			} else if ((resumeTriesRef.current[id] ?? 0) < 3) {
+				keep = true; // dropped again: the effect below tries once more (≤3)
+			} else {
+				setMessages((prev) => withLastAssistant(prev, (m) => pushNotice(m, 'error', '⚠️ Connection interrupted mid-response', 'Send another message to continue where this left off.')));
+			}
+		} finally {
+			inFlightRef.current = false;
+			setStreaming(false);
+			abortRef.current = null;
+			if (!keep) {
+				streamIdRef.current = null;
+				setMessages((prev) => withLastAssistant(prev, (m) => ({ ...failPendingTools(m), inFlight: false })));
+			}
+		}
+	}, []);
+	useEffect(() => {
+		if (streaming || inFlightRef.current) return;
+		const last = messages[messages.length - 1];
+		if (!last || last.role !== 'assistant' || !last.inFlight || !last.streamId) return;
+		const tries = resumeTriesRef.current[last.streamId] ?? 0;
+		if (tries >= 3) return;
+		resumeTriesRef.current[last.streamId] = tries + 1;
+		void resumeTurn(last.streamId);
+	}, [messages, streaming, resumeTurn]);
 
 	// Latest-send-path ref for the studio:ask listener (registered once).
 	const dispatchTurnRef = useRef<typeof dispatchTurn | null>(null);
@@ -2771,6 +2884,10 @@ export function StudioChat({ docked = false, groundApp, threadId }: { docked?: b
 								// flushes a real result, and persists session state, so
 								// the turn stays resumable. Aborting the fetch alone
 								// SIGKILLed the process and discarded partial work.
+								// A detached turn (stream_id) doesn't end when this page hangs
+								// up, so Stop has to say so (identity: …/stream/:id/stop).
+								const sid = streamIdRef.current;
+								const stopDetached = () => { if (sid) void fetch('/api/v1/me/agent/chat/stream/' + encodeURIComponent(sid) + '/stop', { method: 'POST', credentials: 'include', keepalive: true }).catch(() => {}); };
 								const turn = turnIdRef.current;
 								if (turn) {
 									try {
@@ -2786,11 +2903,12 @@ export function StudioChat({ docked = false, groundApp, threadId }: { docked?: b
 											// interrupt, `streaming` would stay true forever and the
 											// button would be dead. Hard-abort as a backstop.
 											const ac = abortRef.current;
-											setTimeout(() => { if (abortRef.current === ac) ac?.abort(); }, 8000);
+											setTimeout(() => { if (abortRef.current === ac) { stopDetached(); ac?.abort(); } }, 8000);
 											return;
 										}
 									} catch { /* fall through to the hard abort */ }
 								}
+								stopDetached();
 								abortRef.current?.abort();
 							}}
 							title="Stop current turn"
