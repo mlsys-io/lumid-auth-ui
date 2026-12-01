@@ -32,6 +32,7 @@ import RunOutputs from "@/components/workflow/RunOutputs";
 import { cycleStatus, runStatus, runStatusTitle, RUN_STATUS_LABEL, RUN_STATUS_TONE, RUN_STATUSES, type RunStatus, type RunStatusInfo } from "@/lib/runStatus";
 import { runPath, compareHref, type RunPane } from "@/lib/run-routes";
 import { TONES } from "@/lib/tones";
+import { inputsWords } from "@/lib/workflow-inputs";
 import { cn } from "@/lib/utils";
 
 // ── time ──────────────────────────────────────────────────────────────────
@@ -252,7 +253,10 @@ export function RunsTable({
 										<td className="px-1 py-1.5 text-right tabular-nums whitespace-nowrap">
 											{metricCell(c, mv)}
 										</td>
-										<td className="px-1 py-1.5 text-ink-600 font-mono" title={c.branch_label || undefined}><span className="block truncate max-w-[64px]">{c.branch_label || ""}</span></td>
+										<td className="px-1 py-1.5 text-ink-600 font-mono" title={[c.branch_label, inputsWords(c.args, 12)].filter(Boolean).join(" · ") || undefined}>
+											<span className="block truncate max-w-[64px]">{c.branch_label || ""}</span>
+											{c.args && <span className="block truncate max-w-[120px] text-nano text-ink-700" data-run-inputs-line>{inputsWords(c.args, 2)}</span>}
+										</td>
 										{hasTrigger && <td className="px-1 py-1.5 text-ink-600">{c.trigger || ""}</td>}
 									</tr>
 								);
@@ -351,7 +355,8 @@ export function RunDetail({
 	const runAgain = async () => {
 		setActing("again");
 		try {
-			await me.launchRun(app, loop, {});
+			// The same inputs this run had (2026-12-01): "Run again" means this run, again.
+			await me.launchRun(app, loop, listRow?.args ? { args: listRow.args } : {});
 			toast.success("Started — it shows under Runs as it goes.");
 		} catch (e) {
 			toast.error("Couldn't start it", { description: String((e as Error)?.message ?? e).slice(0, 200) });
@@ -407,6 +412,9 @@ export function RunDetail({
 					<span className="text-micro text-ink-600">{runAgo(runId)}</span>
 					<span className="text-micro text-ink-600 tabular-nums" title="duration">· {fmtDur(duration)}</span>
 					{mark === "discarded" && <span className="rounded-full border border-ink-200 bg-ink-50 px-1.5 text-micro text-ink-700" title="Discarded: what it learned doesn't carry forward">Discarded</span>}
+					{listRow?.args && (
+						<span className="text-micro text-ink-700 bg-ink-50 border border-ink-200 rounded px-1.5 font-mono" title="The inputs this run had" data-run-inputs-line>{inputsWords(listRow.args, 6)}</span>
+					)}
 					{listRow?.branch_label && (
 						<span className="text-micro text-ink-700 bg-ink-50 border border-ink-200 rounded px-1.5" title={`the version this run tried (${listRow.branch_label})`}>Version: {versionWords(runCtx, listRow.branch_label)}</span>
 					)}

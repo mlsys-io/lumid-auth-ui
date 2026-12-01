@@ -68,6 +68,8 @@ import {
 	type CycleSummary,
 } from "@/pages/studio/inspector";
 import { cn } from "@/lib/utils";
+import { useAppGraph } from "@/hooks/useAppGraph";
+import { useRunWithInputs } from "@/components/research/RunWithInputs";
 import { AuthContext } from "@/hooks/useAuth";
 
 // The workflow page's tabs (?tab=). Runs is the default and is not written to
@@ -198,10 +200,14 @@ export default function WorkflowObservabilityPanel({
 	// Run now = one click, no dialog: the workflow runs as configured. Running
 	// it WITH a change (a branch, a version, a case subset, a fan-out) is the
 	// composer, under the app menu's "Run with changes…".
-	const runNow = async () => {
+	// Run asks for the workflow's inputs when it has any (RunWithInputs); the
+	// spec comes from the app-graph cache the research map already holds.
+	const specWf = useAppGraph(app).graph?.spec.workflows.find((w) => w.id === loop);
+	const runInputs = useRunWithInputs(app, specWf, specWf?.title || loop);
+	const runNow = () => runInputs.start(async (args) => {
 		setBusy("run");
 		try {
-			const launched = await me.launchRun(app, loop, {});
+			const launched = await me.launchRun(app, loop, args ? { args } : {});
 			toast.success("Started — it shows in Runs in a moment.");
 			// 202 = identity accepted it, not that the scheduler could start it;
 			// this reports the scheduler's own reason if the dispatch dies.
@@ -211,7 +217,7 @@ export default function WorkflowObservabilityPanel({
 		} catch (e) {
 			toast.error(`Couldn't start it: ${e instanceof MeApiError ? e.message : String(e)}`);
 		} finally { setBusy(null); }
-	};
+	});
 	// A Run now that spends GPU time or real money says what it will spend and
 	// waits for a second press; one that doesn't stays one click (review #5).
 	const press = useWorkflowPress(app, loop, 1, `Run ${loopLabel(wf.name, loop)} once`);
@@ -829,6 +835,7 @@ export default function WorkflowObservabilityPanel({
 			{(() => {
 				const controls = (
 					<div className="flex items-center gap-1.5 flex-shrink-0">
+						{runInputs.dialog}
 						<ScheduleChip app={app} loop={loop} trigger={wf.trigger || loopHealth?.schedule || ""} enabled={enabled} onChanged={onChanged} />
 						{running ? (
 							<RunningNow startedSec={runningSince} typicalS={typicalS} busy={busy === "run"} onStop={stopRun}

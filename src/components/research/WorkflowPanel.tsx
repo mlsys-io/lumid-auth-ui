@@ -56,6 +56,8 @@ import { fleet } from "@/api/fleet";
 import { parse as parseYaml } from "yaml";
 import { openEditWorkflow, type EditTab } from "@/components/research/new-workflow";
 import { Button } from "@/components/ui/button";
+import { useRunWithInputs } from "@/components/research/RunWithInputs";
+import { inputsWords } from "@/lib/workflow-inputs";
 import { cn } from "@/lib/utils";
 
 export type PanelView = "overview" | "runs" | "compare" | "feedback";
@@ -228,17 +230,19 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	const running = !!cycles?.some((c) => c.running) || !!row?.running;
 	const [busy, setBusy] = useState(false);
 	const [editReq, setEditReq] = useState(0);
-	const runNow = async () => {
+	// Run asks for the workflow's inputs when it has any (RunWithInputs).
+	const runInputs = useRunWithInputs(app, wf, wfLabel(wf));
+	const runNow = () => runInputs.start(async (args) => {
 		setBusy(true);
 		try {
-			await me.launchRun(app, wf.id, {});
+			await me.launchRun(app, wf.id, args ? { args } : {});
 			toast.success(`${wfLabel(wf)} started`, { description: "It shows under Runs as it goes." });
 			onView("runs");
 			watch();
 		} catch (e) {
 			toast.error(`Couldn't start ${wfLabel(wf)}`, { description: String((e as Error).message || e) });
 		} finally { setBusy(false); }
-	};
+	});
 	const variants = spec.workflows.filter((w) => w.parent === wf.id && !w.helper);
 	const helpers = spec.workflows.filter((w) => w.parent === wf.id && w.helper);
 	const ownExps = exps.filter((e) => (e.dispatch?.loop || e.loops?.[0]) === wf.id);
@@ -322,6 +326,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	return (
 		<PanelShell kicker={wf.parent ? "Variant" : "Workflow"} title={wfLabel(wf)} sub={sub} onClose={onClose} label={`Workflow: ${wfLabel(wf)}`} style={style} page={page}
 			actions={<>
+				{runInputs.dialog}
 				<button type="button" onClick={askAbout} aria-label="Ask about it" title="Ask the chat how it's doing and what to try next"
 					className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900">
 					<MessagesSquare className="h-4 w-4" />
@@ -825,6 +830,8 @@ function RunsView({ app, wf, cycles, canMore, onMore, onChanged }: {
 									<span className="whitespace-nowrap text-ink-600">{sec ? fmtAgo(sec) : c.ts}</span>
 									{c.duration_s ? <span className="whitespace-nowrap text-micro text-ink-600">· {fmtDuration(c.duration_s)}</span> : null}
 									{c.branch_label && <span className="truncate text-micro text-plum-700">{c.branch_label}</span>}
+									{/* The inputs it ran with (2026-12-01): "city=Singapore". */}
+									{c.args && <span className="min-w-0 truncate font-mono text-micro text-ink-700" title={inputsWords(c.args, 12)} data-run-inputs-line>{inputsWords(c.args)}</span>}
 									{c.reused && <span className="rounded-full bg-plum-50 px-1.5 text-micro text-plum-700" title={c.measured_on || "Answered by an identical earlier measurement"}>reused</span>}
 								</button>
 								{v != null && <span className="flex-shrink-0 font-mono text-micro tabular-nums text-ink-800">{mVal(typeof c.key_metric === "object" ? c.key_metric?.name ?? "" : "", v)}</span>}
