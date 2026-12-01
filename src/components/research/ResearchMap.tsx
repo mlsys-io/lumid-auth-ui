@@ -836,6 +836,20 @@ export default function ResearchMap({ app }: { app: string }) {
 	const [editTab, setEditTab] = useState<EditTab | undefined>(undefined);
 	const editOpenRef = useRef(editOpen);
 	editOpenRef.current = editOpen;
+	// Another app (2026-12-01, operator: "I'm creating workflow for one app, when
+	// switch to another app, the previous workflow view comes back"): this home
+	// stays mounted across apps, so an open sheet followed you. It closes on a
+	// real switch; its draft stays kept for that app (lib/form-memo) and comes
+	// back when you open New workflow there again. (A refresh keeps it open via
+	// ?new=1 — the app hasn't changed then.)
+	const shownApp = useRef(app);
+	useEffect(() => {
+		if (shownApp.current === app) return;
+		shownApp.current = app;
+		setNewOpen(false);
+		setEditOpen(null);
+		setEditTab(undefined);
+	}, [app]);
 	useNewWorkflowRequests(app, () => { setEditOpen(null); setNewOpen("choose"); });
 	// The chat drafted a workflow (draft_workflow) for this app: open the canvas on
 	// its steps; the form takes the draft (lib/draft-bus). An open canvas takes it itself.
@@ -876,11 +890,11 @@ export default function ResearchMap({ app }: { app: string }) {
 	}, [newOpen, editOpen]);
 	const newSheet = newOpen && graph ? (
 		<Suspense fallback={null}>
-			<WorkflowSheet app={app} spec={graph.spec} save={save} start={newOpen} onClose={() => setNewOpen(false)} onCreated={(id) => { setNewOpen(false); setSelected(`wf:${id}`); }} />
+			<WorkflowSheet key={`new:${app}`} app={app} spec={graph.spec} save={save} start={newOpen} onClose={() => setNewOpen(false)} onCreated={(id) => { setNewOpen(false); setSelected(`wf:${id}`); }} />
 		</Suspense>
 	) : editOpen && graph ? (
 		<Suspense fallback={null}>
-			<WorkflowSheet app={app} spec={graph.spec} save={save} edit={editOpen} editTab={editTab} onClose={() => { setSelected(`wf:${editOpen}`); setEditOpen(null); }} />
+			<WorkflowSheet key={`edit:${app}:${editOpen}`} app={app} spec={graph.spec} save={save} edit={editOpen} editTab={editTab} onClose={() => { setSelected(`wf:${editOpen}`); setEditOpen(null); }} />
 		</Suspense>
 	) : null;
 	const [view, setView] = useState<PanelView>("overview");
