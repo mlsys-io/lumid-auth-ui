@@ -114,6 +114,16 @@ export function workerByOp(plan?: HaloPlan, opIds: string[] = []): Record<string
 	return out;
 }
 
+/** An input node's line: "set per run · default Singapore" / "· 3 values". */
+export function inputWords(vals: unknown): string {
+	const rows = Array.isArray(vals) ? vals : vals != null ? [vals] : [];
+	if (rows.length === 0) return "set per run";
+	if (rows.length > 1) return `set per run · ${rows.length} values`;
+	const v = String(rows[0] ?? "").trim();
+	if (!v) return "set per run · no default";
+	return `set per run · default ${v.length > 24 ? v.slice(0, 23) + "…" : v}`;
+}
+
 /** Everything on an op except the structural keys — what the inspector edits. */
 function opParams(o: ParsedOp): Record<string, unknown> {
 	const { id: _id, op: _op, inputs: _inputs, ...rest } = o;
@@ -161,7 +171,10 @@ export function projectLumilake(wf: Parsed, plan?: HaloPlan): WorkflowGraph {
 			id: `input:${name}`,
 			kind: { family: "io", role: "input" },
 			label: name,
-			subtitle: web ? `web data · ${host}` : `input · ${n} value${n === 1 ? "" : "s"}`,
+			// What it is, said on the node (2026-12-01, operator: "'city' is an input
+			// of the workflow, set per run (default 'Singapore') — this message can
+			// show on the canvas"). Run asks for it; Try it uses the default.
+			subtitle: web ? `web data · ${host}` : inputWords(vals),
 			params: web ? { address: web } : { values: vals },
 			path: ["inputs", name],
 			inputs: [],

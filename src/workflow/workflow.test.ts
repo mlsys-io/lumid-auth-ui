@@ -10,7 +10,7 @@
 // and the layout memo key changing when a parameter changes (which reflows the
 // canvas under the user's cursor).
 
-import { parseLumilake, opDetail, workerByOp } from "./adapters/lumilake";
+import { parseLumilake, opDetail, workerByOp, inputWords } from "./adapters/lumilake";
 import { LUMILAKE_REGISTRY } from "./registry/lumilake";
 import { projectXpio, stageOf, isEmptyLoop } from "./adapters/xpio";
 import { projectStepLog, stepIndexOf } from "./adapters/steplog";
@@ -102,6 +102,15 @@ function eq(actual: unknown, expected: unknown, what = "") {
 function ok(cond: boolean, what: string) {
 	if (!cond) throw new Error(what);
 }
+
+// An input node says what it is (2026-12-01, operator).
+check("an input node says it is set per run, with its default", () => {
+	eq(inputWords(["Singapore"]), "set per run · default Singapore");
+	eq(inputWords(["a", "b", "c"]), "set per run · 3 values");
+	eq(inputWords([""]), "set per run · no default");
+	eq(inputWords(undefined), "set per run");
+	eq(inputWords(["x".repeat(40)]).length, "set per run · default ".length + 24);
+});
 
 // Runs on (2026-12-01, found live): switching where a model step runs swaps a
 // model the other side can't serve, and keeps one it can.
