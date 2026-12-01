@@ -28,6 +28,8 @@ import { AuthContext } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { WorkflowDataPicker } from "@/components/research/DataDialog";
+import { InputsEditor } from "@/components/research/InputsEditor";
+import { readGraphInputs, undeclaredReads } from "@/lib/workflow-inputs";
 import StepsCanvas from "@/components/research/StepsCanvas";
 const CodeEditor = lazy(() => import("@/components/ui/code-editor"));
 import { parse as parseYaml } from "yaml";
@@ -308,7 +310,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// redesign, and streamline with the previous page"): one part at a time, each
 	// tab saying what it's set to; the steps get the whole body. A new workflow
 	// chose graph or code on the first page, so its first tab is just "Steps".
-	type Tab = "how" | "data" | "compute" | "feedback" | "name";
+	type Tab = "how" | "data" | "inputs" | "compute" | "feedback" | "name";
 	// Plan first (2026-11-30, operator: goal and data "mergeable into the add
 	// workflow procedure … then those serve as 'plan first'"): a NEW workflow opens
 	// on Goal, then Data, then its Steps — built by hand or by the chat from the plan.
@@ -359,11 +361,21 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const tabFeedback = parent
 		? { k: "feedback" as const, title: "Feedback", status: metricsN ? `${metricsN} metric${metricsN === 1 ? "" : "s"}` : "none yet", done: seen.has("feedback") && tab !== "feedback" && metricsN > 0 }
 		: { k: "feedback" as const, title: "Goal", status: goalStatus, done: tab !== "feedback" && !!goalText.trim() };
+	// Inputs (2026-12-01, operator: "need a better way to identify, specify
+	// inputs"): what a run can set. A step graph's are its top-level inputs:;
+	// Python code's are the workflow's own (spec) inputs.
+	const graphInputs = change === "steps" ? readGraphInputs(dagText) : [];
+	const missingInputs = change === "steps" ? undeclaredReads(dagText) : [];
+	const specInputsN = (rows[0]?.inputs ?? []).filter((r) => r.key.trim()).length;
+	const inputsN = change === "steps" ? graphInputs.length : specInputsN;
+	const tabInputs = { k: "inputs" as const, title: "Inputs",
+		status: missingInputs.length ? `${missingInputs.length} to declare` : inputsN ? `${inputsN} input${inputsN === 1 ? "" : "s"}` : "none",
+		done: seen.has("inputs") && tab !== "inputs" && missingInputs.length === 0 };
 	const tabName = { k: "name" as const, title: rows.length > 1 ? "Names" : "Name", status: rows[0]?.title.trim() || rows[0]?.id || "—", done: seen.has("name") && tab !== "name" };
 	// New: the plan (goal, data), then the build (steps, compute), then its name. A variant starts from what changes.
 	const tabs: Array<{ k: Tab; title: string; status: string; done: boolean }> = parent
 		? [tabHow, tabData, tabCompute, tabFeedback, tabName]
-		: [tabFeedback, tabData, tabHow, tabCompute, tabName];
+		: [tabFeedback, tabData, tabHow, tabInputs, tabCompute, tabName];
 	const at = tabs.findIndex((t) => t.k === tab);
 	// Create stays grey until a NEW workflow is settled (2026-11-30, operator: "the
 	// 'create workflow' should be gray before everything is settled"): its goal, at
@@ -696,6 +708,15 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 						<WorkflowDataPicker app={app} entries={spec.dataEntries} value={data} onChange={setData} />
 					</section>
 				)}
+				{tab === "inputs" && !parent && (change === "steps" ? (
+					<InputsEditor text={dagText} readOnly={busy}
+						onChange={(t) => { setDagText(t); setDag({ state: "ok", text: t }); setStepsVersion((v) => v + 1); }} />
+				) : (
+					<section aria-label="Inputs" className="space-y-3" data-inputs-editor>
+						<p className="text-caption text-ink-600">What a run can set: each becomes <span className="font-mono">--name=value</span> for the code. <span className="font-medium text-ink-800">Run</span> asks for these values; a version can set its own.</p>
+						<InputRowsEditor rows={rows[0]?.inputs ?? []} own={edit?.inputs ?? {}} onChange={(inputs) => setRows((rs) => rs.map((r, i) => (i ? r : { ...r, inputs })))} />
+					</section>
+				))}
 				{tab === "compute" && (
 					<section aria-label="Compute" className="space-y-3">
 						<p className="text-caption text-ink-600">{parent ? `Starts from where ${wfName(parent)} runs.` : "Where each run goes. The app's default is fine to start with."}</p>
@@ -750,9 +771,6 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 					<section aria-label="Name" className="space-y-4">
 						<Field label="Name" htmlFor="wf-edit-title" optional hint={<>What people see on the map. Its id stays <span className="font-mono">{edit.id}</span> — runs and versions keep pointing at it.</>}>
 							<input id="wf-edit-title" value={rows[0]?.title ?? ""} onChange={(e) => setRows((rs) => rs.map((r, i) => (i ? r : { ...r, title: e.target.value })))} placeholder={edit.id} className={fieldCls} />
-						</Field>
-						<Field label="Inputs" optional hint="What each run is given by default. A version or a chain stage can set its own value.">
-							<InputRowsEditor rows={rows[0]?.inputs ?? []} own={edit.inputs ?? {}} onChange={(inputs) => setRows((rs) => rs.map((r, i) => (i ? r : { ...r, inputs })))} />
 						</Field>
 					</section>
 				)}

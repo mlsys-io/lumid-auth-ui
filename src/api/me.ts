@@ -1503,6 +1503,8 @@ export interface MeCycleListItem {
   // ── Lineage (optional; absent on pre-G3c cycles) ──
   parent_run_id?: string; // the cycle ts this run forked/continued from
   branch_label?: string;  // human label for the branch this run belongs to
+  /** The inputs this run was asked to run with, e.g. {city: "Singapore"} (2026-12-01). */
+  args?: Record<string, string | string[]>;
   // The run's headline metric, surfaced on the node. Either a {name,value}
   // pair or a bare number; read defensively.
   key_metric?: { name?: string; value?: number } | number;
