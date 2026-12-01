@@ -18,6 +18,7 @@
 // Opened by the app's research home: see ./new-workflow (openNewWorkflow,
 // useNewWorkflowRequests, useNewWorkflowParam for ?new=1).
 
+import { clearFormMemo, formMemoKey, readFormMemo, writeFormMemo } from "@/lib/form-memo";
 import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AuthContext } from "@/hooks/useAuth";
 import { ArrowDown, ArrowLeft, ArrowUp, Code2, GitBranch, Link2, Loader2, Plus, Trash2, Workflow as WorkflowIcon } from "lucide-react";
@@ -139,14 +140,22 @@ function EditSheet({ app, spec, save, onClose, wf, editTab }: WorkflowSheetProps
 	);
 }
 
-function NewSheet({ app, spec, save, onClose, onCreated, start = "choose" }: WorkflowSheetProps & { spec: AppSpec; save: Save }) {
+function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose" }: WorkflowSheetProps & { spec: AppSpec; save: Save }) {
 	const appName = spec.title || appTitle(app);
 	const canChain = chainEnabled(spec, chainOptedIn());
 	const pool = chainable(spec);
-	const [step, setStep] = useState<Step>(start === "chain" && !canChain ? "choose" : start);
+	// Which screen it is on survives a refresh (lib/form-memo); the form keeps its own.
+	const memoKey = formMemoKey(app, "sheet");
+	const [memo] = useState(() => readFormMemo<{ step: Step; how: "steps" | "code" }>(memoKey));
+	const [step, setStep] = useState<Step>(() => {
+		const s = memo?.step ?? start;
+		return s === "chain" && !canChain ? "choose" : s;
+	});
 	const [busy, setBusy] = useState(false);
 	// Graph or code is chosen HERE, once (2026-11-30: "streamline with the previous page").
-	const [how, setHow] = useState<"steps" | "code">("steps");
+	const [how, setHow] = useState<"steps" | "code">(memo?.how ?? "steps");
+	useEffect(() => { writeFormMemo(memoKey, { step, how }); }, [memoKey, step, how]);
+	const onClose = () => { clearFormMemo(memoKey); close(); };
 	const role = useContext(AuthContext)?.user?.role;
 	const isAdmin = role === "admin" || role === "super_admin";
 	// A draft from the chat while this page shows "How is it made?": go to the steps,
@@ -205,7 +214,7 @@ function NewSheet({ app, spec, save, onClose, onCreated, start = "choose" }: Wor
 				<VariantSheetBody
 					app={app} spec={spec} save={save} appName={appName}
 					onClose={onClose} onBack={() => setStep("choose")} onBusy={setBusy} initialChange={how}
-					onCreated={(ids) => { if (ids[0]) onCreated?.(ids[0]); }}
+					onCreated={(ids) => { clearFormMemo(memoKey); if (ids[0]) onCreated?.(ids[0]); }}
 				/>
 			)}
 			{step === "chain" && (
