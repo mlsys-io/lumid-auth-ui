@@ -19,6 +19,7 @@
 // "Describe it" card and says, before saving, exactly what will be created.
 
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { clearFormMemo, formMemoKey, readFormMemo, writeFormMemo } from "@/lib/form-memo";
 import { ArrowLeft, Check, Code2, GitBranch, Loader2, MessagesSquare, Plus, Redo2, Shuffle, Sparkles, Trash2, Undo2, Workflow as WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -241,6 +242,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			toast.success(parent
 				? `Made ${n === 1 ? `the variant ${built.ids[0]}` : `${n} variants`} of ${wfName(parent)}. Run ${n === 1 ? "it" : "them"} when you're ready.`
 				: createdToast(newName));
+			clearFormMemo(memoKey);
 			onCreated?.(built.ids);
 			onClose();
 		} catch (e) {
@@ -286,6 +288,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				return x;
 			}, files.length ? files : undefined);
 			toast.success(`Saved ${title || edit.id}.`, { description: "Press Run when you're ready — nothing runs on its own." });
+			clearFormMemo(memoKey);
 			onClose();
 		} catch (e) {
 			setError((e as { status?: number })?.status === 409 ? "It changed while you were editing — go back and open Edit again to see the newest version." : saveErrorWords(e));
@@ -349,7 +352,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const tabHow = parent
 		? { k: "how" as const, title: "How it changes", status: howWords, done: seen.has("how") && tab !== "how" }
 		: { k: "how" as const, title: "Steps", status: stepCount ? (change === "code" ? "Python code" : `${nodeCount} step${nodeCount === 1 ? "" : "s"}`) : "needed", done: tab !== "how" && stepCount > 0 };
-	const tabData = { k: "data" as const, title: "Data", status: data.length ? `${data.length} picked` : "none", done: seen.has("data") && tab !== "data" && data.length > 0 };
+	// No data is a valid answer (2026-12-01, operator: "should be able to use no
+	// data") — steps that fetch their own (a web request, an API) need none.
+	const tabData = { k: "data" as const, title: "Data", status: data.length ? `${data.length} picked` : "no data", done: seen.has("data") && tab !== "data" };
 	const tabCompute = { k: "compute" as const, title: "Compute", status: `${compute.site || "app default"}${gpuAuto ? ` · auto${compute.gpu ? ` ${compute.gpu.replace(/Gi$/, " GB")}` : ""}` : compute.gpu ? ` · ${compute.gpu.replace(/Gi$/, " GB")}` : ""}`, done: seen.has("compute") && tab !== "compute" };
 	const tabFeedback = parent
 		? { k: "feedback" as const, title: "Feedback", status: metricsN ? `${metricsN} metric${metricsN === 1 ? "" : "s"}` : "none yet", done: seen.has("feedback") && tab !== "feedback" && metricsN > 0 }
@@ -421,7 +426,35 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		setFuture((f) => f.slice(0, -1));
 		restore(next);
 	};
+	// ── Survives a refresh (lib/form-memo, 2026-12-01: "refresh … progress lost") ──
+	// Restored once the steps have loaded (Edit and a variant read theirs from the
+	// app first, and that read must not overwrite what was typed); then every
+	// change is written back. Create, Save and Cancel clear it.
+	type Memo = Snap & { goalText: string; goalMetric: string; goalLimit: typeof goalLimit; tab: Tab; seen?: Tab[]; chatNotes: typeof chatNotes };
+	const memoKey = formMemoKey(app, edit ? `edit:${edit.id}` : parent ? `variant:${parent.id}` : `new:${initialChange ?? "steps"}`);
+	const [memoReady, setMemoReady] = useState(false);
+	const formReady = change === "steps" ? dag.state === "ok" : change === "code" ? code.state === "ok" : true;
+	useEffect(() => {
+		if (memoReady || !formReady) return;
+		const m = readFormMemo<Memo>(memoKey);
+		if (m) {
+			restore(m);
+			setGoalText(m.goalText ?? ""); setGoalMetric(m.goalMetric ?? ""); if (m.goalLimit) setGoalLimit(m.goalLimit);
+			if (m.chatNotes) setChatNotes(m.chatNotes);
+			if (m.seen?.length) setSeen(new Set(m.seen));
+			if (m.tab) pick(m.tab);
+			toast.info("Picked up where you left off.", { description: "This form was kept in this tab. Cancel clears it." });
+		}
+		setMemoReady(true);
+	}, [memoReady, formReady, memoKey]); // eslint-disable-line react-hooks/exhaustive-deps
+	useEffect(() => {
+		if (!memoReady || change === "describe") return;
+		writeFormMemo<Memo>(memoKey, { ...live, goalText, goalMetric, goalLimit, tab, seen: [...seen], chatNotes });
+	}, [memoReady, memoKey, change, dagText, codeText, data, compute, feedback, rows, goalText, goalMetric, goalLimit, tab, seen, chatNotes]); // eslint-disable-line react-hooks/exhaustive-deps
+
 	const applyChatDraft = (d: ChatWorkflowDraft) => {
+		// A fresh draft from the chat wins over a kept form (it is newer).
+		setMemoReady(true);
 		const before: Snap = { ...liveRef.current };
 		setPast((p) => [...p, before]);
 		setFuture([]);
@@ -806,7 +839,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 						<ArrowLeft className="h-3.5 w-3.5" />Back
 					</Button>
 				)}
-				onCancel={onClose}
+				onCancel={() => { clearFormMemo(memoKey); onClose(); }}
 				next={!describing && at < tabs.length - 1 && (
 					<Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => pick(tabs[at + 1].k)}>Next: {tabs[at + 1].title}</Button>
 				)}

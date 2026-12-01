@@ -44,20 +44,20 @@ export function useNewWorkflowRequests(app: string, cb: () => void): void {
 }
 
 /**
- * Call `cb` once when the page's URL carries ?new=1 (then drop it from the URL,
- * so a reload or Back doesn't reopen the sheet). Also fires when ?new=1 is
- * added while the page is already open.
+ * Call `cb` when the page's URL carries ?new=1 — on load (a refresh reopens the
+ * sheet, 2026-12-01: "refresh, then page goes back to graph. progress lost") and
+ * when ?new=1 is added while the page is open. The param STAYS while the sheet
+ * is open; the research home drops it when the sheet closes.
  */
 export function useNewWorkflowParam(app: string, cb: () => void): void {
-	const [params, setParams] = useSearchParams();
+	const [params] = useSearchParams();
 	const ref = useRef(cb);
 	ref.current = cb;
 	const wanted = params.get("new") === "1";
 	useEffect(() => {
 		if (!wanted || !app) return;
 		ref.current();
-		setParams((prev) => { const sp = new URLSearchParams(prev); sp.delete("new"); return sp; }, { replace: true });
-	}, [wanted, app, setParams]);
+	}, [wanted, app]);
 }
 
 // Edit uses the same canvas (2026-11-30, operator: the edit page "is quite

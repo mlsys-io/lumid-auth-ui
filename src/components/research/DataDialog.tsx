@@ -549,10 +549,21 @@ export function WorkflowDataPicker({ app, entries, value, onChange, editable = t
 	return (
 		<div className="space-y-2">
 			<p className="text-caption text-ink-600">
-				Which of this app's data it reads. {rows.length ? "Tick one or more — or none, if its steps fetch their own data each run." : "This app has no data yet — add some, or leave it empty if the steps fetch their own data each run."}
+				Which of this app's data it reads{rows.length ? " — one or more, or No data if its steps fetch what they need each run." : ". This app has no data yet: add some, or keep No data if its steps fetch what they need each run."}
 			</p>
-			{rows.length > 0 && (
+			{(rows.length > 0 || editable) && (
 				<ul className="divide-y divide-ink-100 overflow-hidden rounded-lg border border-ink-200" role="group" aria-label="Data it reads">
+					{/* No data is an answer, not a gap (2026-12-01, operator: "should be
+					    able to use no data"): a workflow whose steps call a web API needs none. */}
+					{editable && (
+						<li>
+							<label className={cn("flex cursor-pointer items-baseline gap-2.5 px-3 py-2 text-meta", value.length === 0 ? "bg-gold-50/60" : "bg-card hover:bg-ink-50")} data-no-data>
+								<input type="checkbox" checked={value.length === 0} onChange={() => { if (value.length) onChange([]); }} className="translate-y-0.5 accent-gold-700" />
+								<span className="font-medium text-ink-900">No data</span>
+								<span className="min-w-0 truncate text-caption text-ink-600">its steps fetch what they need each run (a web request, an API)</span>
+							</label>
+						</li>
+					)}
 					{rows.map((r) => (
 						<li key={r.id}>
 							<label className={cn("flex cursor-pointer items-baseline gap-2.5 px-3 py-2 text-meta", value.includes(r.id) ? "bg-gold-50/60" : "bg-card hover:bg-ink-50")}>

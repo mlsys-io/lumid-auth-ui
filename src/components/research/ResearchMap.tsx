@@ -851,8 +851,29 @@ export default function ResearchMap({ app }: { app: string }) {
 		window.addEventListener(WORKFLOW_DRAFT_EVENT, on);
 		return () => window.removeEventListener(WORKFLOW_DRAFT_EVENT, on);
 	}, [app]);
-	useNewWorkflowParam(app, () => setNewOpen("choose"));
+	useNewWorkflowParam(app, () => setNewOpen((cur) => cur || "choose"));
 	useEditWorkflowRequests(app, (id, tab) => { setNewOpen(false); setEditTab(tab); setEditOpen(id); });
+	// The open sheet lives in the address (?new=1 / ?edit=<id>), so a refresh
+	// reopens it and the form picks up its draft (lib/form-memo). Closing drops it.
+	const [sheetParams, setSheetParams] = useSearchParams();
+	const sheetWasOpen = useRef(false);
+	useEffect(() => {
+		const id = sheetParams.get("edit");
+		if (id && !sheetParams.get("new")) { setEditTab(undefined); setEditOpen(id); }
+	// Once, on load: ?edit=<id> reopens that workflow's Edit.
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
+	useEffect(() => {
+		const patch = (p: Record<string, string | null>) => setSheetParams((prev) => {
+			const sp = new URLSearchParams(prev);
+			for (const [k, v] of Object.entries(p)) { if (v == null) sp.delete(k); else sp.set(k, v); }
+			return sp;
+		}, { replace: true });
+		if (newOpen) { sheetWasOpen.current = true; if (sheetParams.get("new") !== "1" || sheetParams.get("edit")) patch({ new: "1", edit: null }); }
+		else if (editOpen) { sheetWasOpen.current = true; if (sheetParams.get("edit") !== editOpen || sheetParams.get("new")) patch({ edit: editOpen, new: null }); }
+		else if (sheetWasOpen.current) { sheetWasOpen.current = false; patch({ new: null, edit: null }); }
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [newOpen, editOpen]);
 	const newSheet = newOpen && graph ? (
 		<Suspense fallback={null}>
 			<WorkflowSheet app={app} spec={graph.spec} save={save} start={newOpen} onClose={() => setNewOpen(false)} onCreated={(id) => { setNewOpen(false); setSelected(`wf:${id}`); }} />
