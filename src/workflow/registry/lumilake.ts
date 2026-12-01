@@ -92,7 +92,10 @@ const apiModel: Field = {
 	validate: (v) => (typeof v === "string" && v.includes("/") ? "lum.id/llm names have no owner/ part (e.g. qwen3.8-27b) — this looks like a fleet model; switch Runs on to Fleet GPU to keep it." : undefined),
 };
 const lengthFields: Field[] = [
-	{ path: ["config", "max_tokens"], label: "Max tokens", type: "number", min: 1, default: 256, hint: "Upper bound on the answer's length." },
+	{ path: ["config", "max_tokens"], label: "Max tokens", type: "number", min: 1, default: 2048,
+		hint: "Upper bound on the answer's length. lum.id/llm models think before they answer — keep 2048 or more there.",
+		// A smaller budget is spent reasoning and the step comes back empty ("succeeded", null) — 2026-12-01.
+		validate: (v, p) => (viaApi(p) && typeof v === "number" && v < 2048 ? "On lum.id/llm this is too small: the model spends it thinking and answers nothing. Use 2048 or more." : undefined) },
 	{ path: ["config", "temperature"], label: "Temperature", type: "number", min: 0, max: 2, step: 0.1, default: 0.2, hint: "0 is deterministic; above ~1 gets loose." },
 ];
 /** n8n's "Options" collection: hidden until added. */
@@ -418,7 +421,7 @@ export function seedParams(op: string): Params {
 		case "LLMChatOp":
 			return {
 				messages: [{ role: "user", content: "" }],
-				config: { model: "qwen3.8-27b", max_tokens: 256, temperature: 0.2, api: {} },
+				config: { model: "qwen3.8-27b", max_tokens: 2048, temperature: 0.2, api: {} },
 			};
 		case "LLMVisionOp":
 			return { image_source: "", messages: [{ role: "user", content: "Describe the image." }], config: { model: "Qwen/Qwen2.5-VL-7B-Instruct", max_tokens: 256 } };
