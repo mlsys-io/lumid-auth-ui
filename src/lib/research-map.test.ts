@@ -5,7 +5,8 @@ import { rowVersionFailure, feedVersionFailure } from "./version-failure";
 import { workflowTone } from "./tones";
 import { failingWorkflows } from "./research-dashboard";
 import { appPages, pageHref } from "./app-pages";
-import { workflowPress, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus } from "./research-map";
+import { workflowPress, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId } from "./research-map";
+import { childrenOf, layoutTree } from "./research-tree";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -341,6 +342,23 @@ check("ties: equal top means read 'Tied', not 'leads'", () => {
 check("settings: nested keys read as words with their unit", () => {
 	eq(settingRows({ spec: { universe: "top_n_dollar_volume:500", costs: { bps: 1, half_spread_bps: 2 } } }),
 		[["Spec · universe", "top_n_dollar_volume:500"], ["Costs · bps", "1"], ["Costs · half spread (bps)", "2"]]);
+});
+
+check("the + leaf: one layer under the selected node, its last child, on a dashed edge", () => {
+	const t = buildResearchTree("lab", [], [], [{ id: "a" }, { id: "b", parent: "a" }, { id: "c" }]);
+	const out = withAddLeaf(t, "wf:a");
+	const leaf = out.nodes.find((n) => n.id === addLeafId("wf:a"))!;
+	eq([leaf.kind, leaf.parent, leaf.depth], ["add", "wf:a", 2], "leaf");
+	eq(childrenOf(out.nodes).kids.get("wf:a"), ["wf:b", "add:wf:a"], "last child");
+	eq(out.edges.find((e) => e.target === leaf.id)?.dashed, true, "dashed edge");
+	// The rows above the leaf keep their places; only what is below it moves.
+	const before = layoutTree(t.nodes).pos, after = layoutTree(out.nodes).pos;
+	eq(after.get("wf:b"), before.get("wf:b"), "sibling above stays");
+	eq(t.nodes.length, out.nodes.length - 1, "input untouched");
+	// Nothing selected, an unknown id, or a leaf itself: no leaf.
+	eq(withAddLeaf(t, null), t, "none");
+	eq(withAddLeaf(t, "wf:zzz"), t, "unknown");
+	eq(withAddLeaf(out, leaf.id), out, "no leaf under a leaf");
 });
 
 export const caseCount = checks.length;

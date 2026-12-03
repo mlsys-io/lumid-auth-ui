@@ -32,7 +32,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, CircleDot, Lightbulb, Pencil, Sparkles, Target, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronUp, CircleDot, Lightbulb, Pencil, Sparkles, Target, X } from "lucide-react";
 import { me, type MeExperiment, type MeExperimentRow, type MeWorkflowRow } from "@/api/me";
 import type { Proposal } from "@/lib/research-map";
 import { humanId } from "@/lib/research-map";
@@ -44,6 +44,7 @@ import { useAppUsage } from "@/components/research/SpendLine";
 import { instrumentName } from "@/lib/measure";
 import { budgetLeftWords, budgetMeter, specServices, usageLine, weekSpend, weekSpendWords, type MeUsage } from "@/lib/spend";
 import { useAppGraph } from "@/hooks/useAppGraph";
+import { useCollapse } from "@/hooks/useCollapse";
 import { experimentSteps } from "@/lib/evidence";
 import { lastStepPoints, seriesFromRows, versionStepWords } from "@/lib/evolution";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
@@ -97,7 +98,6 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 		const t = window.setTimeout(() => setDraft(null), 90_000);
 		return () => window.clearTimeout(t);
 	}, [draft, savedKey]);
-	const hide = (t: DashTile) => void saveTiles(tilesNow.filter((x) => tileKey(x) !== tileKey(t)));
 
 	const best = useMemo(() => bestResults(exps), [exps]);
 	// Why each failing workflow failed — the run feed's latest reason, with the
@@ -124,9 +124,14 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 	const instruments = useMemo(() => specServices(spec), [spec]);
 	const tiles = tilesNow;
 	const phone = phoneSummary({ left: budgetLeftWords(budgetMeter(usage, undefined, { instruments })), needs: pending.length, failing: failing.length });
+	// The tiles hide as ONE row (2026-12-03, operator: "the top 4 boxes should be
+	// hidable as a whole, not individually"), not one ⋯ per tile. A reader's
+	// preference, kept in this browser for every app — not saved into the app
+	// (Customize is what changes which tiles an app has, for everyone).
+	const [tilesHidden, toggleTiles] = useCollapse("research-tiles-hidden", false);
 	return (
 		<div className="space-y-2">
-			{(headline || editable) && (
+			{(headline || editable || tiles.length > 0) && (
 				<div className="flex items-baseline gap-2 px-0.5">
 					{headline && (
 						<button type="button" onClick={() => headline.select && onSelect(headline.select)} disabled={!headline.select} title={headline.text}
@@ -137,33 +142,41 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 							{headline.text}
 						</button>
 					)}
-					{editable && (
-						<button type="button" onClick={() => setCustomizing((v) => !v)} aria-expanded={customizing}
-							className="ml-auto hidden flex-shrink-0 whitespace-nowrap text-micro text-ink-600 hover:text-ink-900 hover:underline sm:inline">
-							{customizing ? "Done" : "Customize"}
-						</button>
-					)}
+					<span className="ml-auto flex flex-shrink-0 items-baseline gap-3">
+						{editable && !tilesHidden && (
+							<button type="button" onClick={() => setCustomizing((v) => !v)} aria-expanded={customizing}
+								className="hidden whitespace-nowrap text-micro text-ink-600 hover:text-ink-900 hover:underline sm:inline">
+								{customizing ? "Done" : "Customize"}
+							</button>
+						)}
+						{tiles.length > 0 && (
+							<button type="button" onClick={() => { setCustomizing(false); toggleTiles(); }} aria-expanded={!tilesHidden} aria-controls="research-tiles"
+								className="inline-flex items-center gap-0.5 whitespace-nowrap text-micro text-ink-600 hover:text-ink-900 hover:underline">
+								{tilesHidden ? <><ChevronDown className="h-3 w-3" aria-hidden />Show summary</> : <><ChevronUp className="h-3 w-3" aria-hidden />Hide summary</>}
+							</button>
+						)}
+					</span>
 				</div>
 			)}
-			{customizing && <CustomizeTiles tiles={tilesNow} exps={exps} onChange={(t) => void saveTiles(t)} onClose={() => setCustomizing(false)} />}
+			{!tilesHidden && customizing && <CustomizeTiles tiles={tilesNow} exps={exps} onChange={(t) => void saveTiles(t)} onClose={() => setCustomizing(false)} />}
 			{/* Phone: the three tiles in one line (they need more room than 390 px). */}
-			<p className="px-0.5 text-caption text-ink-700 sm:hidden" data-testid="research-phone-summary">{phone}</p>
-			{tiles.length > 0 && (
-				<div className={cn("hidden gap-2 sm:grid", tiles.length >= 4 ? "sm:grid-cols-2 xl:grid-cols-4" : tiles.length === 3 ? "sm:grid-cols-3" : tiles.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-1")}>
+			{!tilesHidden && <p className="px-0.5 text-caption text-ink-700 sm:hidden" data-testid="research-phone-summary">{phone}</p>}
+			{!tilesHidden && tiles.length > 0 && (
+				<div id="research-tiles" className={cn("hidden gap-2 sm:grid", tiles.length >= 4 ? "sm:grid-cols-2 xl:grid-cols-4" : tiles.length === 3 ? "sm:grid-cols-3" : tiles.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-1")}>
 					{tiles.map((t) => {
-						const k = tileKey(t), onHide = editable ? () => hide(t) : undefined;
+						const k = tileKey(t);
 						// Goals live on workflows (2026-11-30); an older app-level goal still shows until then.
 						if (t.tile === "goal") return spec?.workflows.some((w) => w.goal)
-							? <WorkflowGoalsTile key={k} workflows={spec.workflows} exps={exps} onSelect={onSelect} onHide={onHide} />
-							: <GoalTile key={k} app={app} goal={spec?.goal ?? null} exps={exps} editable={editable} onSelect={onSelect} onHide={onHide} />;
-						if (t.tile === "best") return <BestTile key={k} app={app} best={best} spec={spec} onSelect={onSelect} onHide={onHide} />;
-						if (t.tile === "needs") return <NeedsTile key={k} pending={pending} failing={failing} onSelect={onSelect} onHide={onHide} />;
-						if (t.tile === "week") return <WeekTile key={k} app={app} exps={exps} rows={rows} usage={usage} instruments={instruments} onHide={onHide} />;
-						if (t.tile === "data") return <Tile key={k} id="data" onHide={onHide}><DataCard app={app} editable={editable} frame="tile" /></Tile>;
+							? <WorkflowGoalsTile key={k} workflows={spec.workflows} exps={exps} onSelect={onSelect} />
+							: <GoalTile key={k} app={app} goal={spec?.goal ?? null} exps={exps} editable={editable} onSelect={onSelect} />;
+						if (t.tile === "best") return <BestTile key={k} app={app} best={best} spec={spec} onSelect={onSelect} />;
+						if (t.tile === "needs") return <NeedsTile key={k} pending={pending} failing={failing} onSelect={onSelect} />;
+						if (t.tile === "week") return <WeekTile key={k} app={app} exps={exps} rows={rows} usage={usage} instruments={instruments} />;
+						if (t.tile === "data") return <Tile key={k} id="data"><DataCard app={app} editable={editable} frame="tile" /></Tile>;
 						if (t.tile !== "metric") return null;
 						const e = exps.find((x) => x.id === t.experiment);
 						const b = best.filter((x) => x.select === `exp:${t.experiment}`);
-						return <BestTile key={k} app={app} best={b} spec={spec} onSelect={onSelect} onHide={onHide} title={e ? experimentLabel(e) : t.experiment} pinned />;
+						return <BestTile key={k} app={app} best={b} spec={spec} onSelect={onSelect} title={e ? experimentLabel(e) : t.experiment} pinned />;
 					})}
 				</div>
 			)}
@@ -171,25 +184,11 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 	);
 }
 
-function Tile({ id, onHide, title, children }: { id: TileId; onHide?: () => void; title?: string; children: React.ReactNode }) {
-	const [menu, setMenu] = useState(false);
+function Tile({ id, title, children }: { id: TileId; title?: string; children: React.ReactNode }) {
 	const name = title ?? TILE_TITLE[id];
 	return (
-		<section aria-label={name} className="group relative min-w-0 rounded-xl border border-ink-200 bg-card px-3 pb-2.5 pt-2 shadow-e1 animate-in fade-in duration-200">
-			<div className="flex items-center">
-				<h3 className="eyebrow truncate">{name}</h3>
-				{/* Always visible (2026-12-03, operator: "the top goal/best result/needs you
-				    boxes should be hidable") — it existed but only on hover, so nobody could
-				    find it. Quiet, but there: the ⋯ brightens on hover/focus. */}
-				{onHide && <button type="button" aria-label={`${name}: more`} title="Hide this tile, or change the tiles"
-					onClick={() => setMenu((v) => !v)}
-					className="ml-auto -mr-1 inline-flex h-5 w-6 items-center justify-center rounded text-ink-500 hover:bg-ink-100 hover:text-ink-900 focus-visible:text-ink-900">⋯</button>}
-				{menu && onHide && (
-					<div role="menu" className="absolute right-2 top-7 z-20 rounded-lg border border-ink-200 bg-popover p-1 shadow-e2" onMouseLeave={() => setMenu(false)}>
-						<button type="button" role="menuitem" onClick={() => { setMenu(false); onHide(); }} className="block w-full whitespace-nowrap rounded-md px-2 py-1 text-left text-caption text-ink-800 hover:bg-ink-100">Hide this</button>
-					</div>
-				)}
-			</div>
+		<section aria-label={name} className="relative min-w-0 rounded-xl border border-ink-200 bg-card px-3 pb-2.5 pt-2 shadow-e1 animate-in fade-in duration-200">
+			<h3 className="eyebrow truncate">{name}</h3>
 			<div className="mt-1">{children}</div>
 		</section>
 	);
@@ -211,7 +210,7 @@ function BestLine({ values, higherIsBetter }: { values: number[]; higherIsBetter
 	);
 }
 
-function BestTile({ app, best, spec, onSelect, onHide, title, pinned }: { app: string; best: BestResult[]; spec: AppSpec | null; onSelect: (id: string) => void; onHide?: () => void; title?: string; pinned?: boolean }) {
+function BestTile({ app, best, spec, onSelect, title, pinned }: { app: string; best: BestResult[]; spec: AppSpec | null; onSelect: (id: string) => void; title?: string; pinned?: boolean }) {
 	const top = best[0];
 	const [series, setSeries] = useState<number[] | null>(null);
 	// The leader's number per step, named: "75.3 J per request on the RTX 5080 · 86.5 simulated".
@@ -245,7 +244,7 @@ function BestTile({ app, best, spec, onSelect, onHide, title, pinned }: { app: s
 	// Metric name + value; a yes/no metric is words alone ("meets constraints").
 	const lines = top ? bestTileLines(top, stepWords) : { value: "" };
 	return (
-		<Tile id={pinned ? "metric" : "best"} onHide={onHide} title={title}>
+		<Tile id={pinned ? "metric" : "best"} title={title}>
 			{!top ? (
 				<p className="text-caption text-ink-600">No leader yet — an experiment needs results from at least two versions.</p>
 			) : (
@@ -285,10 +284,10 @@ function BestTile({ app, best, spec, onSelect, onHide, title, pinned }: { app: s
 	);
 }
 
-function NeedsTile({ pending, failing, onSelect, onHide }: { pending: Proposal[]; failing: Array<{ label: string; select: string; cause?: string }>; onSelect: (id: string) => void; onHide?: () => void }) {
+function NeedsTile({ pending, failing, onSelect }: { pending: Proposal[]; failing: Array<{ label: string; select: string; cause?: string }>; onSelect: (id: string) => void }) {
 	const row = "flex w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-caption hover:bg-ink-50";
 	return (
-		<Tile id="needs" onHide={onHide}>
+		<Tile id="needs">
 			{!pending.length && !failing.length ? (
 				<p className="flex items-center gap-1.5 text-caption text-ink-700"><CheckCircle2 className="h-3.5 w-3.5 text-gold-600" aria-hidden />Nothing needs you right now.</p>
 			) : (
@@ -343,7 +342,7 @@ function useWeekRows(app: string, exps: MeExperiment[]): MeExperimentRow[] | nul
 	return rows;
 }
 
-function WeekTile({ app, exps, rows, usage, instruments, onHide }: { app: string; exps: MeExperiment[]; rows: Map<string, MeWorkflowRow>; usage: MeUsage | null; instruments: string[]; onHide?: () => void }) {
+function WeekTile({ app, exps, rows, usage, instruments }: { app: string; exps: MeExperiment[]; rows: Map<string, MeWorkflowRow>; usage: MeUsage | null; instruments: string[] }) {
 	// What the week's step rows used (each row carries its own metered usage),
 	// then the budget line where the app declares one. The old cents field only
 	// knew LLM spend and said "No spend recorded" over rows that carried cost.
@@ -361,7 +360,7 @@ function WeekTile({ app, exps, rows, usage, instruments, onHide }: { app: string
 	const navigate = useNavigate();
 	const w = weekSummary(app, runs, rows);
 	return (
-		<Tile id="week" onHide={onHide}>
+		<Tile id="week">
 			<div className="block w-full space-y-1 text-left">
 				<div className="flex items-baseline gap-1.5 text-caption">
 					<span className="font-semibold text-ink-900">{runs === null ? "…" : `${w.runs} run${w.runs === 1 ? "" : "s"}`}</span>
@@ -391,10 +390,10 @@ function WeekTile({ app, exps, rows, usage, instruments, onHide }: { app: string
  *  goal it is one quiet line; editing opens in place, and the chat is only
  *  offered (pre-filled, you press send). */
 /** Each workflow's goal and how close it is (goals live on workflows since 2026-11-30). */
-function WorkflowGoalsTile({ workflows, exps, onSelect, onHide }: { workflows: SpecWorkflow[]; exps: MeExperiment[]; onSelect: (id: string) => void; onHide?: () => void }) {
+function WorkflowGoalsTile({ workflows, exps, onSelect }: { workflows: SpecWorkflow[]; exps: MeExperiment[]; onSelect: (id: string) => void }) {
 	const withGoal = workflows.filter((w) => w.goal);
 	return (
-		<Tile id="goal" title={withGoal.length > 1 ? "Goals" : "Goal"} onHide={onHide}>
+		<Tile id="goal" title={withGoal.length > 1 ? "Goals" : "Goal"}>
 			<ul className="space-y-1.5">
 				{withGoal.slice(0, 3).map((w) => {
 					const st = goalStanding(w.goal, exps.filter((e) => (e.loops ?? []).includes(w.id)));
@@ -418,9 +417,9 @@ function WorkflowGoalsTile({ workflows, exps, onSelect, onHide }: { workflows: S
 	);
 }
 
-export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, onHide, bare, plain, addClass }: {
+export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, bare, plain, addClass }: {
 	app: string; goal: AppGoal | null; exps: MeExperiment[]; editable: boolean;
-	onSelect?: (id: string) => void; onHide?: () => void;
+	onSelect?: (id: string) => void;
 	/** A bordered card without the tile's heading. */
 	bare?: boolean;
 	/** No frame at all (inside a setup step). */
@@ -506,7 +505,7 @@ export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, onHide
 	);
 	if (plain) return <>{body}{dialog}</>;
 	if (bare) return <><div className="rounded-xl border border-ink-200 bg-card px-3 py-2.5 shadow-e1">{body}</div>{dialog}</>;
-	return <><Tile id="goal" onHide={onHide}>{body}</Tile>{dialog}</>;
+	return <><Tile id="goal">{body}</Tile>{dialog}</>;
 }
 
 const inputCls = "w-full rounded-md border border-ink-200 bg-card px-2 py-1 text-caption text-ink-900 placeholder:text-ink-500 focus:border-plum-400 focus:outline-none focus:ring-2 focus:ring-plum-400/20";

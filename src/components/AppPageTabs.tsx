@@ -52,6 +52,10 @@ export default function AppPageTabs({ app, nav, hasSurface = false, current, emb
 	// opens inside the app like any other tab; AppSurface renders the published copy when the install lacks the page.
 	const guide = guideFallback(app, nav);
 	if (guide) tabs.push({ surface: guide.surface, label: "Guide", home: false });
+	// Research alone is not navigation: it is where you already are, and the app
+	// name beside it goes there from anywhere (AppSwitcher). Show the row only
+	// when there is somewhere else to go (2026-12-03).
+	if (tabs.length < 2) return null;
 	const row = (
 		<nav aria-label="This app's pages" className={cn("flex flex-wrap items-center gap-0.5", inStrip && "flex-nowrap overflow-x-auto scrollbar-hide", className)}>
 			{tabs.map((t) => {

@@ -505,7 +505,9 @@ export function criteriaInWords(expr?: string): string {
 // ── the tree ─────────────────────────────────────────────────────────────
 
 /** "family": versions that differ in one setting, drawn as one node (lib/version-families.ts). */
-export type MapNodeKind = "app" | "experiment" | "version" | "family" | "suggested" | "workflow" | "node";
+/** "add": the "+" leaf the map grows under the selected node (withAddLeaf) — not
+ *  part of the app; clicking it makes something there. */
+export type MapNodeKind = "app" | "experiment" | "version" | "family" | "suggested" | "workflow" | "node" | "add";
 export interface MapNode { id: string; kind: MapNodeKind; depth: number; ref: string; parent?: string }
 export interface MapEdge { id: string; source: string; target: string; dashed?: boolean; label?: string }
 
@@ -537,7 +539,27 @@ export const OTHER_NODE = "__other";
  *  space, the list and the panel. The step between kinds says how much a node
  *  holds; depth may move a dot ~5% at most (2026-11-27: "some dots are too
  *  big, some too small"). */
-export const DOT_SIZE = { app: 16, workflow: 12, variant: 11, node: 11, experiment: 9, suggested: 8, family: 8, version: 7 } as const;
+export const DOT_SIZE = { app: 16, workflow: 12, variant: 11, node: 11, experiment: 9, suggested: 8, family: 8, version: 7, add: 16 } as const;
+
+/** The id of the "+" leaf under `parent`. */
+export const addLeafId = (parent: string) => `add:${parent}`;
+
+/**
+ * The tree with a "+" leaf one layer under `parent` (2026-12-03, operator: "the
+ * '+' should be on an extended leaf node, one layer down, connecting to the
+ * selected node"). It is the parent's LAST child, so the rows above it don't
+ * move, and its edge is dashed: it is a place to make something, not a thing.
+ * Returns the tree unchanged when `parent` isn't in it.
+ */
+export function withAddLeaf<T extends { nodes: MapNode[]; edges: MapEdge[] }>(tree: T, parent: string | null): T {
+	if (!parent) return tree;
+	const p = tree.nodes.find((n) => n.id === parent);
+	if (!p || p.kind === "add") return tree;
+	const id = addLeafId(parent);
+	// Siblings are laid out in list order, so appending makes it the last child.
+	const nodes = [...tree.nodes, { id, kind: "add" as const, depth: p.depth + 1, ref: parent, parent }];
+	return { ...tree, nodes, edges: [...tree.edges, { id: `${parent}->${id}`, source: parent, target: id, dashed: true }] };
+}
 
 /**
  * The research graph (2026-11-25): the app → its WORKFLOWS (first ring) →

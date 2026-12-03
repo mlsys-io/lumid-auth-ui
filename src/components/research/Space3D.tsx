@@ -72,10 +72,6 @@ export interface Space3DProps {
 	edgeClass?: (e: MapEdge) => string | undefined;
 	/** Whether hovering this node opens its full card (default yes). */
 	hoverCard?: (n: MapNode) => boolean;
-	/** A small control pinned under a node's dot (the map's "+": make something
-	 *  from this node). Independent of the fold pill, which sits where a node has
-	 *  hidden children. */
-	renderNodeControl?: (n: MapNode) => ReactNode;
 }
 
 const HINT_KEY = "space3d_hint_seen_v1";
@@ -149,7 +145,7 @@ const BOB_MS = 5200, BOB_SPREAD_MS = 1800;
 // A mouse left still this long over empty space counts as idle (the space turns).
 const POINTER_REST_MS = 3000;
 
-export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard, renderNodeControl }: Space3DProps) {
+export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard }: Space3DProps) {
 	const insetRef = useRef(insetBottom);
 	insetRef.current = insetBottom;
 	const rightRef = useRef(insetRight);
@@ -231,6 +227,10 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		const c = defaultCollapsed(shapeNodes.current);
 		for (const [id, f] of userFold) { if (f) c.add(id); else c.delete(id); }
 		if (selected) for (const a of ancestorsOf(shapeNodes.current, selected)) c.delete(a);
+		// The "+" leaf hangs off the selected node (withAddLeaf): a fold there
+		// would hide the one thing selecting it just grew — unless you folded
+		// it yourself.
+		for (const n of shapeNodes.current) if (n.kind === "add" && n.parent && userFold.get(n.parent) !== true) c.delete(n.parent);
 		// Still opening: everything at the current layer stays folded for now.
 		if (Number.isFinite(intro)) for (const n of shapeNodes.current) if (n.depth >= intro && (kidsOf.get(n.id)?.length ?? 0) > 0) c.add(n.id);
 		return c;
@@ -1151,7 +1151,12 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			</svg>
 			<svg className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden>
 				{edges.map((e) => {
-					const onPath = !!lit && lit.has(e.source) && lit.has(e.target);
+					// The "+" leaf's edge (withAddLeaf, "add:<parent>") is a faint dashed
+					// line even on the selected path: it offers a place, it is not a
+					// branch, and the path's bright flow would make it the loudest
+					// line on screen (2026-12-03: "the '+' node should be dimming").
+					const leaf = e.target.startsWith("add:");
+					const onPath = !leaf && !!lit && lit.has(e.source) && lit.has(e.target);
 					return (
 						<g key={e.id}>
 							{onPath && (
@@ -1160,7 +1165,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 							)}
 							<path
 								ref={(el) => { if (el) edgeEls.current.set(e.id, el); else edgeEls.current.delete(e.id); }}
-								className={cn(onPath ? "stroke-plum-600 space3d-edge-flow" : e.dashed ? "stroke-ink-400 space3d-edge-dashed" : (edgeClass?.(e) ?? "stroke-plum-300"))}
+								className={cn(leaf ? "stroke-ink-300 space3d-edge-dashed opacity-60" : onPath ? "stroke-plum-600 space3d-edge-flow" : e.dashed ? "stroke-ink-400 space3d-edge-dashed" : (edgeClass?.(e) ?? "stroke-plum-300"))}
 								fill="none"
 								strokeWidth={onPath ? 1.75 : 1}
 								strokeLinecap="round"
@@ -1203,7 +1208,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 						data-dim={dim ? "" : undefined}
 						data-full={full ? "" : undefined}
 						data-side={leftSide.has(n.id) ? "left" : undefined}
-						className="absolute left-0 top-0 will-change-transform group/node"
+						className="absolute left-0 top-0 will-change-transform"
 						style={{ opacity: 0 }}
 						onPointerEnter={() => enterNode(n.id)}
 						onPointerLeave={() => leaveNode(n.id)}
@@ -1223,15 +1228,10 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 							{renderDot && <span className={full ? "hidden" : "block"}>{renderDot(n)}</span>}
 							<span className={full ? "block space3d-card-in" : "hidden"}>{full && renderCard ? renderCard(n, { selected: sel, dim }) : null}</span>
 						</button>
-						{/* The map's own control for this node ("+" — make something from
-						    it), pinned beside the dot. */}
-						{renderNodeControl && (() => {
-							const ctl = renderNodeControl(n);
-							return ctl ? <div className="absolute left-full top-1/2 -translate-y-1/2 -mt-2 ml-0.5 z-[1]">{ctl}</div> : null;
-						})()}
 						{/* Fold / unfold what hangs off this node: "+N" while folded, "−" on hover. */}
-						{n.depth > 0 && (kidsOf.get(n.id)?.length ?? 0) > 0 && (() => {
-							const k = kidsOf.get(n.id)!.length;
+						{n.depth > 0 && (kidsOf.get(n.id)?.some((x) => !x.startsWith("add:")) ?? false) && (() => {
+							// The "+" leaf is not something to fold away, and not counted.
+							const k = kidsOf.get(n.id)!.filter((x) => !x.startsWith("add:")).length;
 							const folded = collapsed.has(n.id);
 							return (
 								<button type="button" data-map-control=""
