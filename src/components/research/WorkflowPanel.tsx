@@ -17,21 +17,18 @@
 // Every run starts from a button press here (manual dispatch, for this stage).
 
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import type { LoopDefinition } from "@/api/me";
-import { isEmptyLoop } from "@/workflow/adapters/xpio";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ArrowRight, GitBranch, MessagesSquare, Pencil, Play, Plus, Scale, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { me, type MeCycleDetail, type MeCycleListItem, type MeExperiment, type MeWorkflowRow } from "@/api/me";
 import type { AppSpec, FeedbackStep, SpecNode, SpecWorkflow } from "@/lib/app-spec";
-import { addNode, removeNode, renameNode, setFeedback, setWorkflowNode, addWorkflows } from "@/lib/app-spec";
+import { addNode, removeNode, renameNode, setWorkflowNode, addWorkflows } from "@/lib/app-spec";
 import { compareVerdict, runMetricValues, sideStats, type SideStats } from "@/lib/compare";
 import { workflowStatusLine, fmtAgo, fmtDuration, dirIdToSec } from "@/lib/activity";
-import { humanId, versionsOf, experimentLabel, shortStatus, workflowPress } from "@/lib/research-map";
+import { versionsOf, experimentLabel, shortStatus, workflowPress } from "@/lib/research-map";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { humanMetric, fmtMetricValue, measuredLine, runSaid } from "@/lib/run-answer";
-import { instrumentChoices, instrumentName, measuredBy } from "@/lib/measure";
-import { useInstruments } from "@/hooks/useInstruments";
+import { instrumentName } from "@/lib/measure";
 
 const mLabel = (name: string) => humanMetric(name).label;
 /** A metric value with its unit, the way the run page writes it. */
@@ -50,17 +47,18 @@ const VariantSheetBody = lazy(() => import("@/components/research/VariantSheet")
 const TrySetupsBody = lazy(() => import("@/components/research/TrySetups").then((m) => ({ default: m.TrySetupsBody })));
 const WorkflowShapeEditor = lazy(() => import("@/components/research/WorkflowShapeEditor"));
 import { Segmented } from "@/components/ui/segmented";
-import { readShape, stepsFile } from "@/lib/workflow-shape";
+import { readShape } from "@/lib/workflow-shape";
 import { liveRunLine, type LiveJob } from "@/lib/run-live";
 import { fleet } from "@/api/fleet";
-import { parse as parseYaml } from "yaml";
 import { openEditWorkflow, type EditTab } from "@/components/research/new-workflow";
 import { Button } from "@/components/ui/button";
 import { useRunWithInputs } from "@/components/research/RunWithInputs";
 import { inputsWords } from "@/lib/workflow-inputs";
 import { cn } from "@/lib/utils";
 
-export type PanelView = "overview" | "runs" | "compare" | "feedback";
+/** The panel shows one page (what it found, then its runs); Compare joins it
+ *  only while a B is picked. ("runs" / "feedback" were tabs until 2026-12-03.) */
+export type PanelView = "overview" | "compare";
 
 /** What a graph selection names as a side of a comparison. */
 export interface CompareSide { kind: "workflow" | "version"; id: string; label: string; exp?: MeExperiment }
@@ -129,10 +127,6 @@ function useLatestDetail(app: string, loop: string, cycles: MeCycleListItem[] | 
 	return d;
 }
 
-function useLatestMetrics(app: string, loop: string, cycles: MeCycleListItem[] | null) {
-	const d = useLatestDetail(app, loop, cycles);
-	return (d?.summary?.metrics as Record<string, unknown> | undefined) ?? null;
-}
 
 // ── shell ─────────────────────────────────────────────────────────────────
 
@@ -217,7 +211,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	const [limit, setLimit] = useState(40);
 	const { cycles, reload, watch } = useCycles(app, wf.id, limit);
 	// A form shown in this panel in place of its tabs (Back returns).
-	const [form, setForm] = useState<null | "variant" | "setups">(null);
+	const [form, setForm] = useState<null | "variant" | "setups" | "edit">(null);
 	useEffect(() => { setForm(null); }, [wf.id]);
 	useEffect(() => { onForm?.(!page && form !== null); }, [page, form, onForm]);
 	useEffect(() => () => onForm?.(false), [onForm]);
@@ -229,7 +223,6 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 		: workflowStatusLine(cycles.map((c) => ({ ts: c.ts, ok: c.ok, running: c.running, duration_s: c.duration_s })))), [cycles]);
 	const running = !!cycles?.some((c) => c.running) || !!row?.running;
 	const [busy, setBusy] = useState(false);
-	const [editReq, setEditReq] = useState(0);
 	// Run asks for the workflow's inputs when it has any (RunWithInputs).
 	const runInputs = useRunWithInputs(app, wf, wfLabel(wf));
 	const runNow = () => runInputs.start(async (args) => {
@@ -237,7 +230,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 		try {
 			await me.launchRun(app, wf.id, args ? { args } : {});
 			toast.success(`${wfLabel(wf)} started`, { description: "It shows under Runs as it goes." });
-			onView("runs");
+			onView("overview");
 			watch();
 		} catch (e) {
 			toast.error(`Couldn't start ${wfLabel(wf)}`, { description: String((e as Error).message || e) });
@@ -252,12 +245,13 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	const verbQuiet = "inline-flex h-8 flex-shrink-0 items-center gap-1 rounded-md px-2 text-caption text-ink-700 hover:bg-ink-100 hover:text-ink-900 disabled:opacity-40";
 	const scheduledAny = wf.run !== "manual";
 	// Edit: a step graph or Python workflow edits in the New workflow canvas (same
-	// tabs); a chain or skills list — and the standalone page, which has no
-	// canvas — keep the panel's editor.
-	const onEdit = () => {
+	// tabs, opened on `tab`); a chain or skills list — and the standalone page,
+	// which has no canvas — edit here, in the panel, with Back (the Setup tab that
+	// used to hold this editor went, 2026-12-03).
+	const onEdit = (tab?: EditTab) => {
 		const k = readShape(wf).kind;
-		if (!page && (k === "dag" || k === "python" || k === "none")) { openEditWorkflow(app, wf.id); return; }
-		onView("feedback"); setEditReq((n) => n + 1);
+		if (!page && (k === "dag" || k === "python" || k === "none")) { openEditWorkflow(app, wf.id, tab); return; }
+		setForm("edit");
 	};
 	const deleteWf = async () => {
 		const { deleteWorkflow } = await import("@/lib/delete-workflow");
@@ -320,6 +314,21 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 			</div>
 		</div>
 	);
+	if (form === "edit") {
+		const back = () => setForm(null);
+		const wider = !page && style ? { ...style, width: Math.max(Number(style.width) || 0, 600) } : style;
+		return (
+			<PanelShell kicker="Edit workflow" title={wfLabel(wf)} onClose={onClose} onBack={back} backLabel={`Back to ${wfLabel(wf)}`}
+				label={`Edit ${wfLabel(wf)}`} style={wider} page={page}
+				sub={<p className="text-caption text-ink-600">Its steps, data, inputs and where it runs. Nothing runs until you press Run.</p>}>
+				<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3">
+					<Suspense fallback={<div className="h-56 rounded-lg lumen-skeleton" role="status" aria-label="Opening the editor" />}>
+						<WorkflowShapeEditor app={app} wf={wf} spec={spec} save={save} onDone={back} />
+					</Suspense>
+				</div>
+			</PanelShell>
+		);
+	}
 	if (form) {
 		const back = () => setForm(null);
 		const wider = !page && style ? { ...style, width: Math.max(Number(style.width) || 0, 600) } : style;
@@ -341,8 +350,11 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	const askAbout = () => ask(`How is ${wfLabel(wf)} in ${appTitle(app)} doing, and what should it try next? Look at its recent runs and their metrics first; cite run ids. Suggest the next runs, but start nothing.`, { app, workflow: wf.id });
 	// Compare is a tab only while a B is picked (⇧-click on the graph).
 	// "Setup" shows the workflow the way New workflow / Edit build it (Goal · Data · Steps · Compute · Name).
-	const tabs = [{ value: "overview", label: "Summary" }, { value: "runs", label: "Runs" }, { value: "feedback", label: "Setup" }];
-	if (view === "compare" || compareWith) tabs.push({ value: "compare", label: "Compare" });
+	// One page — what it found, then its runs (2026-12-03, operator: "setup should
+	// go. Summary and runs should combine"). Tabs appear only while comparing.
+	const comparing = view === "compare" || !!compareWith;
+	const tabs = [{ value: "overview", label: "Summary" }, { value: "compare", label: "Compare" }];
+	const shown: PanelView = view === "compare" && comparing ? "compare" : "overview";
 	return (
 		<PanelShell kicker={wf.parent ? "Variant" : "Workflow"} title={wfLabel(wf)} sub={sub} onClose={onClose} label={`Workflow: ${wfLabel(wf)}`} style={style} page={page}
 			actions={<>
@@ -351,7 +363,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				    "edit and delete can go left to the chat button, and no label"). Edit
 				    sits with the chat button, Delete a step apart in brick. */}
 				{editable && !wf.legacy && (
-					<button type="button" onClick={onEdit} aria-label="Edit this workflow" title="Change its goal, steps, data, inputs or compute" className={iconBtn} data-edit-workflow>
+					<button type="button" onClick={() => onEdit()} aria-label="Edit this workflow" title="Change its goal, steps, data, inputs or compute" className={iconBtn} data-edit-workflow>
 						<Pencil className="h-4 w-4" />
 					</button>
 				)}
@@ -368,21 +380,28 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 			{/* Underline tabs, not a segmented pill: this is navigation between
 			    views of one workflow, and the pill row cost a third line of chrome
 			    in the pop-up (2026-12-03, "the panel should be simplified"). */}
-			<div role="tablist" aria-label="Panel view" className="flex items-center gap-0.5 border-b border-ink-100 px-2.5">
+			{comparing && <div role="tablist" aria-label="Panel view" className="flex items-center gap-0.5 border-b border-ink-100 px-2.5">
 				{tabs.map((t) => (
-					<button key={t.value} type="button" role="tab" aria-selected={view === t.value}
+					<button key={t.value} type="button" role="tab" aria-selected={shown === t.value}
 						onClick={() => onView(t.value as PanelView)}
 						className={cn("-mb-px border-b-2 px-2 py-1.5 text-caption font-medium transition-colors",
-							view === t.value ? "border-ink-800 text-ink-900" : "border-transparent text-ink-600 hover:text-ink-900")}>
+							shown === t.value ? "border-ink-800 text-ink-900" : "border-transparent text-ink-600 hover:text-ink-900")}>
 						{t.label}
 					</button>
 				))}
-			</div>
+			</div>}
 			<div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3", page && "md:px-5 md:py-4")}>
-				{view === "overview" && <OverviewView app={app} wf={wf} spec={spec} row={row} cycles={cycles} variants={variants} exps={ownExps} onSelect={onSelect} onView={onView} />}
-				{view === "runs" && <RunsView app={app} wf={wf} cycles={cycles} canMore={(cycles?.length ?? 0) >= limit} onMore={() => setLimit((l) => l + 40)} onChanged={() => void reload()} />}
-				{view === "compare" && <CompareView app={app} a={{ kind: "workflow", id: wf.id, label: wfLabel(wf) }} b={compareWith} wf={wf} spec={spec} onPick={onPickCompare} />}
-				{view === "feedback" && <SetupView app={app} wf={wf} spec={spec} row={row} cycles={cycles} helpers={helpers} save={save} editable={editable} editReq={editReq} page={page} />}
+				{shown === "overview" && (
+					<div className="space-y-4">
+						<OverviewView app={app} wf={wf} spec={spec} row={row} cycles={cycles} variants={variants} exps={ownExps} onSelect={onSelect}
+							onEditGoal={editable && !wf.legacy ? () => onEdit("feedback") : undefined} />
+						<section aria-label="Runs" className="space-y-1.5 border-t border-ink-100 pt-3">
+							<h3 className="eyebrow">Runs</h3>
+							<RunsView app={app} wf={wf} cycles={cycles} canMore={(cycles?.length ?? 0) >= limit} onMore={() => setLimit((l) => l + 40)} onChanged={() => void reload()} />
+						</section>
+					</div>
+				)}
+				{shown === "compare" && <CompareView app={app} a={{ kind: "workflow", id: wf.id, label: wfLabel(wf) }} b={compareWith} wf={wf} spec={spec} onPick={onPickCompare} />}
 			</div>
 		</PanelShell>
 	);
@@ -421,30 +440,12 @@ function feedbackSteps(wf: SpecWorkflow): FeedbackStep[] {
 	return wf.feedback.length ? wf.feedback : wf.primary ? [{ step: "result", metrics: [{ name: wf.primary, better: "higher" as const }] }] : [];
 }
 
-/** One dot per run, newest on the right — "a dot is a run". */
-function RunDotsLine({ cycles, onOpen }: { cycles: MeCycleListItem[]; onOpen: () => void }) {
-	const last = cycles.slice(0, 20).reverse();
-	if (!last.length) return null;
-	const failed = last.filter((c) => !c.running && c.ok === false).length;
-	return (
-		<button type="button" onClick={onOpen} className="group block w-full space-y-1 rounded-md text-left" title="Open its runs">
-			<span className="flex items-baseline gap-2 text-caption">
-				<span className="text-ink-600">Last {last.length} run{last.length === 1 ? "" : "s"}{failed ? ` · ${failed} failed` : ""}</span>
-				<span className="ml-auto whitespace-nowrap text-micro text-ink-600 group-hover:text-ink-900">all runs ›</span>
-			</span>
-			<span className="flex items-center gap-[3px]">
-				{last.map((c) => (
-					<span key={c.ts} aria-label={`${fmtAgo(dirIdToSec(c.ts) ?? 0)} — ${c.running ? "running" : c.ok ? "done" : "failed"}`}
-						className={cn("h-2 w-2 flex-shrink-0 rounded-sm", c.running ? "bg-lagoon-500 animate-lumen-breathe" : c.ok ? "bg-gold-500" : "bg-brick-500")} />
-				))}
-			</span>
-		</button>
-	);
-}
 
-function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, onView }: {
+function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, onEditGoal }: {
 	app: string; wf: SpecWorkflow; spec: AppSpec; row?: MeWorkflowRow; cycles: MeCycleListItem[] | null;
-	variants: SpecWorkflow[]; exps: MeExperiment[]; onSelect: (id: string) => void; onView: (v: PanelView) => void;
+	variants: SpecWorkflow[]; exps: MeExperiment[]; onSelect: (id: string) => void;
+	/** Open Edit on the goal (absent when the workflow can't be changed here). */
+	onEditGoal?: () => void;
 }) {
 	const latestDetail = useLatestDetail(app, wf.id, cycles);
 	const latest = (latestDetail?.summary?.metrics as Record<string, unknown> | undefined) ?? null;
@@ -457,7 +458,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 	// The workflow's goal leads, as on New workflow / Edit.
 	lines.push(["Goal", wf.goal?.statement
 		? <span className="line-clamp-3" title={wf.goal.statement}>{wf.goal.statement}</span>
-		: <button type="button" onClick={() => onView("feedback")} className="text-left text-ink-600 hover:underline">None yet — set it in Setup</button>]);
+		: onEditGoal ? <button type="button" onClick={onEditGoal} className="text-left text-ink-600 hover:underline">None yet — add one</button> : <span className="text-ink-600">None yet</span>]);
 	if (wf.about) lines.push(["Asks", <span className="line-clamp-3" title={wf.about}>{wf.about}</span>]);
 	// No metrics, but the run said something (2026-12-01: Summary read "recorded
 	// no results" beside an umbrella answer): say what it said.
@@ -490,7 +491,6 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 			<dl className="grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-1.5 text-caption">
 				{lines.map(([k, v]) => (<Fragment key={k}><dt className="text-ink-600">{k}</dt><dd className="min-w-0 text-ink-900">{v}</dd></Fragment>))}
 			</dl>
-			{cycles && cycles.length > 0 && <RunDotsLine cycles={cycles} onOpen={() => onView("runs")} />}
 			{(exps.length > 0 || variants.length > 0) && (
 				<section aria-label="Under it" className="space-y-1">
 					<h3 className="eyebrow">Under it</h3>
@@ -515,262 +515,15 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 
 // ── Steps: the workflow as a graph ────────────────────────────────────────
 
-const WorkflowCanvas = lazy(() => import("@/components/workflow/WorkflowCanvas"));
 
-/** How the workflow is built, drawn (2026-11-27: "I don't know what 'setup' is
- *  used for — why not a workflow construction DAG like n8n?"). A workflow with
- *  declared steps draws on the node canvas; a code or chain workflow draws its
- *  shape — data → its steps → how each run is measured. */
-function StepsGraph({ app, wf, spec, cycles }: { app: string; wf: SpecWorkflow; spec: AppSpec; cycles: MeCycleListItem[] | null }) {
-	const [def, setDef] = useState<LoopDefinition | null | undefined>(undefined);
-	const [cycle, setCycle] = useState<MeCycleDetail | null>(null);
-	useEffect(() => {
-		let live = true;
-		setDef(undefined);
-		me.workflowDetail(`${app}:${wf.id}`).then((r) => { if (live) setDef((r.definition || null) as LoopDefinition | null); }).catch(() => { if (live) setDef(null); });
-		return () => { live = false; };
-	}, [app, wf.id]);
-	const last = cycles?.find((c) => !c.running && c.ok !== undefined);
-	useEffect(() => {
-		if (!last) { setCycle(null); return; }
-		let live = true;
-		me.cycleDetail(app, wf.id, last.ts).then((d) => { if (live) setCycle(d); }).catch(() => {});
-		return () => { live = false; };
-	}, [app, wf.id, last?.ts, last]);
-	if (def === undefined) return <div className="h-40 rounded-lg lumen-skeleton" role="status" aria-label="Reading its steps" />;
-	// A chain draws its stages: the scheduler's definition of a chain is one
-	// generic command node, which hid Simulate → Sandbox behind "command".
-	if (def && !isEmptyLoop(def) && !wf.steps.workflows?.length) {
-		return (
-			<div className="overflow-hidden rounded-lg border border-ink-200" data-steps-canvas>
-				<Suspense fallback={<div className="h-56 lumen-skeleton" />}>
-					<WorkflowCanvas definition={def} cycle={cycle} mode="showcase" height={260} />
-				</Suspense>
-			</div>
-		);
-	}
-	// No declared steps (a code workflow, or a chain): draw its shape.
-	const stages = wf.steps.workflows?.map((st) => (typeof st === "string" ? st : st.use)) ?? [];
-	const box = "rounded-lg border bg-card px-2.5 py-1.5 text-caption shadow-e1";
-	const nodes: Array<{ kind: string; title: string; sub?: string; tone: string }> = [];
-	if (wf.data.length) nodes.push({ kind: "Data", title: wf.data.join(", "), tone: "border-lagoon-200" });
-	if (stages.length) stages.forEach((id, i) => nodes.push({ kind: `Stage ${i + 1}`, title: wfLabel(spec.workflows.find((w) => w.id === id) ?? ({ id } as SpecWorkflow)), sub: i ? "gets the stage before's results" : undefined, tone: "border-plum-300" }));
-	else if (wf.steps.python) nodes.push({ kind: "Steps", title: `commands/${wf.steps.python}.py`, sub: Object.keys(wf.inputs).length ? `inputs: ${Object.keys(wf.inputs).join(", ")}` : undefined, tone: "border-plum-300" });
-	else if (wf.steps.dag) nodes.push({ kind: "Steps", title: wf.steps.dag, tone: "border-plum-300" });
-	else if (wf.steps.skills?.length) wf.steps.skills.forEach((k, i) => nodes.push({ kind: `Step ${i + 1}`, title: k, tone: "border-plum-300" }));
-	for (const f of feedbackSteps(wf)) nodes.push({ kind: "Measured by", title: humanId(f.step), sub: f.metrics.map((m) => mLabel(m.name)).join(", "), tone: "border-gold-300" });
-	if (!nodes.length) return <p className="text-caption text-ink-600">It declares no steps yet.</p>;
-	return (
-		<ol className="flex flex-col items-stretch gap-0" aria-label="How it is built" data-steps-flow>
-			{nodes.map((n, i) => (
-				<li key={i} className="flex flex-col items-center">
-					{i > 0 && <span aria-hidden className="h-3 w-px bg-ink-300" />}
-					<div className={cn(box, "w-full", n.tone)}>
-						<div className="eyebrow">{n.kind}</div>
-						<div className="truncate font-medium text-ink-900" title={n.title}>{n.title}</div>
-						{n.sub && <div className="truncate text-micro text-ink-600">{n.sub}</div>}
-					</div>
-				</li>
-			))}
-		</ol>
-	);
-}
 
 // ── Setup: what it's made of + its feedback ───────────────────────────────
 
-function SetupView({ app, wf, spec, row, cycles, helpers, save, editable, editReq = 0, page = false }: {
-	app: string; wf: SpecWorkflow; spec: AppSpec; row?: MeWorkflowRow; cycles: MeCycleListItem[] | null; helpers: SpecWorkflow[]; page?: boolean;
-	save: (edit: (t: string) => string, files?: Array<{ path: string; content: string }>) => Promise<unknown>; editable: boolean;
-	/** Bumped by the panel's Edit button: open straight into the editor. */ editReq?: number;
-}) {
-	const [editing, setEditing] = useState(editReq > 0);
-	useEffect(() => { setEditing(false); }, [wf.id]);
-	useEffect(() => { if (editReq > 0) setEditing(true); }, [editReq]);
-	const compute = { ...spec.compute, ...wf.compute };
-	const rows: Array<[string, React.ReactNode]> = [];
-	const steps = wf.steps.workflows?.length ? wf.steps.workflows.map((st) => { const id = typeof st === "string" ? st : st.use; const w = spec.workflows.find((x) => x.id === id); return w ? wfLabel(w) : id; }).join(" → ") : wf.steps.python ? <>Python <code className="font-mono text-micro">commands/{wf.steps.python}.py</code></> : wf.steps.dag ? <>A step graph <code className="font-mono text-micro">{wf.steps.dag}</code></> : wf.steps.skills?.length ? wf.steps.skills.join(" → ") : null;
-	if (steps) rows.push(["Steps", steps]);
-	if (Object.keys(wf.inputs).length) rows.push(["Inputs", <span className="font-mono text-micro text-ink-800">{Object.entries(wf.inputs).map(([k, v]) => `${k}=${String(v) || "…"}`).join(" · ")}</span>]);
-	if (wf.data.length) rows.push(["Data", wf.data.join(", ")]);
-	rows.push(["Compute", compute.site ? `${compute.site}${compute.gpu ? ` · GPU ${compute.gpu}` : ""}` : "the app's default"]);
-	rows.push(["Starts", wf.run === "manual" ? "When you press Run" : `On its own (${row?.trigger || wf.run}) — and when you press Run`]);
-	if (helpers.length) rows.push(["Helpers", helpers.map(wfLabel).join(", ")]);
-	// Whether its shape can be changed here; the older loops form is changed in Manage → Spec.
-	const canShape = editable && !wf.legacy;
-	// A step graph or Python workflow reads the way New workflow / Edit build it:
-	// the same five parts, in the same order and words, each opening Edit on its tab.
-	// Chains, skill lists, the older format and the standalone page keep the list below.
-	const kind = readShape(wf).kind;
-	if (!page && !editing && !wf.legacy && (kind === "dag" || kind === "python" || kind === "none")) {
-		return <SetupSections app={app} wf={wf} spec={spec} row={row} cycles={cycles} helpers={helpers} save={save} editable={editable} />;
-	}
-	return (
-		<div className="space-y-4">
-			{editing ? (
-				<Suspense fallback={<div className="h-56 rounded-lg lumen-skeleton" role="status" aria-label="Opening the editor" />}>
-					<WorkflowShapeEditor app={app} wf={wf} spec={spec} save={save} onDone={() => setEditing(false)} />
-				</Suspense>
-			) : (
-				<>
-					<div className="flex items-center gap-2">
-						<h3 className="eyebrow">How it&apos;s built</h3>
-						{canShape && (
-							<Button size="sm" variant="secondary" className="ml-auto" onClick={() => setEditing(true)} title="Change its steps, data, inputs and where it runs">
-								<Pencil className="h-3.5 w-3.5" />Edit
-							</Button>
-						)}
-					</div>
-					<StepsGraph app={app} wf={wf} spec={spec} cycles={cycles} />
-					<section aria-label="What it's made of" className="space-y-1">
-						<h3 className="eyebrow">What it&apos;s made of</h3>
-						<dl className="grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-1 text-caption">
-							{rows.map(([k, v]) => (<Fragment key={k}><dt className="text-ink-600">{k}</dt><dd className="min-w-0 text-ink-900">{v}</dd></Fragment>))}
-						</dl>
-						{editable && wf.legacy && <p className="text-micro text-ink-600">It is written in the older format; change it in Manage → Spec.</p>}
-					</section>
-				</>
-			)}
-			<FeedbackView app={app} wf={wf} cycles={cycles} save={save} editable={editable} />
-		</div>
-	);
-}
 
-/** One part of Setup, numbered and named like the New workflow tab it opens. */
-function SetupPart({ n, title, onEdit, children }: { n: number; title: string; onEdit?: () => void; children: React.ReactNode }) {
-	return (
-		<section aria-label={title} data-setup-part={title.toLowerCase()} className="space-y-1.5 rounded-lg border border-ink-200 bg-card px-3 py-2.5">
-			<div className="flex items-center gap-2">
-				<span aria-hidden className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border border-ink-300 text-micro font-semibold text-ink-700">{n}</span>
-				<h3 className="text-meta font-semibold text-ink-900">{title}</h3>
-				{onEdit && (
-					<button type="button" onClick={onEdit} className="ml-auto inline-flex items-center gap-1 text-caption font-medium text-gold-700 hover:text-gold-800 hover:underline" title={`Change its ${title.toLowerCase()} (opens Edit on the ${title} tab)`}>
-						<Pencil className="h-3 w-3" aria-hidden />Edit
-					</button>
-				)}
-			</div>
-			<div className="min-w-0 pl-7 text-caption text-ink-800">{children}</div>
-		</section>
-	);
-}
 
-/** Setup for a step graph or Python workflow: Goal · Data · Steps · Compute · Name, as built. */
-function SetupSections({ app, wf, spec, row, cycles, helpers, save, editable }: {
-	app: string; wf: SpecWorkflow; spec: AppSpec; row?: MeWorkflowRow; cycles: MeCycleListItem[] | null; helpers: SpecWorkflow[];
-	save: (edit: (t: string) => string, files?: Array<{ path: string; content: string }>) => Promise<unknown>; editable: boolean;
-}) {
-	const latest = useLatestMetrics(app, wf.id, cycles);
-	const edit = editable ? (tab: EditTab) => openEditWorkflow(app, wf.id, tab) : undefined;
-	const compute = { ...spec.compute, ...wf.compute } as { site?: string; gpu?: string; memory?: string };
-	const own = (wf.compute ?? {}) as { site?: string };
-	const metrics = feedbackSteps(wf).flatMap((st) => st.metrics);
-	const inputs = Object.entries(wf.inputs);
-	const advanced = feedbackSteps(wf).some((f) => (f as { gate?: string; service?: string }).gate || (f as { gate?: string; service?: string }).service);
-	return (
-		<div className="space-y-2" data-setup-parts>
-			<SetupPart n={1} title="Goal" onEdit={edit && (() => edit("feedback"))}>
-				{wf.goal?.statement ? <p className="text-ink-900">{wf.goal.statement}</p> : <p className="text-ink-600">No goal yet — say what this workflow should find out.</p>}
-				{metrics.length > 0 ? (
-					<ul className="mt-1 space-y-0.5" aria-label="How a run is judged">
-						{metrics.map((m) => {
-							const l = metricLine(m.name, latest?.[m.name], m.target, m.better);
-							return (
-								<li key={m.name} className="flex flex-wrap items-baseline gap-x-1.5">
-									<span className="text-ink-700">{mLabel(m.name)}</span>
-									<span className="text-micro text-ink-600">{m.better === "lower" ? "lower is better" : "higher is better"}</span>
-									{wf.goal?.metric === m.name && <span className="rounded-full bg-gold-50 px-1.5 text-micro text-gold-800">shows progress</span>}
-									{l.has && <span className="ml-auto font-mono tabular-nums text-ink-900">{l.value}</span>}
-								</li>
-							);
-						})}
-					</ul>
-				) : <p className="text-micro text-ink-600">No numbers to judge a run by yet.</p>}
-				{(wf.goal?.limits ?? []).map((lm) => <p key={lm.metric} className="text-micro text-ink-700">Must stay {lm.op} {lm.value} on {mLabel(lm.metric)}.</p>)}
-			</SetupPart>
-			<SetupPart n={2} title="Data" onEdit={edit && (() => edit("data"))}>
-				{wf.data.length ? (
-					<ul className="space-y-0.5">
-						{wf.data.map((id) => {
-							const e = spec.dataEntries.find((x) => x.id === id);
-							return <li key={id} className="flex flex-wrap items-baseline gap-x-1.5"><span className="font-medium text-ink-900">{id}</span>{e?.source && <span className="truncate font-mono text-micro text-ink-600">{e.source.replace(/^path:/, "")}</span>}</li>;
-						})}
-					</ul>
-				) : <p className="text-ink-600">None — its steps get their own data.</p>}
-			</SetupPart>
-			<SetupPart n={3} title="Steps" onEdit={edit && (() => edit("how"))}>
-				{wf.steps.dag ? <StepFileGraph app={app} wf={wf} /> : <StepsGraph app={app} wf={wf} spec={spec} cycles={cycles} />}
-			</SetupPart>
-			<SetupPart n={4} title="Compute" onEdit={edit && (() => edit("compute"))}>
-				<p>{own.site ? siteWords(own.site) : `App default (${siteWords(compute.site || "home")})`}{compute.gpu ? ` · GPU ${String(compute.gpu).replace(/Gi$/, " GB")}` : " · no GPU"}{compute.memory ? ` · memory ${compute.memory}` : ""}</p>
-			</SetupPart>
-			<SetupPart n={5} title="Name" onEdit={edit && (() => edit("name"))}>
-				<p><span className="font-medium text-ink-900">{wfLabel(wf)}</span>{wfLabel(wf) !== wf.id && <> <span className="font-mono text-micro text-ink-600">{wf.id}</span></>}</p>
-				{inputs.length > 0 && <p className="font-mono text-micro text-ink-800">{inputs.map(([k, v]) => `${k}=${String(v) || "…"}`).join(" · ")}</p>}
-				<p className="text-micro text-ink-600">{wf.run === "manual" || !wf.run ? "Runs when you press Run." : `Runs on its own (${row?.trigger || wf.run}) and when you press Run.`}{helpers.length ? ` Helpers: ${helpers.map(wfLabel).join(", ")}.` : ""}</p>
-			</SetupPart>
-			{(advanced || editable) && (
-				<details className="rounded-lg border border-ink-200 px-3 py-2" open={advanced || undefined}>
-					<summary className="cursor-pointer text-caption font-medium text-ink-800">How each step is measured and gated</summary>
-					<div className="pt-2"><FeedbackView app={app} wf={wf} cycles={cycles} save={save} editable={editable} /></div>
-				</details>
-			)}
-		</div>
-	);
-}
 
-/** What a step graph's op is, in words. */
-const OP_WORDS: Record<string, string> = {
-	LambdaOp: "Python", LLMChatOp: "Model", LLMVisionOp: "Vision model", DataOp: "Data", DataRetrievalOp: "Warehouse query",
-	FormatOp: "Text", MessageOp: "Fixed value", EmbeddingOp: "Embeddings", ImageGenerationOp: "Image model",
-};
 
-/** A step graph read from its own file, as a short flow (Edit draws the full graph). */
-function StepFileGraph({ app, wf }: { app: string; wf: SpecWorkflow }) {
-	const path = stepsFile(readShape(wf));
-	const [file, setFile] = useState<{ text: string } | "missing" | "error" | null>(null);
-	useEffect(() => {
-		if (!path) return;
-		let live = true;
-		setFile(null);
-		me.appFile(app, path)
-			.then((r) => { if (live) setFile({ text: r.content }); })
-			.catch((e) => { if (live) setFile((e as { status?: number }).status === 404 ? "missing" : "error"); });
-		return () => { live = false; };
-	}, [app, path]);
-	if (file === null) return <div className="h-24 rounded-lg lumen-skeleton" role="status" aria-label="Reading its steps" />;
-	if (file === "missing") return <p className="text-ink-600">Its steps file ({path}) isn&apos;t written yet — Edit draws it.</p>;
-	if (file === "error") return <p className="text-ink-600">Couldn&apos;t read {path} — try again in a moment.</p>;
-	type StepDoc = { inputs?: Record<string, unknown>; ops?: Array<Record<string, unknown>>; outputs?: Array<{ ref?: string }> };
-	const doc: StepDoc | null = (() => { try { return parseYaml(file.text) as StepDoc | null; } catch { return null; } })();
-	const outs = new Set((doc?.outputs ?? []).map((o) => String(o?.ref ?? "")));
-	const nodes: Array<{ id: string; kind: string; sub?: string; out?: boolean }> = [
-		...Object.entries(doc?.inputs ?? {}).map(([id, v]) => {
-			const first = Array.isArray(v) ? String(v[0] ?? "") : String(v ?? "");
-			return { id, kind: first.startsWith("fetch:") ? "Web input" : "Input", sub: first.startsWith("fetch:") ? `fetched from ${(() => { try { return new URL(first.slice(6)).host; } catch { return "the web"; } })()} when a run starts` : undefined };
-		}),
-		...(doc?.ops ?? []).map((o) => {
-			const reads = Array.isArray(o.inputs) ? (o.inputs as unknown[]).map(String) : [];
-			return { id: String(o.id ?? "?"), kind: OP_WORDS[String(o.op)] ?? String(o.op ?? "Step"), sub: reads.length ? `reads ${reads.join(", ")}` : undefined, out: outs.has(String(o.id)) };
-		}),
-	];
-	if (!nodes.length) return <p className="text-ink-600">No steps yet — Edit draws them.</p>;
-	return (
-		<ol className="flex flex-col gap-0" aria-label="Its steps, in order" data-steps-flow>
-			{nodes.map((n, i) => (
-				<li key={n.id + i} className="flex flex-col items-start">
-					{i > 0 && <span aria-hidden className="ml-3 h-2.5 w-px bg-ink-300" />}
-					<div className="flex w-full min-w-0 items-baseline gap-2 rounded-md border border-ink-200 bg-card px-2 py-1">
-						<span className="w-24 flex-shrink-0 text-micro text-ink-600">{n.kind}</span>
-						<span className="min-w-0 flex-1 truncate font-mono text-micro text-ink-900" title={n.id}>{n.id}</span>
-						{n.out && <span className="flex-shrink-0 rounded-full bg-gold-50 px-1.5 text-nano text-gold-800">result</span>}
-					</div>
-					{n.sub && <span className="ml-[6.75rem] truncate text-nano text-ink-600">{n.sub}</span>}
-				</li>
-			))}
-		</ol>
-	);
-}
 
-const siteWords = (s: string) => ({ home: "Home", office: "Office", nus: "NUS" } as Record<string, string>)[s] ?? s;
 
 // ── Runs ──────────────────────────────────────────────────────────────────
 
@@ -1064,82 +817,6 @@ export function CompareView({ app, a, b, wf, spec, onPick }: {
 
 // ── Feedback & metrics ────────────────────────────────────────────────────
 
-function FeedbackView({ app, wf, cycles, save, editable }: {
-	app: string; wf: SpecWorkflow; cycles: MeCycleListItem[] | null;
-	save: (edit: (t: string) => string) => Promise<unknown>; editable: boolean;
-}) {
-	const latest = useLatestMetrics(app, wf.id, cycles);
-	const instruments = useInstruments();
-	const [draft, setDraft] = useState<FeedbackStep[]>(wf.feedback);
-	const [saving, setSaving] = useState(false);
-	useEffect(() => { setDraft(wf.feedback); }, [wf.feedback]);
-	const dirty = JSON.stringify(draft) !== JSON.stringify(wf.feedback);
-	const upd = (i: number, f: (s: FeedbackStep) => FeedbackStep) => setDraft((d) => d.map((s, j) => (j === i ? f(s) : s)));
-	const known = latest ? Object.keys(latest).filter((k) => typeof latest[k] === "number") : [];
-	const onSave = async () => {
-		setSaving(true);
-		try {
-			await save((t) => setFeedback(t, wf.id, draft.filter((s) => s.step.trim()).map((s) => ({ ...s, step: s.step.trim(), metrics: s.metrics.filter((m) => m.name.trim()) }))));
-			toast.success("Feedback saved");
-		} catch (e) {
-			toast.error("Couldn't save the feedback", { description: String((e as Error).message || e) });
-		} finally { setSaving(false); }
-	};
-	return (
-		<div className="space-y-2.5">
-			<p className="text-micro text-ink-600">The steps that measure each run, cheapest first (e.g. simulator → sandbox, backtest → forward test), and what each one reports.</p>
-			{draft.map((st, i) => (
-				<div key={i} className="space-y-1.5 rounded-lg border border-ink-100 px-2.5 py-2">
-					<div className="flex items-center gap-1.5">
-						<input aria-label="Feedback step" value={st.step} disabled={!editable} onChange={(e) => upd(i, (s) => ({ ...s, step: e.target.value.replace(/\s+/g, "_").toLowerCase() }))}
-							className="h-7 min-w-0 flex-1 rounded-md border border-ink-200 bg-card px-2 text-caption text-ink-900" placeholder="e.g. sandbox" />
-						{editable && <button type="button" aria-label="Remove step" onClick={() => setDraft((d) => d.filter((_, j) => j !== i))} className="rounded p-1 text-ink-600 hover:bg-ink-100 hover:text-brick-700"><Trash2 className="h-3.5 w-3.5" /></button>}
-					</div>
-					{/* Which shared instrument measures this step (identity /me/measure). */}
-					<div className="flex items-center gap-1.5 text-micro">
-						<label className="text-ink-600" htmlFor={`svc-${wf.id}-${i}`}>Measured by</label>
-						<select id={`svc-${wf.id}-${i}`} value={st.service ?? ""} disabled={!editable}
-							onChange={(e) => upd(i, (s) => { const { service: _drop, ...rest } = s; return e.target.value ? { ...rest, service: e.target.value } : rest; })}
-							className="h-6 min-w-0 flex-1 rounded-md border border-ink-200 bg-card px-1 text-micro text-ink-800">
-							<option value="">the app itself</option>
-							{instrumentChoices(instruments).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-						</select>
-					</div>
-					{st.service && <p className="text-micro text-ink-700">{measuredBy(st.service, instruments)}</p>}
-					{/* The step's pass condition: a chain stops here when a run misses it. */}
-					<div className="flex items-center gap-1.5 text-micro">
-						<label className="text-ink-600" htmlFor={`gate-${wf.id}-${i}`}>Passes when</label>
-						<input id={`gate-${wf.id}-${i}`} value={st.gate ?? ""} disabled={!editable} placeholder="always (no gate), e.g. meets_constraints >= 1"
-							onChange={(e) => upd(i, (s) => { const { gate: _drop, ...rest } = s; return e.target.value ? { ...rest, gate: e.target.value } : rest; })}
-							className="h-6 min-w-0 flex-1 rounded-md border border-ink-200 bg-card px-1.5 font-mono text-micro text-ink-800" />
-					</div>
-					{st.metrics.map((m, k) => (
-						<div key={k} className="flex items-center gap-1.5 text-caption">
-							<input aria-label="Metric" list={`metrics-${wf.id}`} value={m.name} disabled={!editable} onChange={(e) => upd(i, (s) => ({ ...s, metrics: s.metrics.map((x, q) => (q === k ? { ...x, name: e.target.value } : x)) }))}
-								className="h-7 min-w-0 flex-1 rounded-md border border-ink-200 bg-card px-2 font-mono text-micro" placeholder="metric" />
-							<select aria-label="Better" value={m.better} disabled={!editable} onChange={(e) => upd(i, (s) => ({ ...s, metrics: s.metrics.map((x, q) => (q === k ? { ...x, better: e.target.value as "higher" | "lower" } : x)) }))}
-								className="h-7 rounded-md border border-ink-200 bg-card px-1 text-micro">
-								<option value="higher">higher better</option><option value="lower">lower better</option>
-							</select>
-							<input aria-label="Target" inputMode="decimal" value={m.target ?? ""} disabled={!editable} placeholder="target"
-								onChange={(e) => { const t = e.target.value.trim(); const n = Number(t); upd(i, (s) => ({ ...s, metrics: s.metrics.map((x, q) => (q === k ? { ...x, target: t === "" || !Number.isFinite(n) ? undefined : n } : x)) })); }}
-								className="h-7 w-16 rounded-md border border-ink-200 bg-card px-1.5 text-micro tabular-nums" />
-							<span className="w-14 truncate text-right font-mono text-micro text-ink-600" title="latest run">{latest && typeof latest[m.name] === "number" ? mVal(m.name, latest[m.name] as number) : "—"}</span>
-						</div>
-					))}
-					{editable && <button type="button" onClick={() => upd(i, (s) => ({ ...s, metrics: [...s.metrics, { name: "", better: "higher" }] }))} className="inline-flex items-center gap-1 text-micro text-ink-700 hover:text-ink-900"><Plus className="h-3 w-3" />metric</button>}
-				</div>
-			))}
-			<datalist id={`metrics-${wf.id}`}>{known.map((k) => <option key={k} value={k} />)}</datalist>
-			{editable ? (
-				<div className="flex items-center gap-2">
-					<button type="button" onClick={() => setDraft((d) => [...d, { step: "", metrics: [{ name: "", better: "higher" }] }])} className="inline-flex items-center gap-1 text-caption text-ink-700 hover:text-ink-900"><Plus className="h-3.5 w-3.5" />Add a feedback step</button>
-					<Button size="sm" className="ml-auto" onClick={onSave} disabled={!dirty || saving}>{saving ? "Saving…" : "Save"}</Button>
-				</div>
-			) : <p className="text-micro text-ink-600">This is a shared copy — install your own to change it.</p>}
-		</div>
-	);
-}
 
 // ── Node panel ────────────────────────────────────────────────────────────
 

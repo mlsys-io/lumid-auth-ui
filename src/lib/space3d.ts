@@ -102,7 +102,7 @@ export const TREE_X = 1.45;
 export const TREE_Z = 1.6;
 /** How high each kind floats above its row (negative y is up): the app and
  *  workflows ride highest, versions lowest — height you can read on the floor. */
-const LIFT: Record<MapNode["kind"], number> = { app: -78, workflow: -56, node: -48, experiment: -40, family: -26, suggested: -22, version: -18 };
+const LIFT: Record<MapNode["kind"], number> = { app: -78, workflow: -56, node: -48, experiment: -40, family: -26, suggested: -22, version: -18, add: -22 };
 
 /** Folded nodes (`collapsed`) keep their place; what is under them is laid out
  *  AT them (the nearest drawn ancestor), so a fold animates by springing the
@@ -387,7 +387,7 @@ export function labelRank(kind: MapNode["kind"], depth: number, state: { selecte
 	if (depth === 0 || kind === "app") return 2;
 	if (kind === "workflow" || kind === "node") return 3;
 	if (kind === "experiment") return 4;
-	if (kind === "suggested") return 5;
+	if (kind === "suggested" || kind === "add") return 5;
 	return 6;
 }
 

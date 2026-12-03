@@ -50,7 +50,7 @@ import type { SpecNode, SpecWorkflow } from "@/lib/app-spec";
 import type { MeWorkflowRow } from "@/api/me";
 import { fmtAgo } from "@/lib/activity";
 import {
-	buildResearchTree, comparabilityNote, criteriaInWords, experimentStatus, humanId, mapSummary, pathTo, versionsOf, OTHER_NODE, DOT_SIZE,
+	buildResearchTree, comparabilityNote, criteriaInWords, experimentStatus, humanId, mapSummary, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
 	type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
 	shortStatus, rowStatus, triedVersions, experimentLoop, settingRows, experimentLabel, nextStepWords, roundOver} from "@/lib/research-map";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
@@ -156,7 +156,11 @@ const VERSION_DOT: Record<string, string> = {
 	trying: "bg-plum-400", "can't tell apart": "bg-plum-300", "not run yet": "bg-card border border-dashed border-plum-400",
 };
 
-function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = true, panel, ringClass, panelClass, mark, ping }: { size: number; className: string; label: string; labelClass: string; sub?: string; subClass?: string; rings?: boolean | "live";
+function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = true, panel, ringClass, panelClass, mark, ping, inner, faint }: { size: number; className: string; label: string; labelClass: string; sub?: string; subClass?: string; rings?: boolean | "live";
+	/** A glyph centred in the dot (the "+" leaf). */
+	inner?: React.ReactNode;
+	/** Half strength until hovered or focused (the "+" leaf). */
+	faint?: boolean;
 	/** A new winner since the last visit: rings out three times, then rests. */
 	ping?: boolean | "running";
 	/** A/B, when this node is a side of the panel's comparison. */
@@ -168,7 +172,7 @@ function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = t
 	/** Ring colour (the workflow behind an experiment); default plum. */
 	ringClass?: string; panelClass?: string }) {
 	return (
-		<span className="relative flex items-center justify-center" style={{ width: Math.max(18, size + 8), height: Math.max(18, size + 8) }}>
+		<span className={cn("relative flex items-center justify-center", faint && "opacity-50 transition-opacity duration-180 hover:opacity-100 [button:focus-visible_&]:opacity-100")} style={{ width: Math.max(18, size + 8), height: Math.max(18, size + 8) }}>
 			{rings && (
 				<>
 					{/* Novix's root: still rings, and while it works, rings radiating out. */}
@@ -186,7 +190,7 @@ function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = t
 				<span aria-hidden className="absolute rounded-full border-2 border-lagoon-500" style={{ width: size + 8, height: size + 8 }} />
 				<span aria-hidden className="absolute rounded-full border-2 border-lagoon-400 space3d-ping" style={{ width: size + 8, height: size + 8 }} />
 			</> : ping && <span aria-hidden className="absolute rounded-full border-2 border-gold-500 space3d-ping [animation-iteration-count:3]" style={{ width: size + 12, height: size + 12 }} />}
-			<span className={cn("rounded-full ring-[3px] ring-plum-200/60", ringClass, orb && "space3d-orb", className)} style={{ width: size, height: size }} />
+			<span className={cn("flex items-center justify-center rounded-full ring-[3px] ring-plum-200/60", ringClass, orb && "space3d-orb", className)} style={{ width: size, height: size }}>{inner}</span>
 			{mark && <span aria-label={`Compared as ${mark}`} className={cn("absolute -left-2 -top-2 z-10 rounded px-1 text-nano font-semibold leading-tight text-white", mark === "A" ? "bg-ink-800" : "bg-plum-700")}>{mark}</span>}
 			{panel ? (
 				<span className={cn("absolute left-full ml-1.5 flex flex-col leading-tight space3d-label space3d-panel", panelClass)}>{panel}</span>
@@ -203,16 +207,13 @@ function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = t
 // ── the map ───────────────────────────────────────────────────────────────
 
 
-function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks, selected, onSelect, grow, insetRight = 0, ready = true, stageHeight, editable = false, onNewWorkflow, onNewInNode }: {
+function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks, selected, onSelect, grow, insetRight = 0, ready = true, stageHeight, editable = false, onAdd }: {
 	stageHeight: number;
-	/** The app can be changed (the "+" is offered only then). */
+	/** The app can be changed (the "+" leaf is offered only then). */
 	editable?: boolean;
-	/** The "+" on a workflow: make a variant from it (or, with no parent, a new
-	 *  workflow), through the one New-workflow / Make-a-variant sheet. */
-	onNewWorkflow?: (parent?: SpecWorkflow) => void;
-	/** The "+" on a child node (a folder). VariantSheet's Placement step then
-	 *  decides where the new workflow goes (default: a new node under the app). */
-	onNewInNode?: (node: SpecNode) => void;
+	/** The "+" leaf under the selected node was clicked: make something there.
+	 *  `at` is the graph id it hangs from ("app:…", "wf:…", "node:…"). */
+	onAdd?: (at: string) => void;
 	/** Experiments whose leader changed since this browser last looked. */
 	fresh?: Set<string>;
 	app: string; exps: MeExperiment[]; proposals: Proposal[];
@@ -221,7 +222,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	rows: Map<string, MeWorkflowRow>;
 	/** Graph ids marked A / B (the panel's comparison). */
 	marks: Map<string, "A" | "B">;
-	selected: string | null; onSelect: (id: string | null) => void; grow: boolean;
+	selected: string | null; onSelect: (id: string | null, shift?: boolean) => void; grow: boolean;
 	/** Pixels the panel covers at the right. */
 	insetRight?: number;
 	/** False until the spec AND the experiments have answered: the space is
@@ -236,11 +237,28 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	// A version folded into a family is selected as its family on the map.
 	const shown = selected ? tree.drawnAs.get(selected) ?? selected : null;
 	const shownMarks = useMemo(() => new Map([...marks].map(([k, v]) => [tree.drawnAs.get(k) ?? k, v] as const)), [marks, tree]);
-	// The root selected opens its panel without dimming the whole space.
-	const lit = useMemo(() => (shown && !shown.startsWith("app:") ? pathTo(tree.nodes, shown) : null), [tree, shown]);
 	const expById = useMemo(() => new Map(exps.map((e) => [e.id, e])), [exps]);
 	const propById = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals]);
 	const wfById = useMemo(() => new Map(workflows.map((w) => [w.id, w])), [workflows]);
+	// The "+" leaf (2026-12-03, operator: "the '+' should be on an extended leaf
+	// node, one layer down, connecting to the selected node"): selecting the
+	// app, a workflow or a folder grows one dashed leaf under it. Experiments and
+	// versions get none — what hangs under them is made by running, not adding.
+	// Only what is DRAWN carries it; counts ("2 experiments · 1 variant") read `tree`.
+	const addAt = editable && onAdd && shown && (
+		shown.startsWith("app:")
+		|| (shown.startsWith("wf:") && !!wfById.get(shown.slice(3)) && !wfById.get(shown.slice(3))!.legacy)
+		|| (shown.startsWith("node:") && shown !== `node:${OTHER_NODE}`)
+	) ? shown : null;
+	const drawn = useMemo(() => withAddLeaf(tree, addAt), [tree, addAt]);
+	// The root selected opens its panel without dimming the whole space.
+	const lit = useMemo(() => (shown && !shown.startsWith("app:") ? pathTo(drawn.nodes, shown) : null), [drawn, shown]);
+	// The leaf is a button, not a place: clicking it makes something and the
+	// selection stays where it was.
+	const pick = useCallback((id: string | null, shift?: boolean) => {
+		if (id && id.startsWith("add:")) { onAdd?.(id.slice(4)); return; }
+		onSelect(id, shift);
+	}, [onSelect, onAdd]);
 	const groupById = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups]);
 	const mainCount = workflows.filter((w) => !w.helper).length;
 	const versionOf = useCallback((id: string) => {
@@ -256,7 +274,14 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	}, [tree]);
 	const childCount = useCallback((id: string) => tree.nodes.filter((n) => n.parent === id).length, [tree]);
 	const nodeTitle = (ref: string) => (ref === OTHER_NODE ? "Other workflows" : groupById.get(ref)?.title ?? humanId(ref));
+	// What the "+" leaf makes, by where it hangs: the label, and the line under it.
+	const addWords = (at: string): { label: string; sub: string } => {
+		if (at.startsWith("wf:")) { const w = wfById.get(at.slice(3)); return { label: "Add a workflow", sub: `made from ${w ? wfLabel(w) : humanId(at.slice(3))}` }; }
+		if (at.startsWith("node:")) return { label: "Add a workflow", sub: `in ${nodeTitle(at.slice(5))}` };
+		return { label: "Add a workflow", sub: "to this app" };
+	};
 	const describe = useCallback((n: MapNode): string => {
+		if (n.kind === "add") { const w = addWords(n.ref); return `${w.label} ${w.sub}`; }
 		if (n.kind === "app") return `${appTitle(app)}: ${mainCount} workflow${mainCount === 1 ? "" : "s"}${running ? ", running now" : ""}`;
 		if (n.kind === "workflow") { const w = wfById.get(n.ref); return `${w ? wfLabel(w) : n.ref}${w?.parent ? " (variant)" : ""}: ${rowStatus(rows.get(n.ref)).text}`; }
 		if (n.kind === "node") return `${nodeTitle(n.ref)}: holds ${childCount(n.id)}`;
@@ -285,39 +310,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		}
 		return out;
 	}, [tree, app, colorOf]);
-	const edgeClass = useCallback((e: MapEdge) => branchOf.get(e.target)?.stroke, [branchOf]);
-	// The "+" beside a node (2026-12-03, operator: "when click on a node, can
-	// expand a lower layer of one node '+' to add a workflow/sub workflow"): a
-	// workflow adds a variant made from it, a folder adds one inside it, and the
-	// app root adds a new workflow. Hidden until the node is hovered/selected —
-	// otherwise a busy tree turns into a field of plus signs — but always there
-	// on a touch screen, which has no hover. Nothing is created until the sheet's
-	// own Save, and nothing runs until Run.
-	const nodeControl = useCallback((n: MapNode) => {
-		if (!editable) return null;
-		const mk = (title: string, onClick: () => void) => (
-			<button type="button" data-map-add="" aria-label={title} title={title}
-				onPointerDown={(e) => e.stopPropagation()}
-				onClick={(e) => { e.stopPropagation(); onClick(); }}
-				className={cn("inline-flex h-5 w-5 items-center justify-center rounded-full border border-ink-200 bg-card text-ink-700 shadow-e1 transition-opacity",
-					"hover:border-plum-300 hover:bg-plum-50 hover:text-plum-800 focus-visible:opacity-100",
-					"opacity-0 group-hover/node:opacity-100 [@media(hover:none)]:opacity-100", n.id === shown && "opacity-100")}>
-				<Plus className="h-3 w-3" />
-			</button>
-		);
-		if (n.kind === "workflow") {
-			const w = wfById.get(n.ref);
-			if (!w || w.legacy) return null;
-			return mk(`Add a workflow made from ${wfLabel(w)}`, () => onNewWorkflow?.(w));
-		}
-		if (n.kind === "node") {
-			const g = n.ref === OTHER_NODE ? undefined : groups.find((x) => x.id === n.ref);
-			return mk(g ? `Add a workflow in ${g.title}` : "Add a workflow", () => (g ? onNewInNode?.(g) : onNewWorkflow?.()));
-		}
-		if (n.kind === "app") return mk("Add a workflow to this app", () => onNewWorkflow?.());
-		return null;
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [editable, wfById, groups, shown, onNewWorkflow, onNewInNode]);
+	const edgeClass = useCallback((e: MapEdge) => (branchOf.get(e.target) ?? branchOf.get(e.source))?.stroke, [branchOf]);
 	const renderDot = useCallback((n: MapNode) => {
 		const mark = shownMarks.get(n.id);
 		if (n.kind === "app") return <Dot size={DOT_SIZE.app} rings={running ? "live" : true} className="bg-plum-600" label={appTitle(app)} labelClass="text-meta font-semibold text-ink-900"
@@ -388,6 +381,14 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			return <Dot size={DOT_SIZE.family} className={cn(cls, "outline outline-1 outline-offset-2 outline-plum-300")} ringClass={sw?.ring} orb={ftag !== "not run yet"}
 				label={f?.name ?? n.ref} labelClass="text-micro font-medium text-ink-900" sub={f?.sub} subClass="text-ink-700" mark={mark} />;
 		}
+		if (n.kind === "add") {
+			const w = addWords(n.ref);
+			const sw = branchOf.get(n.ref);
+			// Faint, beside what is already there: it is the selected node's last
+			// child, so it sits under its existing children in their column.
+			return <Dot size={DOT_SIZE.add} orb={false} faint className={cn("border border-dashed bg-card text-plum-700", sw?.dash ?? "border-plum-400")} ringClass="ring-0"
+				inner={<Plus className="h-2.5 w-2.5" aria-hidden />} label={w.label} labelClass="text-caption font-medium text-plum-800" sub={w.sub} subClass="text-plum-700" />;
+		}
 		return <Dot size={DOT_SIZE.suggested} orb={false} className="bg-card border border-dashed border-gold-600" label={`Suggested: ${humanId(n.ref)}`} labelClass="text-micro font-medium text-gold-700" mark={mark} />;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [app, running, mainCount, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh]);
@@ -407,12 +408,11 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	}
 	return (
 		<div>
-			<Space3D nodes={tree.nodes} edges={tree.edges} renderDot={renderDot} describe={describe} edgeClass={edgeClass}
+			<Space3D nodes={drawn.nodes} edges={drawn.edges} renderDot={renderDot} describe={describe} edgeClass={edgeClass}
 				hoverCard={() => false}
 				selected={shown} lit={lit} grow={grow} order={order} height={height} insetRight={insetRight}
 				reselect={shown !== selected ? shown : null}
-				renderNodeControl={nodeControl}
-				onSelect={onSelect} />
+				onSelect={pick} />
 		</div>
 	);
 }
@@ -872,6 +872,10 @@ export default function ResearchMap({ app }: { app: string }) {
 	// New workflow: the header button, the empty state, the sidebar and ?new=1.
 	// false = closed; otherwise the sheet's first step.
 	const [newOpen, setNewOpen] = useState<false | "choose" | "steps" | "chain">(false);
+	// The folder a "+" leaf asked to put the new workflow in; forgotten once the
+	// sheet closes, so the header's New never inherits it.
+	const [newInto, setNewInto] = useState<string | null>(null);
+	useEffect(() => { if (!newOpen) setNewInto(null); }, [newOpen]);
 	// Edit opens the same canvas on an existing workflow (WorkflowPanel's Edit).
 	const [editOpen, setEditOpen] = useState<string | null>(null);
 	const [editTab, setEditTab] = useState<EditTab | undefined>(undefined);
@@ -931,7 +935,7 @@ export default function ResearchMap({ app }: { app: string }) {
 	}, [newOpen, editOpen]);
 	const newSheet = newOpen && graph ? (
 		<Suspense fallback={null}>
-			<WorkflowSheet key={`new:${app}`} app={app} spec={graph.spec} save={save} start={newOpen} onClose={() => setNewOpen(false)} onCreated={(id) => { setNewOpen(false); setSelected(`wf:${id}`); }} />
+			<WorkflowSheet key={`new:${app}`} app={app} spec={graph.spec} save={save} start={newOpen} node={newInto ?? undefined} onClose={() => setNewOpen(false)} onCreated={(id) => { setNewOpen(false); setSelected(`wf:${id}`); }} />
 		</Suspense>
 	) : editOpen && graph ? (
 		<Suspense fallback={null}>
@@ -1170,8 +1174,15 @@ export default function ResearchMap({ app }: { app: string }) {
 				<MapCanvas fresh={fresh} app={app} exps={exps} proposals={pending} workflows={workflows} groups={groups} rows={rows} marks={marks}
 					selected={selected} onSelect={onSelect} grow={grow} ready={mapReady} stageHeight={stage.height}
 					insetRight={panelOpen ? sidePx + 12 : 0} editable={editable}
-					onNewWorkflow={(parent) => setVariantFor(parent ?? "new")}
-					onNewInNode={() => setVariantFor("new")} />
+					onAdd={(at) => {
+						// Under a workflow: a workflow made from it (Make a variant).
+						// The app or a folder: the header's New workflow sheet, put
+						// in that folder.
+						if (at.startsWith("wf:")) { const w = workflows.find((x) => `wf:${x.id}` === at); if (w) setVariantFor(w); return; }
+						setEditOpen(null);
+						setNewInto(at.startsWith("node:") ? at.slice(5) : null);
+						setNewOpen("choose");
+					}} />
 			)}
 			{picking && (
 				<div role="status" className="absolute left-1/2 top-3 z-[6200] -translate-x-1/2 rounded-full border border-plum-200 bg-card px-3 py-1 text-caption text-plum-800 shadow-e2">

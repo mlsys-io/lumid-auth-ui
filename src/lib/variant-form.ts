@@ -224,7 +224,7 @@ export function describePrompt(app: string, description: string, parent?: SpecWo
 			`Draft a new workflow for the app "${app}".`,
 			`What it should do: ${want}`,
 			"",
-			"Write its steps (or code), inputs, data, compute and feedback metrics, and stage it as a proposal for me to approve. It runs only when started by hand (run: manual). Start nothing.",
+			"Write its steps, inputs, data, compute and feedback metrics, and put it on the New workflow canvas with draft_workflow for me to review and create — that is the only way to propose a workflow. It runs only when started by hand. Start nothing, and don't search the filesystem: everything you need is here or readable with agent_get.",
 		].join("\n");
 	}
 	return [
@@ -234,7 +234,7 @@ export function describePrompt(app: string, description: string, parent?: SpecWo
 		"",
 		`The change I want: ${want}`,
 		"",
-		`Keep everything else the same. Give it its own id, set parent: ${parent.id}, and stage it as a proposal for me to approve. It runs only when started by hand (run: manual). Start nothing.`,
+		`Keep everything else the same. Read its steps first (agent_get the file above), then call draft_workflow with the WHOLE changed draft, a new title, and parent: "${parent.id}" — it opens on the New workflow canvas for me to review and create as a variant; that is the only way to propose one. It runs only when started by hand. Start nothing, and don't search the filesystem.`,
 	].join("\n");
 }
 

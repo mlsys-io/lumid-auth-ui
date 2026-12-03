@@ -55,6 +55,8 @@ export interface WorkflowSheetProps {
 	edit?: string;
 	/** The tab Edit opens on (default: Steps). */
 	editTab?: EditTab;
+	/** New: put it in this node (the graph's "+" leaf under a folder). */
+	node?: string;
 }
 
 type Step = "choose" | "steps" | "chain";
@@ -140,7 +142,7 @@ function EditSheet({ app, spec, save, onClose, wf, editTab }: WorkflowSheetProps
 	);
 }
 
-function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose" }: WorkflowSheetProps & { spec: AppSpec; save: Save }) {
+function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose", node }: WorkflowSheetProps & { spec: AppSpec; save: Save }) {
 	const appName = spec.title || appTitle(app);
 	const canChain = chainEnabled(spec, chainOptedIn());
 	const pool = chainable(spec);
@@ -213,13 +215,13 @@ function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose"
 			{step === "steps" && (
 				<VariantSheetBody
 					app={app} spec={spec} save={save} appName={appName}
-					onClose={onClose} onBack={() => setStep("choose")} onBusy={setBusy} initialChange={how}
+					onClose={onClose} onBack={() => setStep("choose")} onBusy={setBusy} initialChange={how} initialNode={node}
 					onCreated={(ids) => { clearFormMemo(memoKey); if (ids[0]) onCreated?.(ids[0]); }}
 				/>
 			)}
 			{step === "chain" && (
 				<ChainBuilder
-					app={app} appName={appName} spec={spec} save={save}
+					app={app} appName={appName} spec={spec} save={save} initialNode={node}
 					onClose={onClose} onBack={() => setStep("choose")} onBusy={setBusy} onCreated={onCreated}
 				/>
 			)}
@@ -254,8 +256,8 @@ function PathCard({ path, icon: Icon, title, hint, off, onPick }: {
 
 // ── Chain other workflows ────────────────────────────────────────────────
 
-function ChainBuilder({ app, appName, spec, save, onClose, onBack, onBusy, onCreated }: {
-	app: string; appName: string; spec: AppSpec; save: Save;
+function ChainBuilder({ app, appName, spec, save, onClose, onBack, onBusy, onCreated, initialNode }: {
+	app: string; appName: string; spec: AppSpec; save: Save; initialNode?: string;
 	onClose: () => void; onBack: () => void; onBusy: (b: boolean) => void; onCreated?: (id: string) => void;
 }) {
 	const pool = useMemo(() => chainable(spec), [spec]);
@@ -269,8 +271,10 @@ function ChainBuilder({ app, appName, spec, save, onClose, onBack, onBusy, onCre
 	// Feedback follows the last stage until it is edited here.
 	const [ownFeedback, setOwnFeedback] = useState<FeedbackStep[] | null>(null);
 	const feedback = ownFeedback ?? chainFeedback(spec, stages);
-	const [placementMode, setPlacementMode] = useState<"under" | "into">("under");
-	const [intoNode, setIntoNode] = useState(spec.nodes[0]?.id ?? "");
+	// Opened from a folder's "+" leaf: it goes in that folder unless changed here.
+	const preset = initialNode && spec.nodes.some((n) => n.id === initialNode) ? initialNode : undefined;
+	const [placementMode, setPlacementMode] = useState<"under" | "into">(preset ? "into" : "under");
+	const [intoNode, setIntoNode] = useState(preset ?? spec.nodes[0]?.id ?? "");
 	const [busy, setBusyState] = useState(false);
 	const setBusy = (b: boolean) => { setBusyState(b); onBusy(b); };
 	const [error, setError] = useState<string | null>(null);

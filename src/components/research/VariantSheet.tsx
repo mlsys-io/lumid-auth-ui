@@ -72,6 +72,8 @@ export interface VariantSheetBodyProps extends VariantSheetProps {
 	edit?: SpecWorkflow;
 	/** The tab Edit opens on ("feedback" = Goal, "how" = Steps); default Steps. */
 	initialTab?: "how" | "data" | "compute" | "feedback" | "name";
+	/** A new workflow goes in this node (the graph's "+" leaf under a folder). */
+	initialNode?: string;
 }
 
 type Loaded = { state: "idle" } | { state: "loading" } | { state: "ok"; text: string } | { state: "error"; why: string };
@@ -110,7 +112,7 @@ export function VariantSheet(props: VariantSheetProps) {
 export const SHEET_CLASS = "top-0 right-0 left-auto h-full max-h-screen w-full max-w-full sm:max-w-2xl translate-x-0 translate-y-0 rounded-none sm:rounded-l-2xl flex flex-col gap-0 p-0 overflow-hidden";
 
 /** The sheet's sections and footer, without the dialog around them. */
-export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, appName, onBack, onBusy, initialChange, edit, initialTab }: VariantSheetBodyProps) {
+export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, appName, onBack, onBusy, initialChange, edit, initialTab, initialNode }: VariantSheetBodyProps) {
 	const role = useContext(AuthContext)?.user?.role;
 	const isAdmin = role === "admin" || role === "super_admin";
 	const taken = useMemo(() => spec.workflows.map((w) => w.id), [spec.workflows]);
@@ -136,9 +138,11 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const [rows, setRows] = useState<VariantRow[]>(() => [edit
 		? { id: edit.id, title: edit.title ?? "", inputs: inputRowsFrom(edit.inputs ?? {}) }
 		: { id: suggestId(parent?.id ?? "", taken), title: "", inputs: inputRowsFrom(parent?.inputs ?? {}) }]);
-	const [placementMode, setPlacementMode] = useState<Placement["mode"]>(parent ? "new" : "under");
+	// Opened from a folder's "+" leaf: it goes in that folder unless changed.
+	const presetNode = !parent && initialNode && spec.nodes.some((n) => n.id === initialNode) ? initialNode : undefined;
+	const [placementMode, setPlacementMode] = useState<Placement["mode"]>(parent ? "new" : presetNode ? "into" : "under");
 	const [nodeTitle, setNodeTitle] = useState(parent ? `Variants of ${wfName(parent)}` : "");
-	const [intoNode, setIntoNode] = useState(spec.nodes[0]?.id ?? "");
+	const [intoNode, setIntoNode] = useState(presetNode ?? spec.nodes[0]?.id ?? "");
 
 	const [busy, setBusyState] = useState(false);
 	const setBusy = (b: boolean) => { setBusyState(b); onBusy?.(b); };
@@ -225,7 +229,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		try {
 			built = buildVariants({
 				change, dagText, codeText, rows, data, compute, feedback, placement,
-			}, spec, parent);
+			}, spec, parent ?? draftParentWf);
 		} catch (e) {
 			setError((e as Error).message);
 			return;
@@ -464,9 +468,16 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		writeFormMemo<Memo>(memoKey, { ...live, goalText, goalMetric, goalLimit, tab, seen: [...seen], chatNotes });
 	}, [memoReady, memoKey, change, dagText, codeText, data, compute, feedback, rows, goalText, goalMetric, goalLimit, tab, seen, chatNotes]); // eslint-disable-line react-hooks/exhaustive-deps
 
+	// A chat draft can be a VARIANT (draft_workflow `parent`, 2026-12-03): the
+	// form stays New workflow, and Create makes it under that workflow. Only a
+	// workflow the app really has counts; anything else drafts a plain new one.
+	const [draftParent, setDraftParent] = useState<string | null>(null);
+	const draftParentWf = !parent && draftParent ? spec.workflows.find((w) => w.id === draftParent) : undefined;
 	const applyChatDraft = (d: ChatWorkflowDraft) => {
 		// A fresh draft from the chat wins over a kept form (it is newer).
 		setMemoReady(true);
+		const variantOf = !edit && d.parent ? spec.workflows.find((w) => w.id === d.parent) : undefined;
+		setDraftParent(variantOf ? variantOf.id : null);
 		const before: Snap = { ...liveRef.current };
 		setPast((p) => [...p, before]);
 		setFuture([]);
@@ -477,7 +488,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		if (!edit) setRows((rs) => rs.map((r, i) => (i ? r : { ...r, title: d.title, id: autoId(d.title) })));
 		setChatNotes({ title: d.title, problems: d.problems ?? [] });
 		pick("how");
-		toast.success(`The chat's draft is in the form: ${d.title}`, {
+		toast.success(`The chat's draft is in the form: ${d.title}${variantOf ? ` — a variant of ${wfName(variantOf)}` : ""}`, {
 			description: "Check the tabs, then Create workflow. Nothing is saved yet. Undo is beside the tabs.",
 		});
 	};
