@@ -297,14 +297,8 @@ export default function WorkflowObservabilityPanel({
 	// ── Mode + view stack (WS-1/WS-3) ─────────────────────────────────
 	// The three disentangled concerns. Observe = default. Tune is a thin tab
 	// that links out to the prompt + config editors (their own routes).
-	// Which asset tab the rail shows. Data and Agents are DIFFERENT xpio assets
-	// (a dataset repo vs an agent repo), each independently versioned — so they
-	// are two top tabs, not collapsible groups in one box.
-	const [assetTab, setAssetTab] = useState<"data" | "agents">("data");
 	// Hoist the run controls onto the workflow-selector line (top strip).
 	const wfControlsTarget = usePortalTarget("topstrip-wf-controls", true);
-	// Broadcast the active assets tab so the app toolbar can scope pull/publish to
-	// the AGENT — those buttons publish the agent repo, so they're hidden on the
 	// The view stack within the current mode. Empty = the mode's base view
 	// (Observe: run tree + cases; Improve: run tree + compare). Back pops.
 	const [stack, dispatchNav] = useReducer(navReducer, []);
@@ -1001,75 +995,77 @@ export default function WorkflowObservabilityPanel({
 				)
 			)}
 
-			{/* ── DATA — the assets rail (dataset cases · agents: memory banks +
-			    prompts) and whatever was opened from it. ── */}
+			{/* ── DATA — what this workflow reads, and the eval-set it's scored on.
+			    2026-12-03 (operator: "the data page … is not useful"). It used to be a
+			    permanent two-pane rail: a Data|Memory tab strip, a version bar, and a
+			    case browser whose right-hand pane was empty until you clicked something
+			    ("Pick a case … to open it here") — four pieces of chrome around a
+			    workflow that, in the common case, mounts one static dataset and no
+			    casebook at all. Now it is ONE column that leads with what the run
+			    actually touched (its dataset, its warehouse tables) and shows the
+			    casebook only where there is one. Memory banks and prompts are a
+			    separate, quieter line — they are not "data" and they lived behind a tab
+			    nobody could tell apart from the Data tab. ── */}
 			{qTab === "data" && (
-				<div ref={fillRef} style={{ height: fillH }} className="flex flex-col lg:flex-row gap-3 items-stretch min-w-0 w-full">
-					<div className="w-full lg:w-[34%] lg:min-w-[240px] lg:max-w-[400px] flex-shrink-0 flex flex-col min-h-0 max-h-[55vh] lg:max-h-none lg:h-full">
-						<div className="flex-1 min-h-0 rounded-xl border border-ink-200 bg-ink-50/40 flex flex-col overflow-hidden">
-							{/* Data and Agents are SEPARATE xpio repos (a dataset repo and an
-							    agent repo), each independently versioned. */}
-							<div className="flex items-stretch flex-shrink-0 border-b border-ink-100 bg-card">
-								<AssetTab active={assetTab === "data"} onClick={() => setAssetTab("data")} icon={Database} label="Data" />
-								<AssetTab active={assetTab === "agents"} onClick={() => setAssetTab("agents")} icon={Brain} label="Memory" />
-							</div>
-							<div className="flex-shrink-0 px-2 pt-2">
-								{assetTab === "data" ? (
-									<DatasetVersionBar datasets={wf.datasets_detail} scopeTo={wf.dataset_id} fallbackRefs={(definition?.datasets?.length ? definition.datasets : wf.datasets) || []} />
-								) : (
-									<TuneVersionBar app={app} identity={identity} repo={agentRepo}
-										selectedAgentVersion={version?.agentVersion}
-										restingAgentVersion={wf.agent_version}
-										asOf={version ? cycleDate(version.runTs || version.cycleTs) : undefined} />
-								)}
-							</div>
-							<div className="flex-1 min-h-0 overflow-y-auto p-2">
-								{assetTab === "data" ? (
-									<>
-									<Suspense fallback={<div className="flex items-center gap-2 text-xs text-ink-600 p-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading data…</div>}>
-										<CasebookPanel app={app} loop={loop} atTs={version?.runTs || version?.cycleTs}
-											onSelectCase={(c) => openCaseData(c)} selectedCaseId={caseFocus?.id || caseDataFocus?.id}
-											onViewData={(c) => openCaseData(c)}
-											onContextMenuCase={(c, e) => { e.preventDefault(); setCaseMenu({ x: e.clientX, y: e.clientY, target: { kind: "case", caseId: c.id, label: c.label } }); }}
-											showMetrics={false} />
-									</Suspense>
-									{/* The warehouse tables this workflow reads and writes (recorded by
-									    the data services since 25 Nov), each opening in the catalog. */}
-									<div className="mt-3 pt-2 border-t border-ink-100">
-										<Foldable title="Warehouse tables" defaultOpen>
-											<Suspense fallback={null}><WarehouseActivity what="workflow" loadKey={`${app}:${loop}`} load={() => appActivityAcrossLakes(app, loop)} /></Suspense>
-										</Foldable>
-									</div>
-									</>
-								) : (
-									<div className="space-y-3 pt-1">
-										<Foldable title="Memory banks" defaultOpen>
-											<AgentsRailContent agents={wf.memory_agents || []} onOpenAgent={openAgent} selectedAgent={memoryFocus?.agentId} hideHeader />
-										</Foldable>
-										<Foldable title="Prompts" defaultOpen>
-											<PromptsTuneCard app={app} onOpenPrompt={openPrompt} selectedPrompt={promptFocus?.name} />
-										</Foldable>
-										<Link to={`/studio/a/${encodeURIComponent(app)}/config`} className="block text-micro text-gold-700 hover:underline">Open app config (xpcloud.yaml) →</Link>
-									</div>
-								)}
-							</div>
-						</div>
-					</div>
-					<div className="flex-1 min-w-0 min-h-0 rounded-xl border border-ink-200 bg-card overflow-hidden relative">
-						{!logFocus && !promptFocus && !memoryFocus && !caseDataFocus && !metricsFocus && (
-							<button onClick={() => openMetrics()} title={`${L.metrics.text} — ${L.metrics.tip}`}
-								className="absolute top-2 right-2 z-20 inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-micro text-ink-600 bg-card border-ink-200 hover:border-gold-200 hover:text-gold-700 transition-colors shadow-sm">
-								<BarChart3 className="w-3.5 h-3.5" /> {L.metrics.text}
-							</button>
-						)}
-						<div className="h-full min-h-0">
-							{canvas(
-								<div className="h-full flex items-center justify-center text-caption text-ink-600 px-6 text-center">
-									Pick a case, a memory bank or a prompt on the left to open it here.
-								</div>,
+				// No measured fill height here: the old rail drew two panes that had to
+				// agree on a height (`fillH`, still used by the runs tab), and reusing it
+				// left a 480 px block of blank scroll under a two-row tab.
+				<div className="min-w-0 w-full overflow-y-auto">
+					{/* Two columns on a wide screen — what it reads beside what it's scored
+					    on — and one under 1024 px, where two 400 px columns would be a
+					    squeeze. Each column is its own scroll-free stack. */}
+					<div className="grid gap-4 lg:grid-cols-2 items-start">
+						{/* 1 · The data it reads: the mounted dataset, versioned. */}
+						<section className="space-y-2">
+							<h3 className="eyebrow">What it reads</h3>
+							<DatasetVersionBar datasets={wf.datasets_detail} scopeTo={wf.dataset_id} fallbackRefs={(definition?.datasets?.length ? definition.datasets : wf.datasets) || []} />
+							<Suspense fallback={null}>
+								<WarehouseActivity what="workflow" loadKey={`${app}:${loop}`} load={() => appActivityAcrossLakes(app, loop)} />
+							</Suspense>
+						</section>
+						{/* 2 · The eval-set it's scored on, where the workflow has a casebook.
+						    A case opens in place under its row instead of filling a second
+						    empty pane that said "pick a case" before you had picked one. */}
+						<section className="space-y-2">
+							<h3 className="eyebrow">What it's scored on</h3>
+							<Suspense fallback={<div className="flex items-center gap-2 text-xs text-ink-600 p-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading data…</div>}>
+								<CasebookPanel app={app} loop={loop} atTs={version?.runTs || version?.cycleTs}
+									onSelectCase={(c) => openCaseData(c)} selectedCaseId={caseFocus?.id || caseDataFocus?.id}
+									onViewData={(c) => openCaseData(c)}
+									onContextMenuCase={(c, e) => { e.preventDefault(); setCaseMenu({ x: e.clientX, y: e.clientY, target: { kind: "case", caseId: c.id, label: c.label } }); }}
+									showMetrics={false} />
+							</Suspense>
+							{caseDataFocus && (
+								<div className="rounded-xl border border-ink-200 bg-card p-3">
+									<CaseContentViewer app={app} loop={loop} expId={loopExp?.id} caseId={caseDataFocus.id} caseLabel={caseDataFocus.label}
+										atTs={version?.runTs || version?.cycleTs} onBack={backToTree} />
+								</div>
 							)}
-						</div>
+						</section>
+						{/* 3 · What the workflow remembers: memory banks + prompts, kept but
+						    never in the way. Spans both columns: it is about the workflow,
+						    not about either of the two things above it. */}
+						<details className="rounded-xl border border-ink-200 bg-card px-3 py-2 lg:col-span-2">
+							<summary className="cursor-pointer text-caption font-medium text-ink-800">Memory banks and prompts</summary>
+							<div className="space-y-3 pt-2">
+								<Foldable title="Memory banks" defaultOpen>
+									<AgentsRailContent agents={wf.memory_agents || []} onOpenAgent={openAgent} selectedAgent={memoryFocus?.agentId} hideHeader />
+								</Foldable>
+								<Foldable title="Prompts" defaultOpen>
+									<PromptsTuneCard app={app} onOpenPrompt={openPrompt} selectedPrompt={promptFocus?.name} />
+								</Foldable>
+								<Link to={`/studio/a/${encodeURIComponent(app)}/config`} className="block text-micro text-gold-700 hover:underline">Open app config (xpcloud.yaml) →</Link>
+							</div>
+						</details>
 					</div>
+				</div>
+			)}
+			{/* A sub-view (a case opened, a prompt, a memory bank, metrics) is the
+			    whole tab: it replaces the one-column Data view rather than filling a
+			    second pane beside it. */}
+			{qTab === "data" && (logFocus || promptFocus || memoryFocus || caseDataFocus || metricsFocus) && (
+				<div className="min-w-0 w-full rounded-xl border border-ink-200 bg-card p-3">
+					{canvas(null)}
 				</div>
 			)}
 
@@ -1135,23 +1131,6 @@ function Foldable({ title, defaultOpen, children }: { title: string; defaultOpen
 			</button>
 			{open && <div>{children}</div>}
 		</div>
-	);
-}
-
-// AssetTab — one of the two top tabs (Data / Agents). Data and Agents are
-// genuinely different xpio assets (a dataset repo vs an agent repo), so they
-// get tabs, not collapsible groups.
-function AssetTab({ active, onClick, icon: Icon, label }: {
-	active: boolean; onClick: () => void; icon: typeof Database; label: string;
-}) {
-	return (
-		<button type="button" onClick={onClick}
-			className={cn(
-				"flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-caption font-medium border-b-2 -mb-px transition-colors",
-				active ? "border-gold-500 text-ink-900 bg-gold-50/40" : "border-transparent text-ink-600 hover:text-ink-800 hover:bg-ink-50",
-			)}>
-			<Icon className={cn("w-3.5 h-3.5", active ? "text-gold-500" : "text-ink-600")} /> {label}
-		</button>
 	);
 }
 

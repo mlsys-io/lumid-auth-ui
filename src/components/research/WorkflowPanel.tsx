@@ -248,6 +248,23 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	const ownExps = exps.filter((e) => (e.dispatch?.loop || e.loops?.[0]) === wf.id);
 	const press = workflowPress(ownExps);
 	const toneCls = status.tone === "ok" ? "text-gold-700" : status.tone === "failing" ? "text-brick-700" : "text-ink-600";
+	// The quiet verbs (New experiment · New variant) — one style, used by the row.
+	const verbQuiet = "inline-flex h-8 flex-shrink-0 items-center gap-1 rounded-md px-2 text-caption text-ink-700 hover:bg-ink-100 hover:text-ink-900 disabled:opacity-40";
+	const scheduledAny = wf.run !== "manual";
+	// Edit: a step graph or Python workflow edits in the New workflow canvas (same
+	// tabs); a chain or skills list — and the standalone page, which has no
+	// canvas — keep the panel's editor.
+	const onEdit = () => {
+		const k = readShape(wf).kind;
+		if (!page && (k === "dag" || k === "python" || k === "none")) { openEditWorkflow(app, wf.id); return; }
+		onView("feedback"); setEditReq((n) => n + 1);
+	};
+	const deleteWf = async () => {
+		const { deleteWorkflow } = await import("@/lib/delete-workflow");
+		await deleteWorkflow(app, appTitle(app), wf.id, wfLabel(wf));
+	};
+	const iconBtn = "inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900 disabled:opacity-40";
+	const iconBtnBrick = "inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-700 hover:bg-brick-50 hover:text-brick-700 disabled:opacity-40";
 	const sub = (
 		<div className="space-y-2">
 			<div className={cn("flex items-center gap-1.5 text-caption font-medium", running ? "text-lagoon-700" : toneCls)}>
@@ -256,7 +273,9 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 			</div>
 			{/* The verbs, in plain sight: run it, try values of one input (a new
 			    experiment), or make a changed copy (a new variant). Nothing new runs
-			    until you press Run. */}
+			    until you press Run. Edit and Delete live in the header instead
+			    (2026-12-03, operator: "edit and delete can go left to the chat
+			    button, and no label") — one accent verb here, two quiet ones. */}
 			<div className="flex flex-wrap items-center gap-1.5">
 				{press.versions ? (
 					// It feeds experiments: the press that counts runs versions of one
@@ -284,19 +303,20 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				<Button size="sm" variant={press.versions ? "ghost" : "accent"} onClick={runNow} disabled={busy || running} aria-label={`${press.plainLabel}: ${wfLabel(wf)}`} title={press.plainTitle}>
 					<Play className="h-3.5 w-3.5" />{running ? "Running…" : press.plainLabel}
 				</Button>
-				<Button size="sm" variant="secondary" onClick={onTrySetups} title="Try values of one input — one version per value, compared on a metric">
+				{/* Secondary + quiet: the two "make something" verbs, text on hover-free
+				    buttons rather than four equal boxes under the title. */}
+				<span className="mx-0.5 h-4 w-px bg-ink-200" aria-hidden />
+				<button type="button" onClick={onTrySetups} title="Try values of one input — one version per value, compared on a metric"
+					className={verbQuiet}>
 					<Plus className="h-3.5 w-3.5" />New experiment
-				</Button>
-				<Button size="sm" variant="secondary" onClick={onMakeVariant} disabled={!editable} title={editable ? "A workflow made from this one: changed steps, data, compute or feedback" : "Install your own copy to change it"}>
+				</button>
+				<button type="button" onClick={onMakeVariant} disabled={!editable} title={editable ? "A workflow made from this one: changed steps, data, compute or feedback" : "Install your own copy to change it"}
+					className={verbQuiet}>
 					<GitBranch className="h-3.5 w-3.5" />New variant
-				</Button>
-				<MoreVerbs app={app} wf={wf} row={row} editable={editable} onEdit={() => {
-					// A step graph or Python workflow edits in the New workflow canvas (same tabs);
-					// a chain or skills list — and the standalone page, which has no canvas — keep the panel's editor.
-					const k = readShape(wf).kind;
-					if (!page && (k === "dag" || k === "python" || k === "none")) { openEditWorkflow(app, wf.id); return; }
-					onView("feedback"); setEditReq((n) => n + 1);
-				}} />
+				</button>
+				{editable && scheduledAny && (
+					<span className="ml-auto"><MoreVerbs app={app} wf={wf} row={row} /></span>
+				)}
 			</div>
 		</div>
 	);
@@ -327,14 +347,36 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 		<PanelShell kicker={wf.parent ? "Variant" : "Workflow"} title={wfLabel(wf)} sub={sub} onClose={onClose} label={`Workflow: ${wfLabel(wf)}`} style={style} page={page}
 			actions={<>
 				{runInputs.dialog}
+				{/* Edit · Delete · Ask, icon-only beside the title (2026-12-03, operator:
+				    "edit and delete can go left to the chat button, and no label"). Edit
+				    sits with the chat button, Delete a step apart in brick. */}
+				{editable && !wf.legacy && (
+					<button type="button" onClick={onEdit} aria-label="Edit this workflow" title="Change its goal, steps, data, inputs or compute" className={iconBtn} data-edit-workflow>
+						<Pencil className="h-4 w-4" />
+					</button>
+				)}
+				{editable && (
+					<button type="button" onClick={() => void deleteWf()} aria-label="Delete this workflow" title="Delete this workflow (asks first)" className={iconBtnBrick}>
+						<Trash2 className="h-4 w-4" />
+					</button>
+				)}
 				<button type="button" onClick={askAbout} aria-label="Ask about it" title="Ask the chat how it's doing and what to try next"
-					className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900">
+					className={iconBtn}>
 					<MessagesSquare className="h-4 w-4" />
 				</button>
-
 			</>}>
-			<div className="border-b border-ink-100 px-3 py-1.5">
-				<Segmented size="sm" aria-label="Panel view" value={view === "compare" && !tabs.some((t) => t.value === "compare") ? "overview" : view} onChange={(v) => onView(v as PanelView)} options={tabs} />
+			{/* Underline tabs, not a segmented pill: this is navigation between
+			    views of one workflow, and the pill row cost a third line of chrome
+			    in the pop-up (2026-12-03, "the panel should be simplified"). */}
+			<div role="tablist" aria-label="Panel view" className="flex items-center gap-0.5 border-b border-ink-100 px-2.5">
+				{tabs.map((t) => (
+					<button key={t.value} type="button" role="tab" aria-selected={view === t.value}
+						onClick={() => onView(t.value as PanelView)}
+						className={cn("-mb-px border-b-2 px-2 py-1.5 text-caption font-medium transition-colors",
+							view === t.value ? "border-ink-800 text-ink-900" : "border-transparent text-ink-600 hover:text-ink-900")}>
+						{t.label}
+					</button>
+				))}
 			</div>
 			<div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3", page && "md:px-5 md:py-4")}>
 				{view === "overview" && <OverviewView app={app} wf={wf} spec={spec} row={row} cycles={cycles} variants={variants} exps={ownExps} onSelect={onSelect} onView={onView} />}
@@ -346,12 +388,11 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	);
 }
 
-// ── ⋯ : Pause / Resume (only where a schedule exists) and Delete ──────────
+// ── ⋯ : Pause / Resume (only where a schedule exists) ──────────────────────
 
-/** The rest of the verbs, in plain sight beside Run (2026-11-27: "the ... menu
- *  in variant is obscure, just move the items out"). */
-function MoreVerbs({ app, wf, row, editable, onEdit }: { app: string; wf: SpecWorkflow; row?: MeWorkflowRow; editable: boolean; onEdit?: () => void }) {
-	const scheduled = wf.run !== "manual";
+/** The one verb left over: pause or resume the schedule (2026-12-03: Edit and
+ *  Delete moved to the header beside the chat button). */
+function MoreVerbs({ app, wf, row }: { app: string; wf: SpecWorkflow; row?: MeWorkflowRow }) {
 	const paused = row?.enabled === false;
 	const toggle = async () => {
 		try {
@@ -360,18 +401,9 @@ function MoreVerbs({ app, wf, row, editable, onEdit }: { app: string; wf: SpecWo
 			toast.success(paused ? `${wfLabel(wf)} runs on its schedule again` : `${wfLabel(wf)} paused — it runs only when you press Run`);
 		} catch (e) { toast.error("Couldn't change it", { description: String((e as Error).message || e) }); }
 	};
-	const del = async () => {
-		const { deleteWorkflow } = await import("@/lib/delete-workflow");
-		await deleteWorkflow(app, appTitle(app), wf.id, wfLabel(wf));
-	};
 	const quiet = "inline-flex h-8 items-center gap-1 rounded-md px-2 text-caption text-ink-700 hover:bg-ink-100 hover:text-ink-900";
 	return <>
-		{/* "Its page" went (2026-11-30, operator: "'its page' is not useful") — the panel
-		    already holds the runs, data and steps. Edit is here instead, in plain sight
-		    ("clicking on new_workflow_2, no way to edit"). */}
-		{editable && !wf.legacy && onEdit && <button type="button" onClick={onEdit} className={quiet} data-edit-workflow title="Change its goal, steps, data, inputs or compute"><Pencil className="h-3.5 w-3.5" />Edit</button>}
-		{editable && scheduled && <button type="button" onClick={toggle} className={quiet}>{paused ? "Resume schedule" : "Pause schedule"}</button>}
-		{editable && <button type="button" onClick={del} className={cn(quiet, "text-brick-700 hover:bg-brick-50 hover:text-brick-800")} title="Delete this workflow (asks first)"><Trash2 className="h-3.5 w-3.5" />Delete</button>}
+		<button type="button" onClick={toggle} className={quiet}>{paused ? "Resume schedule" : "Pause schedule"}</button>
 	</>;
 }
 
