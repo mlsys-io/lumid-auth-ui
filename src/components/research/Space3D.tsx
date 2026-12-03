@@ -72,6 +72,10 @@ export interface Space3DProps {
 	edgeClass?: (e: MapEdge) => string | undefined;
 	/** Whether hovering this node opens its full card (default yes). */
 	hoverCard?: (n: MapNode) => boolean;
+	/** A small control pinned under a node's dot (the map's "+": make something
+	 *  from this node). Independent of the fold pill, which sits where a node has
+	 *  hidden children. */
+	renderNodeControl?: (n: MapNode) => ReactNode;
 }
 
 const HINT_KEY = "space3d_hint_seen_v1";
@@ -145,7 +149,7 @@ const BOB_MS = 5200, BOB_SPREAD_MS = 1800;
 // A mouse left still this long over empty space counts as idle (the space turns).
 const POINTER_REST_MS = 3000;
 
-export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard }: Space3DProps) {
+export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard, renderNodeControl }: Space3DProps) {
 	const insetRef = useRef(insetBottom);
 	insetRef.current = insetBottom;
 	const rightRef = useRef(insetRight);
@@ -1199,7 +1203,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 						data-dim={dim ? "" : undefined}
 						data-full={full ? "" : undefined}
 						data-side={leftSide.has(n.id) ? "left" : undefined}
-						className="absolute left-0 top-0 will-change-transform"
+						className="absolute left-0 top-0 will-change-transform group/node"
 						style={{ opacity: 0 }}
 						onPointerEnter={() => enterNode(n.id)}
 						onPointerLeave={() => leaveNode(n.id)}
@@ -1219,6 +1223,12 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 							{renderDot && <span className={full ? "hidden" : "block"}>{renderDot(n)}</span>}
 							<span className={full ? "block space3d-card-in" : "hidden"}>{full && renderCard ? renderCard(n, { selected: sel, dim }) : null}</span>
 						</button>
+						{/* The map's own control for this node ("+" — make something from
+						    it), pinned beside the dot. */}
+						{renderNodeControl && (() => {
+							const ctl = renderNodeControl(n);
+							return ctl ? <div className="absolute left-full top-1/2 -translate-y-1/2 -mt-2 ml-0.5 z-[1]">{ctl}</div> : null;
+						})()}
 						{/* Fold / unfold what hangs off this node: "+N" while folded, "−" on hover. */}
 						{n.depth > 0 && (kidsOf.get(n.id)?.length ?? 0) > 0 && (() => {
 							const k = kidsOf.get(n.id)!.length;

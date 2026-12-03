@@ -203,8 +203,16 @@ function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = t
 // ── the map ───────────────────────────────────────────────────────────────
 
 
-function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks, selected, onSelect, grow, insetRight = 0, ready = true, stageHeight }: {
+function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks, selected, onSelect, grow, insetRight = 0, ready = true, stageHeight, editable = false, onNewWorkflow, onNewInNode }: {
 	stageHeight: number;
+	/** The app can be changed (the "+" is offered only then). */
+	editable?: boolean;
+	/** The "+" on a workflow: make a variant from it (or, with no parent, a new
+	 *  workflow), through the one New-workflow / Make-a-variant sheet. */
+	onNewWorkflow?: (parent?: SpecWorkflow) => void;
+	/** The "+" on a child node (a folder). VariantSheet's Placement step then
+	 *  decides where the new workflow goes (default: a new node under the app). */
+	onNewInNode?: (node: SpecNode) => void;
 	/** Experiments whose leader changed since this browser last looked. */
 	fresh?: Set<string>;
 	app: string; exps: MeExperiment[]; proposals: Proposal[];
@@ -278,6 +286,38 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		return out;
 	}, [tree, app, colorOf]);
 	const edgeClass = useCallback((e: MapEdge) => branchOf.get(e.target)?.stroke, [branchOf]);
+	// The "+" beside a node (2026-12-03, operator: "when click on a node, can
+	// expand a lower layer of one node '+' to add a workflow/sub workflow"): a
+	// workflow adds a variant made from it, a folder adds one inside it, and the
+	// app root adds a new workflow. Hidden until the node is hovered/selected —
+	// otherwise a busy tree turns into a field of plus signs — but always there
+	// on a touch screen, which has no hover. Nothing is created until the sheet's
+	// own Save, and nothing runs until Run.
+	const nodeControl = useCallback((n: MapNode) => {
+		if (!editable) return null;
+		const mk = (title: string, onClick: () => void) => (
+			<button type="button" data-map-add="" aria-label={title} title={title}
+				onPointerDown={(e) => e.stopPropagation()}
+				onClick={(e) => { e.stopPropagation(); onClick(); }}
+				className={cn("inline-flex h-5 w-5 items-center justify-center rounded-full border border-ink-200 bg-card text-ink-700 shadow-e1 transition-opacity",
+					"hover:border-plum-300 hover:bg-plum-50 hover:text-plum-800 focus-visible:opacity-100",
+					"opacity-0 group-hover/node:opacity-100 [@media(hover:none)]:opacity-100", n.id === shown && "opacity-100")}>
+				<Plus className="h-3 w-3" />
+			</button>
+		);
+		if (n.kind === "workflow") {
+			const w = wfById.get(n.ref);
+			if (!w || w.legacy) return null;
+			return mk(`Add a workflow made from ${wfLabel(w)}`, () => onNewWorkflow?.(w));
+		}
+		if (n.kind === "node") {
+			const g = n.ref === OTHER_NODE ? undefined : groups.find((x) => x.id === n.ref);
+			return mk(g ? `Add a workflow in ${g.title}` : "Add a workflow", () => (g ? onNewInNode?.(g) : onNewWorkflow?.()));
+		}
+		if (n.kind === "app") return mk("Add a workflow to this app", () => onNewWorkflow?.());
+		return null;
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [editable, wfById, groups, shown, onNewWorkflow, onNewInNode]);
 	const renderDot = useCallback((n: MapNode) => {
 		const mark = shownMarks.get(n.id);
 		if (n.kind === "app") return <Dot size={DOT_SIZE.app} rings={running ? "live" : true} className="bg-plum-600" label={appTitle(app)} labelClass="text-meta font-semibold text-ink-900"
@@ -371,6 +411,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 				hoverCard={() => false}
 				selected={shown} lit={lit} grow={grow} order={order} height={height} insetRight={insetRight}
 				reselect={shown !== selected ? shown : null}
+				renderNodeControl={nodeControl}
 				onSelect={onSelect} />
 		</div>
 	);
@@ -1128,7 +1169,9 @@ export default function ResearchMap({ app }: { app: string }) {
 			) : (
 				<MapCanvas fresh={fresh} app={app} exps={exps} proposals={pending} workflows={workflows} groups={groups} rows={rows} marks={marks}
 					selected={selected} onSelect={onSelect} grow={grow} ready={mapReady} stageHeight={stage.height}
-					insetRight={panelOpen ? sidePx + 12 : 0} />
+					insetRight={panelOpen ? sidePx + 12 : 0} editable={editable}
+					onNewWorkflow={(parent) => setVariantFor(parent ?? "new")}
+					onNewInNode={() => setVariantFor("new")} />
 			)}
 			{picking && (
 				<div role="status" className="absolute left-1/2 top-3 z-[6200] -translate-x-1/2 rounded-full border border-plum-200 bg-card px-3 py-1 text-caption text-plum-800 shadow-e2">

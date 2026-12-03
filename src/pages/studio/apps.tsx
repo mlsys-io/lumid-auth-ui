@@ -728,8 +728,9 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 							</div>
 						) : (
 							<div id="wf-detail" className="min-w-0">
-								{/* The app's tab row above every workflow too: Research leads back. */}
-								{embedded && !nestedInSurface && <AppPageTabs app={app} nav={identity?.nav} hasSurface={!!identity?.hasSurface} current={null} embedded className="-ml-2.5 mb-3" />}
+								{/* The app's tab row leads back from a workflow too — and it
+								    rides in the top strip beside the app name (2026-12-03). */}
+								{embedded && !nestedInSurface && <AppPageTabs app={app} nav={identity?.nav} hasSurface={!!identity?.hasSurface} current={null} embedded inStrip />}
 								{missingLoop && (
 									<WorkflowNotFound app={app} loop={missingLoop} runId={routeRunId ?? null} />
 								)}

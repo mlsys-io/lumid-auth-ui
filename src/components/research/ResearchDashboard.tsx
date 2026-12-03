@@ -178,8 +178,12 @@ function Tile({ id, onHide, title, children }: { id: TileId; onHide?: () => void
 		<section aria-label={name} className="group relative min-w-0 rounded-xl border border-ink-200 bg-card px-3 pb-2.5 pt-2 shadow-e1 animate-in fade-in duration-200">
 			<div className="flex items-center">
 				<h3 className="eyebrow truncate">{name}</h3>
-				{onHide && <button type="button" aria-label={`${name}: more`} onClick={() => setMenu((v) => !v)}
-					className="ml-auto -mr-1 inline-flex h-5 w-6 items-center justify-center rounded text-ink-600 opacity-0 hover:bg-ink-100 hover:text-ink-900 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">⋯</button>}
+				{/* Always visible (2026-12-03, operator: "the top goal/best result/needs you
+				    boxes should be hidable") — it existed but only on hover, so nobody could
+				    find it. Quiet, but there: the ⋯ brightens on hover/focus. */}
+				{onHide && <button type="button" aria-label={`${name}: more`} title="Hide this tile, or change the tiles"
+					onClick={() => setMenu((v) => !v)}
+					className="ml-auto -mr-1 inline-flex h-5 w-6 items-center justify-center rounded text-ink-500 hover:bg-ink-100 hover:text-ink-900 focus-visible:text-ink-900">⋯</button>}
 				{menu && onHide && (
 					<div role="menu" className="absolute right-2 top-7 z-20 rounded-lg border border-ink-200 bg-popover p-1 shadow-e2" onMouseLeave={() => setMenu(false)}>
 						<button type="button" role="menuitem" onClick={() => { setMenu(false); onHide(); }} className="block w-full whitespace-nowrap rounded-md px-2 py-1 text-left text-caption text-ink-800 hover:bg-ink-100">Hide this</button>
