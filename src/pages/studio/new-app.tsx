@@ -15,6 +15,7 @@ import { QuickStarters } from "@/components/studio/QuickStarters";
 import { Button } from "@/components/ui/button";
 import { plainCause } from "@/lib/activity";
 import { appNameFrom, newAppProblems } from "@/lib/new-app";
+import { appTitle } from "@/components/workflow/AppCard";
 import { setGoal } from "@/lib/app-spec";
 import { cn } from "@/lib/utils";
 
@@ -108,6 +109,54 @@ export default function NewAppPage() {
 			<div className="mt-10 border-t border-ink-100 pt-6">
 				<QuickStarters heading="Or start from a ready-made app" />
 			</div>
+			{/* Deleting an app has always been recoverable — the bundle and its run
+			    history go to .xp/.trash — but there was nowhere to say "bring it
+			    back" (2026-12-03, after the operator lost an app moving computers).
+			    Restore needs the app's name, and this page is where someone likely
+			    is when they start something "again". */}
+			<div className="mt-8 border-t border-ink-100 pt-6">
+				<RestoreApp />
+			</div>
 		</div>
+	);
+}
+
+/** Bring an uninstalled app back from the archive (POST /me/apps/:app/restore). */
+function RestoreApp() {
+	const navigate = useNavigate();
+	const [name, setName] = useState("");
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const restore = async () => {
+		const app = name.trim();
+		if (!app || busy) return;
+		setBusy(true); setError(null);
+		try {
+			const r = await me.restoreApp(app);
+			const done = await waitForIntent(r.intent_id, { timeoutMs: 90_000 });
+			const res = (done.result ?? {}) as { ok?: boolean; error?: string; data?: { error?: string; app_spec_echo?: unknown } };
+			if (res.ok === false || res.error || res.data?.error) throw new Error(String(res.error || res.data?.error || "it could not be restored"));
+			window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["apps", "workflows"] } }));
+			toast.success(`Restored ${appTitle(app)}`, { description: "Its runs and history came back with it." });
+			navigate(`/studio/apps/${encodeURIComponent(app)}`);
+		} catch (e) {
+			// The scheduler's own words — "already installed", or "nothing to restore".
+			setError(plainCause(String((e as Error)?.message ?? e)));
+			setBusy(false);
+		}
+	};
+	return (
+		<form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void restore(); }}>
+			<h2 className="text-title font-semibold text-ink-900">Restore a deleted app</h2>
+			<p className="text-caption text-ink-700">Deleting an app archives it, with its runs and history. Give its name to bring it back.</p>
+			<div className="flex flex-wrap items-center gap-2">
+				<input value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="app id, e.g. my-serving-lab" disabled={busy}
+					aria-label="The id of the app to restore" className={cn(field, "max-w-xs font-mono text-caption")} />
+				<Button type="submit" variant="secondary" size="sm" disabled={!name.trim() || busy}>
+					{busy ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Restoring…</> : "Restore"}
+				</Button>
+			</div>
+			{error && <p role="alert" className="text-caption text-brick-700">Couldn&apos;t restore it: {error}</p>}
+		</form>
 	);
 }
