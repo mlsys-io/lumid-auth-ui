@@ -124,13 +124,22 @@ check("a new workflow with no parent needs steps or code, and no new node", () =
 	const b = buildVariants(base({ change: "code", codeText: "x", rows: [{ id: "fresh", title: "", inputs: [{ key: "n", value: "2" }] }], data: [], compute: {}, feedback: [] }), spec);
 	eq(b.entries[0], { id: "fresh", steps: { python: "fresh" }, inputs: { n: 2 }, data: [], compute: {}, feedback: [] });
 });
-check("describe prompt carries the definition and asks for a proposal", () => {
+check("describe prompt carries the definition and names the tool that drafts it", () => {
+	// 2026-12-03: "stage it as a proposal" named no tool that could do it; the
+	// chat searched the sandbox for ~60 steps and died. It must say draft_workflow.
 	const p = describePrompt("mlsys-research", "use 2x rounds", sim);
-	for (const want of ["\"simulate\"", "commands/simulate.py", "\"rounds\":3", "kernels", "site office", "objective, better higher, aiming for 1", "use 2x rounds", "proposal", "Start nothing", "run: manual"]) {
+	for (const want of ["\"simulate\"", "commands/simulate.py", "\"rounds\":3", "kernels", "site office", "objective, better higher, aiming for 1", "use 2x rounds", "draft_workflow", "parent: \"simulate\"", "agent_get", "Start nothing", "don't search the filesystem"]) {
 		if (!p.includes(want)) throw new Error(`prompt lacks ${want}`);
 	}
+	if (p.includes("stage it as a proposal")) throw new Error("names no tool");
 	const n = describePrompt("app", "");
-	if (!n.includes("new workflow") || !n.includes("Start nothing")) throw new Error("no-parent prompt");
+	if (!n.includes("new workflow") || !n.includes("draft_workflow") || !n.includes("Start nothing")) throw new Error("no-parent prompt");
+});
+check("a chat draft's parent makes the new workflow a variant", () => {
+	// What the canvas does with draft_workflow's `parent`: the steps it drafted,
+	// created under that workflow, at the top level (no new node).
+	const b = buildVariants(base({ change: "steps", dagText: "ops: []", rows: [{ id: "sunglasses", title: "Sunglasses check", inputs: [] }], data: [], compute: {}, feedback: [], placement: { mode: "under" } }), spec, sim);
+	eq([b.entries[0].id, b.entries[0].parent, b.entries[0].steps, b.node], ["sunglasses", "simulate", { dag: "sunglasses" }, undefined]);
 });
 check("save errors in words", () => {
 	eq(saveErrorWords({ status: 409, message: "conflict" }), "The spec changed — try again.");

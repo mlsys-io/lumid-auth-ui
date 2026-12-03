@@ -229,7 +229,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		try {
 			built = buildVariants({
 				change, dagText, codeText, rows, data, compute, feedback, placement,
-			}, spec, parent);
+			}, spec, parent ?? draftParentWf);
 		} catch (e) {
 			setError((e as Error).message);
 			return;
@@ -468,9 +468,16 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		writeFormMemo<Memo>(memoKey, { ...live, goalText, goalMetric, goalLimit, tab, seen: [...seen], chatNotes });
 	}, [memoReady, memoKey, change, dagText, codeText, data, compute, feedback, rows, goalText, goalMetric, goalLimit, tab, seen, chatNotes]); // eslint-disable-line react-hooks/exhaustive-deps
 
+	// A chat draft can be a VARIANT (draft_workflow `parent`, 2026-12-03): the
+	// form stays New workflow, and Create makes it under that workflow. Only a
+	// workflow the app really has counts; anything else drafts a plain new one.
+	const [draftParent, setDraftParent] = useState<string | null>(null);
+	const draftParentWf = !parent && draftParent ? spec.workflows.find((w) => w.id === draftParent) : undefined;
 	const applyChatDraft = (d: ChatWorkflowDraft) => {
 		// A fresh draft from the chat wins over a kept form (it is newer).
 		setMemoReady(true);
+		const variantOf = !edit && d.parent ? spec.workflows.find((w) => w.id === d.parent) : undefined;
+		setDraftParent(variantOf ? variantOf.id : null);
 		const before: Snap = { ...liveRef.current };
 		setPast((p) => [...p, before]);
 		setFuture([]);
@@ -481,7 +488,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		if (!edit) setRows((rs) => rs.map((r, i) => (i ? r : { ...r, title: d.title, id: autoId(d.title) })));
 		setChatNotes({ title: d.title, problems: d.problems ?? [] });
 		pick("how");
-		toast.success(`The chat's draft is in the form: ${d.title}`, {
+		toast.success(`The chat's draft is in the form: ${d.title}${variantOf ? ` — a variant of ${wfName(variantOf)}` : ""}`, {
 			description: "Check the tabs, then Create workflow. Nothing is saved yet. Undo is beside the tabs.",
 		});
 	};

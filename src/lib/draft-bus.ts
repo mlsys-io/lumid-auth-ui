@@ -98,6 +98,8 @@ export interface ChatWorkflowDraft {
 	data?: string[]; compute?: { site?: string; gpu?: string };
 	feedback?: Array<{ step: string; metrics: Array<{ name: string; better: "higher" | "lower" }> }>;
 	problems?: string[];
+	/** A variant: the id of the workflow it is made from (draft_workflow `parent`). */
+	parent?: string;
 }
 
 export const WORKFLOW_DRAFT_EVENT = "studio:workflow-draft";
