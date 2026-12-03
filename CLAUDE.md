@@ -279,6 +279,20 @@ and one page set. **This supersedes the round 5–7 notes above where they disag
 - Tests: `app-spec.test`, `compare.test`, `variant-form.test`, research-map tree cases; e2e "workflow
   graph" section; the acceptance story is `e2e/scenario-mlsys-serving.mjs` (writes, on a forked app).
 
+### Apps are managed by intents, and deleting is reversible
+
+Deleting an app **archives** it — `<home>/.xp/.trash/<app>-<ts>/`, the bundle and its
+`_state/` together — and always said so ("recoverable"), but nothing could ask for it back
+until 2026-12-03. **New app → "Restore a deleted app"** (`POST /me/apps/:app/restore` →
+LumidOS `restore_app`) brings it back where it was, with its run history.
+
+The lifecycle runs through `me_app_intents`, and **identity builds its lists from intent rows,
+not the disk** (identity is on the service node; apps live on the home scheduler's PVC). So a
+new lifecycle action must be taught to **all three** readers or it half-works: `cardsFromIntents`
+(My Apps), `tenantInstalledAppNames` + `dropUninstalled` (`/me/workflows`), and the LumidOS
+picker's dispatch. Restore shipped before the last two knew it, and the restored app listed
+with no workflow at all.
+
 ### Where runs live
 
 - **The Activity page (`/studio/runs`, which was also the Inbox) was REMOVED 2026-11-29** (operator:
