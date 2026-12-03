@@ -142,6 +142,17 @@ simplicity — label it.
 | Workflow header | When does it run? Run it now. (⋯ = "This workflow" / "This app") | `ScheduleChip.tsx`, `WorkflowObservabilityPanel.tsx` |
 | Run page | Did it work? If not, where and why? | `RunAnswerCard.tsx` + `lib/run-answer.ts`, `RunTimeline.tsx` + `lib/run-timeline.ts` |
 | Research map (app home) | What is it exploring, what came from what, what's next? | `components/research/` (`Space3D.tsx`, geometry `lib/space3d.ts`, tree layout `lib/research-tree.ts`), `lib/research-map.ts` |
+
+**2026-12-03 (operator review of the research screens).** The app's page tabs
+(`AppPageTabs`) ride in the top strip beside the app name and its ⋯ on the
+workspace's own screens (`inStrip`); a phone keeps them inline — at 390 px a
+portaled row cut the app name to "Run…". Each dashboard tile's ⋯ is always
+visible (it was hover-only, so the tiles read as unhideable). The workflow node
+panel puts Edit/Delete beside the chat button (icon-only), keeps one accent
+verb in its row, and uses underline tabs. Every graph node carries a "+" that
+opens the existing New-workflow / Make-a-variant sheet. The workflow Data tab
+answers *what it reads* (dataset + warehouse tables) beside *what it's scored
+on* (casebook), with memory banks and prompts folded at the bottom.
 | Compute (retired from the app home 2026-11-25; component unmounted) | Where are my runs, and how busy are the machines? | `components/compute/ComputePanel.tsx`, `lib/compute.ts` |
 | Experiment detail / evolution chart | Which version wins? Can I trust it yet? Is it improving? | `ResearchMap.tsx` `ExperimentDetail`, `EvolutionChart.tsx` |
 
