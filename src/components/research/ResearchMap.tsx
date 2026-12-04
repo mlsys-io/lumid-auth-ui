@@ -30,6 +30,8 @@ import { bestResult } from "@/lib/research-dashboard";
 import ResearchTable from "@/components/research/ResearchTable";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { compareHref } from "@/lib/run-routes";
+import { nextRunsChatPrompt } from "@/lib/variant-form";
+import { TAXONOMY } from "@/lib/research-taxonomy";
 import { Segmented } from "@/components/ui/segmented";
 import { useWorkflowColors, type WfSwatch } from "@/hooks/useWorkflowColors";
 import { useStageHeight } from "@/components/research/stage-height";
@@ -201,6 +203,61 @@ function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = t
 				</span>
 			)}
 		</span>
+	);
+}
+
+// ── what's on the graph (the taxonomy key) ────────────────────────────────
+
+/** Each term drawn the way the graph draws it, so the key reads against the map. */
+function TaxonomyGlyph({ id }: { id: string }) {
+	const dot = "inline-block rounded-full";
+	switch (id) {
+		case "app": return <span className={cn(dot, "h-3.5 w-3.5 bg-plum-600 ring-[3px] ring-plum-200")} />;
+		case "workflow": return <span className={cn(dot, "h-3 w-3 bg-plum-500 ring-[3px] ring-plum-200/60")} />;
+		case "variant": return <span className={cn(dot, "h-2.5 w-2.5 bg-plum-500 ring-[3px] ring-plum-200/60")} />;
+		case "node": return <span className={cn(dot, "h-3 w-3 border-2 border-dashed border-plum-500 bg-card")} />;
+		case "experiment": return <span className={cn(dot, "h-2.5 w-2.5 bg-plum-400 ring-[3px] ring-plum-200/60")} />;
+		case "version": return <span className={cn(dot, "h-2 w-2 bg-plum-300")} />;
+		case "family": return <span className={cn(dot, "h-2 w-2 bg-plum-400 outline outline-1 outline-offset-2 outline-plum-300")} />;
+		case "suggested": return <span className={cn(dot, "h-2.5 w-2.5 border border-dashed border-gold-600 bg-card")} />;
+		case "add": return <span className={cn(dot, "flex h-3.5 w-3.5 items-center justify-center border border-dashed border-plum-400 bg-card text-plum-700")}><Plus className="h-2 w-2" aria-hidden /></span>;
+		case "run": return <span className="inline-flex gap-[2px]">{[0, 1, 2].map((i) => <span key={i} className="h-1.5 w-1.5 rounded-sm bg-gold-500" />)}</span>;
+		default: return null;
+	}
+}
+
+/** The graph's own key — what a workflow, variant, experiment, version… is —
+ *  behind a small tree icon beside the mouse help, opened the same way (hover
+ *  or focus; a tap focuses it on a touch screen). The words are lib/research-taxonomy. */
+function TaxonomyHelp() {
+	return (
+		<div className="relative group">
+			<button type="button" aria-label="What's on the graph" aria-describedby="research-taxonomy"
+				onClick={(e) => e.stopPropagation()}
+				className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-ink-200 bg-card/90 text-ink-700 hover:text-ink-900 hover:border-ink-300 shadow-e1">
+				<svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden>
+					<path d="M4 8 C7 8 7 3.5 11 3.5 M4 8 C7 8 7 12.5 11 12.5" className="fill-none stroke-current" strokeWidth="1.3" />
+					<circle cx="3.5" cy="8" r="2.2" className="fill-plum-500" />
+					<circle cx="12" cy="3.5" r="1.7" className="fill-current" />
+					<circle cx="12" cy="12.5" r="1.7" className="fill-current" />
+				</svg>
+			</button>
+			<div id="research-taxonomy" role="tooltip"
+				className="invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity motion-reduce:transition-none absolute right-0 top-9 z-10 w-80 max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto rounded-lg border border-ink-200 bg-card shadow-e2 p-3">
+				<div className="eyebrow mb-2">What's on the graph</div>
+				<dl className="grid gap-2">
+					{TAXONOMY.map((t) => (
+						<div key={t.id} className="flex items-start gap-2.5">
+							<span className="mt-0.5 inline-flex w-5 shrink-0 justify-center"><TaxonomyGlyph id={t.id} /></span>
+							<div className="min-w-0">
+								<dt className="text-caption font-medium text-ink-900">{t.term}</dt>
+								<dd className="text-micro leading-snug text-ink-700">{t.what}</dd>
+							</div>
+						</div>
+					))}
+				</dl>
+			</div>
+		</div>
 	);
 }
 
@@ -412,6 +469,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 				hoverCard={() => false}
 				selected={shown} lit={lit} grow={grow} order={order} height={height} insetRight={insetRight}
 				reselect={shown !== selected ? shown : null}
+				legend={<TaxonomyHelp />}
 				onSelect={pick} />
 		</div>
 	);
@@ -875,7 +933,9 @@ export default function ResearchMap({ app }: { app: string }) {
 	// The folder a "+" leaf asked to put the new workflow in; forgotten once the
 	// sheet closes, so the header's New never inherits it.
 	const [newInto, setNewInto] = useState<string | null>(null);
-	useEffect(() => { if (!newOpen) setNewInto(null); }, [newOpen]);
+	// The workflow a "+" leaf under a workflow makes a variant of — on the same page.
+	const [newVariantOf, setNewVariantOf] = useState<string | null>(null);
+	useEffect(() => { if (!newOpen) { setNewInto(null); setNewVariantOf(null); } }, [newOpen]);
 	// Edit opens the same canvas on an existing workflow (WorkflowPanel's Edit).
 	const [editOpen, setEditOpen] = useState<string | null>(null);
 	const [editTab, setEditTab] = useState<EditTab | undefined>(undefined);
@@ -935,7 +995,7 @@ export default function ResearchMap({ app }: { app: string }) {
 	}, [newOpen, editOpen]);
 	const newSheet = newOpen && graph ? (
 		<Suspense fallback={null}>
-			<WorkflowSheet key={`new:${app}`} app={app} spec={graph.spec} save={save} start={newOpen} node={newInto ?? undefined} onClose={() => setNewOpen(false)} onCreated={(id) => { setNewOpen(false); setSelected(`wf:${id}`); }} />
+			<WorkflowSheet key={`new:${app}:${newVariantOf ?? ""}`} app={app} spec={graph.spec} save={save} start={newOpen} node={newInto ?? undefined} variantOf={newVariantOf ?? undefined} onClose={() => setNewOpen(false)} onCreated={(id) => { setNewOpen(false); setSelected(`wf:${id}`); }} />
 		</Suspense>
 	) : editOpen && graph ? (
 		<Suspense fallback={null}>
@@ -1178,8 +1238,10 @@ export default function ResearchMap({ app }: { app: string }) {
 						// Under a workflow: a workflow made from it (Make a variant).
 						// The app or a folder: the header's New workflow sheet, put
 						// in that folder.
-						if (at.startsWith("wf:")) { const w = workflows.find((x) => `wf:${x.id}` === at); if (w) setVariantFor(w); return; }
+						// Every "+" swaps the Research area for the workflow page: under a
+						// workflow, a variant of it; under the app or a folder, a new one.
 						setEditOpen(null);
+						setNewVariantOf(at.startsWith("wf:") ? at.slice(3) : null);
 						setNewInto(at.startsWith("node:") ? at.slice(5) : null);
 						setNewOpen("choose");
 					}} />
@@ -1221,7 +1283,7 @@ export default function ResearchMap({ app }: { app: string }) {
 				{live && <span className="inline-flex items-center gap-1 rounded-md bg-plum-50 px-1.5 py-px text-nano font-medium text-plum-700"><span className="h-1.5 w-1.5 rounded-full bg-plum-500 animate-lumen-breathe" aria-hidden />Live</span>}
 				{wide && <Segmented size="sm" aria-label="Show the research space as" value={listShown ? "list" : "graph"} onChange={(v) => setLayout(v as "graph" | "list")}
 					options={[{ value: "graph", label: "Graph" }, { value: "list", label: "List" }]} />}
-				<button type="button" onClick={() => window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt: `What should I run next in ${appTitle(app)}? Look at each workflow's recent runs, their feedback metrics and the experiments first; cite run ids. Propose the next runs (setups or variants) for my approval — start nothing.`, context: { app } } }))}
+				<button type="button" onClick={() => window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt: nextRunsChatPrompt(appTitle(app)), context: { app } } }))}
 					className="hidden flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-micro text-ink-700 hover:bg-ink-100 hover:text-ink-900 lg:inline-flex">
 					<MessagesSquare className="h-3 w-3" />What should I run next?
 				</button>

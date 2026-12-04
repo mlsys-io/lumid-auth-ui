@@ -57,6 +57,11 @@ export interface WorkflowSheetProps {
 	editTab?: EditTab;
 	/** New: put it in this node (the graph's "+" leaf under a folder). */
 	node?: string;
+	/** New: a variant of this workflow (the graph's "+" leaf under a workflow) —
+	 *  the same page, with Make a variant's form, instead of a sheet at the
+	 *  right edge (2026-12-03: "some nodes click add a workflow, still show
+	 *  right most panel, not swapping to the workflow page"). */
+	variantOf?: string;
 }
 
 type Step = "choose" | "steps" | "chain";
@@ -126,7 +131,20 @@ function Shell({ kicker, title, subtitle, busy, onClose, children }: { kicker?: 
 function Sheet(props: WorkflowSheetProps & { spec: AppSpec; save: Save }) {
 	const editing = props.edit ? props.spec.workflows.find((w) => w.id === props.edit) : undefined;
 	if (props.edit) return <EditSheet {...props} wf={editing} />;
+	const of = props.variantOf ? props.spec.workflows.find((w) => w.id === props.variantOf) : undefined;
+	if (of) return <VariantPage {...props} of={of} />;
 	return <NewSheet {...props} />;
+}
+
+/** A variant on the New workflow page: Make a variant's form, full page. */
+function VariantPage({ app, spec, save, onClose, onCreated, of }: WorkflowSheetProps & { spec: AppSpec; save: Save; of: SpecWorkflow }) {
+	const [busy, setBusy] = useState(false);
+	return (
+		<Shell kicker="New variant" title={`A workflow made from ${wfName(of)}`} subtitle="Change its steps, data, compute or feedback. It runs only when you press Run." busy={busy} tall onClose={onClose}>
+			<VariantSheetBody key={of.id} app={app} parent={of} spec={spec} save={save} appName={spec.title || appTitle(app)} onClose={onClose} onBusy={setBusy}
+				onCreated={(ids) => { if (ids[0]) onCreated?.(ids[0]); }} />
+		</Shell>
+	);
 }
 
 /** Edit: the New workflow canvas on an existing workflow (same tabs, Save). */
@@ -170,7 +188,7 @@ function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose"
 
 	const askChat = () => {
 		window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt: newWorkflowChatPrompt(appName), context: { app } } }));
-		toast.success("It's in the chat — press send, then approve the proposal.");
+		toast.success("It's in the chat — press send; its draft opens here for you to check and create.");
 		onClose();
 	};
 

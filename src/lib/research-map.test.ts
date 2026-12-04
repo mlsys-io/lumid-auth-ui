@@ -5,8 +5,10 @@ import { rowVersionFailure, feedVersionFailure } from "./version-failure";
 import { workflowTone } from "./tones";
 import { failingWorkflows } from "./research-dashboard";
 import { appPages, pageHref } from "./app-pages";
-import { workflowPress, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId } from "./research-map";
+import { workflowPress, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId, type MapNodeKind } from "./research-map";
 import { childrenOf, layoutTree } from "./research-tree";
+import { TAXONOMY } from "./research-taxonomy";
+import { RETIRED_TERMS } from "./glossary";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -359,6 +361,18 @@ check("the + leaf: one layer under the selected node, its last child, on a dashe
 	eq(withAddLeaf(t, null), t, "none");
 	eq(withAddLeaf(t, "wf:zzz"), t, "unknown");
 	eq(withAddLeaf(out, leaf.id), out, "no leaf under a leaf");
+});
+
+check("the taxonomy explains every kind the graph draws, in the canonical words", () => {
+	const kinds: MapNodeKind[] = ["app", "workflow", "node", "experiment", "version", "family", "suggested", "add"];
+	for (const k of kinds) if (!TAXONOMY.some((t) => t.kind === k)) throw new Error(`no entry for ${k}`);
+	for (const t of ["variant", "run"]) if (!TAXONOMY.some((x) => x.id === t)) throw new Error(`no entry for ${t}`);
+	eq(new Set(TAXONOMY.map((t) => t.id)).size, TAXONOMY.length, "ids unique");
+	for (const t of TAXONOMY) {
+		for (const retired of Object.keys(RETIRED_TERMS)) {
+			if (new RegExp(`\\b${retired}\\b`, "i").test(`${t.term} ${t.what}`)) throw new Error(`${t.id} uses the retired word "${retired}"`);
+		}
+	}
 });
 
 export const caseCount = checks.length;

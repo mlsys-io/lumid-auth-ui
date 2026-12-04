@@ -474,6 +474,15 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const [draftParent, setDraftParent] = useState<string | null>(null);
 	const draftParentWf = !parent && draftParent ? spec.workflows.find((w) => w.id === draftParent) : undefined;
 	const applyChatDraft = (d: ChatWorkflowDraft) => {
+		// The Edit form holds a SAVED workflow: a chat draft for a different one
+		// (a variant, made from something) must not replace its steps — that put
+		// a sunglass variant's steps into Umbrella check (2026-12-03).
+		if (edit && d.parent) {
+			toast.info(`The chat drafted a new workflow (${d.title}), not a change to ${wfName(edit)}`, {
+				description: "Nothing in this form changed. Ask again for a change to this workflow, or open New workflow to use that draft.",
+			});
+			return;
+		}
 		// A fresh draft from the chat wins over a kept form (it is newer).
 		setMemoReady(true);
 		const variantOf = !edit && d.parent ? spec.workflows.find((w) => w.id === d.parent) : undefined;
@@ -542,8 +551,8 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			stepsText: change === "code" ? codeText : dagText, data, compute,
 			metrics: feedback.flatMap((f) => f.metrics.map((m) => ({ name: m.name, better: m.better }))),
 			goal: goalText.trim(),
-		}));
-	}, [parent, rows, change, codeText, dagText, data, compute, feedback, goalText]); // eslint-disable-line react-hooks/exhaustive-deps
+		}, edit ? { mode: "edit", id: edit.id, title: wfName(edit) } : draftParent ? { mode: "variant", of: draftParent } : { mode: "new" }));
+	}, [parent, rows, change, codeText, dagText, data, compute, feedback, goalText, edit, draftParent]); // eslint-disable-line react-hooks/exhaustive-deps
 	useEffect(() => () => setDraftSnapshot(null), []);
 	useEffect(() => {
 		if (parent) return;

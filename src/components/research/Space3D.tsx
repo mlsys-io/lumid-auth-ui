@@ -72,6 +72,9 @@ export interface Space3DProps {
 	edgeClass?: (e: MapEdge) => string | undefined;
 	/** Whether hovering this node opens its full card (default yes). */
 	hoverCard?: (n: MapNode) => boolean;
+	/** A help control beside the mouse one (the research map's "what's on the
+	 *  graph" key). */
+	legend?: ReactNode;
 }
 
 const HINT_KEY = "space3d_hint_seen_v1";
@@ -145,7 +148,7 @@ const BOB_MS = 5200, BOB_SPREAD_MS = 1800;
 // A mouse left still this long over empty space counts as idle (the space turns).
 const POINTER_REST_MS = 3000;
 
-export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard }: Space3DProps) {
+export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard, legend }: Space3DProps) {
 	const insetRef = useRef(insetBottom);
 	insetRef.current = insetBottom;
 	const rightRef = useRef(insetRight);
@@ -1255,6 +1258,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				<CtlButton label="Zoom in" onClick={() => zoomStep(1.2)}><Plus className="w-3.5 h-3.5" /></CtlButton>
 				<CtlButton label="Zoom out" onClick={() => zoomStep(1 / 1.2)}><Minus className="w-3.5 h-3.5" /></CtlButton>
 				<CtlButton label="Back to the start" onClick={reset}><RotateCcw className="w-3.5 h-3.5" /></CtlButton>
+				{legend}
 				<MouseHelp />
 			</div>
 			{/* How to use it — until the first time you do. */}
