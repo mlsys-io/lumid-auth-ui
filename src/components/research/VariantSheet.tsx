@@ -71,7 +71,7 @@ export interface VariantSheetBodyProps extends VariantSheetProps {
 	/** Edit this workflow in place: the New workflow tabs, filled in from it, and Save (2026-11-30). */
 	edit?: SpecWorkflow;
 	/** The tab Edit opens on ("feedback" = Goal, "how" = Steps); default Steps. */
-	initialTab?: "how" | "data" | "compute" | "feedback" | "name";
+	initialTab?: "how" | "data" | "inputs" | "compute" | "feedback" | "name";
 	/** A new workflow goes in this node (the graph's "+" leaf under a folder). */
 	initialNode?: string;
 }
