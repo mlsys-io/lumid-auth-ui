@@ -5,7 +5,7 @@ import {
 	buildVariants, describePrompt, saveErrorWords, type VariantForm,
 	buildChain, chainRowFor, chainStageFrom, chainFeedback, chainable, chainEnabled, passesOn,
 	newWorkflowName, createsSentence, createdToast, newWorkflowChatPrompt, definitionLines,
-} from "./variant-form";
+	experimentNeedsData, experimentMetricChoices, experimentChatPrompt } from "./variant-form";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -208,4 +208,18 @@ export function run(): number {
 	}
 	return failed;
 }
+check("new experiment: a step graph needs no data; metrics come from feedback, then the last run", () => {
+	eq([experimentNeedsData("dag"), experimentNeedsData("python"), experimentNeedsData("chain")], [false, true, true]);
+	const m = experimentMetricChoices([{ name: "score", better: "higher" }], { score: 0.4, umbrella_needed: true, confidence: 0.82, verdict: "YES", args: { city: "x" }, _t: 1, bad: Number.NaN });
+	eq(m.map((x) => `${x.name}:${x.from}`), ["score:feedback", "umbrella_needed:last run", "confidence:last run"]);
+	eq(experimentMetricChoices([], null), []);
+});
+check("new experiment in chat names the tools and says when nothing can vary yet", () => {
+	const p = experimentChatPrompt({ app: "run-view-scratch", workflow: "umbrella", label: "Umbrella check", inputs: [], question: "Should I bring an umbrella in several cities?", vary: "city", values: ["singapore", "johor bahru"] });
+	for (const want of ["\"umbrella\"", "city — values: singapore, johor bahru", "no inputs today", "draft_workflow", "parent: \"umbrella\"", "{name}", "stage_proposals", "Start nothing", "don't search the filesystem", "read its last run first"]) {
+		if (!p.includes(want)) throw new Error(`prompt lacks ${want}`);
+	}
+	if (!experimentChatPrompt({ app: "a", workflow: "w", label: "W", inputs: ["n"] }).includes("vary these inputs today: n")) throw new Error("inputs line");
+});
+
 export const caseCount = checks.length;

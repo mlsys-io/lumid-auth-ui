@@ -462,3 +462,60 @@ export function syncDataSteps(dagText: string, picked: DataStepSource[], added: 
 	}
 	return { text: String(doc), added: nextAdded };
 }
+
+// ── a new experiment (TrySetups) ─────────────────────────────────────────
+
+/**
+ * Whether an experiment on a workflow of this shape must name its data. The
+ * scheduler waives the dataset for a step graph (it runs the same declared
+ * graph each time, so its runs ARE the population — LumidOS
+ * COMPUTE_GRAPH_ENGINES); the form demanded one anyway and blocked every
+ * experiment on a workflow that fetches its own data (2026-12-03).
+ */
+export function experimentNeedsData(kind: string): boolean {
+	return kind !== "dag";
+}
+
+/**
+ * What an experiment can be judged on: the workflow's declared feedback
+ * metrics first, then the numbers its last run reported (a yes/no reads as
+ * 1/0, so it compares too). A workflow that declares none no longer leaves the
+ * field as a bare "a metric name" box.
+ */
+export function experimentMetricChoices(
+	declared: Array<{ name: string; better: "higher" | "lower" }>,
+	lastRun: Record<string, unknown> | null | undefined,
+): Array<{ name: string; better: "higher" | "lower"; from: "feedback" | "last run" }> {
+	const out: Array<{ name: string; better: "higher" | "lower"; from: "feedback" | "last run" }> = declared.map((m) => ({ ...m, from: "feedback" }));
+	const seen = new Set(out.map((m) => m.name));
+	for (const [k, v] of Object.entries(lastRun ?? {})) {
+		if (seen.has(k) || k === "args" || k.startsWith("_")) continue;
+		if (typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v))) {
+			out.push({ name: k, better: "higher", from: "last run" });
+			seen.add(k);
+		}
+	}
+	return out;
+}
+
+/** The chat's version of New experiment: what the person filled in, and the
+ *  two tools that do it — draft_workflow when the workflow can't vary that
+ *  setting yet, then stage_proposals for the approval card. Naming them is the
+ *  point: "stage it as a proposal" with no tool sent a chat searching the
+ *  filesystem for ~60 steps (2026-12-03). */
+export function experimentChatPrompt(o: {
+	app: string; workflow: string; label: string; inputs: string[];
+	question?: string; vary?: string; values?: string[]; metric?: string;
+}): string {
+	const has = (s?: string) => !!s && s.trim().length > 0;
+	const lines = [`Set up an experiment on the workflow "${o.workflow}" (${o.label}) in the app "${o.app}".`];
+	if (has(o.question)) lines.push(`The question: ${o.question!.trim()}`);
+	lines.push(`Vary: ${has(o.vary) ? o.vary : "the setting that answers the question"}${o.values?.length ? ` — values: ${o.values.join(", ")}` : ""}`);
+	lines.push(`Judged on: ${has(o.metric) ? o.metric : "a number its runs already report — read its last run first"}`);
+	lines.push(o.inputs.length
+		? `It can vary these inputs today: ${o.inputs.join(", ")}.`
+		: "It has no inputs today, so every setup would run the same.");
+	lines.push("");
+	lines.push(`If it doesn't read that setting yet, first read its steps (agent_get its steps file) and call draft_workflow with the WHOLE changed draft and parent: "${o.workflow}" — the setting in inputs with a default, and any web address using {name} — then tell me to create it. Then propose the experiment with stage_proposals (kind "arms", one arm per value, dispatched to the workflow that reads the setting) so it shows as a card for me to approve. Start nothing, and don't search the filesystem.`);
+	return lines.join("\n");
+}

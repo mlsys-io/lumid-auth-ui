@@ -66,7 +66,7 @@ export function useNewWorkflowParam(app: string, cb: () => void): void {
 export const EDIT_WORKFLOW_EVENT = "studio:edit-workflow";
 
 /** The canvas's tabs, by the keys the form uses ("feedback" is the Goal tab, "how" the Steps). */
-export type EditTab = "feedback" | "data" | "how" | "compute" | "name";
+export type EditTab = "feedback" | "data" | "inputs" | "how" | "compute" | "name";
 
 export interface EditWorkflowRequest { app: string; id: string; tab?: EditTab }
 
