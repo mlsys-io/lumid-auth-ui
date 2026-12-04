@@ -45,6 +45,7 @@ import { instrumentName } from "@/lib/measure";
 import { budgetLeftWords, budgetMeter, specServices, usageLine, weekSpend, weekSpendWords, type MeUsage } from "@/lib/spend";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { useCollapse } from "@/hooks/useCollapse";
+import { goalChatPrompt } from "@/lib/variant-form";
 import { experimentSteps } from "@/lib/evidence";
 import { lastStepPoints, seriesFromRows, versionStepWords } from "@/lib/evolution";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
@@ -449,9 +450,7 @@ export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, bare, 
 		catch (e) { toast.error("Couldn't save the goal", { description: String((e as Error)?.message ?? e) }); }
 	};
 	const askChat = () => window.dispatchEvent(new CustomEvent("studio:ask", { detail: {
-		prompt: goal
-			? `Help me make this app's goal measurable: "${goal.statement}". Propose the metric it moves, whether higher or lower is better, any limits it must stay within, and a target — as an edit to the app's \`goal:\` for me to approve.`
-			: "Help me set this app's goal: ask me what I'm trying to find out, then propose a `goal:` (a sentence, the metric, higher or lower is better, limits, a target) for me to approve.",
+		prompt: goalChatPrompt(goal?.statement),
 		context: { app },
 	} }));
 	// Setting or editing the goal is a pop-up (operator, 2026-11-30: "add a goal

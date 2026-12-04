@@ -224,7 +224,7 @@ export function describePrompt(app: string, description: string, parent?: SpecWo
 			`Draft a new workflow for the app "${app}".`,
 			`What it should do: ${want}`,
 			"",
-			"Write its steps, inputs, data, compute and feedback metrics, and put it on the New workflow canvas with draft_workflow for me to review and create — that is the only way to propose a workflow. It runs only when started by hand. Start nothing, and don't search the filesystem: everything you need is here or readable with agent_get.",
+			`Write its steps, inputs, data, compute and feedback metrics, and put it on the New workflow canvas with draft_workflow for me to review and create — that is the only way to propose a workflow. It runs only when started by hand. Everything you need is here or readable with agent_get. ${HANDOFF_NO_SEARCH}`,
 		].join("\n");
 	}
 	return [
@@ -234,7 +234,7 @@ export function describePrompt(app: string, description: string, parent?: SpecWo
 		"",
 		`The change I want: ${want}`,
 		"",
-		`Keep everything else the same. Read its steps first (agent_get the file above), then call draft_workflow with the WHOLE changed draft, a new title, and parent: "${parent.id}" — it opens on the New workflow canvas for me to review and create as a variant; that is the only way to propose one. It runs only when started by hand. Start nothing, and don't search the filesystem.`,
+		`Keep everything else the same. Read its steps first (agent_get the file above), then call draft_workflow with the WHOLE changed draft, a new title, and parent: "${parent.id}" — it opens on the New workflow canvas for me to review and create as a variant; that is the only way to propose one. It runs only when started by hand. ${HANDOFF_NO_SEARCH}`,
 	].join("\n");
 }
 
@@ -256,9 +256,37 @@ export function createdToast(name: string): string {
 }
 
 /** "or describe it in chat": what it asks. Never how often — it is created to run when pressed. */
+// ── chat handoffs ────────────────────────────────────────────────────────
+// Every place the UI hands the chat a job lives here, and each names the TOOL
+// that does it (2026-12-03, "harden the chatbox as a control plane"). A prompt
+// that asked for something "to approve" without one sent a chat searching the
+// sandbox for ~60 steps until it died. Advice-only handoffs say the person will
+// type the answer in themselves. All say not to search the filesystem.
+
+/** The phrase every handoff ends with. */
+export const HANDOFF_NO_SEARCH = "Start nothing, and don't search the filesystem.";
+
 export function newWorkflowChatPrompt(appName: string): string {
 	return `I'd like to add a new workflow to ${appName}. Ask me what it should do and how a result should be judged, `
-		+ "then draft it for me to approve before anything is saved. It will be created to run only when I press Run (run: manual), so start nothing.";
+		+ "then put the draft on the New workflow canvas with draft_workflow for me to review and create — that is the only way to propose one. "
+		+ `It will be created to run only when I press Run. ${HANDOFF_NO_SEARCH}`;
+}
+
+/** "What should I run next?" from the graph's header. */
+export function nextRunsChatPrompt(appName: string): string {
+	return [
+		`What should I run next in ${appName}? Look at each workflow's recent runs, their feedback metrics and the experiments first (workflow_get, the runs and experiments reads); cite run ids.`,
+		"Then propose the next runs for my approval: new setups of a workflow as experiment cards with stage_proposals (only settings that workflow reads — its inputs), or a changed workflow with draft_workflow (parent: the workflow it's made from).",
+		HANDOFF_NO_SEARCH,
+	].join(" ");
+}
+
+/** The Goal tile's "ask the chat": advice the person types into the goal form. */
+export function goalChatPrompt(goal?: string | null): string {
+	const tail = `Answer in words — I'll fill in the goal form myself, so don't edit any file. ${HANDOFF_NO_SEARCH}`;
+	return goal?.trim()
+		? `Help me make this app's goal measurable: "${goal.trim()}". Suggest the metric it moves, whether higher or lower is better, any limits it must stay within, and a target. ${tail}`
+		: `Help me set this app's goal: ask me what I'm trying to find out, then suggest a goal — a sentence, the metric, higher or lower is better, limits, a target. ${tail}`;
 }
 
 /** The unsaved New workflow draft, handed to the docked chat (2026-11-30: "the
@@ -291,11 +319,28 @@ export function draftChatPrompt(appName: string, d: {
 	return lines.join("\n");
 }
 
+/** What the open canvas is, said first (2026-12-03, operator: "the chatbox
+ *  should first focus on the opened page" — on Edit workflow → Umbrella check,
+ *  asked to change a node, the chat kept redrafting a sunglass variant from
+ *  earlier in the thread, because nothing said the canvas held the SAVED
+ *  Umbrella check). */
+export type OpenCanvas =
+	| { mode: "edit"; id: string; title: string }
+	| { mode: "variant"; of: string }
+	| { mode: "new" };
+
+export function openCanvasLine(c: OpenCanvas): string {
+	if (c.mode === "edit") return `open: Edit workflow — the SAVED workflow "${c.id}" (${c.title}). Save replaces it, so a change asked for here is a change to it: keep its title and purpose, and set no parent.`;
+	if (c.mode === "variant") return `open: New workflow — a variant of "${c.of}", not saved yet.`;
+	return "open: New workflow — not saved yet.";
+}
+
 /** The open draft for the chat's context on every turn (context.workflow_draft):
  *  compact — the same facts as draftChatPrompt, without the request. */
-export function draftSnapshotText(d: Parameters<typeof draftChatPrompt>[1]): string {
+export function draftSnapshotText(d: Parameters<typeof draftChatPrompt>[1], canvas: OpenCanvas = { mode: "new" }): string {
 	const steps = d.stepsText.trim();
 	return [
+		openCanvasLine(canvas),
 		`title: ${d.title.trim() || d.id || "(none yet)"}`,
 		`goal: ${d.goal?.trim() || "none"}`,
 		`data: ${d.data.length ? d.data.join(", ") : "none"}`,
@@ -520,6 +565,6 @@ export function experimentChatPrompt(o: {
 		: "It has no inputs today, so every setup would run the same.");
 	if (o.stepsFile) lines.push(`Its steps are in ${o.stepsFile} — read that file with agent_get first, and change it rather than starting over.`);
 	lines.push("");
-	lines.push(`If it doesn't read that setting yet, call draft_workflow with the WHOLE changed draft and parent: "${o.workflow}" — the setting in inputs with a default, and any web address using {name} — then tell me to create it. Then propose the experiment with stage_proposals (kind "arms", one arm per value, dispatched to the workflow that reads the setting) so it shows as a card for me to approve. Start nothing, and don't search the filesystem.`);
+	lines.push(`If it doesn't read that setting yet, call draft_workflow with the WHOLE changed draft and parent: "${o.workflow}" — the setting in inputs with a default, and any web address using {name} — then tell me to create it. Then propose the experiment with stage_proposals (kind "arms", one arm per value, dispatched to the workflow that reads the setting) so it shows as a card for me to approve. ${HANDOFF_NO_SEARCH}`);
 	return lines.join("\n");
 }

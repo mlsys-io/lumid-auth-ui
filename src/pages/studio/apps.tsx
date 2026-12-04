@@ -13,6 +13,7 @@
 // the panel).
 
 import AppPageTabs from "@/components/AppPageTabs";
+import { newWorkflowChatPrompt } from "@/lib/variant-form";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -325,7 +326,7 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 	// "Describe it in chat": prefill the chat (the person presses send); the
 	// chat asks what it should do (never how often: it runs when pressed), then drafts it.
 	const askNewWorkflow = () => window.dispatchEvent(new CustomEvent("studio:ask", { detail: {
-		prompt: `I'd like to add a new workflow to this app. Ask me what it should do and how a result should be judged, then draft it for me to approve before anything is saved. It will be created to run only when I press Run, so start nothing.`,
+		prompt: newWorkflowChatPrompt(appTitle(app)),
 		context: { app },
 	} }));
 	const [params] = useSearchParams();

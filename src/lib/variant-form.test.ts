@@ -5,7 +5,7 @@ import {
 	buildVariants, describePrompt, saveErrorWords, type VariantForm,
 	buildChain, chainRowFor, chainStageFrom, chainFeedback, chainable, chainEnabled, passesOn,
 	newWorkflowName, createsSentence, createdToast, newWorkflowChatPrompt, definitionLines,
-	experimentNeedsData, experimentMetricChoices, experimentChatPrompt } from "./variant-form";
+	experimentNeedsData, experimentMetricChoices, experimentChatPrompt, nextRunsChatPrompt, goalChatPrompt, HANDOFF_NO_SEARCH, draftSnapshotText } from "./variant-form";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -220,6 +220,39 @@ check("new experiment in chat names the tools and says when nothing can vary yet
 		if (!p.includes(want)) throw new Error(`prompt lacks ${want}`);
 	}
 	if (!experimentChatPrompt({ app: "a", workflow: "w", label: "W", inputs: ["n"] }).includes("vary these inputs today: n")) throw new Error("inputs line");
+});
+
+check("every chat handoff names the tool that does it, and says not to search", () => {
+	// The contract (2026-12-03, "harden the chatbox as a control plane"): a
+	// handoff that asked for something "to approve" without naming a tool sent
+	// a chat grepping the sandbox ~60 times until it died. Each handoff either
+	// names draft_workflow / stage_proposals, or says the person types it in.
+	const handoffs: Record<string, string> = {
+		variant: describePrompt("lab", "check sunglasses", sim),
+		newFromDescribe: describePrompt("lab", "a daily brief"),
+		newWorkflow: newWorkflowChatPrompt("Lab"),
+		nextRuns: nextRunsChatPrompt("Lab"),
+		goalNew: goalChatPrompt(null),
+		goalMeasurable: goalChatPrompt("Tell me whether to bring an umbrella"),
+		experiment: experimentChatPrompt({ app: "lab", workflow: "umbrella", label: "Umbrella check", inputs: [] }),
+	};
+	for (const [name, p] of Object.entries(handoffs)) {
+		if (!p.includes(HANDOFF_NO_SEARCH)) throw new Error(`${name}: doesn't say not to search`);
+		if (/stage it as a proposal/i.test(p)) throw new Error(`${name}: asks for a proposal no tool makes`);
+		const names = /draft_workflow|stage_proposals/.test(p);
+		const advice = /fill in .* myself|type .* myself/.test(p);
+		if (!names && !advice) throw new Error(`${name}: names no tool and isn't advice`);
+	}
+	if (!handoffs.nextRuns.includes("stage_proposals") || !handoffs.nextRuns.includes("draft_workflow")) throw new Error("next runs: both tools");
+	if (/app_config|edit the app/.test(handoffs.goalMeasurable)) throw new Error("goal: must not ask for a file edit");
+});
+
+check("the open canvas is said first: editing a saved workflow is a change to it", () => {
+	const d = { id: "umbrella", title: "Umbrella check", how: "steps", stepsText: "ops: []", data: [], compute: {}, metrics: [] };
+	const edit = draftSnapshotText(d, { mode: "edit", id: "umbrella", title: "Umbrella check" });
+	if (!edit.startsWith("open: Edit workflow — the SAVED workflow \"umbrella\" (Umbrella check)") || !edit.includes("set no parent")) throw new Error(edit.split("\n")[0]);
+	if (!draftSnapshotText(d).startsWith("open: New workflow — not saved yet.")) throw new Error("new");
+	if (!draftSnapshotText(d, { mode: "variant", of: "umbrella" }).startsWith("open: New workflow — a variant of \"umbrella\"")) throw new Error("variant");
 });
 
 export const caseCount = checks.length;
