@@ -5,9 +5,9 @@ import { rowVersionFailure, feedVersionFailure } from "./version-failure";
 import { workflowTone } from "./tones";
 import { failingWorkflows } from "./research-dashboard";
 import { appPages, pageHref } from "./app-pages";
-import { workflowPress, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId, type MapNodeKind } from "./research-map";
+import { workflowPress, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId } from "./research-map";
 import { childrenOf, layoutTree } from "./research-tree";
-import { TAXONOMY } from "./research-taxonomy";
+import { TAXONOMY, TAXONOMY_EXAMPLE } from "./research-taxonomy";
 import { RETIRED_TERMS } from "./glossary";
 
 type Check = { name: string; run: () => void };
@@ -59,7 +59,7 @@ check("a failure on one version is that version's, not the workflow's", () => {
 check("a failed experiments read is said, never counted as 0", () => {
 	const wf = [{ id: "screen" }] as unknown as Parameters<typeof mapSummary>[2];
 	eq(mapSummary([], [], wf, true), "1 workflow · experiments didn't load");
-	eq(mapSummary([], [], wf), "1 workflow · 0 experiments");
+	eq(mapSummary([], [], wf), "1 workflow");
 });
 check("an idea with no versions says its cost is not yet a promise", () => {
 	eq(ideaCostWords(40, 0, "Backtest"), "about 40 runs of Backtest, once it has versions — it names none yet");
@@ -144,14 +144,14 @@ check("tree: helpers fold; parentless helpers gather in Other workflows", () => 
 	eq(t.nodes.find((n) => n.id === "node:__other")?.depth, 1);
 	eq(t.nodes.some((n) => n.ref === "harvest_outbox"), false);
 });
-check("tree: a node holds the variants moved into it; variants nest; edges say 'variant'", () => {
+check("tree: a node holds the versions moved into it; versions nest; edges say 'version'", () => {
 	const t = buildResearchTree("q", [], [], qrWfs, qrNodes);
 	const at = (id: string) => { const n = t.nodes.find((x) => x.id === id)!; return [n.parent, n.depth]; };
 	eq(at("node:windows"), ["wf:backtest", 2]);
 	eq(at("wf:short_window"), ["node:windows", 3]);
 	eq(at("wf:long_window"), ["node:windows", 3]);
 	eq(at("wf:short_window_2"), ["wf:short_window", 4]);
-	eq(t.edges.find((e) => e.target === "wf:short_window_2")?.label, "variant");
+	eq(t.edges.find((e) => e.target === "wf:short_window_2")?.label, "version");
 });
 check("tree: cycles and unknown parents fall back to the app", () => {
 	const t = buildResearchTree("q", [], [], [{ id: "a" }, { id: "b", parent: "ghost" }], [{ id: "n1", title: "N1", parent: "n2" }, { id: "n2", title: "N2", parent: "n1" }]);
@@ -198,7 +198,8 @@ check("summary line counts only versions that actually ran", () => {
 	eq(mapSummary([kol, won], props), "2 experiments · 5 versions tried · 1 suggested");
 	eq(mapSummary([fresh], []), "1 experiment · 2 versions, none tried yet");
 	eq(mapSummary([kol, fresh], []), "2 experiments · 3 of 5 versions tried");
-	eq(mapSummary([kolOnLoop], [], qrWfs), "2 workflows · 3 variants · 1 experiment");
+	eq(mapSummary([kolOnLoop], [], qrWfs), "2 workflows · 6 versions · 1 experiment");
+	eq(mapSummary([], [], qrWfs.filter((w) => !w.parent)), "2 workflows", "no zero counts");
 });
 
 check("proposal check in words", () => {
@@ -363,16 +364,17 @@ check("the + leaf: one layer under the selected node, its last child, on a dashe
 	eq(withAddLeaf(out, leaf.id), out, "no leaf under a leaf");
 });
 
-check("the taxonomy explains every kind the graph draws, in the canonical words", () => {
-	const kinds: MapNodeKind[] = ["app", "workflow", "node", "experiment", "version", "family", "suggested", "add"];
-	for (const k of kinds) if (!TAXONOMY.some((t) => t.kind === k)) throw new Error(`no entry for ${k}`);
-	for (const t of ["variant", "run"]) if (!TAXONOMY.some((x) => x.id === t)) throw new Error(`no entry for ${t}`);
-	eq(new Set(TAXONOMY.map((t) => t.id)).size, TAXONOMY.length, "ids unique");
-	for (const t of TAXONOMY) {
+check("the key is four words, says which ones run, and uses no retired word", () => {
+	eq(TAXONOMY.map((t) => t.id), ["workflow", "version", "experiment", "run"]);
+	eq(TAXONOMY.filter((t) => t.runnable).map((t) => t.id), ["workflow", "version"], "only workflows and versions run");
+	for (const t of [...TAXONOMY.map((x) => `${x.term} ${x.what} ${x.runs}`), ...TAXONOMY_EXAMPLE.map((r) => r.text)]) {
 		for (const retired of Object.keys(RETIRED_TERMS)) {
-			if (new RegExp(`\\b${retired}\\b`, "i").test(`${t.term} ${t.what}`)) throw new Error(`${t.id} uses the retired word "${retired}"`);
+			if (new RegExp(`\\b${retired}\\b`, "i").test(t)) throw new Error(`"${t}" uses the retired word "${retired}"`);
 		}
 	}
+	// The example is one tree: it starts at a workflow and never skips a level.
+	eq(TAXONOMY_EXAMPLE[0], { depth: 0, text: "Umbrella check", kind: "workflow" });
+	TAXONOMY_EXAMPLE.forEach((r, i) => { if (i && r.depth > TAXONOMY_EXAMPLE[i - 1].depth + 1) throw new Error(`skips a level at ${r.text}`); });
 });
 
 export const caseCount = checks.length;

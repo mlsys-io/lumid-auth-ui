@@ -247,12 +247,12 @@ function AutoresearchBodyView({ body, intentId: _intentId }: { body: Autoresearc
 			</section>
 
 			<section>
-				<div className="text-micro tracking-[0.06em] text-ink-600 mb-2">This run's variants</div>
+				<div className="text-micro tracking-[0.06em] text-ink-600 mb-2">This run's versions</div>
 				<div className="rounded-lg border border-ink-200/70 overflow-hidden">
 					<table className="w-full text-caption">
 						<thead className="bg-ink-50">
 							<tr className="text-left text-ink-600 text-micro">
-								<th className="px-3.5 py-2 font-normal">Variant</th>
+								<th className="px-3.5 py-2 font-normal">Version</th>
 								<th className="px-3.5 py-2 font-normal">Config</th>
 								<th className="px-3.5 py-2 font-normal text-right">Accuracy</th>
 								<th className="px-3.5 py-2 font-normal text-right">Latency</th>

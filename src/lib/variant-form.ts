@@ -54,7 +54,7 @@ export function idProblem(id: string, taken: Iterable<string>, alsoInForm: strin
 	if (!id) return "Give it an id";
 	if (!ID_RE.test(id)) return "Use lower-case letters, digits and _ (starting with a letter, at most 48)";
 	if (new Set(taken).has(id)) return `There is already a workflow called "${id}"`;
-	if (alsoInForm.includes(id)) return "Two variants here have the same id";
+	if (alsoInForm.includes(id)) return "Two versions here have the same id";
 	return null;
 }
 
@@ -149,11 +149,11 @@ export function cleanFeedback(fb: FeedbackStep[]): FeedbackStep[] {
 /** Turn the form into addWorkflows' arguments and the files to save. Throws a sentence. */
 export function buildVariants(form: VariantForm, spec: AppSpec, parent?: SpecWorkflow): BuiltVariants {
 	const taken = spec.workflows.map((w) => w.id);
-	if (!form.rows.length) throw new Error("Add at least one variant");
+	if (!form.rows.length) throw new Error("Add at least one version");
 	const ids = form.rows.map((r) => r.id.trim());
 	ids.forEach((id, i) => {
 		const why = idProblem(id, taken, ids.slice(0, i));
-		if (why) throw new Error(`${id || `Variant ${i + 1}`}: ${why}`);
+		if (why) throw new Error(`${id || `Version ${i + 1}`}: ${why}`);
 	});
 
 	// One definition file per sheet, named after the first variant; every
@@ -228,13 +228,13 @@ export function describePrompt(app: string, description: string, parent?: SpecWo
 		].join("\n");
 	}
 	return [
-		`Draft a variant of the workflow "${parent.id}" in the app "${app}".`,
+		`Draft a new version of the workflow "${parent.id}" in the app "${app}" — a workflow made from it, with its own steps.`,
 		"Its definition now:",
 		...definitionLines(parent).map((l) => `- ${l}`),
 		"",
 		`The change I want: ${want}`,
 		"",
-		`Keep everything else the same. Read its steps first (agent_get the file above), then call draft_workflow with the WHOLE changed draft, a new title, and parent: "${parent.id}" — it opens on the New workflow canvas for me to review and create as a variant; that is the only way to propose one. It runs only when started by hand. ${HANDOFF_NO_SEARCH}`,
+		`Keep everything else the same. Read its steps first (agent_get the file above), then call draft_workflow with the WHOLE changed draft, a new title, and parent: "${parent.id}" — it opens on the New workflow canvas for me to review and create as a new version; that is the only way to propose one. It runs only when started by hand. ${HANDOFF_NO_SEARCH}`,
 	].join("\n");
 }
 
@@ -331,7 +331,7 @@ export type OpenCanvas =
 
 export function openCanvasLine(c: OpenCanvas): string {
 	if (c.mode === "edit") return `open: Edit workflow — the SAVED workflow "${c.id}" (${c.title}). Save replaces it, so a change asked for here is a change to it: keep its title and purpose, and set no parent.`;
-	if (c.mode === "variant") return `open: New workflow — a variant of "${c.of}", not saved yet.`;
+	if (c.mode === "variant") return `open: New workflow — a new version of "${c.of}", not saved yet.`;
 	return "open: New workflow — not saved yet.";
 }
 

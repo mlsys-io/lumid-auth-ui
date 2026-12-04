@@ -108,7 +108,7 @@ function useLoopHeadline(loopName: string, lastRunTs: number, lastOk: boolean | 
 					const n = data.drift_count ?? 0;
 					const total = data.rerun_count ?? 0;
 					if (total === 0) {
-						setMetric({ headline: 'no variants', tone: 'default', missing: false });
+						setMetric({ headline: 'no versions', tone: 'default', missing: false });
 					} else if (n === 0) {
 						setMetric({ headline: `0/${total} drifted`, tone: 'good', missing: false });
 					} else {
@@ -228,7 +228,7 @@ export function SysResearchTile({ loops }: Props) {
 			<div className="text-xs text-muted-foreground mb-2 flex items-center gap-2">
 				<GitBranch className="w-3 h-3" />
 				<span>
-					<code>auto-sysresearch</code> — NL-to-SQL variant search.{' '}
+					<code>auto-sysresearch</code> — NL-to-SQL version search.{' '}
 					<Link to={`/studio/apps/${APP_NAME}`} className="text-indigo-600 underline">
 						all runs →
 					</Link>

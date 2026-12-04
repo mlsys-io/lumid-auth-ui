@@ -89,7 +89,7 @@ function samplesFor(ctx: ViewingContext): Array<{ label: string; prompt: string;
 			];
 		case 'experiments':
 			return [
-				{ label: 'which experiments are winning?', prompt: 'Which experiments have a winning variant — and should I adopt any?' },
+				{ label: 'which experiments are winning?', prompt: 'Which experiments have a winning version — and should I adopt any?' },
 				{ label: 'summarize what they learned', prompt: 'Summarize what my experiments learned this week.' },
 			];
 		case 'inbox':

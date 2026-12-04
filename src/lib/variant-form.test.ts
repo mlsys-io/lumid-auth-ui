@@ -52,7 +52,7 @@ check("ids follow addWorkflows' rule", () => {
 	eq(!!idProblem("1x", []), true);
 	eq(!!idProblem("x".repeat(49), []), true);
 	eq(idProblem("simulate", ["simulate"]), `There is already a workflow called "simulate"`);
-	eq(idProblem("a", [], ["a"]), "Two variants here have the same id");
+	eq(idProblem("a", [], ["a"]), "Two versions here have the same id");
 });
 check("suggested ids are free and valid", () => {
 	eq(suggestId("simulate", ["simulate"]), "simulate_variant");
@@ -252,7 +252,7 @@ check("the open canvas is said first: editing a saved workflow is a change to it
 	const edit = draftSnapshotText(d, { mode: "edit", id: "umbrella", title: "Umbrella check" });
 	if (!edit.startsWith("open: Edit workflow — the SAVED workflow \"umbrella\" (Umbrella check)") || !edit.includes("set no parent")) throw new Error(edit.split("\n")[0]);
 	if (!draftSnapshotText(d).startsWith("open: New workflow — not saved yet.")) throw new Error("new");
-	if (!draftSnapshotText(d, { mode: "variant", of: "umbrella" }).startsWith("open: New workflow — a variant of \"umbrella\"")) throw new Error("variant");
+	if (!draftSnapshotText(d, { mode: "variant", of: "umbrella" }).startsWith("open: New workflow — a new version of \"umbrella\"")) throw new Error("variant");
 });
 
 export const caseCount = checks.length;

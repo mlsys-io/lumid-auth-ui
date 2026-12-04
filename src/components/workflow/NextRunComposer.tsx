@@ -420,7 +420,7 @@ export default function NextRunComposer({ app, loop, isExperiment, fromTs, fromL
 										<div key={i} className="flex items-start gap-1.5">
 											<textarea value={row} rows={2}
 												onChange={(e) => setVariantRows((rows) => rows.map((r, j) => (j === i ? e.target.value : r)))}
-												placeholder={`variant ${i + 1}, one per line, e.g.\nmodel = claude`}
+												placeholder={`version ${i + 1}, one per line, e.g.\nmodel = claude`}
 												className="flex-1 font-mono text-caption text-ink-800 leading-snug rounded-lg border border-ink-200 bg-card px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-gold-300 resize-none" />
 											{variantRows.length > 1 && (
 												<button type="button" onClick={() => setVariantRows((rows) => rows.filter((_, j) => j !== i))}

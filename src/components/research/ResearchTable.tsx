@@ -104,7 +104,7 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 				const r = rows.get(n.ref);
 				const st = rowStatus(r);
 				const match: Filter[] = [st.tone === "running" ? "running" : st.tone === "failing" ? "failing" : st.tone === "idle" ? "idle" : "all"];
-				row = { node: n, depth, name: w ? wfLabel(w) : humanId(n.ref), sub: w?.parent ? "variant" : undefined, status: st, spark: r?.run_spark || sparkOf.get(n.ref), when: r?.last_run_ts ? fmtAgo(r.last_run_ts) : undefined, match, kids: children };
+				row = { node: n, depth, name: w ? wfLabel(w) : humanId(n.ref), sub: w?.parent ? "version" : undefined, status: st, spark: r?.run_spark || sparkOf.get(n.ref), when: r?.last_run_ts ? fmtAgo(r.last_run_ts) : undefined, match, kids: children };
 			} else if (n.kind === "node") {
 				const g = groupById.get(n.ref);
 				// "Other workflows" holds the housekeeping ones, which the tree doesn't draw.
@@ -218,7 +218,7 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 function TableRow({ r, selected, open, onToggle, onSelect, picked, onPick, cell }: {
 	r: Row; selected: boolean; open: boolean; onToggle: () => void; onSelect: () => void; picked: boolean; onPick?: () => void; cell: string;
 }) {
-	const size = r.node.kind === "workflow" ? (r.sub === "variant" ? DOT_SIZE.variant : DOT_SIZE.workflow)
+	const size = r.node.kind === "workflow" ? (r.sub === "version" ? DOT_SIZE.variant : DOT_SIZE.workflow)
 		: r.node.kind === "node" ? DOT_SIZE.node : r.node.kind === "experiment" ? DOT_SIZE.experiment : r.node.kind === "version" ? DOT_SIZE.version
 			: r.node.kind === "family" ? DOT_SIZE.family : DOT_SIZE.suggested;
 	const dot = r.node.kind === "node" ? "border-2 border-dashed border-plum-500 bg-card" : r.node.kind === "suggested" ? "border border-dashed border-gold-600 bg-card"

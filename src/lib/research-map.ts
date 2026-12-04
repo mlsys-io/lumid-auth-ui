@@ -577,6 +577,10 @@ export function buildResearchTree(
 	proposals: Proposal[],
 	workflows: GraphWorkflow[] = [],
 	groups: GraphNode[] = [],
+	/** otherNode: gather parentless housekeeping workflows in an "Other
+	 *  workflows" folder (default). The graph turns it off (2026-12-03: folders
+	 *  appear only when you make one) and leaves them to the list. */
+	opts: { otherNode?: boolean } = {},
 ): { nodes: MapNode[]; edges: MapEdge[] } {
 	const root = `app:${app}`;
 	const wfIds = new Set(workflows.map((w) => w.id));
@@ -595,7 +599,7 @@ export function buildResearchTree(
 		return root;
 	};
 	for (const g of groups) put(`node:${g.id}`, "node", g.id, groupIds.has(g.parent) ? `node:${g.parent}` : wfIds.has(g.parent) ? `wf:${g.parent}` : root);
-	if (otherHelpers.length) put(`node:${OTHER_NODE}`, "node", OTHER_NODE, root);
+	if (otherHelpers.length && opts.otherNode !== false) put(`node:${OTHER_NODE}`, "node", OTHER_NODE, root);
 	for (const w of drawn) put(`wf:${w.id}`, "workflow", w.id, placeOf(w.node, w.parent));
 	// A parent that is a folded helper isn't drawn: hang its children on the
 	// helper's own parent instead.
@@ -632,7 +636,7 @@ export function buildResearchTree(
 		const kind = kindOf.get(id)!;
 		const par = parentOf.get(id)!;
 		nodes.push({ id, kind, depth: depthOf(id), ref: refOf.get(id)!, parent: par });
-		const label = kind === "workflow" && par.startsWith("wf:") ? "variant" : kind === "suggested" ? "suggested" : undefined;
+		const label = kind === "workflow" && par.startsWith("wf:") ? "version" : kind === "suggested" ? "suggested" : undefined;
 		edges.push({ id: `${par}->${id}`, source: par, target: id, dashed: kind === "suggested", label });
 	}
 	return { nodes, edges };
@@ -658,15 +662,20 @@ export function pathTo(nodes: MapNode[], id: string): Set<string> {
 /** The map's status line, in words. */
 export function mapSummary(exps: MeExperiment[], proposals: Proposal[], workflows: GraphWorkflow[] = [], expsFailed = false): string {
 	if (workflows.length) {
+		// Four words on the graph (2026-12-03): workflow, version, experiment,
+		// run. A version is any changed copy — a workflow made from another, or
+		// a setup an experiment tries — so both count as versions. Suggestions
+		// live in Needs you, not on the graph, so they aren't counted here.
 		const main = workflows.filter((w) => !w.helper);
-		const variants = main.filter((w) => w.parent).length;
-		const sug = proposals.filter((p) => !exps.some((e) => e.id === p.id)).length;
+		const copies = main.filter((w) => w.parent).length;
+		const versions = copies + exps.reduce((k, e) => k + versionsOf(e).length, 0);
 		const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
-		const parts = [n(main.length - variants, "workflow")];
-		if (variants) parts.push(n(variants, "variant"));
+		const parts = [n(main.length - copies, "workflow")];
+		if (versions) parts.push(n(versions, "version"));
 		// A failed read is not "0 experiments".
-		parts.push(expsFailed ? "experiments didn't load" : n(exps.length, "experiment"));
-		if (sug) parts.push(`${sug} suggested`);
+		if (expsFailed) parts.push("experiments didn't load");
+		else if (exps.length) parts.push(n(exps.length, "experiment"));
+		void proposals;
 		return parts.join(" · ");
 	}
 	const all = exps.flatMap((e) => versionsOf(e));

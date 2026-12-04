@@ -40,7 +40,7 @@ export function askSkill(repo: string, name: string): IndexAsk {
 
 export function askExperiment(app: string, id: string, label: string): IndexAsk {
 	return {
-		prompt: `Summarize the ${label} experiment in ${appTitle(app)} — is there a winning variant I should adopt?`,
+		prompt: `Summarize the ${label} experiment in ${appTitle(app)} — is there a winning version I should adopt?`,
 		context: { app },
 		selection: { kind: 'experiment', id, label },
 	};

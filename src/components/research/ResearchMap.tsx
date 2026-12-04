@@ -15,7 +15,7 @@
 import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, ChevronDown, FlaskConical, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, FlaskConical, Maximize2, MessagesSquare, Minimize2, Play, Plus, Sparkles, X } from "lucide-react";
 import { openNewWorkflow, useEditWorkflowRequests, useNewWorkflowParam, useNewWorkflowRequests, type EditTab } from "@/components/research/new-workflow";
 import apiClient from "@/api/client";
 import { me, type MeExperiment, type MeExperimentDetail } from "@/api/me";
@@ -31,7 +31,7 @@ import ResearchTable from "@/components/research/ResearchTable";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { compareHref } from "@/lib/run-routes";
 import { nextRunsChatPrompt } from "@/lib/variant-form";
-import { TAXONOMY } from "@/lib/research-taxonomy";
+import { TAXONOMY, TAXONOMY_EXAMPLE, type TaxonomyEntry } from "@/lib/research-taxonomy";
 import { Segmented } from "@/components/ui/segmented";
 import { useWorkflowColors, type WfSwatch } from "@/hooks/useWorkflowColors";
 import { useStageHeight } from "@/components/research/stage-height";
@@ -67,7 +67,7 @@ import { useOncePerSession } from "@/components/activity/hooks";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
 import { cn } from "@/lib/utils";
 import { sharedLine } from "@/lib/measure";
-import { familyStatus, versionFamilies, withFamilies, type VersionFamily } from "@/lib/version-families";
+import { familyStatus, versionFamilies, type VersionFamily } from "@/lib/version-families";
 import FamilyPanel from "@/components/research/FamilyPanel";
 
 const NeedsFixingMenu = lazy(() => import("@/components/activity/NeedsFixingMenu"));
@@ -208,27 +208,21 @@ function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = t
 
 // ── what's on the graph (the taxonomy key) ────────────────────────────────
 
-/** Each term drawn the way the graph draws it, so the key reads against the map. */
-function TaxonomyGlyph({ id }: { id: string }) {
+/** Each word drawn the way the graph draws it, so the key reads against the map. */
+function TaxonomyGlyph({ id }: { id: TaxonomyEntry["id"] }) {
 	const dot = "inline-block rounded-full";
 	switch (id) {
-		case "app": return <span className={cn(dot, "h-3.5 w-3.5 bg-plum-600 ring-[3px] ring-plum-200")} />;
 		case "workflow": return <span className={cn(dot, "h-3 w-3 bg-plum-500 ring-[3px] ring-plum-200/60")} />;
-		case "variant": return <span className={cn(dot, "h-2.5 w-2.5 bg-plum-500 ring-[3px] ring-plum-200/60")} />;
-		case "node": return <span className={cn(dot, "h-3 w-3 border-2 border-dashed border-plum-500 bg-card")} />;
-		case "experiment": return <span className={cn(dot, "h-2.5 w-2.5 bg-plum-400 ring-[3px] ring-plum-200/60")} />;
 		case "version": return <span className={cn(dot, "h-2 w-2 bg-plum-300")} />;
-		case "family": return <span className={cn(dot, "h-2 w-2 bg-plum-400 outline outline-1 outline-offset-2 outline-plum-300")} />;
-		case "suggested": return <span className={cn(dot, "h-2.5 w-2.5 border border-dashed border-gold-600 bg-card")} />;
-		case "add": return <span className={cn(dot, "flex h-3.5 w-3.5 items-center justify-center border border-dashed border-plum-400 bg-card text-plum-700")}><Plus className="h-2 w-2" aria-hidden /></span>;
+		case "experiment": return <span className={cn(dot, "h-2.5 w-2.5 bg-plum-400 ring-[3px] ring-plum-200/60")} />;
 		case "run": return <span className="inline-flex gap-[2px]">{[0, 1, 2].map((i) => <span key={i} className="h-1.5 w-1.5 rounded-sm bg-gold-500" />)}</span>;
-		default: return null;
 	}
 }
 
-/** The graph's own key — what a workflow, variant, experiment, version… is —
- *  behind a small tree icon beside the mouse help, opened the same way (hover
- *  or focus; a tap focuses it on a touch screen). The words are lib/research-taxonomy. */
+/** The graph's own key — four words, whether each runs, and one worked
+ *  example — behind a small tree icon beside the mouse help, opened the same
+ *  way (hover or focus; a tap focuses it on a touch screen). Words:
+ *  lib/research-taxonomy. */
 function TaxonomyHelp() {
 	return (
 		<div className="relative group">
@@ -245,17 +239,30 @@ function TaxonomyHelp() {
 			<div id="research-taxonomy" role="tooltip"
 				className="invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity motion-reduce:transition-none absolute right-0 top-9 z-10 w-80 max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto rounded-lg border border-ink-200 bg-card shadow-e2 p-3">
 				<div className="eyebrow mb-2">What's on the graph</div>
-				<dl className="grid gap-2">
+				<dl className="grid gap-2.5">
 					{TAXONOMY.map((t) => (
 						<div key={t.id} className="flex items-start gap-2.5">
-							<span className="mt-0.5 inline-flex w-5 shrink-0 justify-center"><TaxonomyGlyph id={t.id} /></span>
+							<span className="mt-1 inline-flex w-5 shrink-0 justify-center"><TaxonomyGlyph id={t.id} /></span>
 							<div className="min-w-0">
-								<dt className="text-caption font-medium text-ink-900">{t.term}</dt>
+								<dt className="flex flex-wrap items-baseline gap-x-2 text-caption font-medium text-ink-900">
+									{t.term}
+									<span className={cn("text-micro font-normal", t.runnable ? "text-gold-700" : "text-ink-600")}>{t.runnable ? <><Play className="mr-0.5 inline h-2.5 w-2.5 -translate-y-px" aria-hidden />{t.runs}</> : t.runs}</span>
+								</dt>
 								<dd className="text-micro leading-snug text-ink-700">{t.what}</dd>
 							</div>
 						</div>
 					))}
 				</dl>
+				<div className="mt-3 border-t border-ink-100 pt-2">
+					<div className="eyebrow mb-1">For example</div>
+					<ul className="grid gap-0.5">
+						{TAXONOMY_EXAMPLE.map((r, i) => (
+							<li key={i} className="flex items-center gap-1.5 text-micro text-ink-800" style={{ paddingLeft: `${r.depth * 14}px` }}>
+								<span className="inline-flex w-3.5 shrink-0 justify-center"><TaxonomyGlyph id={r.kind} /></span>{r.text}
+							</li>
+						))}
+					</ul>
+				</div>
 			</div>
 		</div>
 	);
@@ -290,7 +297,15 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	// The graph (2026-11-25): app → workflows → experiments (setups) /
 	// variants / child nodes. Helpers fold into the workflow they serve.
 	// Versions that differ in one setting are drawn as one family node.
-	const tree = useMemo(() => withFamilies(buildResearchTree(app, exps, proposals, workflows, groups), exps), [app, exps, proposals, workflows, groups]);
+	// A tidier graph (2026-12-03, operator chose "four words, tidier graph"):
+	// versions show one by one (an experiment past 8 starts folded) instead of
+	// as "group of versions" dots; suggestions live in Needs you, not here; and
+	// the only folders are ones a person made (no automatic "Other workflows").
+	const tree = useMemo(() => ({
+		...buildResearchTree(app, exps, [], workflows, groups, { otherNode: false }),
+		families: new Map<string, VersionFamily>(),
+		drawnAs: new Map<string, string>(),
+	}), [app, exps, workflows, groups]);
 	// A version folded into a family is selected as its family on the map.
 	const shown = selected ? tree.drawnAs.get(selected) ?? selected : null;
 	const shownMarks = useMemo(() => new Map([...marks].map(([k, v]) => [tree.drawnAs.get(k) ?? k, v] as const)), [marks, tree]);
@@ -317,7 +332,8 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		onSelect(id, shift);
 	}, [onSelect, onAdd]);
 	const groupById = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups]);
-	const mainCount = workflows.filter((w) => !w.helper).length;
+	// Versions (workflows made from another) are counted as versions, not here.
+	const mainCount = workflows.filter((w) => !w.helper && !w.parent).length;
 	const versionOf = useCallback((id: string) => {
 		const [, a, b] = id.split(":");
 		const e = expById.get(a);
@@ -340,7 +356,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	const describe = useCallback((n: MapNode): string => {
 		if (n.kind === "add") { const w = addWords(n.ref); return `${w.label} ${w.sub}`; }
 		if (n.kind === "app") return `${appTitle(app)}: ${mainCount} workflow${mainCount === 1 ? "" : "s"}${running ? ", running now" : ""}`;
-		if (n.kind === "workflow") { const w = wfById.get(n.ref); return `${w ? wfLabel(w) : n.ref}${w?.parent ? " (variant)" : ""}: ${rowStatus(rows.get(n.ref)).text}`; }
+		if (n.kind === "workflow") { const w = wfById.get(n.ref); return `${w ? wfLabel(w) : n.ref}${w?.parent ? " (a version)" : ""}: ${rowStatus(rows.get(n.ref)).text}`; }
 		if (n.kind === "node") return `${nodeTitle(n.ref)}: holds ${childCount(n.id)}`;
 		if (n.kind === "experiment") { const e = expById.get(n.ref); return e ? `${experimentLabel(e)}: ${experimentStatus(e).text}` : n.ref; }
 		if (n.kind === "version") { const v = versionOf(n.id); return v ? `${v.label}: ${v.tag}${v.tag !== "not run yet" ? `, ${v.line}` : ""}` : n.ref; }
@@ -388,7 +404,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 					<span className={cn("max-w-[12rem] truncate whitespace-nowrap text-nano", st.tone === "running" ? "text-lagoon-700" : st.tone === "failing" ? "text-brick-700" : st.tone === "attention" ? "text-ember-700" : st.tone === "ok" ? "text-gold-700" : "text-ink-600")}>{st.text}</span>
 					{(fb || ne || nv) ? (
 						<span className="mt-0.5 max-w-[12rem] truncate whitespace-nowrap font-mono text-nano text-ink-600">
-							{[fb, ne ? `${ne} experiment${ne === 1 ? "" : "s"}` : "", nv ? `${nv} variant${nv === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}
+							{[fb, ne ? `${ne} experiment${ne === 1 ? "" : "s"}` : "", nv ? `${nv} version${nv === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}
 						</span>
 					) : null}
 				</>
@@ -402,7 +418,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		if (n.kind === "node") {
 			const k = childCount(n.id);
 			return <Dot size={DOT_SIZE.node} orb={false} className="border-2 border-dashed border-plum-500 bg-card" label={nodeTitle(n.ref)} labelClass="text-caption font-medium text-plum-800"
-				sub={n.ref === OTHER_NODE ? "housekeeping" : `node · holds ${k}`} subClass="text-plum-700" mark={mark} />;
+				sub={n.ref === OTHER_NODE ? "housekeeping" : `folder · holds ${k}`} subClass="text-plum-700" mark={mark} />;
 		}
 		if (n.kind === "experiment") {
 			const e = expById.get(n.ref);
@@ -410,7 +426,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			const vs = e ? versionsOf(e) : [];
 			const sw = branchOf.get(n.id);
 			return <Dot size={DOT_SIZE.experiment} className={cn(sw?.bar ?? "bg-plum-400", st?.tone === "failing" && "!ring-brick-500")} ringClass={sw?.ring} label={e ? experimentLabel(e) : n.ref} labelClass="text-micro font-medium text-ink-900"
-				sub={st ? `${st.text} · ${vs.length} setup${vs.length === 1 ? "" : "s"}` : undefined} mark={mark} ping={!!e && !!fresh?.has(e.id)} />;
+				sub={st ? `${st.text} · ${vs.length} version${vs.length === 1 ? "" : "s"}` : undefined} mark={mark} ping={!!e && !!fresh?.has(e.id)} />;
 		}
 		if (n.kind === "version") {
 			const v = versionOf(n.id);
@@ -1190,7 +1206,7 @@ export default function ResearchMap({ app }: { app: string }) {
 							<div key={w.id} className="flex items-center gap-2 rounded-md px-1 py-1 text-caption hover:bg-ink-50">
 								<span className="h-2 w-2 flex-shrink-0 rounded-full bg-plum-500" />
 								<span className="min-w-0 flex-1 truncate text-ink-900">{wfLabel(w)}</span>
-								<button type="button" onClick={() => setVariantFor(w)} disabled={!graph.editable} className="flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-plum-300 disabled:opacity-50">New variant</button>
+								<button type="button" onClick={() => setVariantFor(w)} disabled={!graph.editable} className="flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-plum-300 disabled:opacity-50">New version</button>
 								<button type="button" onClick={() => setSetupsFor(w)} className="flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-plum-300">New experiment</button>
 							</div>
 						))}
@@ -1248,7 +1264,7 @@ export default function ResearchMap({ app }: { app: string }) {
 			)}
 			{picking && (
 				<div role="status" className="absolute left-1/2 top-3 z-[6200] -translate-x-1/2 rounded-full border border-plum-200 bg-card px-3 py-1 text-caption text-plum-800 shadow-e2">
-					Click what to compare with — a workflow, a variant or a setup ·{" "}
+					Click what to compare with — a workflow or a version ·{" "}
 					<button type="button" className="underline" onClick={() => setPicking(false)}>cancel</button>
 				</div>
 			)}
