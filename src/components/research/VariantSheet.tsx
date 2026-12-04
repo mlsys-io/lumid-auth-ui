@@ -85,7 +85,7 @@ const wfName = (w: SpecWorkflow) => w.title || w.id;
 
 export function VariantSheet(props: VariantSheetProps) {
 	const { parent } = props;
-	const label = parent ? "Make a variant" : "New workflow";
+	const label = parent ? "New version" : "New workflow";
 	const [busy, setBusy] = useState(false);
 	return (
 		<Dialog open onOpenChange={(o) => { if (!o && !busy) props.onClose(); }}>
@@ -141,7 +141,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// Opened from a folder's "+" leaf: it goes in that folder unless changed.
 	const presetNode = !parent && initialNode && spec.nodes.some((n) => n.id === initialNode) ? initialNode : undefined;
 	const [placementMode, setPlacementMode] = useState<Placement["mode"]>(parent ? "new" : presetNode ? "into" : "under");
-	const [nodeTitle, setNodeTitle] = useState(parent ? `Variants of ${wfName(parent)}` : "");
+	const [nodeTitle, setNodeTitle] = useState(parent ? `Versions of ${wfName(parent)}` : "");
 	const [intoNode, setIntoNode] = useState(presetNode ?? spec.nodes[0]?.id ?? "");
 
 	const [busy, setBusyState] = useState(false);
@@ -205,7 +205,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		for (const [i, r] of rows.entries()) {
 			if (edit) break;
 			const why = idProblem(r.id.trim(), taken, rows.slice(0, i).map((x) => x.id.trim()));
-			if (why) return `${r.id || `Variant ${i + 1}`}: ${why}`;
+			if (why) return `${r.id || `Version ${i + 1}`}: ${why}`;
 		}
 		if (placementMode === "new" && !nodeTitle.trim()) return "Give the new node a name.";
 		if (placementMode === "into" && !intoNode) return "Pick a node to put it in.";
@@ -246,7 +246,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			await save((t) => addWorkflows(t, entries, built.node), built.files.length ? built.files : undefined);
 			const n = built.ids.length;
 			toast.success(parent
-				? `Made ${n === 1 ? `the variant ${built.ids[0]}` : `${n} variants`} of ${wfName(parent)}. Run ${n === 1 ? "it" : "them"} when you're ready.`
+				? `Made ${n === 1 ? `the version ${built.ids[0]}` : `${n} versions`} of ${wfName(parent)}. Run ${n === 1 ? "it" : "them"} when you're ready.`
 				: createdToast(newName));
 			clearFormMemo(memoKey);
 			onCreated?.(built.ids);
@@ -305,8 +305,8 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 
 	const cards: Array<{ key: ChangeKind; title: string; hint: string; icon: typeof GitBranch; off?: string }> = [
 		...(parent ? [{ key: "describe" as const, title: "Describe it", hint: "Say what should change; the chat drafts it for you to approve.", icon: MessagesSquare }] : []),
-		{ key: "steps", title: parent ? "Edit the steps" : "Draw the steps", hint: parent?.steps.dag ? "Change the step graph. The variant gets its own copy." : parent ? "This one is Python code — see its steps here." : "Draw the steps on a graph.", icon: WorkflowIcon },
-		{ key: "code", title: parent ? "Edit the code" : "Write the code", hint: parent?.steps.python ? "Change the Python step. The variant gets its own copy." : "Write a Python step.", icon: Code2, off: isAdmin ? undefined : "Admins only" },
+		{ key: "steps", title: parent ? "Edit the steps" : "Draw the steps", hint: parent?.steps.dag ? "Change the step graph. The version gets its own copy." : parent ? "This one is Python code — see its steps here." : "Draw the steps on a graph.", icon: WorkflowIcon },
+		{ key: "code", title: parent ? "Edit the code" : "Write the code", hint: parent?.steps.python ? "Change the Python step. The version gets its own copy." : "Write a Python step.", icon: Code2, off: isAdmin ? undefined : "Admins only" },
 		...(parent ? [{ key: "same" as const, title: "Same steps, other inputs", hint: "Keep the steps; change inputs, data or compute below.", icon: Shuffle }] : []),
 	];
 
@@ -497,7 +497,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		if (!edit) setRows((rs) => rs.map((r, i) => (i ? r : { ...r, title: d.title, id: autoId(d.title) })));
 		setChatNotes({ title: d.title, problems: d.problems ?? [] });
 		pick("how");
-		toast.success(`The chat's draft is in the form: ${d.title}${variantOf ? ` — a variant of ${wfName(variantOf)}` : ""}`, {
+		toast.success(`The chat's draft is in the form: ${d.title}${variantOf ? ` — a new version of ${wfName(variantOf)}` : ""}`, {
 			description: "Check the tabs, then Create workflow. Nothing is saved yet. Undo is beside the tabs.",
 		});
 	};
@@ -820,7 +820,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 										onClick={() => setRows([...rows, { id: suggestId(parent.id, [...taken, ...rows.map((x) => x.id)]), title: "", inputs: inputRowsFrom(parent.inputs) }])}
 										className="inline-flex items-center gap-1 text-caption text-gold-700 hover:text-gold-800 font-medium"
 									>
-										<Plus className="w-3.5 h-3.5" />Another variant
+										<Plus className="w-3.5 h-3.5" />Another version
 									</button>
 								)}
 								{rows.length > 1 && (
@@ -881,7 +881,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				next={!describing && at < tabs.length - 1 && (
 					<Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => pick(tabs[at + 1].k)}>Next: {tabs[at + 1].title}</Button>
 				)}
-				action={describing ? "Send to the chat" : edit ? "Save changes" : parent ? (rows.length > 1 ? `Create ${rows.length} variants` : "Create variant") : "Create workflow"}
+				action={describing ? "Send to the chat" : edit ? "Save changes" : parent ? (rows.length > 1 ? `Create ${rows.length} versions` : "Create version") : "Create workflow"}
 				actionIcon={describing ? <MessagesSquare className="h-3.5 w-3.5" /> : edit ? <Check className="h-3.5 w-3.5" /> : <GitBranch className="h-3.5 w-3.5" />}
 				actionDisabled={!describing && !!blockedAll}
 				onAction={describing ? askChat : edit ? saveEdit : create}
@@ -948,7 +948,7 @@ function StepsPane({ parent, loaded, value, onChange, onUseCode, fill, bare, ver
 		<div className={fill ? "flex min-h-0 flex-1 flex-col gap-2" : "space-y-2"}>
 			{!bare && <p className="text-caption text-ink-600">
 				{parent?.steps.dag
-					? <>Starts as a copy of <code>{dagPath(parent.steps.dag)}</code>. Saved as the variant's own file; the original is untouched.</>
+					? <>Starts as a copy of <code>{dagPath(parent.steps.dag)}</code>. Saved as this version's own file; the original is untouched.</>
 					: <>Add steps with + Add, connect them, and set each one in the panel.</>}
 			</p>}
 			<Waiting loaded={loaded} what="the steps" />
@@ -1067,7 +1067,7 @@ function VariantRowEditor({ index, row, count, problem, parentInputs, onChange, 
 					onChange={(inputs) => onChange({ ...row, inputs })}
 					extra={count > 1 && (
 						<button type="button" onClick={onRemove} className="ml-auto inline-flex items-center gap-1 text-caption text-ink-600 hover:text-brick-700">
-							<Trash2 className="w-3.5 h-3.5" />Remove this variant
+							<Trash2 className="w-3.5 h-3.5" />Remove this version
 						</button>
 					)}
 				/>

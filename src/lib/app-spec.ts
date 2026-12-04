@@ -400,7 +400,7 @@ export function addWorkflows(text: string, entries: NewWorkflow[], node?: SpecNo
 	for (const e of entries) {
 		if (!/^[a-z][a-z0-9_]{0,47}$/.test(e.id)) throw new Error(`"${e.id}" can't be a workflow id: use lower-case letters, digits and _`);
 		if (ids.has(e.id)) throw new Error(`There is already a workflow called "${e.id}"`);
-		if (e.parent && !ids.has(e.parent)) throw new Error(`There is no workflow "${e.parent}" to make a variant of`);
+		if (e.parent && !ids.has(e.parent)) throw new Error(`There is no workflow "${e.parent}" to make a version of`);
 		if (e.steps.workflows) {
 			const stages = chainStages(e.steps);
 			if (!stages.length) throw new Error("A chain needs at least one workflow");

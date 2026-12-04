@@ -183,7 +183,7 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 						{fileChanged && !(file.state === "ok" && file.fresh) && <p className="text-micro text-ink-600">Changed from the saved file.</p>}
 					</div>
 				)}
-				{draft.kind === "none" && <p className="text-caption text-ink-600">It declares no steps. Add some with Make a variant, or in Manage → Spec.</p>}
+				{draft.kind === "none" && <p className="text-caption text-ink-600">It declares no steps. Add some with New version, or in Manage → Spec.</p>}
 			</section>
 
 			{/* Data */}

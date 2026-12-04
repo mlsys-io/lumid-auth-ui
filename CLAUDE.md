@@ -157,11 +157,24 @@ skill lists, the standalone page) an in-panel editor with Back; a Compare tab
 appears only while a B is picked. Selecting the app, a workflow or a folder grows a
 faint dashed "+" leaf one layer under it, as its last child — so beside any children
 already there (`withAddLeaf`, kind `add`, never itself selected, never folded or
-counted): under a workflow it opens Make a variant, under the app or a folder the
+counted): under a workflow it opens New version, under the app or a folder the
 New workflow sheet (preset into that folder). The app name in the strip links to the research space, so a lone "Research"
 tab is not drawn — the row shows only when the app has pages of its own. The workflow Data tab
 answers *what it reads* (dataset + warehouse tables) beside *what it's scored
 on* (casebook), with memory banks and prompts folded at the bottom.
+
+**Four words (2026-12-03, operator: "experiment and version seem the same?" →
+"merge variant + version" → "four words, tidier graph").** The graph and its key
+(`lib/research-taxonomy.ts`, the tree icon beside the mouse help) use only
+**workflow · version · experiment · run**. A workflow made from another (`parent`)
+is a **version** of it (its steps changed), as a setup an experiment tries is (a
+setting changed); "variant" is a retired word (`glossary.ts`). Only workflows and
+versions run; an experiment runs its versions; a run is one press. The graph draws
+no "group of versions" dots (versions show one by one, folded past 8), no
+suggestion dots (they live in Needs you, which still opens their approval card)
+and no "Other workflows" folder; a folder shows only when the app made one. The
+summary counts workflows · versions (copies + experiment versions) · experiments,
+never a zero. This supersedes "variants" and "nodes" in the round 8 notes below.
 
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it

@@ -304,9 +304,9 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 					className={verbQuiet}>
 					<Plus className="h-3.5 w-3.5" />New experiment
 				</button>
-				<button type="button" onClick={onMakeVariant} disabled={!editable} title={editable ? "A workflow made from this one: changed steps, data, compute or feedback" : "Install your own copy to change it"}
+				<button type="button" onClick={onMakeVariant} disabled={!editable} title={editable ? "A new version of this workflow: its steps, data, compute or feedback changed" : "Install your own copy to change it"}
 					className={verbQuiet}>
-					<GitBranch className="h-3.5 w-3.5" />New variant
+					<GitBranch className="h-3.5 w-3.5" />New version
 				</button>
 				{editable && scheduledAny && (
 					<span className="ml-auto"><MoreVerbs app={app} wf={wf} row={row} /></span>
@@ -334,10 +334,10 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 		const wider = !page && style ? { ...style, width: Math.max(Number(style.width) || 0, 600) } : style;
 		const isVariant = form === "variant";
 		return (
-			<PanelShell kicker={isVariant ? "New variant" : "New experiment"} title={wfLabel(wf)} onClose={onClose} onBack={back} backLabel={`Back to ${wfLabel(wf)}`}
-				label={`${isVariant ? "New variant of" : "New experiment on"} ${wfLabel(wf)}`} style={wider} page={page}
+			<PanelShell kicker={isVariant ? "New version" : "New experiment"} title={wfLabel(wf)} onClose={onClose} onBack={back} backLabel={`Back to ${wfLabel(wf)}`}
+				label={`${isVariant ? "New version of" : "New experiment on"} ${wfLabel(wf)}`} style={wider} page={page}
 				sub={<p className="text-caption text-ink-600">{isVariant
-					? "A new workflow made from this one — change its steps, data, compute or feedback. It runs only when you start it."
+					? "A new version of this workflow — change its steps, data, compute or feedback. It runs only when you start it."
 					: "Try values of one input: one version per value, compared on one metric. Nothing runs until you press Run."}</p>}>
 				<Suspense fallback={<div className="m-3 h-40 rounded-lg lumen-skeleton" role="status" aria-label="Opening the form" />}>
 					{isVariant
@@ -356,7 +356,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	const tabs = [{ value: "overview", label: "Summary" }, { value: "compare", label: "Compare" }];
 	const shown: PanelView = view === "compare" && comparing ? "compare" : "overview";
 	return (
-		<PanelShell kicker={wf.parent ? "Variant" : "Workflow"} title={wfLabel(wf)} sub={sub} onClose={onClose} label={`Workflow: ${wfLabel(wf)}`} style={style} page={page}
+		<PanelShell kicker={wf.parent ? "Version" : "Workflow"} title={wfLabel(wf)} sub={sub} onClose={onClose} label={`Workflow: ${wfLabel(wf)}`} style={style} page={page}
 			actions={<>
 				{runInputs.dialog}
 				{/* Edit · Delete · Ask, icon-only beside the title (2026-12-03, operator:
@@ -485,7 +485,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 	) : cycles === null ? <span className="text-ink-600">Reading its runs…</span> : cycles.length === 0 ? <span className="text-ink-600">{workflowPress(exps.filter((e) => (e.dispatch?.loop || e.loops?.[0]) === wf.id)).versions ? "No results yet: run versions of its experiment to get the first." : "No results yet: press Run to get the first."}</span> : <span className="text-ink-600">{workflowPress(exps.filter((e) => (e.dispatch?.loop || e.loops?.[0]) === wf.id)).found}</span>]);
 	if (measured) lines.push(["Measured", <span className={measured.measured ? "text-ink-800" : "text-ember-700"}>{measured.text.replace(/^Measured on:?\s*/i, "")}</span>]);
 	if (cost) lines.push(["Cost", cost]);
-	if (parent) lines.push(["Built from", <button type="button" onClick={() => onSelect(`wf:${parent.id}`)} className="text-left text-ink-900 hover:underline">Variant of {wfLabel(parent)}</button>]);
+	if (parent) lines.push(["Built from", <button type="button" onClick={() => onSelect(`wf:${parent.id}`)} className="text-left text-ink-900 hover:underline">A version of {wfLabel(parent)}</button>]);
 	return (
 		<div className="space-y-3.5">
 			<dl className="grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-1.5 text-caption">
@@ -503,7 +503,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 					{variants.map((v) => (
 						<button key={v.id} type="button" onClick={() => onSelect(`wf:${v.id}`)} className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-caption hover:bg-ink-50">
 							<GitBranch className="h-3 w-3 text-plum-600" /><span className="text-ink-900">{wfLabel(v)}</span>
-							<span className="ml-auto text-micro text-ink-600">variant</span>
+							<span className="ml-auto text-micro text-ink-600">version</span>
 						</button>
 					))}
 				</section>
@@ -752,7 +752,7 @@ export function CompareView({ app, a, b, wf, spec, onPick }: {
 	if (!b) {
 		return (
 			<div className="space-y-2">
-				<p className="text-caption text-ink-700"><span className="font-medium text-ink-900">A: {a.label}</span>. Pick what to compare it with: a workflow, a variant or a setup.</p>
+				<p className="text-caption text-ink-700"><span className="font-medium text-ink-900">A: {a.label}</span>. Pick what to compare it with: a workflow or a version.</p>
 				<Button size="sm" variant="secondary" onClick={onPick}><Scale className="h-3.5 w-3.5" />Pick B on the graph</Button>
 				<p className="text-micro text-ink-600">Or hold ⇧ and click it.</p>
 			</div>
@@ -866,7 +866,7 @@ export function NodePanel({ app, node, spec, save, editable, onSelect, onClose, 
 						{candidates.map((w) => (
 							<label key={w.id} className="flex items-center gap-2 text-caption text-ink-900">
 								<input type="checkbox" checked={pick.includes(w.id)} onChange={(e) => setPick((p) => (e.target.checked ? [...p, w.id] : p.filter((x) => x !== w.id)))} />
-								{wfLabel(w)}{w.parent && <span className="text-micro text-ink-600">variant of {w.parent}</span>}
+								{wfLabel(w)}{w.parent && <span className="text-micro text-ink-600">a version of {w.parent}</span>}
 							</label>
 						))}
 						<Button size="sm" disabled={!pick.length || busy} onClick={() => run(`Moved ${pick.length} into ${node.title}`, (t) => pick.reduce((acc, id) => setWorkflowNode(acc, id, node.id), t)).then(() => setPicking(false))}>Move {pick.length || ""}</Button>

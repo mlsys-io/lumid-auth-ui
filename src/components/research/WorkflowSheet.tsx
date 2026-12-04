@@ -140,7 +140,7 @@ function Sheet(props: WorkflowSheetProps & { spec: AppSpec; save: Save }) {
 function VariantPage({ app, spec, save, onClose, onCreated, of }: WorkflowSheetProps & { spec: AppSpec; save: Save; of: SpecWorkflow }) {
 	const [busy, setBusy] = useState(false);
 	return (
-		<Shell kicker="New variant" title={`A workflow made from ${wfName(of)}`} subtitle="Change its steps, data, compute or feedback. It runs only when you press Run." busy={busy} tall onClose={onClose}>
+		<Shell kicker="New version" title={`A new version of ${wfName(of)}`} subtitle="Change its steps, data, compute or feedback. It runs only when you press Run." busy={busy} tall onClose={onClose}>
 			<VariantSheetBody key={of.id} app={app} parent={of} spec={spec} save={save} appName={spec.title || appTitle(app)} onClose={onClose} onBusy={setBusy}
 				onCreated={(ids) => { if (ids[0]) onCreated?.(ids[0]); }} />
 		</Shell>

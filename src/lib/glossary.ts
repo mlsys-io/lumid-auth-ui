@@ -54,6 +54,13 @@ export const RETIRED_TERMS: Record<string, string> = {
 	// question (it used to be called a "study", which nobody could explain).
 	// "variant" left this list on 2026-11-25: it now names a workflow made
 	// from a workflow (the graph's child node), not an experiment's version.
+	// "variant" is retired again (2026-12-03, operator chose "merge variant +
+	// version", then "four words, tidier graph"): a workflow made from another
+	// is a VERSION of it (its steps changed), as a setting changed inside an
+	// experiment is. Four words on screen: workflow, version, experiment, run.
+	// The engine keeps `parent` and arms; only the words merge.
+	variant: "version",
+	variants: "versions",
 	attempt: "version",
 	attempts: "versions",
 	arm: "version",
