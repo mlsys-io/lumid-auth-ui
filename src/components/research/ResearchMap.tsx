@@ -88,6 +88,11 @@ const cache = new Map<string, MapData>();
 function useResearchData(app: string) {
 	const [data, setData] = useState<MapData | null>(() => cache.get(app) ?? null);
 	const retries = useRef(0);
+	// The app on screen now: a late answer for the app just left is cached but
+	// never drawn here (see useAppGraph — the same race drew MBB's experiments
+	// on TestApp0111's graph).
+	const onScreen = useRef(app);
+	onScreen.current = app;
 	const load = useCallback(async () => {
 		const [ex, pr] = await Promise.allSettled([
 			me.experiments(app),
@@ -104,6 +109,7 @@ function useResearchData(app: string) {
 			: Array.isArray(raw) ? raw.filter((p: Proposal) => p && typeof p.id === "string") : [];
 		const d: MapData = { exps, proposals, asOf: Date.now(), ...(expsFailed ? { expsFailed } : {}) };
 		cache.set(app, d);
+		if (onScreen.current !== app) return;
 		setData(d);
 		// A failed read is usually a release rolling: try again a few times.
 		if (expsFailed && retries.current < 3) {
