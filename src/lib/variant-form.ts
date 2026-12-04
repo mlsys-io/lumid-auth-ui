@@ -506,6 +506,9 @@ export function experimentMetricChoices(
 export function experimentChatPrompt(o: {
 	app: string; workflow: string; label: string; inputs: string[];
 	question?: string; vary?: string; values?: string[]; metric?: string;
+	/** Where its steps are (workflows/<id>.yaml): named, because a chat that
+	 *  had to guess found nothing and rebuilt the workflow from scratch. */
+	stepsFile?: string | null;
 }): string {
 	const has = (s?: string) => !!s && s.trim().length > 0;
 	const lines = [`Set up an experiment on the workflow "${o.workflow}" (${o.label}) in the app "${o.app}".`];
@@ -515,7 +518,8 @@ export function experimentChatPrompt(o: {
 	lines.push(o.inputs.length
 		? `It can vary these inputs today: ${o.inputs.join(", ")}.`
 		: "It has no inputs today, so every setup would run the same.");
+	if (o.stepsFile) lines.push(`Its steps are in ${o.stepsFile} — read that file with agent_get first, and change it rather than starting over.`);
 	lines.push("");
-	lines.push(`If it doesn't read that setting yet, first read its steps (agent_get its steps file) and call draft_workflow with the WHOLE changed draft and parent: "${o.workflow}" — the setting in inputs with a default, and any web address using {name} — then tell me to create it. Then propose the experiment with stage_proposals (kind "arms", one arm per value, dispatched to the workflow that reads the setting) so it shows as a card for me to approve. Start nothing, and don't search the filesystem.`);
+	lines.push(`If it doesn't read that setting yet, call draft_workflow with the WHOLE changed draft and parent: "${o.workflow}" — the setting in inputs with a default, and any web address using {name} — then tell me to create it. Then propose the experiment with stage_proposals (kind "arms", one arm per value, dispatched to the workflow that reads the setting) so it shows as a card for me to approve. Start nothing, and don't search the filesystem.`);
 	return lines.join("\n");
 }
