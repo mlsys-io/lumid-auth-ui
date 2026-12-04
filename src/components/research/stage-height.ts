@@ -63,14 +63,21 @@ export function useStageHeight(): StageSize {
 	const adjusts = useRef(0);
 
 	// Pass 1: estimate — on mount, on a window resize, when the stage's WIDTH
-	// changes (the chat rail opening narrows it without any window event), and
-	// when the scroll area itself resizes. Never on the stage's own height:
-	// that is ours, and reacting to it would loop.
+	// changes (the chat rail opening narrows it without any window event), when
+	// the scroll area itself resizes, and when the stage's TOP moves because
+	// something above it appeared or went (2026-12-03, operator: "when hit hide
+	// summary, the graph canvas should take the space" — the fit pass may only
+	// grow back to the last estimate, so without a new one the freed room stayed
+	// empty). Never on the stage's own height: that is ours, and reacting to it
+	// would loop — and our height never moves our own top.
 	useEffect(() => {
 		if (!el) return;
 		let raf = 0;
+		let lastTop = Number.NaN; // the stage's top, in the scroll area's content, at the last estimate
+		const topInContent = (sc: HTMLElement | null) => el.getBoundingClientRect().top + (sc ? sc.scrollTop : window.scrollY);
 		const estimate = () => {
 			const sc = scrollParent(el);
+			lastTop = topInContent(sc);
 			const bottom = sc
 				? sc.getBoundingClientRect().top + sc.clientHeight - (parseFloat(getComputedStyle(sc).paddingBottom) || 0)
 				: window.innerHeight;
@@ -97,7 +104,13 @@ export function useStageHeight(): StageSize {
 		});
 		ro?.observe(el);
 		if (sc) ro?.observe(sc);
-		return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", soon); ro?.disconnect(); };
+		// What sits above the stage changes the content's size; scrolling does
+		// not (the top is measured in content coordinates, so it holds still).
+		const content = sc?.firstElementChild as HTMLElement | null | undefined;
+		const moved = typeof ResizeObserver === "undefined" || !content ? null
+			: new ResizeObserver(() => { if (Math.abs(topInContent(sc) - lastTop) > 1) soon(); });
+		if (content) moved?.observe(content);
+		return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", soon); ro?.disconnect(); moved?.disconnect(); };
 	}, [el]);
 
 	// Pass 2: fit — after each estimate, and whenever the content under the
