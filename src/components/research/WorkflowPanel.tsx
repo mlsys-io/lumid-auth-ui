@@ -16,7 +16,7 @@
 // empty rows are hidden, never "—"; the five-button footer became the header.
 // Every run starts from a button press here (manual dispatch, for this stage).
 
-import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ArrowRight, GitBranch, MessagesSquare, Pencil, Play, Plus, Scale, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -74,14 +74,17 @@ const cyclesCache = new Map<string, { at: number; cycles: MeCycleListItem[] }>()
 export function useCycles(app: string, loop: string | null, limit = 40) {
 	const key = `${app}:${loop}:${limit}`;
 	const [cycles, setCycles] = useState<MeCycleListItem[] | null>(() => (loop ? cyclesCache.get(key)?.cycles ?? null : null));
+	// The workflow on screen now: a late answer for another one is cached, not shown.
+	const onScreen = useRef(key);
+	onScreen.current = key;
 	const load = useCallback(async () => {
 		if (!loop) return;
 		try {
 			const r = await me.cyclesList(app, loop, limit);
 			const c = (r.cycles || []).slice().sort((a, b) => (dirIdToSec(b.ts) ?? 0) - (dirIdToSec(a.ts) ?? 0));
 			cyclesCache.set(key, { at: Date.now(), cycles: c });
-			setCycles(c);
-		} catch { setCycles((cur) => cur ?? []); }
+			if (onScreen.current === key) setCycles(c);
+		} catch { if (onScreen.current === key) setCycles((cur) => cur ?? []); }
 	}, [app, loop, key, limit]);
 	useEffect(() => { setCycles(loop ? cyclesCache.get(key)?.cycles ?? null : null); void load(); }, [key, loop, load]);
 	const running = !!cycles?.some((c) => c.running);

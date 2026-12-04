@@ -32,6 +32,12 @@ export function useAppGraph(app: string) {
 	// Set on every mount: StrictMode mounts, unmounts and remounts, and a
 	// cleanup-only flag would stay false and drop every result.
 	useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+	// The app on screen NOW. Moving between apps keeps this page mounted, so a
+	// slow answer for the app just left would land here and draw that app's
+	// graph under this one's name (2026-12-04: TestApp0111 "flips to MBB
+	// interview"). An answer for another app is cached, never shown.
+	const onScreen = useRef(app);
+	onScreen.current = app;
 
 	const load = useCallback(async () => {
 		const [cfg, wf] = await Promise.allSettled([me.appConfig(app), me.listWorkflows("scheduled")]);
@@ -46,7 +52,7 @@ export function useAppGraph(app: string) {
 		}
 		const g: AppGraph = { text, sha, spec: readAppSpec(text), rows, editable: cfg.status === "fulfilled" };
 		cache.set(app, g);
-		if (live.current) {
+		if (live.current && onScreen.current === app) {
 			setGraph(g);
 			setError(cfg.status === "rejected" ? "Couldn't read this app's spec" : null);
 		}
