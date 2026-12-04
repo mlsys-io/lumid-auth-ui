@@ -11,7 +11,7 @@ import { humanMetric } from "@/lib/run-answer";
 import { wfLabel } from "@/components/research/WorkflowPanel";
 import { runnableInputs } from "@/components/research/RunWithInputs";
 import { openEditWorkflow } from "@/components/research/new-workflow";
-import { readShape } from "@/lib/workflow-shape";
+import { readShape, stepsFile } from "@/lib/workflow-shape";
 import { experimentChatPrompt, experimentMetricChoices, experimentNeedsData } from "@/lib/variant-form";
 import { Button } from "@/components/ui/button";
 import { AskChatLink, Field, FormDialog, fieldCls } from "@/components/ui/form-dialog";
@@ -72,7 +72,7 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 	const noInputs = inputs !== null && inputs.length === 0;
 	const ready = !!input && !!inputs?.includes(input) && vals.length >= 2 && !!metric && (!needsData || !!data);
 	const askChat = () => window.dispatchEvent(new CustomEvent("studio:ask", { detail: {
-		prompt: experimentChatPrompt({ app, workflow: wf.id, label: wfLabel(wf), inputs: inputs ?? [], question, vary: input, values: vals, metric }),
+		prompt: experimentChatPrompt({ app, workflow: wf.id, label: wfLabel(wf), inputs: inputs ?? [], question, vary: input, values: vals, metric, stepsFile: stepsFile(readShape(wf)) }),
 		context: { app, workflow: wf.id },
 	} }));
 	const create = async () => {

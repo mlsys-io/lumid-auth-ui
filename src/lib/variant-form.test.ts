@@ -215,8 +215,8 @@ check("new experiment: a step graph needs no data; metrics come from feedback, t
 	eq(experimentMetricChoices([], null), []);
 });
 check("new experiment in chat names the tools and says when nothing can vary yet", () => {
-	const p = experimentChatPrompt({ app: "run-view-scratch", workflow: "umbrella", label: "Umbrella check", inputs: [], question: "Should I bring an umbrella in several cities?", vary: "city", values: ["singapore", "johor bahru"] });
-	for (const want of ["\"umbrella\"", "city — values: singapore, johor bahru", "no inputs today", "draft_workflow", "parent: \"umbrella\"", "{name}", "stage_proposals", "Start nothing", "don't search the filesystem", "read its last run first"]) {
+	const p = experimentChatPrompt({ app: "run-view-scratch", workflow: "umbrella", label: "Umbrella check", inputs: [], question: "Should I bring an umbrella in several cities?", vary: "city", values: ["singapore", "johor bahru"], stepsFile: "workflows/umbrella.yaml" });
+	for (const want of ["\"umbrella\"", "city — values: singapore, johor bahru", "no inputs today", "steps are in workflows/umbrella.yaml", "rather than starting over", "draft_workflow", "parent: \"umbrella\"", "{name}", "stage_proposals", "Start nothing", "don't search the filesystem", "read its last run first"]) {
 		if (!p.includes(want)) throw new Error(`prompt lacks ${want}`);
 	}
 	if (!experimentChatPrompt({ app: "a", workflow: "w", label: "W", inputs: ["n"] }).includes("vary these inputs today: n")) throw new Error("inputs line");
