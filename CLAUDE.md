@@ -159,7 +159,7 @@ faint dashed "+" leaf one layer under it, as its last child — so beside any ch
 already there (`withAddLeaf`, kind `add`, never itself selected, never folded or
 counted): under a workflow it opens New version, under the app or a folder the
 New workflow sheet (preset into that folder). The app name in the strip links to the research space, so a lone "Research"
-tab is not drawn — the row shows only when the app has pages of its own. The workflow Data tab
+tab is not drawn — the row shows only when the app has pages of its own. **The row sits in the strip on EVERY screen of the app** (2026-12-05: "different pages the tabs are in different locations" — Research had moved up, the app's own pages (`AppSurface`) kept an inline band below the strip). `AppPageTabs` `inStrip` + `inlineClassName` (the band, drawn only when the row stays in the page: a phone or no strip) + `stripSpacerClassName` (the gap the band gave the content). An inline alignment class (`-ml-2.5`) applies inline only — in the strip it clipped the active pill. The workflow Data tab
 answers *what it reads* (dataset + warehouse tables) beside *what it's scored
 on* (casebook), with memory banks and prompts folded at the bottom.
 

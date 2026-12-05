@@ -225,7 +225,14 @@ function AppSurfaceImpl({
     if (hideNav) return null;
     // In the workspace the row sits where the Research tab's row sits
     // (ResearchHome): the first pill's text on the content edge (-ml-2.5).
-    return <AppPageTabs app={app} nav={n} hasSurface current={surface || "home"} embedded={!!embedded} className={cn("min-w-0 flex-shrink-0", embedded && "-ml-2.5")} />;
+    // In the workspace the row rides in the top strip beside the app name, as
+    // it does on the Research tab (ResearchHome) — 2026-12-05, operator: "going
+    // to mbb ai app, different pages the tabs are in different locations"
+    // (Research put them in the strip, every app page kept an inline row below
+    // it). A phone, or no strip, keeps the inline row in its padded band.
+    if (embedded) return <AppPageTabs app={app} nav={n} hasSurface current={surface || "home"} embedded inStrip className="-ml-2.5"
+      inlineClassName="flex flex-wrap items-center gap-2 px-6 pt-5 pb-2 border-b border-ink-100 flex-shrink-0" stripSpacerClassName="h-5 flex-shrink-0" />;
+    return <AppPageTabs app={app} nav={n} hasSurface current={surface || "home"} embedded={false} className="min-w-0 flex-shrink-0" />;
   };
 
   // Slim chrome row: nav tabs left (when the app declares `ui.nav`), a single
@@ -326,11 +333,12 @@ function AppSurfaceImpl({
           </div>,
           stripSlot,
         )
-      : (
-        // pt-5 when embedded: the workspace wraps this surface in -my-5, so the
-        // row lands on the same line as the Research tab's (it sat 8px higher
-        // and 10px further right, so the tabs jumped on every switch).
-        <div className={cn("flex flex-wrap items-center gap-2 px-6 pb-2 border-b border-ink-100 flex-shrink-0", embedded ? "pt-5" : "pt-3")}>
+      : embedded
+        // In the workspace the tabs are the whole row and draw their own band
+        // only when they stay in the page (AppPageTabs inlineClassName).
+        ? <>{actionBarInner(hasMd, nav)}</>
+        : (
+        <div className="flex flex-wrap items-center gap-2 px-6 pb-2 border-b border-ink-100 flex-shrink-0 pt-3">
           {actionBarInner(hasMd, nav)}
         </div>
       );
