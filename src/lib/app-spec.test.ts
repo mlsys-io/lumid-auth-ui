@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { readAppSpec, setGoal, setWorkflowGoal, setDashboard, DEFAULT_TILES, addData, dataIdFrom, updateData, removeData, addWorkflows, setWorkflowNode, addNode, renameNode, moveNode, removeNode, setFeedback, nodeIdFrom, chainStages, addVersions, parseNewVersions, versionInputs, versionIds, versionTemplate } from "./app-spec";
+import { readAppSpec, setGoal, setWorkflowGoal, setDashboard, DEFAULT_TILES, addData, dataIdFrom, updateData, removeData, addWorkflows, setWorkflowNode, addNode, renameNode, moveNode, removeNode, setFeedback, nodeIdFrom, chainStages, addVersions, parseNewVersions, versionInputs, versionIds, versionTemplate, specEntryLine } from "./app-spec";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -297,6 +297,29 @@ check("chains: refuses an unknown stage, itself, and an empty chain", () => {
 	// A stage may be a workflow added earlier in the same batch.
 	const out = addWorkflows(V2, [{ id: "a", steps: { python: "a" } }, { id: "c", steps: { workflows: ["a", "simulate"] } }]);
 	eq(readAppSpec(out).workflows.find((x) => x.id === "c")!.steps, { workflows: ["a", "simulate"] });
+});
+
+check("specEntryLine finds a workflow's entry in either scheme", () => {
+	const spec = [
+		"name: mbb",            // 1
+		"loops:",               // 2
+		"  - name: interview",  // 3
+		"    schedule: manual", // 4
+		"  - description: scores a case", // 5
+		"    name: case_eval    # older apps put the key second", // 6
+		"workflows:",           // 7
+		"  - id: \"simulate\"",  // 8
+		"    run: manual",      // 9
+	].join("\n");
+	eq(specEntryLine(spec, "interview"), 3);
+	eq(specEntryLine(spec, "case_eval"), 5, "the list item that holds it");
+	eq(specEntryLine(spec, "simulate"), 8, "quoted id");
+	eq(specEntryLine(spec, "mbb"), 1, "a top-level name is still a line, never a crash");
+	eq(specEntryLine(spec, "ghost"), null);
+	eq(specEntryLine(spec, ""), null);
+	eq(specEntryLine(spec, "inter"), null, "no prefix match");
+	eq(specEntryLine("loops:\n  - name: a.b\n", "a.b"), 2, "dots are literal");
+	eq(specEntryLine("loops:\n  - name: axb\n", "a.b"), null);
 });
 
 export function run(): number {

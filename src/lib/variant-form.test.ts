@@ -5,7 +5,8 @@ import {
 	buildVariants, describePrompt, saveErrorWords, type VariantForm,
 	buildChain, chainRowFor, chainStageFrom, chainFeedback, chainable, chainEnabled, passesOn,
 	newWorkflowName, createsSentence, createdToast, newWorkflowChatPrompt, definitionLines,
-	experimentNeedsData, experimentMetricChoices, experimentChatPrompt, nextRunsChatPrompt, goalChatPrompt, HANDOFF_NO_SEARCH, draftSnapshotText } from "./variant-form";
+	experimentNeedsData, experimentMetricChoices, experimentChatPrompt, nextRunsChatPrompt, goalChatPrompt, HANDOFF_NO_SEARCH, draftSnapshotText, legacyEditWords, legacyEditChatPrompt } from "./variant-form";
+import { RETIRED_TERMS } from "./glossary";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -253,6 +254,14 @@ check("the open canvas is said first: editing a saved workflow is a change to it
 	if (!edit.startsWith("open: Edit workflow — the SAVED workflow \"umbrella\" (Umbrella check)") || !edit.includes("set no parent")) throw new Error(edit.split("\n")[0]);
 	if (!draftSnapshotText(d).startsWith("open: New workflow — not saved yet.")) throw new Error("new");
 	if (!draftSnapshotText(d, { mode: "variant", of: "umbrella" }).startsWith("open: New workflow — a new version of \"umbrella\"")) throw new Error("variant");
+});
+
+check("an older-format workflow's Edit says why it edits as text, and the chat asks first", () => {
+	const w = legacyEditWords("Interview");
+	if (!w.startsWith("Interview is written in the app's older format") || !/as text, or ask the chat/.test(w)) throw new Error(w);
+	const p = legacyEditChatPrompt("Interview", "interview");
+	for (const must of [/"Interview"/, /entry "interview"/, /older loops: format/, /for my approval/, /Don't run it/]) if (!must.test(p)) throw new Error(`missing ${must}: ${p}`);
+	for (const retired of Object.keys(RETIRED_TERMS)) if (new RegExp(`\\b${retired}\\b`, "i").test(w)) throw new Error(`retired word ${retired}`);
 });
 
 export const caseCount = checks.length;

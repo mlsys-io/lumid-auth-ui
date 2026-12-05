@@ -568,3 +568,15 @@ export function experimentChatPrompt(o: {
 	lines.push(`If it doesn't read that setting yet, call draft_workflow with the WHOLE changed draft and parent: "${o.workflow}" — the setting in inputs with a default, and any web address using {name} — then tell me to create it. Then propose the experiment with stage_proposals (kind "arms", one arm per value, dispatched to the workflow that reads the setting) so it shows as a card for me to approve. ${HANDOFF_NO_SEARCH}`);
 	return lines.join("\n");
 }
+
+/** The Edit panel for a workflow written in the older `loops:` format: why it
+ *  edits as text, in a sentence (2026-12-05). */
+export function legacyEditWords(title: string): string {
+	return `${title} is written in the app's older format, so the canvas can't open it. Change it as text, or ask the chat.`;
+}
+
+/** What "Ask the chat to change it" pre-fills for an older-format workflow: the
+ *  chat proposes the spec edit for approval; nothing is saved or run unasked. */
+export function legacyEditChatPrompt(title: string, id: string): string {
+	return `I want to change the workflow "${title}" (its entry "${id}" in this app's spec, written in the older loops: format). Read its entry first, ask me what to change, then propose the edit to the spec for my approval. Don't run it. ${HANDOFF_NO_SEARCH}`;
+}

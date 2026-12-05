@@ -52,6 +52,8 @@ import { liveRunLine, type LiveJob } from "@/lib/run-live";
 import { fleet } from "@/api/fleet";
 import { openEditWorkflow, type EditTab } from "@/components/research/new-workflow";
 import { Button } from "@/components/ui/button";
+import { AskChatLink } from "@/components/ui/form-dialog";
+import { legacyEditWords, legacyEditChatPrompt } from "@/lib/variant-form";
 import { useRunWithInputs } from "@/components/research/RunWithInputs";
 import { inputsWords } from "@/lib/workflow-inputs";
 import { cn } from "@/lib/utils";
@@ -214,7 +216,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	const [limit, setLimit] = useState(40);
 	const { cycles, reload, watch } = useCycles(app, wf.id, limit);
 	// A form shown in this panel in place of its tabs (Back returns).
-	const [form, setForm] = useState<null | "variant" | "setups" | "edit">(null);
+	const [form, setForm] = useState<null | "variant" | "setups" | "edit" | "edit-text">(null);
 	useEffect(() => { setForm(null); }, [wf.id]);
 	useEffect(() => { onForm?.(!page && form !== null); }, [page, form, onForm]);
 	useEffect(() => () => onForm?.(false), [onForm]);
@@ -252,6 +254,12 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	// which has no canvas — edit here, in the panel, with Back (the Setup tab that
 	// used to hold this editor went, 2026-12-03).
 	const onEdit = (tab?: EditTab) => {
+		// Written in the older `loops:` format: the editors read the current
+		// scheme only, so it edits as text (its YAML entry) or through the chat.
+		// It used to have no Edit at all once the Setup tab went (2026-12-05,
+		// operator: "the edit button disappeared in the node pop up panel" — MBB's
+		// Interview and Case eval).
+		if (wf.legacy) { setForm("edit-text"); return; }
 		const k = readShape(wf).kind;
 		if (!page && (k === "dag" || k === "python" || k === "none")) { openEditWorkflow(app, wf.id, tab); return; }
 		setForm("edit");
@@ -317,6 +325,27 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 			</div>
 		</div>
 	);
+	if (form === "edit-text") {
+		const back = () => setForm(null);
+		const yamlHref = `/studio/a/${encodeURIComponent(app)}/config?focus=${encodeURIComponent(wf.id)}&back=${encodeURIComponent(`/studio/apps/${encodeURIComponent(app)}`)}`;
+		const ask = () => window.dispatchEvent(new CustomEvent("studio:ask", { detail: {
+			prompt: legacyEditChatPrompt(wfLabel(wf), wf.id),
+			context: { app, loop: wf.id },
+		} }));
+		return (
+			<PanelShell kicker="Edit workflow" title={wfLabel(wf)} onClose={onClose} onBack={back} backLabel={`Back to ${wfLabel(wf)}`}
+				label={`Edit ${wfLabel(wf)}`} style={style} page={page}
+				sub={<p className="text-caption text-ink-600">{legacyEditWords(wfLabel(wf))}</p>}>
+				<div className="space-y-3 px-3.5 py-3" data-edit-text>
+					<Button asChild size="sm" variant="accent">
+						<Link to={yamlHref}><Pencil className="h-3.5 w-3.5" />Edit its YAML</Link>
+					</Button>
+					<p className="text-micro text-ink-600">Opens the app's spec on this workflow's entry. Saving checks the YAML first.</p>
+					<AskChatLink onClick={ask}>Ask the chat to change it</AskChatLink>
+				</div>
+			</PanelShell>
+		);
+	}
 	if (form === "edit") {
 		const back = () => setForm(null);
 		const wider = !page && style ? { ...style, width: Math.max(Number(style.width) || 0, 600) } : style;
@@ -365,7 +394,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				{/* Edit · Delete · Ask, icon-only beside the title (2026-12-03, operator:
 				    "edit and delete can go left to the chat button, and no label"). Edit
 				    sits with the chat button, Delete a step apart in brick. */}
-				{editable && !wf.legacy && (
+				{editable && (
 					<button type="button" onClick={() => onEdit()} aria-label="Edit this workflow" title="Change its goal, steps, data, inputs or compute" className={iconBtn} data-edit-workflow>
 						<Pencil className="h-4 w-4" />
 					</button>

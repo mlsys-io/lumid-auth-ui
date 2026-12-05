@@ -153,7 +153,7 @@ portaled row cut the app name to "Run…". The dashboard's tiles hide as ONE row
 — there is no per-tile hide. The workflow node panel puts Edit/Delete beside the
 chat button (icon-only), keeps one accent verb in its row, and is ONE page: what it
 found, then its runs. The Setup tab is gone — Edit opens the canvas, or (chains,
-skill lists, the standalone page) an in-panel editor with Back; a Compare tab
+skill lists, the standalone page) an in-panel editor with Back; a workflow written in the older `loops:` form (`legacy`, e.g. MBB's) can't open in either, so its Edit offers "Edit its YAML" (the spec editor opened on its entry, `?focus=<id>` → `specEntryLine`) or the chat — it had no Edit at all from 12-03 to 12-05, when the Setup tab that carried its note went; a Compare tab
 appears only while a B is picked. Selecting the app, a workflow or a folder grows a
 faint dashed "+" leaf one layer under it, as its last child — so beside any children
 already there (`withAddLeaf`, kind `add`, never itself selected, never folded or

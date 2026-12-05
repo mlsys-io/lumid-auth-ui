@@ -212,6 +212,32 @@ function workflowOf(w: Obj, legacy: boolean): SpecWorkflow {
 	};
 }
 
+/** The 1-based line where workflow `id`'s entry starts in the spec text — its
+ *  `- id: <id>` (the current scheme) or `- name: <id>` (the older `loops:`
+ *  form), or a line inside a list item that names it — so the YAML editor can
+ *  open on it (2026-12-05: an older-format workflow edits as text, and the
+ *  editor should land on it, not on line 1). null when it isn't there. */
+export function specEntryLine(text: string, id: string): number | null {
+	if (!id) return null;
+	const lines = text.split("\n");
+	const esc = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const key = new RegExp(`^(\\s*)(- )?(\\s*)(id|name):\\s*["']?${esc}["']?\\s*(#.*)?$`);
+	let fallback: number | null = null;
+	for (let i = 0; i < lines.length; i++) {
+		const m = lines[i].match(key);
+		if (!m) continue;
+		// The list item itself: "- id: x" / "- name: x" — the best line.
+		if (m[2]) return i + 1;
+		// "id: x" under a "-" a line or two above (a key that isn't first).
+		for (let j = i - 1; j >= Math.max(0, i - 40); j--) {
+			if (/^\s*-\s/.test(lines[j])) { fallback ??= j + 1; break; }
+			if (/^\S/.test(lines[j])) break;
+		}
+		fallback ??= i + 1;
+	}
+	return fallback;
+}
+
 /** The spec in one shape, whichever scheme it is written in. Never throws. */
 export function readAppSpec(text: string): AppSpec {
 	let d: Obj = {};
