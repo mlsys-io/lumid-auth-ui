@@ -23,7 +23,7 @@ import { guideFallback } from "@/lib/app-docs";
 import { usePortalTarget } from "@/hooks/usePortalTarget";
 import { cn } from "@/lib/utils";
 
-export default function AppPageTabs({ app, nav, hasSurface = false, current, embedded = true, inStrip = false, className }: {
+export default function AppPageTabs({ app, nav, hasSurface = false, current, embedded = true, inStrip = false, className, inlineClassName, stripSpacerClassName }: {
 	app: string;
 	nav?: Array<{ surface: string; label?: string }>;
 	/** The app declares a page of its own (its "Overview" tab even without a nav). */
@@ -33,6 +33,13 @@ export default function AppPageTabs({ app, nav, hasSurface = false, current, emb
 	/** Render in the top strip beside the app name (the workspace's own screens). */
 	inStrip?: boolean;
 	className?: string;
+	/** A wrapper drawn only when the row stays in the page (no strip, or a
+	 *  phone) — so a page whose only chrome is this row leaves no empty band
+	 *  behind when the row moves up into the strip. */
+	inlineClassName?: string;
+	/** Drawn in the page while the row is up in the strip — the space the
+	 *  inline band used to give the content below it. */
+	stripSpacerClassName?: string;
 }) {
 	const slot = usePortalTarget("topstrip-crumb-slot", inStrip);
 	// On a phone the strip has room for the app's name and nothing else — a tab
@@ -56,8 +63,12 @@ export default function AppPageTabs({ app, nav, hasSurface = false, current, emb
 	// name beside it goes there from anywhere (AppSwitcher). Show the row only
 	// when there is somewhere else to go (2026-12-03).
 	if (tabs.length < 2) return null;
+	const portaled = inStrip && wide && !!slot;
+	// `className` lines an INLINE row up with the page (a -ml-2.5 puts the first
+	// pill's text on the content edge). In the strip that same margin, under
+	// overflow-x-auto, clipped the active pill's left side (2026-12-05).
 	const row = (
-		<nav aria-label="This app's pages" className={cn("flex flex-wrap items-center gap-0.5", inStrip && "flex-nowrap overflow-x-auto scrollbar-hide", className)}>
+		<nav aria-label="This app's pages" className={cn("flex flex-wrap items-center gap-0.5", inStrip && "flex-nowrap overflow-x-auto scrollbar-hide", !portaled && className)}>
 			{tabs.map((t) => {
 				const active = current != null && (t.home ? current === RESEARCH_TAB : t.surface === current);
 				return (
@@ -71,5 +82,6 @@ export default function AppPageTabs({ app, nav, hasSurface = false, current, emb
 			})}
 		</nav>
 	);
-	return inStrip && wide && slot ? createPortal(row, slot) : row;
+	if (portaled) return <>{createPortal(row, slot!)}{stripSpacerClassName ? <div aria-hidden className={stripSpacerClassName} /> : null}</>;
+	return inlineClassName ? <div className={inlineClassName}>{row}</div> : row;
 }
