@@ -46,6 +46,9 @@ export interface CodeEditorProps {
 	/** Show line numbers (default true). */
 	lineNumbers?: boolean;
 	invalid?: boolean;
+	/** Open scrolled to this 1-based line, with it selected (once, when the
+	 *  editor and its text are ready) — e.g. one workflow's entry in a spec. */
+	revealLine?: number | null;
 }
 
 type CM = Awaited<ReturnType<typeof loadCodeMirror>>;
@@ -102,7 +105,7 @@ async function languageExtension(lang: CodeLanguage, cm: CM) {
 
 export default function CodeEditor({
 	value, onChange, onBlur, language = "text", readOnly, height = "auto", minHeight = "8rem", maxHeight = "28rem",
-	ariaLabel, className, lineNumbers = true, invalid,
+	ariaLabel, className, lineNumbers = true, invalid, revealLine,
 }: CodeEditorProps) {
 	const host = useRef<HTMLDivElement>(null);
 	const viewRef = useRef<import("@codemirror/view").EditorView | null>(null);
@@ -156,6 +159,20 @@ export default function CodeEditor({
 		const cur = v.state.doc.toString();
 		if (cur !== value) v.dispatch({ changes: { from: 0, to: cur.length, insert: value } });
 	}, [value, ready]);
+
+	// Reveal a line once: after the text is in (a spec loads after the editor).
+	const revealed = useRef<number | null>(null);
+	useEffect(() => {
+		const v = viewRef.current;
+		if (!v || !revealLine || revealed.current === revealLine) return;
+		if (revealLine > v.state.doc.lines) return;
+		const line = v.state.doc.line(revealLine);
+		revealed.current = revealLine;
+		void (cmPromise ?? loadCodeMirror()).then((cm) => {
+			if (viewRef.current !== v) return;
+			v.dispatch({ selection: { anchor: line.from, head: line.to }, effects: cm.view.EditorView.scrollIntoView(line.from, { y: "center" }) });
+		});
+	}, [revealLine, value, ready]);
 
 	return (
 		<div

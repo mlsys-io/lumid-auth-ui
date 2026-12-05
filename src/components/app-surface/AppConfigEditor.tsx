@@ -16,6 +16,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { toast } from "sonner";
 import { Settings, Save, X, AlertTriangle } from "lucide-react";
 import { me, MeApiError } from "@/api/me";
+import { specEntryLine } from "@/lib/app-spec";
 import { cn } from "@/lib/utils";
 
 const CodeEditor = lazy(() => import("@/components/ui/code-editor"));
@@ -76,6 +77,9 @@ export function AppConfigEditor() {
   const backTo = rawBack.startsWith("/studio/") && !rawBack.startsWith("//")
     ? rawBack
     : `/studio/a/${encodeURIComponent(app)}`;
+  // ?focus=<workflow id> — open on that workflow's entry (the panel's Edit for a
+  // workflow written in the older format, which edits only as text).
+  const focus = searchParams.get("focus") ?? "";
   const navigate = useNavigate();
 
   const [original, setOriginal] = useState<string | null>(null);
@@ -226,6 +230,7 @@ export function AppConfigEditor() {
       <div className="min-h-0 flex-1">
         <Suspense fallback={<pre className="h-full overflow-auto p-4 font-mono text-meta text-ink-800">{draft}</pre>}>
           <CodeEditor value={draft} onChange={setDraft} language="yaml" height="100%" minHeight="20rem"
+            revealLine={focus && original !== null ? specEntryLine(original, focus) : null}
             ariaLabel="The app's spec (.xpcloud.yaml)" className="rounded-none border-0 focus-within:ring-0" />
         </Suspense>
       </div>
