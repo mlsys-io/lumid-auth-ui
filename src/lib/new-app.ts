@@ -62,3 +62,21 @@ export function publishedWords(raw: unknown, chosen: Visibility | ""): { ok: boo
 	const where = vis === "public" ? "It's in the Marketplace." : vis === "private" ? "It's private to you." : "";
 	return { ok: true, text: `Published${version}. ${where}`.trim(), url: slug ? `https://xp.io/${slug}` : undefined };
 }
+
+/** An app in your bin (GET /me/apps/deleted): what Restore can bring back. */
+export interface DeletedApp { app: string; title?: string; deleted_at: string }
+
+/** Which app a typed name means, for "Restore a deleted app" (2026-12-06: the
+ *  operator typed "my serving lab" — its title — and was told there was nothing
+ *  to restore, because only the id `my-serving-lab` matched). A title or id of
+ *  an app in the bin wins; otherwise the typed words become an id by the same
+ *  rule a new app's name uses. "" when nothing can be made of it. */
+export function restoreTarget(typed: string, bin: DeletedApp[] = []): string {
+	const t = typed.trim();
+	if (!t) return "";
+	const low = t.toLowerCase();
+	const hit = bin.find((d) => d.app.toLowerCase() === low || (d.title ?? "").trim().toLowerCase() === low);
+	if (hit) return hit.app;
+	if (/^[a-z][a-z0-9._-]*$/.test(t)) return t;
+	return appNameFrom(t);
+}
