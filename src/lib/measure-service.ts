@@ -1,3 +1,4 @@
+import { humanMetric } from "./run-answer";
 // measure-service — "Measure with a service" in New workflow (2026-12-06, round
 // 11 step 3). A service is a compute module — this app's own, or another app's
 // public one (MLSys Research's `simulate`) — that lum.id runs centrally, as you,
@@ -83,6 +84,20 @@ export function serviceRefWords(ref: string): string {
 	return dot > 0 ? `${tail.slice(dot + 1)}, from ${tail.slice(0, dot)}` : tail;
 }
 
+/** A measurement's "Reports" line, read-only (2026-12-06, operator: "what to do
+ *  with other inputs like goodput_tok_s?" — they are what the service REPORTS,
+ *  not inputs): each metric in words with which way is better. */
+export function reportsChips(metrics: Array<{ name: string; better: "higher" | "lower" }>): Array<{ name: string; label: string; better: "higher" | "lower" }> {
+	return metrics.filter((m) => m.name.trim()).map((m) => ({ name: m.name, label: humanMetric(m.name).label, better: m.better }));
+}
+
+/** What a measurement is called with, on one line: "task 9.2 · base baseline". */
+export function calledWithWords(inputs: Record<string, unknown> | undefined): string {
+	const e = Object.entries(inputs ?? {});
+	if (!e.length) return "the service's defaults";
+	return e.map(([k, v]) => `${k} ${typeof v === "string" ? v : JSON.stringify(v)}`).join(" · ");
+}
+
 /** The starting text of an input's field. */
 export function serviceInputText(start: unknown): string {
 	if (start === "" || start == null) return "";
@@ -101,7 +116,7 @@ export function serviceMetricWords(metrics: ServiceMetric[]): string {
  *  Research's services run on it. The chat has no network to look an image up. */
 export const SERVICE_BASE_IMAGE = "ghcr.io/mlsys-io/hello-mlsys-agent@sha256:3c9bbf55f6d9a69b929d3bfa6b614f9b60afa9c01ca604e5195e207305eedb46";
 
-/** What "Ask the chat to make it" sends (2026-12-06: "Make a service — too
+/** What "Ask the chat to register it" sends (2026-12-06: "Make a service — too
  *  complex" → describe it, the chat builds it). The chat writes ONE `modules:`
  *  entry on the base image with a one-line `python -c` command (≤ 512 chars,
  *  stdlib only) that reads the inputs as one JSON object and prints one JSON
@@ -111,7 +126,7 @@ export function makeServiceChatPrompt(appName: string, opts: { what?: string; me
 	const what = opts.what?.trim().replace(/[.\s]+$/, "");
 	const metrics = (opts.metrics ?? []).filter((m) => m.name.trim());
 	return [
-		`Help me make a service for ${appName}${what ? `: ${what}` : ""}.`,
+		`Help me register a service for ${appName}${what ? `: ${what}` : ""}.`,
 		what ? "" : "Ask me what it should measure first.",
 		metrics.length ? `It reports ${metrics.map((m) => `${m.name.trim()} (${m.better} is better)`).join(", ")}.` : "",
 		`A service is a compute module lum.id runs centrally: it gets its inputs as ONE JSON object on stdin and prints ONE JSON object whose top-level numbers are the results.`,
