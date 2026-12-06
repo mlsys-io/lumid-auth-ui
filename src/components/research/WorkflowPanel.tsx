@@ -29,6 +29,7 @@ import { versionsOf, experimentLabel, shortStatus, workflowPress } from "@/lib/r
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { humanMetric, fmtMetricValue, measuredLine, runSaid } from "@/lib/run-answer";
 import { instrumentName } from "@/lib/measure";
+import { measurementSummaries, stageMeasuredOn } from "@/lib/measure-service";
 
 const mLabel = (name: string) => humanMetric(name).label;
 /** A metric value with its unit, the way the run page writes it. */
@@ -481,7 +482,12 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 }) {
 	const latestDetail = useLatestDetail(app, wf.id, cycles);
 	const latest = (latestDetail?.summary?.metrics as Record<string, unknown> | undefined) ?? null;
-	const measured = measuredLine(latest);
+	const stageOn = stageMeasuredOn(latestDetail?.summary);
+	const measured = measuredLine(latest) ?? (stageOn ? { measured: true, text: stageOn } : null);
+	// What measures it, called with what (the measurement's parameters).
+	const measures = measurementSummaries(wf.feedback);
+	// A finished run whose detail is still loading is not "no results".
+	const loadingLatest = !latestDetail && (cycles ?? []).some((c) => !c.running && !c.in_flight && c.ok !== undefined);
 	const found = feedbackSteps(wf).flatMap((st) => st.metrics.map((m) => ({ m, l: metricLine(m.name, latest?.[m.name], m.target, m.better) }))).filter((x) => x.l.has);
 	const parent = wf.parent ? spec.workflows.find((w) => w.id === wf.parent) : undefined;
 	const cost = row?.cost_cents_mtd ? `$${(row.cost_cents_mtd / 100).toFixed(2)} this month` : null;
@@ -492,6 +498,13 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 		? <span className="line-clamp-3" title={wf.goal.statement}>{wf.goal.statement}</span>
 		: onEditGoal ? <button type="button" onClick={onEditGoal} className="text-left text-ink-600 hover:underline">None yet — add one</button> : <span className="text-ink-600">None yet</span>]);
 	if (wf.about) lines.push(["Asks", <span className="line-clamp-3" title={wf.about}>{wf.about}</span>]);
+	for (const m of measures) lines.push(["Measured by", (
+		<span className="space-y-0.5" data-measured-by>
+			<span className="block text-ink-900" title={m.module}>{m.by}</span>
+			<span className="block font-mono text-micro text-ink-700" title="What it's called with — Edit → Goal to change">{m.calledWith}</span>
+			{m.gate && <span className="block text-micro text-ink-600">Go on only if <span className="font-mono">{m.gate}</span></span>}
+		</span>
+	)]);
 	// No metrics, but the run said something (2026-12-01: Summary read "recorded
 	// no results" beside an umbrella answer): say what it said.
 	const saidNow = found.length ? [] : runSaid(latestDetail);
@@ -514,7 +527,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 				</span>
 			))}
 		</span>
-	) : cycles === null ? <span className="text-ink-600">Reading its runs…</span> : cycles.length === 0 ? <span className="text-ink-600">{workflowPress(exps.filter((e) => (e.dispatch?.loop || e.loops?.[0]) === wf.id)).versions ? "No results yet: run versions of its experiment to get the first." : "No results yet: press Run to get the first."}</span> : <span className="text-ink-600">{workflowPress(exps.filter((e) => (e.dispatch?.loop || e.loops?.[0]) === wf.id)).found}</span>]);
+	) : cycles === null || loadingLatest ? <span className="text-ink-600">Reading its runs…</span> : cycles.length === 0 ? <span className="text-ink-600">{workflowPress(exps.filter((e) => (e.dispatch?.loop || e.loops?.[0]) === wf.id)).versions ? "No results yet: run versions of its experiment to get the first." : "No results yet: press Run to get the first."}</span> : <span className="text-ink-600">{workflowPress(exps.filter((e) => (e.dispatch?.loop || e.loops?.[0]) === wf.id)).found}</span>]);
 	if (measured) lines.push(["Measured", <span className={measured.measured ? "text-ink-800" : "text-ember-700"}>{measured.text.replace(/^Measured on:?\s*/i, "")}</span>]);
 	if (cost) lines.push(["Cost", cost]);
 	if (parent) lines.push(["Built from", <button type="button" onClick={() => onSelect(`wf:${parent.id}`)} className="text-left text-ink-900 hover:underline">A version of {wfLabel(parent)}</button>]);
