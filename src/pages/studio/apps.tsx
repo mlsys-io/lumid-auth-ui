@@ -17,7 +17,7 @@ import { newWorkflowChatPrompt } from "@/lib/variant-form";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { legacyAppQueryTarget, routeLoopMissing, workflowPath } from "@/lib/run-routes";
+import { helperOwner, legacyAppQueryTarget, routeLoopMissing, runPath, workflowPath } from "@/lib/run-routes";
 import { ChevronRight, ChevronDown, Check, ArrowRight, Boxes, AlertTriangle, Trash2, Plus, MoreHorizontal, SlidersHorizontal, Settings, Cpu, Cloud, Workflow, Database, MessagesSquare } from "lucide-react";
 import {
 	DropdownMenu,
@@ -504,6 +504,12 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 	// A workflow app with NOTHING chosen lands on its freshest workflow (the
 	// historical default); that landing is now its address too, so the page a
 	// reader sees is always the page a reload restores.
+	// An address of a hidden helper (`<id>__steps`) opens its workflow's run.
+	useEffect(() => {
+		if (nestedInSurface || !missingLoop) return;
+		const owner = helperOwner(missingLoop);
+		if (owner && rows?.some((r) => r.loop === owner)) navigate(routeRunId ? runPath(app, owner, routeRunId) : workflowPath(app, owner), { replace: true });
+	}, [nestedInSurface, missingLoop, rows, app, routeRunId, navigate]);
 	useEffect(() => {
 		if (nestedInSurface || routeLoop) return;
 		const legacy = legacyAppQueryTarget(app, location.search);
