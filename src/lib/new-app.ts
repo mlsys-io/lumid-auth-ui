@@ -80,3 +80,8 @@ export function restoreTarget(typed: string, bin: DeletedApp[] = []): string {
 	if (/^[a-z][a-z0-9._-]*$/.test(t)) return t;
 	return appNameFrom(t);
 }
+
+/** What "Delete permanently" asks, in the bin row itself (2026-12-06). */
+export function purgeConfirmWords(title: string): string {
+	return `Delete ${title} for good? Its runs and history go too. This can't be undone.`;
+}

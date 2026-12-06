@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { appNameFrom, newAppProblems, publishedWords, publishPlanWords, APP_NAME_RE, restoreTarget } from "./new-app";
+import { appNameFrom, newAppProblems, publishedWords, publishPlanWords, APP_NAME_RE, restoreTarget, purgeConfirmWords } from "./new-app";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -58,6 +58,10 @@ check("restore: a typed title finds the app in the bin; otherwise it becomes an 
 	eq(restoreTarget("my serving lab"), "my-serving-lab", "no bin read: the new-app id rule");
 	eq(restoreTarget("umbrella-test"), "umbrella-test", "an id stays as typed");
 	eq(restoreTarget("   "), "");
+});
+
+check("delete permanently says what goes and that it can't be undone", () => {
+	eq(purgeConfirmWords("My Serving Lab"), "Delete My Serving Lab for good? Its runs and history go too. This can't be undone.");
 });
 
 export const caseCount = checks.length;

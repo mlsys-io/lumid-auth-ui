@@ -395,6 +395,9 @@ export const me = {
   // Your bin: apps you deleted that Restore can bring back (read from intent rows).
   deletedApps: () =>
     call<{ apps: Array<{ app: string; title?: string; deleted_at: string }> }>("GET", "/apps/deleted"),
+  // Delete permanently from the bin: the scheduler removes its .xp/.trash entries.
+  purgeApp: (app: string) =>
+    call<{ intent_id: string; status: "pending" }>("POST", `/apps/${encodeURIComponent(app)}/purge`, {}),
   restoreApp: (app: string, trash?: string) =>
     call<{ intent_id: string; status: "pending" }>("POST", `/apps/${encodeURIComponent(app)}/restore`, trash ? { trash } : {}),
   // Pull upstream updates into an installed app (three-way merge, queued intent).
