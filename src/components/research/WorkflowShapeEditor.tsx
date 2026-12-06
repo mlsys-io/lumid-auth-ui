@@ -12,8 +12,11 @@
 // One save: the spec edit and the steps file go in one PUT with base_sha, so a
 // half-saved workflow can't happen (useAppGraph.save retries a 409 once).
 
-import { lazy, Suspense, useContext, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Loader2, Plus, X } from "lucide-react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Gauge, Loader2, Plus, X } from "lucide-react";
+import { ServiceChooser } from "@/components/research/ServiceChooser";
+import { inputValue, measureRowFor, inputsFrom } from "@/lib/variant-form";
+import type { MeasureService } from "@/lib/measure-service";
 import { toast } from "sonner";
 import { me } from "@/api/me";
 import { AuthContext } from "@/hooks/useAuth";
@@ -90,6 +93,15 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 	const problems = shapeProblems(draft, spec, wf.id);
 	const changed = shapeChanged(start, draft) || fileChanged || goalChanged;
 	const stageChoices = spec.workflows.filter((w) => w.id !== wf.id && !w.steps.workflows?.length);
+	// "Measure with a service" as a step (2026-12-06): the same chooser New workflow uses.
+	const [addingMeasure, setAddingMeasure] = useState(false);
+	const addMeasure = useCallback((svc: MeasureService) => {
+		setDraft((d) => {
+			const row = measureRowFor(svc, d.stages.map((x) => ({ use: x.use, inputs: [] })));
+			return { ...d, stages: [...d.stages, { use: row.use, module: row.module, inputs: inputsFrom(row.inputs, row.starts) }] };
+		});
+		setAddingMeasure(false);
+	}, []);
 
 	const onSave = async () => {
 		setSaving(true);
@@ -122,25 +134,56 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 			<section aria-label="Steps" className="space-y-2">
 				<h3 className="eyebrow">Steps</h3>
 				{draft.kind === "chain" && (
-					<div className="space-y-1.5">
-						<p className="text-micro text-ink-600">The stages run in this order. Each gets the results of the stage before it, and the chain ends at the first one that fails or misses its gate.</p>
+					<div className="space-y-1.5" data-shape-steps>
+						<p className="text-micro text-ink-600">The steps run in this order. Each can use the results of the step before it, and a run ends at the first step that fails or misses its “go on only if”.</p>
 						<ol className="space-y-1">
 							{draft.stages.map((st, i) => (
-								<li key={i} className="flex items-center gap-1.5">
-									<span className="w-14 shrink-0 text-micro text-ink-600">Stage {i + 1}</span>
-									<select aria-label={`Stage ${i + 1}`} value={st.use} onChange={(e) => set({ stages: draft.stages.map((x, j) => (j === i ? { use: e.target.value, inputs: x.use === e.target.value ? x.inputs : {} } : x)) })} className={cn(field, "flex-1")}>
-										<option value="">Pick a workflow…</option>
-										{stageChoices.map((w) => <option key={w.id} value={w.id}>{w.title || loopLabel("", w.id)}</option>)}
-										{st.use && !stageChoices.some((w) => w.id === st.use) && <option value={st.use}>{st.use}</option>}
-									</select>
-									{Object.keys(st.inputs).length > 0 && <span className="max-w-[9rem] truncate font-mono text-micro text-ink-600" title={Object.entries(st.inputs).map(([k, v]) => `${k}=${String(v)}`).join(" · ")}>{Object.keys(st.inputs).length} input{Object.keys(st.inputs).length === 1 ? "" : "s"} set</span>}
-									<button type="button" aria-label={`Move stage ${i + 1} up`} disabled={i === 0} onClick={() => set({ stages: move(draft.stages, i, -1) })} className={iconBtn}><ArrowUp className="h-3.5 w-3.5" /></button>
-									<button type="button" aria-label={`Move stage ${i + 1} down`} disabled={i === draft.stages.length - 1} onClick={() => set({ stages: move(draft.stages, i, 1) })} className={iconBtn}><ArrowDown className="h-3.5 w-3.5" /></button>
-									<button type="button" aria-label={`Remove stage ${i + 1}`} onClick={() => set({ stages: draft.stages.filter((_, j) => j !== i) })} className={cn(iconBtn, "hover:text-brick-700")}><X className="h-3.5 w-3.5" /></button>
+								<li key={i} className="space-y-1" data-measure={st.module ? st.use : undefined}>
+									<div className="flex items-center gap-1.5">
+										<span className="w-12 shrink-0 text-micro text-ink-600">Step {i + 1}</span>
+										{st.module ? (
+											<span className="flex h-7 flex-1 min-w-0 items-center gap-1.5 rounded-md border border-gold-300 bg-gold-50/40 px-2 text-caption text-ink-900" title={st.module}>
+												<Gauge className="h-3.5 w-3.5 shrink-0 text-gold-700" aria-hidden />
+												<span className="truncate">Measure: {st.use}</span>
+												<span className="ml-auto truncate font-mono text-micro text-ink-600">{st.module.split("/").pop()}</span>
+											</span>
+										) : (
+											<select aria-label={`Step ${i + 1}`} value={st.use} onChange={(e) => set({ stages: draft.stages.map((x, j) => (j === i ? { use: e.target.value, inputs: x.use === e.target.value ? x.inputs : {} } : x)) })} className={cn(field, "flex-1")}>
+												<option value="">Pick a workflow…</option>
+												{stageChoices.map((w) => <option key={w.id} value={w.id}>{w.title || loopLabel("", w.id)}</option>)}
+												{st.use && !stageChoices.some((w) => w.id === st.use) && <option value={st.use}>{st.use}</option>}
+											</select>
+										)}
+										{!st.module && Object.keys(st.inputs).length > 0 && <span className="max-w-[9rem] truncate font-mono text-micro text-ink-600" title={Object.entries(st.inputs).map(([k, v]) => `${k}=${String(v)}`).join(" · ")}>{Object.keys(st.inputs).length} input{Object.keys(st.inputs).length === 1 ? "" : "s"} set</span>}
+										<button type="button" aria-label={`Move step ${i + 1} up`} disabled={i === 0} onClick={() => set({ stages: move(draft.stages, i, -1) })} className={iconBtn}><ArrowUp className="h-3.5 w-3.5" /></button>
+										<button type="button" aria-label={`Move step ${i + 1} down`} disabled={i === draft.stages.length - 1} onClick={() => set({ stages: move(draft.stages, i, 1) })} className={iconBtn}><ArrowDown className="h-3.5 w-3.5" /></button>
+										<button type="button" aria-label={`Remove step ${i + 1}`} onClick={() => set({ stages: draft.stages.filter((_, j) => j !== i) })} className={cn(iconBtn, "hover:text-brick-700")}><X className="h-3.5 w-3.5" /></button>
+									</div>
+									{st.module && (
+										<div className="ml-12 space-y-1 border-l border-gold-200 pl-2">
+											{Object.entries(st.inputs).map(([k, v]) => (
+												<div key={k} className="flex items-center gap-1.5">
+													<label htmlFor={`shape-st-${i}-${k}`} className="w-28 shrink-0 truncate font-mono text-micro text-ink-700">{k}</label>
+													<input id={`shape-st-${i}-${k}`} defaultValue={typeof v === "string" ? v : JSON.stringify(v)} spellCheck={false}
+														onBlur={(e) => set({ stages: draft.stages.map((x, j) => (j === i ? { ...x, inputs: { ...x.inputs, [k]: inputValue(e.target.value, v) } } : x)) })}
+														className={cn(field, "flex-1 font-mono")} />
+													<button type="button" aria-label={`Remove ${k}`} onClick={() => set({ stages: draft.stages.map((x, j) => (j === i ? { ...x, inputs: Object.fromEntries(Object.entries(x.inputs).filter(([kk]) => kk !== k)) } : x)) })} className={cn(iconBtn, "hover:text-brick-700")}><X className="h-3 w-3" /></button>
+												</div>
+											))}
+											{!Object.keys(st.inputs).length && <p className="text-micro text-ink-600">No inputs: the service uses its defaults.</p>}
+										</div>
+									)}
 								</li>
 							))}
 						</ol>
-						<button type="button" onClick={() => set({ stages: [...draft.stages, { use: "", inputs: {} }] })} className="inline-flex items-center gap-1 text-caption text-ink-700 hover:text-ink-900"><Plus className="h-3.5 w-3.5" />Add a stage</button>
+						{addingMeasure ? (
+							<ServiceChooser app={app} appName={spec.title || app} save={(e) => save(e)} busy={saving} onPick={addMeasure} onCancel={() => setAddingMeasure(false)} />
+						) : (
+							<div className="flex flex-wrap items-center gap-3">
+								<button type="button" onClick={() => set({ stages: [...draft.stages, { use: "", inputs: {} }] })} className="inline-flex items-center gap-1 text-caption text-ink-700 hover:text-ink-900"><Plus className="h-3.5 w-3.5" />Add a workflow step</button>
+								<button type="button" data-add-measure onClick={() => setAddingMeasure(true)} className="inline-flex items-center gap-1 text-caption text-ink-700 hover:text-ink-900"><Gauge className="h-3.5 w-3.5" />Measure with a service</button>
+							</div>
+						)}
 					</div>
 				)}
 				{draft.kind === "skills" && (

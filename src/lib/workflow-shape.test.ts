@@ -150,4 +150,15 @@ export function run(): number {
 	}
 	return failed;
 }
+check("a workflow of steps keeps its measure steps through the shape editor", () => {
+	const text = "name: lab\nworkflows:\n- id: prepare\n  steps: {python: prepare}\n- id: screen\n  steps:\n    workflows:\n    - prepare\n    - {module: owner/mlsys-research.simulate, inputs: {task: '9.2'}}\n    - {module: owner/mlsys-research.simulate, id: sim_b}\n";
+	const w = readAppSpec(text).workflows.find((x) => x.id === "screen")!;
+	const shape = readShape(w);
+	eq(shape.stages.map((s) => [s.use, s.module ?? null]), [["prepare", null], ["simulate", "owner/mlsys-research.simulate"], ["sim_b", "owner/mlsys-research.simulate"]]);
+	eq(shapeProblems(shape, readAppSpec(text), "screen"), [], "a measure step is not a missing workflow");
+	const out = setWorkflowShape(text, "screen", { ...shape, stages: shape.stages.map((s) => (s.use === "simulate" ? { ...s, inputs: { task: "9.1" } } : s)) });
+	eq(readAppSpec(out).workflows.find((x) => x.id === "screen")!.steps.workflows,
+		["prepare", { module: "owner/mlsys-research.simulate", inputs: { task: "9.1" } }, { module: "owner/mlsys-research.simulate", id: "sim_b" }]);
+});
+
 export const caseCount = checks.length;

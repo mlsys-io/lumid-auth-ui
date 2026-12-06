@@ -42,6 +42,7 @@ import { ComputePicker } from "@/components/compute/ComputePicker";
 import { addWorkflows, nodeIdFrom, setFeedback, setWorkflowGoal, type AppGoal, type AppSpec, type FeedbackStep, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
 import { readShape, setWorkflowShape, setWorkflowTitle, stepsFile } from "@/lib/workflow-shape";
 import { plainCause } from "@/lib/activity";
+import { serviceRefWords } from "@/lib/measure-service";
 import {
 	BLANK_CODE, BLANK_DAG, buildVariants, codePath, createdToast, createsSentence, dagPath, describePrompt, draftChatPrompt, draftSnapshotText, syncDataSteps, type DataStepSource, idProblem, inputRowsFrom,
 	newWorkflowName, saveErrorWords, suggestId, type ChangeKind, type InputRow, type Placement, type VariantRow,
@@ -1000,6 +1001,9 @@ export function FeedbackEditor({ value, onChange }: { value: FeedbackStep[]; onC
 							<Trash2 className="w-3.5 h-3.5" />
 						</button>
 					</div>
+					{f.service && (
+						<p className="pl-3 text-micro text-ink-600" data-measured-by>Measured by the service <span className="font-medium text-ink-800" title={f.service}>{serviceRefWords(f.service)}</span></p>
+					)}
 					{f.metrics.map((m, k) => {
 						const setMetric = (patch: Partial<typeof m>) => setStep(i, { metrics: f.metrics.map((x, j) => (j === k ? { ...x, ...patch } : x)) });
 						return (
@@ -1026,6 +1030,12 @@ export function FeedbackEditor({ value, onChange }: { value: FeedbackStep[]; onC
 					<button type="button" onClick={() => setStep(i, { metrics: [...f.metrics, { name: "", better: "higher" }] })} className="ml-3 inline-flex items-center gap-1 text-caption text-gold-700 hover:text-gold-800 font-medium">
 						<Plus className="w-3.5 h-3.5" />Add a metric
 					</button>
+					<div className="pl-3 pt-1">
+						<label htmlFor={`fb-gate-${i}`} className="text-caption font-medium text-ink-700">Go on only if <span className="font-normal text-ink-600">· optional</span></label>
+						<input id={`fb-gate-${i}`} value={f.gate ?? ""} onChange={(e) => setStep(i, { gate: e.target.value })} spellCheck={false}
+							placeholder={`e.g. ${f.metrics.find((m) => m.name)?.name || "score"} >= 1`} data-gate className={cn(field, "mt-1 py-1 font-mono")} />
+						<p className="mt-0.5 text-micro text-ink-600">A rule over these metrics. A run that misses it stops at this step; leave it empty to only measure.</p>
+					</div>
 				</div>
 			))}
 			<button type="button" onClick={() => onChange([...value, { step: "", metrics: [{ name: "", better: "higher" }] }])} className="inline-flex items-center gap-1 text-caption text-gold-700 hover:text-gold-800 font-medium">

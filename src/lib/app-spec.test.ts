@@ -294,7 +294,7 @@ check("chains: addWorkflows writes steps.workflows, run manual, comments kept", 
 check("chains: refuses an unknown stage, itself, and an empty chain", () => {
 	throws(() => addWorkflows(V2, [{ id: "c", steps: { workflows: ["ghost"] } }]), /no workflow "ghost" to chain/);
 	throws(() => addWorkflows(V2, [{ id: "c", steps: { workflows: ["simulate", "c"] } }]), /stage of itself/);
-	throws(() => addWorkflows(V2, [{ id: "c", steps: { workflows: [] } }]), /at least one workflow/);
+	throws(() => addWorkflows(V2, [{ id: "c", steps: { workflows: [] } }]), /at least one step/);
 	// A stage may be a workflow added earlier in the same batch.
 	const out = addWorkflows(V2, [{ id: "a", steps: { python: "a" } }, { id: "c", steps: { workflows: ["a", "simulate"] } }]);
 	eq(readAppSpec(out).workflows.find((x) => x.id === "c")!.steps, { workflows: ["a", "simulate"] });

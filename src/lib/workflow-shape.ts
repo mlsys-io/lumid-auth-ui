@@ -8,7 +8,7 @@
 // skills_invoked, knowledge_agent, ...).
 
 import { isMap, isScalar, isSeq, type Document, type YAMLMap, type YAMLSeq } from "yaml";
-import { specDocument, type AppSpec, type ChainStage, type SpecWorkflow } from "./app-spec";
+import { chainStages, measureStepId, specDocument, type AppSpec, type SpecWorkflow } from "./app-spec";
 
 /** What the editor shows and changes. Strings throughout: the form's own values. */
 export interface WorkflowShape {
@@ -18,7 +18,7 @@ export interface WorkflowShape {
 	python: string;
 	dag: string;
 	/** chain stages in order; an entry keeps the inputs it was written with. */
-	stages: Array<{ use: string; inputs: Record<string, unknown> }>;
+	stages: Array<{ use: string; inputs: Record<string, unknown>; module?: string }>;
 	skills: string[];
 	/** module: the service it measures with ("simulate", "<owner>/<app>.<id>") and the
 	 *  values it is called with, one text per input (JSON for objects and lists). */
@@ -57,7 +57,7 @@ export function readShape(wf: SpecWorkflow): WorkflowShape {
 		kind,
 		python: st.python ?? "",
 		dag: st.dag ?? "",
-		stages: (st.workflows ?? []).map((s: ChainStage) => (typeof s === "string" ? { use: s, inputs: {} } : { use: s.use, inputs: s.inputs ?? {} })),
+		stages: chainStages({ workflows: st.workflows }),
 		skills: [...(st.skills ?? [])],
 		module: st.module ?? "",
 		moduleInputs: Object.entries(st.inputs ?? {}).map(([name, v]) => ({ name, value: str(v) })),
@@ -93,6 +93,7 @@ export function shapeProblems(shape: WorkflowShape, spec: AppSpec, wfId: string)
 	if (shape.kind === "chain") {
 		if (!shape.stages.length) out.push("A chain needs at least one stage.");
 		for (const s of shape.stages) {
+			if (s.module) continue; // a measure step: its service is checked when saved
 			if (!s.use) out.push("Pick a workflow for every stage.");
 			else if (s.use === wfId) out.push("A chain can't run itself as a stage.");
 			else if (!ids.has(s.use)) out.push(`There is no workflow "${s.use}" in this app.`);
@@ -156,7 +157,9 @@ export function setWorkflowShape(text: string, wfId: string, shape: WorkflowShap
 	if (shape.kind === "python") setOrDelete(sm, "python", shape.python.trim(), d);
 	if (shape.kind === "dag") setOrDelete(sm, "dag", shape.dag.trim(), d);
 	if (shape.kind === "skills") setOrDelete(sm, "skills", shape.skills.map((k) => k.trim()).filter(Boolean), d);
-	if (shape.kind === "chain") setOrDelete(sm, "workflows", shape.stages.map((s) => (Object.keys(s.inputs).length ? { use: s.use, inputs: s.inputs } : s.use)), d);
+	if (shape.kind === "chain") setOrDelete(sm, "workflows", shape.stages.map((s) => (s.module
+		? { module: s.module, ...(s.use && s.use !== measureStepId(s.module) ? { id: s.use } : {}), ...(Object.keys(s.inputs).length ? { inputs: s.inputs } : {}) }
+		: Object.keys(s.inputs).length ? { use: s.use, inputs: s.inputs } : s.use)), d);
 	if (shape.kind === "module") {
 		// The service itself is chosen when the workflow is made; here only what it is called with.
 		const mi: Record<string, unknown> = {};

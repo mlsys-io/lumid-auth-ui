@@ -3,7 +3,7 @@ import { readAppSpec, addWorkflows } from "./app-spec";
 import {
 	idProblem, suggestId, inputRowsFrom, inputValue, inputsFrom, dagPath, codePath, cleanFeedback,
 	buildVariants, describePrompt, saveErrorWords, type VariantForm,
-	buildChain, chainRowFor, chainStageFrom, chainFeedback, chainable, chainEnabled, passesOn,
+	buildChain, chainRowFor, chainStageFrom, chainFeedback, chainable, chainEnabled, passesOn, passesOnRow, measureRowFor,
 	newWorkflowName, createsSentence, createdToast, newWorkflowChatPrompt, definitionLines,
 	experimentNeedsData, experimentMetricChoices, experimentChatPrompt, nextRunsChatPrompt, goalChatPrompt, HANDOFF_NO_SEARCH, draftSnapshotText, legacyEditWords, legacyEditChatPrompt } from "./variant-form";
 import { RETIRED_TERMS } from "./glossary";
@@ -185,21 +185,21 @@ check("chain: buildChain → addWorkflows writes steps.workflows, run manual, fe
 	const w = readAppSpec(addWorkflows(SPEC, built.entries, built.node)).workflows.find((x) => x.id === "sim_chain")!;
 	eq([w.run, w.node, w.title, w.steps], ["manual", "real_gpu", "Simulate twice", { workflows: [{ use: "simulate", inputs: { rounds: 5 } }, "graph", "simulate"] }]);
 	eq(w.feedback[0].metrics[0], { name: "objective", better: "higher", target: 1 });
-	if (!/workflows simulate → graph → simulate, in order/.test(definitionLines(w)[0])) throw new Error(definitionLines(w)[0]);
+	if (!/steps, in order: simulate → graph → simulate/.test(definitionLines(w)[0])) throw new Error(definitionLines(w)[0]);
 });
 check("chain: refuses an empty chain, a taken id, a bad input, a vanished workflow", () => {
 	const ok = { id: "c", title: "", stages: [chainRowFor(sim)], feedback: [], placement: { mode: "under" as const } };
-	throws(() => buildChain({ ...ok, stages: [] }, spec), /at least one workflow/);
+	throws(() => buildChain({ ...ok, stages: [] }, spec), /Add the first step/);
 	throws(() => buildChain({ ...ok, id: "simulate" }, spec), /already a workflow/);
-	throws(() => buildChain({ ...ok, stages: [{ use: "simulate", inputs: [{ key: "rounds", value: "many" }] }] }, spec), /Stage 1 \(Simulate\): Input "rounds": "many" is not a number/);
+	throws(() => buildChain({ ...ok, stages: [{ use: "simulate", inputs: [{ key: "rounds", value: "many" }] }] }, spec), /Step 1 \(Simulate\): Input "rounds": "many" is not a number/);
 	throws(() => buildChain({ ...ok, stages: [{ use: "gone", inputs: [] }] }, spec), /no workflow "gone" any more/);
 });
 check("chain: what passes on, and when the builder is offered", () => {
 	const graph = spec.workflows[1];
-	eq(passesOn(sim, graph, 2), { line: "Stage 2 can use stage 1's results (Objective) as prev_objective", inputs: ["prev_objective"], uses: [] });
+	eq(passesOn(sim, graph, 2), { line: "Step 2 can use step 1's results (Objective) as prev_objective", inputs: ["prev_objective"], uses: [] });
 	const reads = { ...graph, inputs: { prev_objective: 0, prev_other: 1, window: 3 } };
 	eq(passesOn(sim, reads, 3).uses, ["prev_objective"]);
-	eq(passesOn(graph, sim, 2), { line: "Stage 2 runs after stage 1 and can read its results", inputs: [], uses: [] });
+	eq(passesOn(graph, sim, 2), { line: "Step 2 runs after step 1 and can read its results", inputs: [], uses: [] });
 	eq([chainEnabled(spec, false), chainEnabled(spec, true)], [false, true]);
 	const withChain = readAppSpec(SPEC.replace("nodes:", "  - id: c\n    steps: {workflows: [simulate]}\nnodes:"));
 	eq(chainEnabled(withChain, false), true);
@@ -265,6 +265,35 @@ check("an older-format workflow's Edit says why it edits as text, and the chat a
 	const p = legacyEditChatPrompt("Interview", "interview");
 	for (const must of [/"Interview"/, /entry "interview"/, /older loops: format/, /for my approval/, /Don't run it/]) if (!must.test(p)) throw new Error(`missing ${must}: ${p}`);
 	for (const retired of Object.keys(RETIRED_TERMS)) if (new RegExp(`\\b${retired}\\b`, "i").test(w)) throw new Error(`retired word ${retired}`);
+});
+
+check("a measure step: a service as one step of a workflow, with its own feedback", () => {
+	const svc = { ref: "owner/mlsys-research.simulate", title: "Simulate a design", by: "MLSys Research",
+		inputs: [{ name: "task", start: "9.2" }, { name: "overrides", start: {} }, { name: "base", start: "" }],
+		metrics: [{ name: "goodput_tok_s", better: "higher" as const }, { name: "meets_constraints", better: "higher" as const }] };
+	const a = measureRowFor(svc, []);
+	eq([a.use, a.module, a.inputs], ["simulate", "owner/mlsys-research.simulate", [{ key: "task", value: "9.2" }, { key: "overrides", value: "{}" }]], "starting inputs, blank ones left out");
+	const b = measureRowFor(svc, [a]);
+	eq(b.use, "simulate_2", "a second one gets its own id");
+	eq(chainStageFrom({ ...a, inputs: [{ key: "task", value: "9.1" }, { key: "max_concurrency", value: "{{ prev.max_concurrency }}" }] }),
+		{ module: "owner/mlsys-research.simulate", inputs: { task: "9.1", max_concurrency: "{{ prev.max_concurrency }}" } }, "default id not written");
+	eq(chainStageFrom(b), { module: "owner/mlsys-research.simulate", id: "simulate_2", inputs: { task: "9.2", overrides: {} } });
+	// Feedback: one step per measurement (where its gate goes), then the last workflow's.
+	const fb = chainFeedback(spec, [chainRowFor(sim), a]);
+	eq(fb[0], { step: "simulate", service: "owner/mlsys-research.simulate", metrics: svc.metrics });
+	// A workflow of measure steps only is fine; two measure steps can't share an id.
+	const built = buildChain({ id: "screen", title: "Screen", stages: [a], feedback: fb, placement: { mode: "under" } }, spec);
+	eq(built.entries[0].steps, { workflows: [{ module: "owner/mlsys-research.simulate", inputs: { task: "9.2", overrides: {} } }] });
+	eq(built.entries[0].feedback?.[0].service, "owner/mlsys-research.simulate", "the service survives into the spec");
+	throws(() => buildChain({ id: "screen", title: "", stages: [a, { ...b, use: "simulate" }], feedback: [], placement: { mode: "under" } }, spec), /both called "simulate"/);
+	// What passes on, in words: a measure step's results are its service's metrics.
+	const sb = { ...b, inputs: [{ key: "task", value: "{{ prev.goodput_tok_s }}" }] };
+	eq(passesOnRow(a, sb, 2, spec), { line: "Step 2 can use step 1's results in an input: {{ prev.goodput_tok_s }}, {{ prev.meets_constraints }}",
+		inputs: ["{{ prev.goodput_tok_s }}", "{{ prev.meets_constraints }}"], uses: ["{{ prev.goodput_tok_s }}"] });
+	eq(passesOnRow(a, chainRowFor(sim), 2, spec).inputs, ["prev_goodput_tok_s", "prev_meets_constraints"]);
+	eq(passesOnRow(chainRowFor(sim), a, 2, spec).inputs, ["{{ prev.objective }}"]);
+	const w = readAppSpec(addWorkflows(SPEC, built.entries)).workflows.find((x) => x.id === "screen")!;
+	eq(w.steps.workflows, [{ module: "owner/mlsys-research.simulate", inputs: { task: "9.2", overrides: {} } }], "read back as written");
 });
 
 export const caseCount = checks.length;
