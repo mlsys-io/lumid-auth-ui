@@ -205,7 +205,7 @@ function JobDrawer({ jobId, onClose, onChanged }: { jobId: string | null; onClos
 	return (
 		<Dialog open={!!jobId} onOpenChange={(o) => { if (!o) onClose(); }}>
 			<DialogContent
-				className="top-0 left-auto right-0 h-full max-h-screen w-full max-w-full sm:max-w-md translate-x-0 translate-y-0 rounded-none sm:rounded-l-2xl content-start overflow-y-auto data-[state=open]:zoom-in-100 data-[state=closed]:zoom-out-100"
+				className="max-w-md max-h-[90vh] content-start overflow-y-auto"
 				aria-describedby={undefined}
 			>
 				<DialogHeader className="text-left pr-8">

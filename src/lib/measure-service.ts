@@ -88,9 +88,26 @@ export function serviceMetricWords(metrics: ServiceMetric[]): string {
 	return `Reports ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0]}.`;
 }
 
-/** What "or ask the chat to make one" pre-fills: the chat drafts the module
- *  entry (image pinned by digest, the one command, inputs, what it reports) and
- *  proposes the spec edit for approval; nothing is saved or run unasked. */
-export function makeServiceChatPrompt(appName: string): string {
-	return `Help me make a service for ${appName}: a compute module lum.id runs centrally (one JSON object in on stdin, one out on stdout; its top-level numbers are the results). Ask me what it should measure, then propose the modules: entry — an image pinned by digest, the one command it runs, its inputs in words, and the metrics it reports with which way is better — as a spec edit for my approval. Don't run anything.`;
+/** The image a chat-made service runs on: Python 3.12, standard library only
+ *  (no numpy), already cached on the machines that run services — MLSys
+ *  Research's services run on it. The chat has no network to look an image up. */
+export const SERVICE_BASE_IMAGE = "ghcr.io/mlsys-io/hello-mlsys-agent@sha256:3c9bbf55f6d9a69b929d3bfa6b614f9b60afa9c01ca604e5195e207305eedb46";
+
+/** What "Ask the chat to make it" sends (2026-12-06: "Make a service — too
+ *  complex" → describe it, the chat builds it). The chat writes ONE `modules:`
+ *  entry on the base image with a one-line `python -c` command (≤ 512 chars,
+ *  stdlib only) that reads the inputs as one JSON object and prints one JSON
+ *  object whose top-level numbers are the metrics, and proposes it as a spec
+ *  edit for approval. Nothing is saved or run unasked. */
+export function makeServiceChatPrompt(appName: string, opts: { what?: string; metrics?: ServiceMetric[] } = {}): string {
+	const what = opts.what?.trim().replace(/[.\s]+$/, "");
+	const metrics = (opts.metrics ?? []).filter((m) => m.name.trim());
+	return [
+		`Help me make a service for ${appName}${what ? `: ${what}` : ""}.`,
+		what ? "" : "Ask me what it should measure first.",
+		metrics.length ? `It reports ${metrics.map((m) => `${m.name.trim()} (${m.better} is better)`).join(", ")}.` : "",
+		`A service is a compute module lum.id runs centrally: it gets its inputs as ONE JSON object on stdin and prints ONE JSON object whose top-level numbers are the results.`,
+		`Write it as one modules: entry — image ${SERVICE_BASE_IMAGE} (Python 3.12, standard library only, pinned by digest), a one-line run command \`python -c '...'\` of at most 512 characters, its inputs in words, and the metrics it reports with which way is better, share: you.`,
+		`Propose it as an edit to this app's spec for my approval. Don't run anything.`,
+	].filter(Boolean).join(" ");
 }

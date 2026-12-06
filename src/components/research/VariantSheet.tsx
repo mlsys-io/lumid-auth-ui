@@ -109,7 +109,7 @@ export function VariantSheet(props: VariantSheetProps) {
 }
 
 /** The right-hand sheet both VariantSheet and WorkflowSheet open in. */
-export const SHEET_CLASS = "top-0 right-0 left-auto h-full max-h-screen w-full max-w-full sm:max-w-2xl translate-x-0 translate-y-0 rounded-none sm:rounded-l-2xl flex flex-col gap-0 p-0 overflow-hidden";
+export const SHEET_CLASS = "max-w-2xl flex max-h-[90vh] flex-col gap-0 p-0 overflow-hidden"; // centred, like every Studio form (no right-hand sheets, 2026-12-06)
 
 /** The sheet's sections and footer, without the dialog around them. */
 export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, appName, onBack, onBusy, initialChange, edit, initialTab, initialNode }: VariantSheetBodyProps) {
