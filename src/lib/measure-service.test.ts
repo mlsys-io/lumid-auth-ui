@@ -1,4 +1,4 @@
-import { measureServices, serviceFeedback, serviceInputValue, serviceInputText, serviceMetricWords, makeServiceChatPrompt } from "./measure-service";
+import { measureServices, serviceFeedback, serviceInputValue, serviceInputText, serviceMetricWords, makeServiceChatPrompt, serviceRefWords } from "./measure-service";
 import type { ModuleListItem } from "./modules";
 
 type Check = { name: string; run: () => void };
@@ -64,6 +64,12 @@ check("ask the chat to make a service: what it measures, the base image, propose
 	if (/Ask me what it should measure/.test(q)) throw new Error("a described service is not asked about again");
 	if (!q.includes("It reports usd_per_1k_tok (lower is better).")) throw new Error("metrics");
 	if (makeServiceChatPrompt("Lab", { what: "Counts tokens." }).includes("tokens..")) throw new Error("one full stop, not two");
+});
+
+check("a service's name in words never shows the owner's account id", () => {
+	eq(serviceRefWords("a3f48236-ffe9-4fb9-9548-6e044d5cd9c7/mlsys-research.simulate"), "simulate, from mlsys-research");
+	eq(serviceRefWords("my-lab.trace_stats"), "trace_stats, from my-lab");
+	eq(serviceRefWords("mlsys-simulator"), "mlsys-simulator");
 });
 
 export function run(): number {

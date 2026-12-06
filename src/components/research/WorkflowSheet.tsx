@@ -3,11 +3,11 @@
 // It asks one question first — how is it made?
 //   · Write its steps: VariantSheet's sections with no parent (steps or code,
 //     data, compute, feedback, name and node) — VariantSheetBody, reused.
-//   · Chain other workflows: workflows this app already has, run in order,
-//     each passing its results to the next (`steps: {workflows: [...]}`).
-//     The engine that runs a chain is live (identity v0.5.509 + scheduler
-//     v0.4.125, 2026-11-27), so the card is always on; localStorage
-//     lumid:chain-workflows = 0 turns it off in one browser if it misbehaves.
+//   · Steps in order: steps run one after another, each passing its results
+//     to the next (`steps: {workflows: [...]}`). A step is a workflow this app
+//     already has, or a measurement by a service (`{module, inputs}` — 2026-12-06,
+//     operator: "measurement is a kind of node in workflow, instead of it's a
+//     workflow by itself"), so it is open even on an app with no workflows yet.
 //   · or describe it in chat: pre-fills the chat (the person presses send).
 //
 // Before saving it says what will happen ("Creates ‘X’ in <app>. It runs only
@@ -19,10 +19,11 @@
 // useNewWorkflowRequests, useNewWorkflowParam for ?new=1).
 
 import { clearFormMemo, formMemoKey, readFormMemo, writeFormMemo } from "@/lib/form-memo";
-import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AuthContext } from "@/hooks/useAuth";
-import { ArrowDown, ArrowLeft, ArrowUp, Code2, Gauge, GitBranch, Link2, Loader2, Plus, Trash2, Workflow as WorkflowIcon } from "lucide-react";
-import ServicePicker from "./ServicePicker";
+import { ArrowDown, ArrowLeft, ArrowUp, Code2, Gauge, GitBranch, Link2, ListOrdered, Loader2, Plus, Trash2, Workflow as WorkflowIcon } from "lucide-react";
+import { ServiceChooser } from "./ServiceChooser";
+import { serviceMetricWords, type MeasureService } from "@/lib/measure-service";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -32,8 +33,8 @@ import { appTitle } from "@/components/workflow/AppCard";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { addWorkflows, nodeIdFrom, type AppSpec, type FeedbackStep, type SpecWorkflow } from "@/lib/app-spec";
 import {
-	buildChain, chainEnabled, chainFeedback, chainRowFor, chainable, createdToast, createsSentence, idProblem,
-	newWorkflowChatPrompt, newWorkflowName, passesOn, saveErrorWords, type ChainRow,
+	buildChain, chainFeedback, chainRowFor, chainable, createdToast, createsSentence, idProblem, measureRowFor,
+	newWorkflowChatPrompt, newWorkflowName, passesOnRow, saveErrorWords, type ChainRow,
 } from "@/lib/variant-form";
 import { Choice, FeedbackEditor, InputRowsEditor, SectionTitle, VariantSheetBody, field, type VariantSheetProps } from "./VariantSheet";
 
@@ -65,12 +66,7 @@ export interface WorkflowSheetProps {
 	variantOf?: string;
 }
 
-type Step = "choose" | "steps" | "chain" | "service";
-
-const CHAIN_FLAG = "lumid:chain-workflows";
-function chainOptedIn(): boolean {
-	try { return localStorage.getItem(CHAIN_FLAG) !== "0"; } catch { return true; }
-}
+type Step = "choose" | "steps" | "chain";
 
 const wfName = (w: SpecWorkflow) => newWorkflowName(w.id, w.title);
 
@@ -163,15 +159,11 @@ function EditSheet({ app, spec, save, onClose, wf, editTab }: WorkflowSheetProps
 
 function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose", node }: WorkflowSheetProps & { spec: AppSpec; save: Save }) {
 	const appName = spec.title || appTitle(app);
-	const canChain = chainEnabled(spec, chainOptedIn());
-	const pool = chainable(spec);
 	// Which screen it is on survives a refresh (lib/form-memo); the form keeps its own.
 	const memoKey = formMemoKey(app, "sheet");
-	const [memo] = useState(() => readFormMemo<{ step: Step; how: "steps" | "code" }>(memoKey));
-	const [step, setStep] = useState<Step>(() => {
-		const s = memo?.step ?? start;
-		return s === "chain" && !canChain ? "choose" : s;
-	});
+	const [memo] = useState(() => readFormMemo<{ step: Step | "service"; how: "steps" | "code" }>(memoKey));
+	// "service" was the standalone measure path (retired 2026-12-06): it is a step now.
+	const [step, setStep] = useState<Step>(() => { const s = memo?.step ?? start; return s === "service" ? "chain" : s; });
 	const [busy, setBusy] = useState(false);
 	// Graph or code is chosen HERE, once (2026-11-30: "streamline with the previous page").
 	const [how, setHow] = useState<"steps" | "code">(memo?.how ?? "steps");
@@ -196,9 +188,7 @@ function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose"
 	const subtitle = step === "steps"
 		? "Its steps, the data it reads, where it runs and what judges each run. It runs only when you press Run."
 		: step === "chain"
-			? "Workflows this app already has, run in order; each passes its results on to the next. It runs only when you press Run."
-			: step === "service"
-				? "One step: a service measures it — this app's, or one another app shares. No code. It runs only when you press Run."
+			? "Steps that run one after another — workflows this app has, or a measurement by a service; each passes its results on to the next. It runs only when you press Run."
 			: `Something ${appName} will measure the same way every time. It runs only when you press Run.`;
 
 	return (
@@ -220,17 +210,9 @@ function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose"
 								onPick={() => { setHow("code"); setStep("steps"); }}
 							/>
 							<PathCard
-								path="chain" icon={Link2} title="Chain other workflows"
-								hint={pool.length
-									? `Run workflows ${appName} already has, in order. Each passes its results to the next.`
-									: `${appName} has no workflows to chain yet. Write one first.`}
-								off={!canChain ? "Coming soon" : !pool.length ? "Nothing to chain yet" : undefined}
+								path="chain" icon={ListOrdered} title="Steps in order"
+								hint={`Steps that run one after another: workflows ${appName} has, or a measurement by a service — like the MLSys simulator. Each passes its results to the next. No code.`}
 								onPick={() => setStep("chain")}
-							/>
-							<PathCard
-								path="service" icon={Gauge} title="Measure with a service"
-								hint="Pick a service — like the MLSys simulator — fill what it's called with; what it reports becomes the feedback. No code."
-								onPick={() => setStep("service")}
 							/>
 						</div>
 						<span data-path="chat" className="block"><AskChatLink onClick={askChat}>or describe it in chat — it asks what to measure and drafts the workflow for you to approve</AskChatLink></span>
@@ -245,17 +227,11 @@ function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose"
 					onCreated={(ids) => { clearFormMemo(memoKey); if (ids[0]) onCreated?.(ids[0]); }}
 				/>
 			)}
-			{step === "service" && (
-				<ServicePicker
-					app={app} appName={appName} spec={spec} save={save} initialNode={node}
-					onClose={onClose} onBack={() => setStep("choose")} onBusy={setBusy}
-					onCreated={(id) => { clearFormMemo(memoKey); onCreated?.(id); }}
-				/>
-			)}
 			{step === "chain" && (
 				<ChainBuilder
 					app={app} appName={appName} spec={spec} save={save} initialNode={node}
-					onClose={onClose} onBack={() => setStep("choose")} onBusy={setBusy} onCreated={onCreated}
+					onClose={onClose} onBack={() => setStep("choose")} onBusy={setBusy}
+					onCreated={(id) => { clearFormMemo(memoKey); onCreated?.(id); }}
 				/>
 			)}
 		</Shell>
@@ -287,7 +263,7 @@ function PathCard({ path, icon: Icon, title, hint, off, onPick }: {
 	);
 }
 
-// ── Chain other workflows ────────────────────────────────────────────────
+// ── Steps in order ───────────────────────────────────────────────────────
 
 function ChainBuilder({ app, appName, spec, save, onClose, onBack, onBusy, onCreated, initialNode }: {
 	app: string; appName: string; spec: AppSpec; save: Save; initialNode?: string;
@@ -296,7 +272,7 @@ function ChainBuilder({ app, appName, spec, save, onClose, onBack, onBusy, onCre
 	const pool = useMemo(() => chainable(spec), [spec]);
 	const byId = useMemo(() => new Map(spec.workflows.map((w) => [w.id, w])), [spec.workflows]);
 	const taken = useMemo(() => spec.workflows.map((w) => w.id), [spec.workflows]);
-	const autoId = (t: string) => (t.trim() ? nodeIdFrom(t, taken).slice(0, 48) : nodeIdFrom("new chain", taken));
+	const autoId = (t: string) => (t.trim() ? nodeIdFrom(t, taken).slice(0, 48) : nodeIdFrom("new workflow", taken));
 
 	const [stages, setStages] = useState<ChainRow[]>([]);
 	const [title, setTitle] = useState("");
@@ -314,7 +290,9 @@ function ChainBuilder({ app, appName, spec, save, onClose, onBack, onBusy, onCre
 
 	const name = newWorkflowName(id, title);
 	const idWhy = idProblem(id.trim(), taken);
-	const blocked = !stages.length ? "Add the first workflow to the chain." : idWhy ? idWhy : placementMode === "into" && !intoNode ? "Pick a node to put it in." : null;
+	const [adding, setAdding] = useState(false);
+	const addService = useCallback((svc: MeasureService) => { setStages((s) => [...s, measureRowFor(svc, s)]); setAdding(false); }, []);
+	const blocked = !stages.length ? "Add the first step." : idWhy ? idWhy : placementMode === "into" && !intoNode ? "Pick a node to put it in." : null;
 
 	const move = (i: number, by: -1 | 1) => setStages((s) => {
 		const j = i + by;
@@ -349,32 +327,36 @@ function ChainBuilder({ app, appName, spec, save, onClose, onBack, onBusy, onCre
 	return (
 		<>
 			<div className="flex-1 overflow-y-auto px-5 py-4 space-y-6">
-				<section aria-label="Workflows, in order" className="space-y-3">
-					<SectionTitle n={1} title="Workflows, in order" hint="Each starts with its own inputs; change any for this stage." />
-					{stages.length === 0 && (
-						<p className="rounded-xl border border-dashed border-ink-300 px-3 py-4 text-caption text-ink-600 text-center">Nothing chained yet. Add the workflow that runs first.</p>
+				<section aria-label="Steps, in order" className="space-y-3">
+					<SectionTitle n={1} title="Steps, in order" hint="A workflow this app has, or a measurement by a service. Each step can use the results of the one before." />
+					{stages.length === 0 && !adding && (
+						<p className="rounded-xl border border-dashed border-ink-300 px-3 py-4 text-caption text-ink-600 text-center">No steps yet. Add the one that runs first.</p>
 					)}
 					<ol className="space-y-0" data-chain-stages>
 						{stages.map((row, i) => {
-							const w = byId.get(row.use);
+							const w = row.module ? undefined : byId.get(row.use);
+							const label = row.module ? `Measure: ${row.service?.title ?? row.use}` : w ? wfName(w) : newWorkflowName(row.use);
 							return (
-								<li key={i} data-chain-stage={i + 1}>
-									{i > 0 && <PassesOn {...passesOn(byId.get(stages[i - 1].use), w, i + 1)} />}
-									<div className="rounded-xl border border-ink-200 bg-card p-3 space-y-2">
+								<li key={i} data-chain-stage={i + 1} data-measure={row.module ? row.use : undefined}>
+									{i > 0 && <PassesOn {...passesOnRow(stages[i - 1], row, i + 1, spec)} />}
+									<div className={cn("rounded-xl border bg-card p-3 space-y-2", row.module ? "border-gold-300" : "border-ink-200")}>
 										<div className="flex items-center gap-2 min-w-0">
 											<span className="w-5 h-5 rounded-full bg-ink-900 text-white text-micro flex items-center justify-center tabular-nums flex-shrink-0">{i + 1}</span>
+											{row.module && <Gauge className="w-4 h-4 text-gold-700 flex-shrink-0" aria-hidden />}
 											<span className="min-w-0 flex-1">
-												<span className="block text-meta font-medium text-ink-900 truncate">{w ? wfName(w) : newWorkflowName(row.use)}</span>
-												{w?.about && <span className="block text-micro text-ink-600 truncate">{w.about}</span>}
+												<span className="block text-meta font-medium text-ink-900 truncate">{label}</span>
+												{row.module
+													? <span className="block text-micro text-ink-600 truncate">{row.service?.by && row.service.by !== "this app" ? `from ${row.service.by} · ` : ""}{serviceMetricWords(row.service?.metrics ?? [])}</span>
+													: w?.about && <span className="block text-micro text-ink-600 truncate">{w.about}</span>}
 											</span>
 											<span className="flex items-center flex-shrink-0">
-												<IconButton label={`Move ${w ? wfName(w) : "this stage"} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp className="w-3.5 h-3.5" /></IconButton>
-												<IconButton label={`Move ${w ? wfName(w) : "this stage"} down`} disabled={i === stages.length - 1} onClick={() => move(i, 1)}><ArrowDown className="w-3.5 h-3.5" /></IconButton>
-												<IconButton label={`Remove ${w ? wfName(w) : "this stage"}`} danger onClick={() => setStages((s) => s.filter((_, j) => j !== i))}><Trash2 className="w-3.5 h-3.5" /></IconButton>
+												<IconButton label={`Move ${label} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp className="w-3.5 h-3.5" /></IconButton>
+												<IconButton label={`Move ${label} down`} disabled={i === stages.length - 1} onClick={() => move(i, 1)}><ArrowDown className="w-3.5 h-3.5" /></IconButton>
+												<IconButton label={`Remove ${label}`} danger onClick={() => setStages((s) => s.filter((_, j) => j !== i))}><Trash2 className="w-3.5 h-3.5" /></IconButton>
 											</span>
 										</div>
 										<div className="pl-7">
-											<div className="text-caption font-medium text-ink-700 mb-1">Inputs</div>
+											<div className="text-caption font-medium text-ink-700 mb-1">{row.module ? "What it's called with" : "Inputs"}</div>
 											<InputRowsEditor
 												rows={row.inputs}
 												own={w?.inputs ?? {}}
@@ -386,30 +368,40 @@ function ChainBuilder({ app, appName, spec, save, onClose, onBack, onBusy, onCre
 							);
 						})}
 					</ol>
-					<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-						<label className="inline-flex items-center gap-1.5 text-caption text-gold-700 font-medium">
-							<Plus className="w-3.5 h-3.5" aria-hidden />
-							<span className="sr-only">Add a workflow</span>
-							<select
-								value=""
-								aria-label="Add a workflow"
-								data-chain-add
-								onChange={(e) => {
-									const w = byId.get(e.target.value);
-									if (w) setStages((s) => [...s, chainRowFor(w)]);
-								}}
-								className={cn(field, "w-auto py-1 text-gold-700 font-medium")}
-							>
-								<option value="">{stages.length ? "Add a workflow" : "Add the first workflow"}</option>
-								{pool.map((w) => <option key={w.id} value={w.id}>{wfName(w)}</option>)}
-							</select>
-						</label>
-						<p className="ml-auto text-caption text-ink-700" data-chain-stops>Stops at the first stage that fails.</p>
-					</div>
+					{adding ? (
+						<ServiceChooser app={app} appName={appName} save={save} busy={busy} onPick={addService} onCancel={() => setAdding(false)} />
+					) : (
+						<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+							<label className="inline-flex items-center gap-1.5 text-caption text-gold-700 font-medium">
+								<Plus className="w-3.5 h-3.5" aria-hidden />
+								<select
+									value=""
+									aria-label={stages.length ? "Add a step" : "Add the first step"}
+									data-chain-add
+									onChange={(e) => {
+										const v = e.target.value;
+										if (v === MEASURE) { setAdding(true); return; }
+										const w = byId.get(v);
+										if (w) setStages((s) => [...s, chainRowFor(w)]);
+									}}
+									className={cn(field, "w-auto py-1 text-gold-700 font-medium")}
+								>
+									<option value="">{stages.length ? "Add a step" : "Add the first step"}</option>
+									<option value={MEASURE}>Measure with a service…</option>
+									{pool.length > 0 && (
+										<optgroup label={`A workflow ${appName} has`}>
+											{pool.map((w) => <option key={w.id} value={w.id}>{wfName(w)}</option>)}
+										</optgroup>
+									)}
+								</select>
+							</label>
+							<p className="ml-auto text-caption text-ink-700" data-chain-stops>Stops at the first step that fails, or misses its “go on only if”.</p>
+						</div>
+					)}
 				</section>
 
 				<section aria-label="Feedback and metrics" className="space-y-3">
-					<SectionTitle n={2} title="Feedback & metrics" hint={ownFeedback ? "What judges each run of the chain." : "Starts as the last stage's: what judges each run of the chain."} />
+					<SectionTitle n={2} title="Feedback & metrics" hint={ownFeedback ? "What judges each run." : "Starts as each measurement's metrics, then the last workflow's feedback. Add a “go on only if” to a step to stop runs that miss it."} />
 					<FeedbackEditor value={feedback} onChange={setOwnFeedback} />
 				</section>
 
@@ -418,7 +410,7 @@ function ChainBuilder({ app, appName, spec, save, onClose, onBack, onBusy, onCre
 					<div className="rounded-xl border border-ink-200 bg-card p-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
 						<div>
 							<label htmlFor="chain-title" className="text-caption font-medium text-ink-700">Title</label>
-							<input id="chain-title" value={title} placeholder="e.g. Strategy, start to finish" className={cn(field, "mt-1")}
+							<input id="chain-title" value={title} placeholder="e.g. Screen designs, then check the winners" className={cn(field, "mt-1")}
 								onChange={(e) => { const t = e.target.value; if (id === autoId(title)) setId(autoId(t)); setTitle(t); }} />
 						</div>
 						<div>
@@ -467,7 +459,9 @@ function ChainBuilder({ app, appName, spec, save, onClose, onBack, onBusy, onCre
 	);
 }
 
-/** The line between two stages: what the next one can use, and what it does use. */
+const MEASURE = "__measure__";
+
+/** The line between two steps: what the next one can use, and what it does use. */
 function PassesOn({ line, uses }: { line: string; uses: string[] }) {
 	return (
 		<div className="flex items-start gap-1.5 py-1.5 pl-3 text-caption text-ink-600" data-passes-on>

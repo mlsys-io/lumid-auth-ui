@@ -61,11 +61,29 @@ export interface SpecNode { id: string; title: string; parent: string }
  * by id, or `{use, inputs}` to run it with some inputs changed. The stages run
  * in order, each passing its results on; the chain stops at the first that fails.
  */
-export type ChainStage = string | { use: string; inputs?: Record<string, unknown> };
+export type ChainStage =
+	| string
+	| { use: string; inputs?: Record<string, unknown> }
+	/** A MEASURE step: a service (this app's compute module, or another app's
+	 *  public one) run as one step of the workflow (2026-12-06, operator:
+	 *  "measurement is a kind of node in workflow"). `id` names the step for
+	 *  gates and results; it defaults to the service's short name. */
+	| { module: string; id?: string; inputs?: Record<string, unknown> };
 
-/** A chain's stages in one shape: `{use, inputs}` (inputs = only the changed ones). */
-export function chainStages(steps: { workflows?: ChainStage[] }): Array<{ use: string; inputs: Record<string, unknown> }> {
-	return (steps.workflows ?? []).map((st) => (typeof st === "string" ? { use: st, inputs: {} } : { use: st.use, inputs: st.inputs ?? {} }));
+/** A measure step's default id: the service's short name ("owner/mlsys-research.simulate" → "simulate"). */
+export function measureStepId(module: string): string {
+	const m = module.trim();
+	return m.slice(m.lastIndexOf("/") + 1).split(".").pop() || m;
+}
+
+/** A chain's stages in one shape: `{use, inputs, module?}` (inputs = only the
+ *  changed ones). For a measure step `use` is its step id and `module` its service. */
+export function chainStages(steps: { workflows?: ChainStage[] }): Array<{ use: string; inputs: Record<string, unknown>; module?: string }> {
+	return (steps.workflows ?? []).map((st) => {
+		if (typeof st === "string") return { use: st, inputs: {} };
+		if ("module" in st) return { use: st.id || measureStepId(st.module), inputs: st.inputs ?? {}, module: st.module };
+		return { use: st.use, inputs: st.inputs ?? {} };
+	});
 }
 
 /** What the app is trying to find out (2026-11-29, operator: "at the creation
@@ -178,6 +196,11 @@ function chainOf(v: unknown): ChainStage[] {
 	return list(v).flatMap((st): ChainStage[] => {
 		if (typeof st === "string") return st.trim() ? [st.trim()] : [];
 		const o = obj(st);
+		const mod = s(o.module).trim();
+		if (mod) {
+			const inputs = obj(o.inputs);
+			return [{ module: mod, ...(s(o.id).trim() ? { id: s(o.id).trim() } : {}), ...(Object.keys(inputs).length ? { inputs } : {}) }];
+		}
 		const use = s(o.use || o.workflow).trim();
 		if (!use) return [];
 		const inputs = obj(o.inputs);
@@ -434,8 +457,9 @@ export function addWorkflows(text: string, entries: NewWorkflow[], node?: SpecNo
 		if (e.parent && !ids.has(e.parent)) throw new Error(`There is no workflow "${e.parent}" to make a version of`);
 		if (e.steps.workflows) {
 			const stages = chainStages(e.steps);
-			if (!stages.length) throw new Error("A chain needs at least one workflow");
+			if (!stages.length) throw new Error("A workflow needs at least one step");
 			for (const st of stages) {
+				if (st.module) continue; // a measure step names a service, not a workflow
 				if (st.use === e.id) throw new Error(`"${e.id}" can't be a stage of itself`);
 				if (!ids.has(st.use)) throw new Error(`There is no workflow "${st.use}" to chain`);
 			}
@@ -456,7 +480,12 @@ export function addWorkflows(text: string, entries: NewWorkflow[], node?: SpecNo
 		if (e.node) entry.node = e.node;
 		entry.run = "manual";
 		entry.steps = e.steps.workflows
-			? { workflows: e.steps.workflows.map((st) => (typeof st === "string" || !st.inputs || !Object.keys(st.inputs).length ? (typeof st === "string" ? st : st.use) : { use: st.use, inputs: st.inputs })) }
+			? { workflows: e.steps.workflows.map((st) => {
+				if (typeof st === "string") return st;
+				const inputs = st.inputs && Object.keys(st.inputs).length ? { inputs: st.inputs } : {};
+				if ("module" in st) return { module: st.module, ...(st.id ? { id: st.id } : {}), ...inputs };
+				return Object.keys(inputs).length ? { use: st.use, ...inputs } : st.use;
+			}) }
 			: e.steps;
 		if (e.inputs && Object.keys(e.inputs).length) entry.inputs = e.inputs;
 		if (e.data?.length) entry.data = e.data;

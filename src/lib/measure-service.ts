@@ -75,6 +75,14 @@ export function serviceInputValue(text: string, start: unknown): { value?: unkno
 	return { value: t };
 }
 
+/** A service's full name in words: "simulate, from mlsys-research" — never the
+ *  owner's account id ("<owner>/<app>.<id>" is how the spec writes it). */
+export function serviceRefWords(ref: string): string {
+	const tail = ref.trim().slice(ref.trim().lastIndexOf("/") + 1);
+	const dot = tail.lastIndexOf(".");
+	return dot > 0 ? `${tail.slice(dot + 1)}, from ${tail.slice(0, dot)}` : tail;
+}
+
 /** The starting text of an input's field. */
 export function serviceInputText(start: unknown): string {
 	if (start === "" || start == null) return "";

@@ -176,6 +176,19 @@ and no "Other workflows" folder; a folder shows only when the app made one. The
 summary counts workflows · versions (copies + experiment versions) · experiments,
 never a zero. This supersedes "variants" and "nodes" in the round 8 notes below.
 
+**Measuring is a step, not a workflow (2026-12-06, operator: "measurement is a kind of node
+in workflow, instead of it's a workflow by itself").** New workflow's third card is **Steps in
+order** (`ChainBuilder` in `WorkflowSheet.tsx`, open even on an app with no workflows): each step is
+a workflow the app has, or **Measure with a service** — `ServiceChooser.tsx` (this app's services,
+ones other apps share, Make a service) adds a `{module, id?, inputs?}` stage
+(`variant-form measureRowFor`). A measure step takes the step before's results as
+`{{ prev.<metric> }}` in an input (`passesOnRow`; `inputValue` keeps such a reference as text); its
+service's metrics start the Feedback, where **"Go on only if"** writes the step's `gate`. The
+standalone "Measure with a service" card and `steps: {module}` workflow path are gone from New
+workflow (old `?step=service` memos land on Steps in order). Needs LumidOS #211 (the runner) and
+identity #265 (the spec check) live first. A service shows as `serviceRefWords` ("simulate, from
+mlsys-research"), never with the owner's account id.
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on

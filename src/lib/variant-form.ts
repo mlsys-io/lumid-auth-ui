@@ -11,7 +11,7 @@
 
 import { isSeq, parseDocument as parseYamlDocument, type YAMLSeq } from "yaml";
 import { parse as parseYaml } from "yaml";
-import { chainStages, nodeIdFrom, type AppSpec, type ChainStage, type FeedbackStep, type NewWorkflow, type SpecNode, type SpecWorkflow } from "./app-spec";
+import { chainStages, nodeIdFrom, type AppSpec, type ChainStage, type FeedbackStep, type NewWorkflow, type SpecNode, type SpecWorkflow, measureStepId } from "./app-spec";
 import { humanMetric } from "./run-answer";
 import { loopLabel } from "./workflow-names";
 
@@ -73,10 +73,13 @@ export function inputRowsFrom(inputs: Record<string, unknown>): InputRow[] {
 /**
  * The value a row's text stands for. An input the parent already has keeps the
  * parent's type (a string "9.2" stays a string; a number stays a number); a new
- * input reads as YAML (`3` → 3, `true` → true, `[a, b]` → a list).
+ * input reads as YAML (`3` → 3, `true` → true, `[a, b]` → a list). A reference
+ * the engine fills at run time (`{{ prev.goodput }}`, `{{ args.task }}`) stays
+ * text whatever the type — YAML would read it as a mapping.
  */
 export function inputValue(text: string, like?: unknown): unknown {
 	const t = text.trim();
+	if (/^\{\{[^{}]*\}\}$/.test(t)) return t;
 	if (typeof like === "string") return text;
 	if (typeof like === "number") {
 		const n = Number(t);
@@ -210,7 +213,7 @@ export function buildVariants(form: VariantForm, spec: AppSpec, parent?: SpecWor
 
 /** The parent's definition, as lines a chat can read. */
 export function definitionLines(w: SpecWorkflow): string[] {
-	const steps = w.steps.workflows?.length ? `the workflows ${chainStages(w.steps).map((st) => st.use).join(" → ")}, in order` : w.steps.dag ? `the step graph ${dagPath(w.steps.dag)}` : w.steps.python ? `the Python step ${codePath(w.steps.python)}` : w.steps.skills?.length ? `the skills ${w.steps.skills.join(", ")}` : "no steps declared";
+	const steps = w.steps.workflows?.length ? `these steps, in order: ${chainStages(w.steps).map((st) => (st.module ? `measure "${st.use}" with the service ${st.module}` : st.use)).join(" → ")}` : w.steps.dag ? `the step graph ${dagPath(w.steps.dag)}` : w.steps.python ? `the Python step ${codePath(w.steps.python)}` : w.steps.skills?.length ? `the skills ${w.steps.skills.join(", ")}` : "no steps declared";
 	const lines = [`Steps: ${steps}`];
 	lines.push(`Inputs: ${Object.keys(w.inputs).length ? JSON.stringify(w.inputs) : "none"}`);
 	lines.push(`Data: ${w.data.length ? w.data.join(", ") : "none"}`);
@@ -357,8 +360,27 @@ export function draftSnapshotText(d: Parameters<typeof draftChatPrompt>[1], canv
 
 // ── a chain of workflows ("Chain other workflows") ───────────────────────
 
-/** One stage being built: which workflow, and its inputs as editable rows. */
-export interface ChainRow { use: string; inputs: InputRow[] }
+/** One step being built: which workflow (or, for a MEASURE step, its step id),
+ *  and its inputs as editable rows. A measure step also carries its service
+ *  (`module`, the name the spec writes) and what the service says about itself. */
+export interface ChainRow {
+	use: string; inputs: InputRow[];
+	module?: string;
+	service?: { title: string; by: string; metrics: Array<{ name: string; better: "higher" | "lower" }> };
+	/** A measure step: the service's own starting values — an edited input keeps its type ("9.2" stays text). */
+	starts?: Record<string, unknown>;
+}
+
+/** A measure step for `service`, with the service's own starting inputs, and a
+ *  step id unique among `rows` (simulate, simulate_2, …). */
+export function measureRowFor(service: { ref: string; title: string; by: string; inputs: Array<{ name: string; start: unknown }>; metrics: Array<{ name: string; better: "higher" | "lower" }> }, rows: ChainRow[]): ChainRow {
+	const base = measureStepId(service.ref).toLowerCase().replace(/[^a-z0-9_-]+/g, "_") || "measure";
+	const taken = new Set(rows.map((r) => r.use));
+	let id = base;
+	for (let n = 2; taken.has(id); n++) id = `${base}_${n}`;
+	const start = Object.fromEntries(service.inputs.filter((i) => i.start !== "" && i.start != null).map((i) => [i.name, i.start]));
+	return { use: id, module: service.ref, inputs: inputRowsFrom(start), starts: start, service: { title: service.title, by: service.by, metrics: service.metrics } };
+}
 
 export interface ChainForm {
 	id: string;
@@ -384,16 +406,27 @@ export function chainRowFor(w: SpecWorkflow): ChainRow {
  * stage is just its id.
  */
 export function chainStageFrom(row: ChainRow, w?: SpecWorkflow): ChainStage {
+	if (row.module) {
+		const inputs = inputsFrom(row.inputs, row.starts ?? {});
+		return { module: row.module, ...(row.use && row.use !== measureStepId(row.module) ? { id: row.use } : {}), ...(Object.keys(inputs).length ? { inputs } : {}) };
+	}
 	const own = w?.inputs ?? {};
 	const all = inputsFrom(row.inputs, own);
 	const changed = Object.fromEntries(Object.entries(all).filter(([k, v]) => !(k in own) || JSON.stringify(own[k]) !== JSON.stringify(v)));
 	return Object.keys(changed).length ? { use: row.use, inputs: changed } : row.use;
 }
 
-/** The feedback a chain starts with: its last stage's (copied, so edits don't leak). */
+/** The feedback a workflow of steps starts with: one step per MEASURE step (its
+ *  id, its service, the metrics the service declares — where a gate on that
+ *  measurement goes), then the last workflow step's own (copied, so edits don't leak). */
 export function chainFeedback(spec: AppSpec, stages: ChainRow[]): FeedbackStep[] {
-	const last = spec.workflows.find((w) => w.id === stages[stages.length - 1]?.use);
-	return (last?.feedback ?? []).map((f) => ({ step: f.step, ...(f.service ? { service: f.service } : {}), metrics: f.metrics.map((m) => ({ ...m })) }));
+	const measures: FeedbackStep[] = stages.filter((r) => r.module).map((r) => ({
+		step: r.use, service: r.module, metrics: (r.service?.metrics ?? []).map((m) => ({ ...m })),
+	}));
+	const lastWf = [...stages].reverse().find((r) => !r.module);
+	const last = spec.workflows.find((w) => w.id === lastWf?.use);
+	const own = (last?.feedback ?? []).map((f) => ({ step: f.step, ...(f.service ? { service: f.service } : {}), ...(f.gate ? { gate: f.gate } : {}), metrics: f.metrics.map((m) => ({ ...m })) }));
+	return [...measures, ...own.filter((f) => !measures.some((m) => m.step === f.step))];
 }
 
 /**
@@ -404,12 +437,43 @@ export function chainFeedback(spec: AppSpec, stages: ChainRow[]): FeedbackStep[]
  */
 export function passesOn(prev: SpecWorkflow | undefined, next: SpecWorkflow | undefined, n: number): { line: string; inputs: string[]; uses: string[] } {
 	const metrics = [...new Set((prev?.feedback ?? []).flatMap((f) => f.metrics.map((m) => m.name)))];
+	return passesOnWords(metrics, { declared: Object.keys(next?.inputs ?? {}) }, n);
+}
+
+const PREV_REF = /\{\{\s*prev\.([A-Za-z0-9_]+)\s*\}\}/g;
+
+/** The same line for the rows of "Steps in order", where a step may be a
+ *  measurement: its results are the service's metrics, and a measure step takes
+ *  the step before's as `{{ prev.<metric> }}` in an input (a workflow step gets
+ *  them as `prev_<metric>` inputs). */
+export function passesOnRow(prev: ChainRow, next: ChainRow, n: number, spec: AppSpec): { line: string; inputs: string[]; uses: string[] } {
+	const byId = new Map(spec.workflows.map((w) => [w.id, w]));
+	const metrics = prev.module
+		? [...new Set((prev.service?.metrics ?? []).map((m) => m.name))]
+		: [...new Set((byId.get(prev.use)?.feedback ?? []).flatMap((f) => f.metrics.map((m) => m.name)))];
+	if (next.module) {
+		const refs = [...new Set(next.inputs.flatMap((r) => [...r.value.matchAll(PREV_REF)].map((m) => m[1])))];
+		return passesOnWords(metrics, { refs }, n);
+	}
+	return passesOnWords(metrics, { declared: next.inputs.map((r) => r.key).concat(Object.keys(byId.get(next.use)?.inputs ?? {})) }, n);
+}
+
+function passesOnWords(metrics: string[], next: { declared?: string[]; refs?: string[] }, n: number): { line: string; inputs: string[]; uses: string[] } {
+	const names = metrics.map((m) => humanMetric(m).label).join(", ");
+	if (next.refs) {
+		const inputs = metrics.map((m) => `{{ prev.${m} }}`);
+		const uses = next.refs.filter((r) => metrics.includes(r) || !metrics.length).map((r) => `{{ prev.${r} }}`);
+		const line = metrics.length
+			? `Step ${n} can use step ${n - 1}'s results in an input: ${inputs.join(", ")}`
+			: `Step ${n} runs after step ${n - 1}`;
+		return { line, inputs, uses };
+	}
 	const inputs = metrics.map((m) => `prev_${m}`);
-	const declared = Object.keys(next?.inputs ?? {}).filter((k) => k.startsWith("prev_"));
+	const declared = [...new Set((next.declared ?? []).filter((k) => k.startsWith("prev_")))];
 	const uses = declared.filter((k) => inputs.includes(k) || !metrics.length);
 	const line = metrics.length
-		? `Stage ${n} can use stage ${n - 1}'s results (${metrics.map((m) => humanMetric(m).label).join(", ")}) as ${inputs.join(", ")}`
-		: `Stage ${n} runs after stage ${n - 1} and can read its results`;
+		? `Step ${n} can use step ${n - 1}'s results (${names}) as ${inputs.join(", ")}`
+		: `Step ${n} runs after step ${n - 1} and can read its results`;
 	return { line, inputs, uses };
 }
 
@@ -418,15 +482,25 @@ export function buildChain(form: ChainForm, spec: AppSpec): BuiltVariants {
 	const id = form.id.trim();
 	const why = idProblem(id, spec.workflows.map((w) => w.id));
 	if (why) throw new Error(why);
-	if (!form.stages.length) throw new Error("Add at least one workflow to the chain");
+	if (!form.stages.length) throw new Error("Add the first step");
 	const byId = new Map(spec.workflows.map((w) => [w.id, w]));
+	const stepIds = form.stages.map((r) => r.use);
+	const twice = stepIds.find((x, i) => stepIds.indexOf(x) !== i);
+	if (twice && form.stages.some((r) => r.use === twice && r.module)) throw new Error(`Two steps are both called "${twice}"`);
 	const workflows = form.stages.map((row, i) => {
+		if (row.module) {
+			try {
+				return chainStageFrom(row);
+			} catch (e) {
+				throw new Error(`Step ${i + 1} (${row.service?.title ?? row.use}): ${(e as Error).message}`);
+			}
+		}
 		const w = byId.get(row.use);
-		if (!w) throw new Error(`Stage ${i + 1}: there is no workflow "${row.use}" any more`);
+		if (!w) throw new Error(`Step ${i + 1}: there is no workflow "${row.use}" any more`);
 		try {
 			return chainStageFrom(row, w);
 		} catch (e) {
-			throw new Error(`Stage ${i + 1} (${newWorkflowName(w.id, w.title)}): ${(e as Error).message}`);
+			throw new Error(`Step ${i + 1} (${newWorkflowName(w.id, w.title)}): ${(e as Error).message}`);
 		}
 	});
 	const p = form.placement;
