@@ -3,7 +3,7 @@
 import {
 	workflowPath, runPath, parseScheduledRunId, runRowHref, legacyAppQueryTarget,
 	legacyCycleTarget, legacyWorkflowSlugTarget, canonicalRunId,
-	routeLoopMissing, runNowOutcome,
+	routeLoopMissing, runNowOutcome, helperOwner,
 } from "./run-routes";
 
 type Check = { name: string; run: () => void };
@@ -16,6 +16,11 @@ function eq(actual: unknown, expected: unknown, what = "") {
 check("workflow path", () => eq(workflowPath("quant-research", "backtest"), "/studio/apps/quant-research/w/backtest"));
 check("workflow path with arm filter; empty params dropped", () =>
 	eq(workflowPath("qr", "backtest", { arm: "tape_covered", outcome: "" }), "/studio/apps/qr/w/backtest?arm=tape_covered"));
+check("a hidden helper's run opens as its workflow's run", () => {
+	eq(runPath("my-serving-lab", "new_workflow__steps", "20261206T123906Z"), "/studio/apps/my-serving-lab/w/new_workflow/r/20261206T123906Z");
+	eq(runRowHref("scheduled:my-serving-lab:new_workflow__steps:20261206T123906Z"), "/studio/apps/my-serving-lab/w/new_workflow/r/20261206T123906Z");
+	eq(JSON.stringify([helperOwner("new_workflow__steps"), helperOwner("new_workflow"), helperOwner("__steps"), helperOwner(null)]), JSON.stringify(["new_workflow", null, null, null]));
+});
 check("run path with step + pane", () =>
 	eq(runPath("qr", "backtest", "20260928T075005Z", { step: "engine_command", pane: "output" }),
 		"/studio/apps/qr/w/backtest/r/20260928T075005Z?step=engine_command&pane=output"));

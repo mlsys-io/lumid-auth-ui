@@ -25,7 +25,18 @@ export function runPath(
 	app: string, loop: string, runId: string,
 	query?: { step?: string | null; pane?: RunPane | null } & Record<string, string | undefined | null>,
 ): string {
-	return `/studio/apps/${enc(app)}/w/${enc(loop)}/r/${enc(toCycleId(runId))}${qs(query)}`;
+	return `/studio/apps/${enc(app)}/w/${enc(helperOwner(loop) ?? loop)}/r/${enc(toCycleId(runId))}${qs(query)}`;
+}
+
+/** The workflow a hidden helper belongs to: `<id>__steps` holds the steps of a
+ *  workflow measured by a service (LumidOS spec_v2.own_steps_loop; the name is
+ *  reserved). Its run is a stage of the workflow's own run, which has the same
+ *  run id and shows every stage — so a helper's run opens as its workflow's run
+ *  (2026-12-06, operator: "My Serving Lab has no workflow named
+ *  new_workflow__steps, so run 20261206T123906Z can't be shown"). */
+export function helperOwner(loop: string | null | undefined): string | null {
+	const m = /^(.+)__steps$/.exec(String(loop ?? ""));
+	return m ? m[1] : null;
 }
 
 function qs(query?: Record<string, string | undefined | null>): string {
