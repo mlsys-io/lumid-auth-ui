@@ -34,6 +34,7 @@ import {
 } from "@/lib/space3d";
 import { ancestorsOf, childrenOf, defaultCollapsed } from "@/lib/research-tree";
 import { cn } from "@/lib/utils";
+import { MouseHelp } from "@/components/research/MapHelp";
 
 
 export interface Space3DProps {
@@ -1268,58 +1269,6 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 					Drag to move · scroll or pinch to zoom · right-drag to tilt · click a dot to open it
 				</div>
 			)}
-		</div>
-	);
-}
-
-/** A mouse drawn small, with the parts a gesture uses filled in. */
-function MouseGlyph({ left, right, wheel, className = "w-3 h-4" }: { left?: boolean; right?: boolean; wheel?: boolean; className?: string }) {
-	return (
-		<svg viewBox="0 0 12 16" className={className} aria-hidden>
-			{left && <path d="M6 1 H5 A4 4 0 0 0 1 5 V6.5 H6 Z" className="fill-plum-500" />}
-			{right && <path d="M6 1 H7 A4 4 0 0 1 11 5 V6.5 H6 Z" className="fill-plum-500" />}
-			<rect x="1" y="1" width="10" height="14" rx="5" className="fill-none stroke-current" strokeWidth="1.2" />
-			<path d="M1 6.5 H11 M6 1 V6.5" className="stroke-current" strokeWidth="1.2" fill="none" />
-			<rect x={wheel ? 4.5 : 5} y="2.4" width={wheel ? 3 : 2} height={wheel ? 3.4 : 2.6} rx="1" className={wheel ? "fill-plum-500" : "fill-current"} />
-		</svg>
-	);
-}
-
-/** Two fingertips dragged down: the trackpad / touch move. */
-function TwoFingerGlyph({ className = "w-4 h-4" }: { className?: string }) {
-	return (
-		<svg viewBox="0 0 16 16" className={className} aria-hidden>
-			<circle cx="5" cy="4.5" r="2.4" className="fill-plum-500" />
-			<circle cx="11" cy="4.5" r="2.4" className="fill-plum-500" />
-			<path d="M5 8.5 V14 M3.4 12.4 L5 14 L6.6 12.4 M11 8.5 V14 M9.4 12.4 L11 14 L12.6 12.4" className="stroke-current" strokeWidth="1.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-		</svg>
-	);
-}
-
-/** How to move around, behind a small mouse icon (hover or focus to read). */
-function MouseHelp() {
-	const rows: Array<[ReactNode, string]> = [
-		[<MouseGlyph left className="w-3.5 h-5" />, "Drag to move"],
-		[<MouseGlyph right className="w-3.5 h-5" />, "Right-drag (or shift + drag) to tilt and turn"],
-		[<MouseGlyph wheel className="w-3.5 h-5" />, "Scroll the wheel to zoom"],
-		[<TwoFingerGlyph />, "Two-finger drag to move · pinch to zoom"],
-		[<RotateCcw className="h-3.5 w-3.5" aria-hidden />, "⟲ goes back to the start (the app and its workflows)"],
-	];
-	return (
-		<div className="relative group">
-			<button type="button" aria-label="How to move around the map" aria-describedby="space3d-help"
-				onClick={(e) => e.stopPropagation()}
-				className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-ink-200 bg-card/90 text-ink-700 hover:text-ink-900 hover:border-ink-300 shadow-e1">
-				<MouseGlyph left right />
-			</button>
-			<div id="space3d-help" role="tooltip"
-				className="invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity motion-reduce:transition-none absolute right-0 top-9 w-64 rounded-lg border border-ink-200 bg-card shadow-e2 p-2.5 grid gap-1.5">
-				{rows.map(([icon, words]) => (
-					<div key={words} className="flex items-center gap-2 text-caption text-ink-700">
-						<span className="w-5 inline-flex justify-center text-ink-600 shrink-0">{icon}</span>{words}
-					</div>
-				))}
-			</div>
 		</div>
 	);
 }

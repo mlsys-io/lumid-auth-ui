@@ -15,7 +15,7 @@
 import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, ChevronDown, FlaskConical, Maximize2, MessagesSquare, Minimize2, Play, Plus, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, FlaskConical, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, X } from "lucide-react";
 import { openNewWorkflow, useEditWorkflowRequests, useNewWorkflowParam, useNewWorkflowRequests, type EditTab } from "@/components/research/new-workflow";
 import apiClient from "@/api/client";
 import { me, type MeExperiment, type MeExperimentDetail } from "@/api/me";
@@ -31,7 +31,7 @@ import ResearchTable from "@/components/research/ResearchTable";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { compareHref } from "@/lib/run-routes";
 import { nextRunsChatPrompt } from "@/lib/variant-form";
-import { TAXONOMY, TAXONOMY_EXAMPLE, type TaxonomyEntry } from "@/lib/research-taxonomy";
+import { TaxonomyHelp } from "@/components/research/MapHelp";
 import { Segmented } from "@/components/ui/segmented";
 import { useWorkflowColors, type WfSwatch } from "@/hooks/useWorkflowColors";
 import { useStageHeight } from "@/components/research/stage-height";
@@ -209,68 +209,6 @@ function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = t
 				</span>
 			)}
 		</span>
-	);
-}
-
-// ── what's on the graph (the taxonomy key) ────────────────────────────────
-
-/** Each word drawn the way the graph draws it, so the key reads against the map. */
-function TaxonomyGlyph({ id }: { id: TaxonomyEntry["id"] }) {
-	const dot = "inline-block rounded-full";
-	switch (id) {
-		case "workflow": return <span className={cn(dot, "h-3 w-3 bg-plum-500 ring-[3px] ring-plum-200/60")} />;
-		case "version": return <span className={cn(dot, "h-2 w-2 bg-plum-300")} />;
-		case "experiment": return <span className={cn(dot, "h-2.5 w-2.5 bg-plum-400 ring-[3px] ring-plum-200/60")} />;
-		case "run": return <span className="inline-flex gap-[2px]">{[0, 1, 2].map((i) => <span key={i} className="h-1.5 w-1.5 rounded-sm bg-gold-500" />)}</span>;
-	}
-}
-
-/** The graph's own key — four words, whether each runs, and one worked
- *  example — behind a small tree icon beside the mouse help, opened the same
- *  way (hover or focus; a tap focuses it on a touch screen). Words:
- *  lib/research-taxonomy. */
-function TaxonomyHelp() {
-	return (
-		<div className="relative group">
-			<button type="button" aria-label="What's on the graph" aria-describedby="research-taxonomy"
-				onClick={(e) => e.stopPropagation()}
-				className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-ink-200 bg-card/90 text-ink-700 hover:text-ink-900 hover:border-ink-300 shadow-e1">
-				<svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden>
-					<path d="M4 8 C7 8 7 3.5 11 3.5 M4 8 C7 8 7 12.5 11 12.5" className="fill-none stroke-current" strokeWidth="1.3" />
-					<circle cx="3.5" cy="8" r="2.2" className="fill-plum-500" />
-					<circle cx="12" cy="3.5" r="1.7" className="fill-current" />
-					<circle cx="12" cy="12.5" r="1.7" className="fill-current" />
-				</svg>
-			</button>
-			<div id="research-taxonomy" role="tooltip"
-				className="invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 transition-opacity motion-reduce:transition-none absolute right-0 top-9 z-10 w-80 max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto rounded-lg border border-ink-200 bg-card shadow-e2 p-3">
-				<div className="eyebrow mb-2">What's on the graph</div>
-				<dl className="grid gap-2.5">
-					{TAXONOMY.map((t) => (
-						<div key={t.id} className="flex items-start gap-2.5">
-							<span className="mt-1 inline-flex w-5 shrink-0 justify-center"><TaxonomyGlyph id={t.id} /></span>
-							<div className="min-w-0">
-								<dt className="flex flex-wrap items-baseline gap-x-2 text-caption font-medium text-ink-900">
-									{t.term}
-									<span className={cn("text-micro font-normal", t.runnable ? "text-gold-700" : "text-ink-600")}>{t.runnable ? <><Play className="mr-0.5 inline h-2.5 w-2.5 -translate-y-px" aria-hidden />{t.runs}</> : t.runs}</span>
-								</dt>
-								<dd className="text-micro leading-snug text-ink-700">{t.what}</dd>
-							</div>
-						</div>
-					))}
-				</dl>
-				<div className="mt-3 border-t border-ink-100 pt-2">
-					<div className="eyebrow mb-1">For example</div>
-					<ul className="grid gap-0.5">
-						{TAXONOMY_EXAMPLE.map((r, i) => (
-							<li key={i} className="flex items-center gap-1.5 text-micro text-ink-800" style={{ paddingLeft: `${r.depth * 14}px` }}>
-								<span className="inline-flex w-3.5 shrink-0 justify-center"><TaxonomyGlyph id={r.kind} /></span>{r.text}
-							</li>
-						))}
-					</ul>
-				</div>
-			</div>
-		</div>
 	);
 }
 
