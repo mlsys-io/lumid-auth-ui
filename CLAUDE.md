@@ -163,6 +163,8 @@ tab is not drawn — the row shows only when the app has pages of its own. **The
 answers *what it reads* (dataset + warehouse tables) beside *what it's scored
 on* (casebook), with memory banks and prompts folded at the bottom.
 
+**Map help is a centred pop-up (2026-12-06**, operator: "what's on the graph, and mouse instruction use pop up panel on the center. use SF, LA as example"). The tree and mouse buttons in the map's corner open `MapHelp.tsx` dialogs (`TaxonomyHelp`, `MouseHelp`; the one form format, no footer) instead of hover tooltips; the dialog stops its events so a click inside never selects a node. The worked example is Umbrella check → city = San Francisco / Los Angeles, with a run under each.
+
 **Four words (2026-12-03, operator: "experiment and version seem the same?" →
 "merge variant + version" → "four words, tidier graph").** The graph and its key
 (`lib/research-taxonomy.ts`, the tree icon beside the mouse help) use only
