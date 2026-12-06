@@ -1,0 +1,66 @@
+import { measureServices, serviceFeedback, serviceInputValue, serviceInputText, serviceMetricWords } from "./measure-service";
+import type { ModuleListItem } from "./modules";
+
+type Check = { name: string; run: () => void };
+const checks: Check[] = [];
+const check = (name: string, run: () => void) => checks.push({ name, run });
+function eq(actual: unknown, expected: unknown, what = "") {
+	const a = JSON.stringify(actual), e = JSON.stringify(expected);
+	if (a !== e) throw new Error(`${what ? what + ": " : ""}expected ${e}, got ${a}`);
+}
+
+const listing: ModuleListItem[] = [
+	{ name: "mlsys-simulator", kind: "instrument", about: "raw payloads" },
+	{ name: "owner-1/mlsys-research.simulate", kind: "module", public: true, owner: "owner-1", app: "mlsys-research", app_title: "MLSys Research",
+		title: "Simulate a design", about: "One serving design on the simulator.", share: "global",
+		inputs: { task: "exercise id (default 9.2)", overrides: "a JSON object of path -> value" },
+		metrics: [{ name: "goodput_tok_s", better: "higher" }, { name: "ttft_ms_p99", better: "lower" }] },
+	{ name: "my-lab.trace_stats", kind: "module", inputs: { trace: "rows of requests" } },
+	{ name: "other/app.private", kind: "module", owner: "other", public: false },
+	{ name: "my-lab.broken", kind: "module", refused: "image not pinned" },
+];
+
+check("services: own modules first, then public ones; instruments, private and refused left out", () => {
+	const s = measureServices("my-lab", listing);
+	eq(s.map((x) => x.name), ["my-lab.trace_stats", "owner-1/mlsys-research.simulate"]);
+	eq(s[0].ref, "trace_stats", "own: the id");
+	eq(s[0].by, "this app");
+	eq(s[1].ref, "owner-1/mlsys-research.simulate", "public: the full name");
+	eq(s[1].by, "MLSys Research");
+	eq(s[1].inputs.map((i) => [i.name, i.start]), [["task", 9.2], ["overrides", {}]]);
+	eq(s[1].reuse.startsWith("Results are shared"), true);
+	eq(measureServices("my-lab", null), []);
+});
+
+check("feedback comes from the service's declared metrics, never invented", () => {
+	const [, sim] = measureServices("my-lab", listing);
+	eq(serviceFeedback(sim), [{ step: "measure", service: "owner-1/mlsys-research.simulate", metrics: [{ name: "goodput_tok_s", better: "higher" }, { name: "ttft_ms_p99", better: "lower" }] }]);
+	eq(serviceFeedback(measureServices("my-lab", listing)[0]), [], "no declared metrics → no feedback");
+});
+
+check("input fields: numbers stay numbers, JSON parses, empty is left out", () => {
+	eq(serviceInputValue("9.1", 9.2), { value: 9.1 });
+	eq(serviceInputValue("9.1", ""), { value: "9.1" }, "a text input keeps text");
+	eq(serviceInputValue('{"serving.max_concurrency": 16}', {}), { value: { "serving.max_concurrency": 16 } });
+	eq(serviceInputValue("{nope", {}).problem !== undefined, true);
+	eq(serviceInputValue("   ", 0), {});
+	eq(serviceInputValue("true", false), { value: true });
+	eq(serviceInputText({}), "{}");
+	eq(serviceInputText(""), "");
+	eq(serviceInputText(9.2), "9.2");
+});
+
+check("the metrics in words", () => {
+	eq(serviceMetricWords([{ name: "goodput_tok_s", better: "higher" }, { name: "ttft_ms_p99", better: "lower" }]),
+		"Reports goodput_tok_s (higher is better) and ttft_ms_p99 (lower is better).");
+	eq(serviceMetricWords([]).startsWith("It declares no metrics"), true);
+});
+
+export function run(): number {
+	let failed = 0;
+	for (const c of checks) {
+		try { c.run(); } catch (e) { failed++; console.error(`  ✗ measure-service: ${c.name}\n    ${(e as Error).message}`); }
+	}
+	return failed;
+}
+export const caseCount = checks.length;

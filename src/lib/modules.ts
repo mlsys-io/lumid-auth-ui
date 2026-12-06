@@ -1,3 +1,4 @@
+import type { FeedbackStep } from "./app-spec";
 // modules — an app's compute modules, in words (round 10, 2026-11-28).
 //
 // An app declares small CPU-only compute in its spec (`modules:`), and lum.id's
@@ -338,6 +339,8 @@ export interface ModuleListItem {
 	app?: string;
 	app_title?: string;
 	estimate?: { from_runs?: number; cpu_s?: number; cost_usd?: number };
+	/** What the module reports (its top-level numbers), when it declares them. */
+	metrics?: Array<{ name: string; better: "higher" | "lower"; about?: string }>;
 }
 
 export interface PublicModulesStatus {
@@ -703,9 +706,14 @@ export function workflowIdFrom(title: string, taken: Iterable<string>): string {
  * own (round 8): it runs when someone presses Run. Built by app-spec's
  * addWorkflows, then checked with identity's module rules.
  */
-export function addModuleWorkflow(text: string, w: { id: string; title: string; module: string; inputs?: Record<string, unknown> }): string {
+export function addModuleWorkflow(text: string, w: {
+	id: string; title: string; module: string; inputs?: Record<string, unknown>;
+	/** What it measures, read from the service's declared metrics (Measure with a service). */
+	feedback?: FeedbackStep[]; about?: string;
+}): string {
 	const steps = { module: w.module, ...(w.inputs && Object.keys(w.inputs).length ? { inputs: w.inputs } : {}) };
-	return guarded(addWorkflows(text, [{ id: w.id, title: w.title.trim() || undefined, steps }]));
+	return guarded(addWorkflows(text, [{ id: w.id, title: w.title.trim() || undefined, steps,
+		...(w.about?.trim() ? { about: w.about.trim() } : {}), ...(w.feedback?.length ? { feedback: w.feedback } : {}) }]));
 }
 
 // ── Try it once ──────────────────────────────────────────────────────────

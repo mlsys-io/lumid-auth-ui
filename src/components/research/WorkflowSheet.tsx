@@ -21,7 +21,8 @@
 import { clearFormMemo, formMemoKey, readFormMemo, writeFormMemo } from "@/lib/form-memo";
 import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AuthContext } from "@/hooks/useAuth";
-import { ArrowDown, ArrowLeft, ArrowUp, Code2, GitBranch, Link2, Loader2, Plus, Trash2, Workflow as WorkflowIcon } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Code2, Gauge, GitBranch, Link2, Loader2, Plus, Trash2, Workflow as WorkflowIcon } from "lucide-react";
+import ServicePicker from "./ServicePicker";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -64,7 +65,7 @@ export interface WorkflowSheetProps {
 	variantOf?: string;
 }
 
-type Step = "choose" | "steps" | "chain";
+type Step = "choose" | "steps" | "chain" | "service";
 
 const CHAIN_FLAG = "lumid:chain-workflows";
 function chainOptedIn(): boolean {
@@ -196,6 +197,8 @@ function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose"
 		? "Its steps, the data it reads, where it runs and what judges each run. It runs only when you press Run."
 		: step === "chain"
 			? "Workflows this app already has, run in order; each passes its results on to the next. It runs only when you press Run."
+			: step === "service"
+				? "One step: a service measures it — this app's, or one another app shares. No code. It runs only when you press Run."
 			: `Something ${appName} will measure the same way every time. It runs only when you press Run.`;
 
 	return (
@@ -204,7 +207,7 @@ function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose"
 				<>
 					<div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
 						<h3 className="text-body font-semibold text-ink-900">How is it made?</h3>
-						<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+						<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 							<PathCard
 								path="steps" icon={WorkflowIcon} title="Draw the steps"
 								hint="Put its steps on a graph and connect them. Then its data, compute and feedback."
@@ -224,6 +227,11 @@ function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose"
 								off={!canChain ? "Coming soon" : !pool.length ? "Nothing to chain yet" : undefined}
 								onPick={() => setStep("chain")}
 							/>
+							<PathCard
+								path="service" icon={Gauge} title="Measure with a service"
+								hint="Pick a service — like the MLSys simulator — fill what it's called with; what it reports becomes the feedback. No code."
+								onPick={() => setStep("service")}
+							/>
 						</div>
 						<span data-path="chat" className="block"><AskChatLink onClick={askChat}>or describe it in chat — it asks what to measure and drafts the workflow for you to approve</AskChatLink></span>
 					</div>
@@ -235,6 +243,13 @@ function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose"
 					app={app} spec={spec} save={save} appName={appName}
 					onClose={onClose} onBack={() => setStep("choose")} onBusy={setBusy} initialChange={how} initialNode={node}
 					onCreated={(ids) => { clearFormMemo(memoKey); if (ids[0]) onCreated?.(ids[0]); }}
+				/>
+			)}
+			{step === "service" && (
+				<ServicePicker
+					app={app} appName={appName} spec={spec} save={save} initialNode={node}
+					onClose={onClose} onBack={() => setStep("choose")} onBusy={setBusy}
+					onCreated={(id) => { clearFormMemo(memoKey); onCreated?.(id); }}
 				/>
 			)}
 			{step === "chain" && (

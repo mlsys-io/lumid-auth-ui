@@ -1,3 +1,4 @@
+import { readShape } from "./workflow-shape";
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { readAppSpec, setGoal, setWorkflowGoal, setDashboard, DEFAULT_TILES, addData, dataIdFrom, updateData, removeData, addWorkflows, setWorkflowNode, addNode, renameNode, moveNode, removeNode, setFeedback, nodeIdFrom, chainStages, addVersions, parseNewVersions, versionInputs, versionIds, versionTemplate, specEntryLine } from "./app-spec";
 
@@ -320,6 +321,14 @@ check("specEntryLine finds a workflow's entry in either scheme", () => {
 	eq(specEntryLine(spec, "inter"), null, "no prefix match");
 	eq(specEntryLine("loops:\n  - name: a.b\n", "a.b"), 2, "dots are literal");
 	eq(specEntryLine("loops:\n  - name: axb\n", "a.b"), null);
+});
+
+check("a service step: steps.module and its inputs are read, and the shape says module", () => {
+	const text = "name: lab\nworkflows:\n- id: simulate\n  run: manual\n  steps:\n    module: owner/mlsys-research.simulate\n    inputs: {task: '9.2', overrides: {serving.max_concurrency: 16}}\n  feedback:\n  - step: measure\n    service: owner/mlsys-research.simulate\n    metrics: [{name: goodput_tok_s, better: higher}]\n";
+	const wf = readAppSpec(text).workflows[0];
+	eq(wf.steps, { module: "owner/mlsys-research.simulate", inputs: { task: "9.2", overrides: { "serving.max_concurrency": 16 } } });
+	eq(wf.feedback[0].service, "owner/mlsys-research.simulate");
+	eq(readShape(wf).kind, "module");
 });
 
 export function run(): number {
