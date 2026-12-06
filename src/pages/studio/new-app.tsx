@@ -7,14 +7,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Loader2 } from "lucide-react";
+import { Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { me, waitForIntent } from "@/api/me";
 import { PageHeader } from "@/components/ui/page-header";
 import { QuickStarters } from "@/components/studio/QuickStarters";
 import { Button } from "@/components/ui/button";
 import { plainCause } from "@/lib/activity";
-import { appNameFrom, newAppProblems, restoreTarget, type DeletedApp } from "@/lib/new-app";
+import { appNameFrom, newAppProblems, restoreTarget, purgeConfirmWords, type DeletedApp } from "@/lib/new-app";
 import { agoWords } from "@/lib/data-activity";
 import { appTitle } from "@/components/workflow/AppCard";
 import { setGoal } from "@/lib/app-spec";
@@ -128,6 +128,8 @@ function RestoreApp() {
 	const [name, setName] = useState("");
 	const [busy, setBusy] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	// The row asking "Delete … for good?" (the confirmation lives in the row).
+	const [confirming, setConfirming] = useState<string | null>(null);
 	// Your bin, by title (2026-12-06: the operator typed "my serving lab" — the
 	// title — and the id-only box said "Nothing to restore"). null = reading.
 	const [bin, setBin] = useState<DeletedApp[] | null>(null);
@@ -155,6 +157,22 @@ function RestoreApp() {
 			setBusy(null);
 		}
 	};
+	// Delete permanently (2026-12-06, operator: "need a delete permanently
+	// button"): asked in the row first; the scheduler removes the archive.
+	const purge = async (d: DeletedApp) => {
+		if (busy) return;
+		setBusy(d.app); setError(null); setConfirming(null);
+		try {
+			const r = await me.purgeApp(d.app);
+			const done = await waitForIntent(r.intent_id, { timeoutMs: 90_000 });
+			const res = (done.result ?? {}) as { ok?: boolean; error?: string; data?: { error?: string } };
+			if (res.ok === false || res.error || res.data?.error) throw new Error(String(res.error || res.data?.error || "it could not be deleted"));
+			setBin((b) => (b ?? []).filter((x) => x.app !== d.app));
+			toast.success(`Deleted ${d.title || appTitle(d.app)} permanently`);
+		} catch (e) {
+			setError(plainCause(String((e as Error)?.message ?? e)));
+		} finally { setBusy(null); }
+	};
 	const typed = restoreTarget(name, bin ?? []);
 	return (
 		<section className="space-y-2" aria-label="Restore a deleted app">
@@ -165,14 +183,28 @@ function RestoreApp() {
 			) : bin.length ? (
 				<ul className="max-w-md divide-y divide-ink-100 rounded-lg border border-ink-200 bg-card" data-deleted-apps>
 					{bin.map((d) => (
-						<li key={d.app} className="flex items-center gap-3 px-3 py-2">
+						<li key={d.app} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
 							<div className="min-w-0 flex-1">
 								<div className="truncate text-caption font-medium text-ink-900">{d.title || appTitle(d.app)}</div>
 								<div className="truncate text-micro text-ink-600">deleted {agoWords(d.deleted_at)}{d.title ? ` · ${d.app}` : ""}</div>
 							</div>
-							<Button type="button" variant="secondary" size="sm" disabled={!!busy} onClick={() => void restore(d.app, d.title)}>
-								{busy === d.app ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Restoring…</> : "Restore"}
-							</Button>
+							{confirming === d.app ? null : <>
+								<Button type="button" variant="secondary" size="sm" disabled={!!busy} onClick={() => void restore(d.app, d.title)}>
+									{busy === d.app ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Working…</> : "Restore"}
+								</Button>
+								<Button type="button" variant="ghost" size="sm" disabled={!!busy} onClick={() => setConfirming(d.app)}
+									aria-label={`Delete ${d.title || appTitle(d.app)} permanently`} title="Delete permanently"
+									className="text-ink-600 hover:bg-brick-50 hover:text-brick-700">
+									<Trash2 className="h-3.5 w-3.5" />
+								</Button>
+							</>}
+							{confirming === d.app && (
+								<div className="flex basis-full flex-wrap items-center gap-2 pt-1" role="alertdialog" aria-label={`Delete ${d.title || appTitle(d.app)} permanently?`} data-purge-confirm>
+									<p className="min-w-0 flex-1 text-caption text-brick-700">{purgeConfirmWords(d.title || appTitle(d.app))}</p>
+									<Button type="button" variant="ghost" size="sm" onClick={() => setConfirming(null)}>Keep it</Button>
+									<Button type="button" variant="destructive" size="sm" onClick={() => void purge(d)}>Delete permanently</Button>
+								</div>
+							)}
 						</li>
 					))}
 				</ul>
