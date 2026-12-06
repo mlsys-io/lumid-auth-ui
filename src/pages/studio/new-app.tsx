@@ -14,7 +14,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { QuickStarters } from "@/components/studio/QuickStarters";
 import { Button } from "@/components/ui/button";
 import { plainCause } from "@/lib/activity";
-import { appNameFrom, newAppProblems } from "@/lib/new-app";
+import { appNameFrom, newAppProblems, restoreTarget, type DeletedApp } from "@/lib/new-app";
+import { agoWords } from "@/lib/data-activity";
 import { appTitle } from "@/components/workflow/AppCard";
 import { setGoal } from "@/lib/app-spec";
 import { cn } from "@/lib/utils";
@@ -125,38 +126,68 @@ export default function NewAppPage() {
 function RestoreApp() {
 	const navigate = useNavigate();
 	const [name, setName] = useState("");
-	const [busy, setBusy] = useState(false);
+	const [busy, setBusy] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
-	const restore = async () => {
-		const app = name.trim();
+	// Your bin, by title (2026-12-06: the operator typed "my serving lab" — the
+	// title — and the id-only box said "Nothing to restore"). null = reading.
+	const [bin, setBin] = useState<DeletedApp[] | null>(null);
+	// A failed read is not an empty bin: then only the typed box shows.
+	const [binFailed, setBinFailed] = useState(false);
+	useEffect(() => {
+		let live = true;
+		me.deletedApps().then((d) => { if (live) setBin(d.apps ?? []); }).catch(() => { if (live) { setBin([]); setBinFailed(true); } });
+		return () => { live = false; };
+	}, []);
+	const restore = async (app: string, title?: string) => {
 		if (!app || busy) return;
-		setBusy(true); setError(null);
+		setBusy(app); setError(null);
 		try {
 			const r = await me.restoreApp(app);
 			const done = await waitForIntent(r.intent_id, { timeoutMs: 90_000 });
 			const res = (done.result ?? {}) as { ok?: boolean; error?: string; data?: { error?: string; app_spec_echo?: unknown } };
 			if (res.ok === false || res.error || res.data?.error) throw new Error(String(res.error || res.data?.error || "it could not be restored"));
 			window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["apps", "workflows"] } }));
-			toast.success(`Restored ${appTitle(app)}`, { description: "Its runs and history came back with it." });
+			toast.success(`Restored ${title || appTitle(app)}`, { description: "Its runs and history came back with it." });
 			navigate(`/studio/apps/${encodeURIComponent(app)}`);
 		} catch (e) {
 			// The scheduler's own words — "already installed", or "nothing to restore".
 			setError(plainCause(String((e as Error)?.message ?? e)));
-			setBusy(false);
+			setBusy(null);
 		}
 	};
+	const typed = restoreTarget(name, bin ?? []);
 	return (
-		<form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void restore(); }}>
+		<section className="space-y-2" aria-label="Restore a deleted app">
 			<h2 className="text-title font-semibold text-ink-900">Restore a deleted app</h2>
-			<p className="text-caption text-ink-700">Deleting an app archives it, with its runs and history. Give its name to bring it back.</p>
-			<div className="flex flex-wrap items-center gap-2">
-				<input value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="app id, e.g. my-serving-lab" disabled={busy}
-					aria-label="The id of the app to restore" className={cn(field, "max-w-xs font-mono text-caption")} />
-				<Button type="submit" variant="secondary" size="sm" disabled={!name.trim() || busy}>
-					{busy ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Restoring…</> : "Restore"}
+			<p className="text-caption text-ink-700">Deleting an app archives it, with its runs and history. Bring one back here.</p>
+			{bin === null ? (
+				<div className="h-10 max-w-md rounded-lg lumen-skeleton" role="status" aria-label="Reading your deleted apps" />
+			) : bin.length ? (
+				<ul className="max-w-md divide-y divide-ink-100 rounded-lg border border-ink-200 bg-card" data-deleted-apps>
+					{bin.map((d) => (
+						<li key={d.app} className="flex items-center gap-3 px-3 py-2">
+							<div className="min-w-0 flex-1">
+								<div className="truncate text-caption font-medium text-ink-900">{d.title || appTitle(d.app)}</div>
+								<div className="truncate text-micro text-ink-600">deleted {agoWords(d.deleted_at)}{d.title ? ` · ${d.app}` : ""}</div>
+							</div>
+							<Button type="button" variant="secondary" size="sm" disabled={!!busy} onClick={() => void restore(d.app, d.title)}>
+								{busy === d.app ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Restoring…</> : "Restore"}
+							</Button>
+						</li>
+					))}
+				</ul>
+			) : binFailed ? null : (
+				<p className="text-caption text-ink-600">Nothing you deleted is waiting here.</p>
+			)}
+			<form className="flex flex-wrap items-center gap-2 pt-1" onSubmit={(e) => { e.preventDefault(); void restore(typed); }}>
+				<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Not listed? Its name, e.g. My Serving Lab" disabled={!!busy}
+					aria-label="The name of an app to restore" className={cn(field, "max-w-xs text-caption")} />
+				<Button type="submit" variant="ghost" size="sm" disabled={!typed || !!busy}>
+					{busy && busy === typed ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Restoring…</> : "Restore"}
 				</Button>
-			</div>
+				{name.trim() && typed && typed !== name.trim() && <span className="text-micro text-ink-600">as <span className="font-mono">{typed}</span></span>}
+			</form>
 			{error && <p role="alert" className="text-caption text-brick-700">Couldn&apos;t restore it: {error}</p>}
-		</form>
+		</section>
 	);
 }

@@ -392,6 +392,9 @@ export const me = {
     call<{ intent_id: string; status: "pending" }>("DELETE", `/apps/${encodeURIComponent(app)}`),
   /** Bring an uninstalled app back from .xp/.trash (its bundle and run history).
    *  `trash` names one archive entry (`<app>-<ts>`); without it the newest wins. */
+  // Your bin: apps you deleted that Restore can bring back (read from intent rows).
+  deletedApps: () =>
+    call<{ apps: Array<{ app: string; title?: string; deleted_at: string }> }>("GET", "/apps/deleted"),
   restoreApp: (app: string, trash?: string) =>
     call<{ intent_id: string; status: "pending" }>("POST", `/apps/${encodeURIComponent(app)}/restore`, trash ? { trash } : {}),
   // Pull upstream updates into an installed app (three-way merge, queued intent).

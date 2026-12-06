@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { appNameFrom, newAppProblems, publishedWords, publishPlanWords, APP_NAME_RE } from "./new-app";
+import { appNameFrom, newAppProblems, publishedWords, publishPlanWords, APP_NAME_RE, restoreTarget } from "./new-app";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -50,4 +50,14 @@ export function run(): number {
 	}
 	return failed;
 }
+check("restore: a typed title finds the app in the bin; otherwise it becomes an id", () => {
+	const bin = [{ app: "my-serving-lab", title: "My Serving Lab", deleted_at: "2026-12-01T00:00:00Z" }, { app: "lab-2", title: "Old Lab", deleted_at: "2026-11-01T00:00:00Z" }];
+	eq(restoreTarget("my serving lab", bin), "my-serving-lab", "the title the operator typed");
+	eq(restoreTarget("  Old Lab ", bin), "lab-2", "a title whose id isn't its slug");
+	eq(restoreTarget("MY-SERVING-LAB", bin), "my-serving-lab", "an id, any case");
+	eq(restoreTarget("my serving lab"), "my-serving-lab", "no bin read: the new-app id rule");
+	eq(restoreTarget("umbrella-test"), "umbrella-test", "an id stays as typed");
+	eq(restoreTarget("   "), "");
+});
+
 export const caseCount = checks.length;
