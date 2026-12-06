@@ -49,6 +49,29 @@ function toInput(name: string, raw: unknown): WfInput {
 	return { name, kind, value };
 }
 
+/** What a workflow's measurements are called with, as inputs a run (or a setup
+ *  of an experiment) can set (2026-12-06, step 4 of My Serving Lab: Simulate has
+ *  no steps, so "Vary" offered nothing — not even the simulator's `overrides`).
+ *  A run's value of the same name wins over the measurement's (LumidOS #213).
+ *  `{{ prev.x }}` / `{{ args.x }}` wiring is not offered; an object is shown as
+ *  JSON ({} as empty); the first measurement to name an input sets its default. */
+export function measurementInputs(feedback: Array<{ module?: string; inputs?: Record<string, unknown> }>): WfInput[] {
+	const out: WfInput[] = [];
+	for (const f of feedback) {
+		if (!f.module?.trim()) continue;
+		for (const [name, v] of Object.entries(f.inputs ?? {})) {
+			if (!NAME_RE.test(name) || out.some((i) => i.name === name)) continue;
+			if (typeof v === "string" && v.includes("{{")) continue;
+			if (v !== null && typeof v === "object" && !Array.isArray(v)) {
+				out.push({ name, kind: "text", value: Object.keys(v).length ? JSON.stringify(v) : "" });
+				continue;
+			}
+			out.push(toInput(name, v));
+		}
+	}
+	return out;
+}
+
 /** Rows for a graph's `inputs:` from one input as edited. */
 export function rowsFor(i: WfInput): string[] {
 	if (i.kind === "list") return i.value.split("\n").map((s) => s.trim()).filter(Boolean);

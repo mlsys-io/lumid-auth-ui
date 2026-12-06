@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { inputNameProblem, inputsWords, kindOf, readGraphInputs, runArgs, undeclaredReads, writeGraphInputs } from "./workflow-inputs";
+import { inputNameProblem, inputsWords, kindOf, measurementInputs, readGraphInputs, runArgs, undeclaredReads, writeGraphInputs } from "./workflow-inputs";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -65,6 +65,23 @@ check("input names are checked", () => {
 	ok(!!inputNameProblem("2city"), "leading digit");
 	ok(!!inputNameProblem("city", ["city"]), "taken");
 	ok(!!inputNameProblem(""), "empty");
+});
+
+check("a measurement's inputs are what a run or a setup can vary", () => {
+	// My Serving Lab's Simulate: no steps, measured by the simulator.
+	const fb = [
+		{ module: "o/mlsys-research.simulate", inputs: { base: "baseline", overrides: {}, task: 9.2, workload: "development", seed: "{{ prev.seed }}" } },
+		{ module: "o/mlsys-research.sandbox", inputs: { task: "9.1", overrides: { "serving.max_concurrency": 8 } } },
+		{ step: "label", inputs: { ignored: 1 } },
+	];
+	eq(measurementInputs(fb), [
+		{ name: "base", kind: "text", value: "baseline" },
+		{ name: "overrides", kind: "text", value: "" },
+		{ name: "task", kind: "number", value: "9.2" },
+		{ name: "workload", kind: "text", value: "development" },
+	]);
+	eq(measurementInputs([{ module: "o/a.b", inputs: { overrides: { "serving.max_concurrency": 8 } } }])[0].value, '{"serving.max_concurrency":8}');
+	eq(measurementInputs([]), []);
 });
 
 export const caseCount = checks.length;

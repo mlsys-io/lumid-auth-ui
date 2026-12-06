@@ -3,7 +3,7 @@ import { readAppSpec, addWorkflows } from "./app-spec";
 import {
 	idProblem, suggestId, inputRowsFrom, inputValue, inputsFrom, dagPath, codePath, cleanFeedback,
 	buildVariants, describePrompt, saveErrorWords, type VariantForm,
-	buildChain, chainRowFor, chainStageFrom, chainFeedback, chainable, chainEnabled, passesOn, passesOnRow, measureRowFor, measurementFor, BLANK_CODE,
+	buildChain, chainRowFor, chainStageFrom, chainFeedback, chainable, chainEnabled, passesOn, passesOnRow, measureRowFor, measurementFor, BLANK_CODE, BLANK_DAG, dagIsEmpty,
 	newWorkflowName, createsSentence, createdToast, newWorkflowChatPrompt, definitionLines,
 	experimentNeedsData, experimentMetricChoices, experimentChatPrompt, nextRunsChatPrompt, goalChatPrompt, HANDOFF_NO_SEARCH, draftSnapshotText, legacyEditWords, legacyEditChatPrompt } from "./variant-form";
 import { RETIRED_TERMS } from "./glossary";
@@ -95,11 +95,14 @@ check("same steps: reuses the parent's steps, no file, run manual", () => {
 	eq([w?.run, w?.parent, w?.inputs.task], ["manual", "simulate", "9.3"]);
 });
 check("edited steps: one DAG file named after the first variant, shared", () => {
-	const b = buildVariants(base({ change: "steps", dagText: "ops: []", rows: [{ id: "a", title: "", inputs: [] }, { id: "b", title: "", inputs: [] }] }), spec, sim);
-	eq(b.files, [{ path: "workflows/a.yaml", content: "ops: []\n" }]);
+	const one = "ops:\n  - id: a\n    op: LambdaOp\n";
+	const b = buildVariants(base({ change: "steps", dagText: one, rows: [{ id: "a", title: "", inputs: [] }, { id: "b", title: "", inputs: [] }] }), spec, sim);
+	eq(b.files, [{ path: "workflows/a.yaml", content: one }]);
 	eq(b.entries.map((e) => e.steps), [{ dag: "a" }, { dag: "a" }]);
 	eq(b.ids, ["a", "b"]);
-	throws(() => buildVariants(base({ change: "steps", dagText: " " }), spec, sim), /steps are empty/);
+	// Nothing drawn is never saved as the steps (the operator's Simulate, 2026-12-06: Lumilake 422).
+	throws(() => buildVariants(base({ change: "steps", dagText: " " }), spec, sim), /Draw at least one step/);
+	throws(() => buildVariants(base({ change: "steps", dagText: BLANK_DAG }), spec, sim), /Draw at least one step/);
 });
 check("edited code: commands/<id>.py", () => {
 	const b = buildVariants(base({ change: "code", codeText: "print(1)\n" }), spec, sim);
@@ -142,7 +145,7 @@ check("describe prompt carries the definition and names the tool that drafts it"
 check("a chat draft's parent makes the new workflow a variant", () => {
 	// What the canvas does with draft_workflow's `parent`: the steps it drafted,
 	// created under that workflow, at the top level (no new node).
-	const b = buildVariants(base({ change: "steps", dagText: "ops: []", rows: [{ id: "sunglasses", title: "Sunglasses check", inputs: [] }], data: [], compute: {}, feedback: [], placement: { mode: "under" } }), spec, sim);
+	const b = buildVariants(base({ change: "steps", dagText: "ops:\n  - id: look\n", rows: [{ id: "sunglasses", title: "Sunglasses check", inputs: [] }], data: [], compute: {}, feedback: [], placement: { mode: "under" } }), spec, sim);
 	eq([b.entries[0].id, b.entries[0].parent, b.entries[0].steps, b.node], ["sunglasses", "simulate", { dag: "sunglasses" }, undefined]);
 });
 check("save errors in words", () => {
@@ -309,7 +312,14 @@ check("Measure with a service: a measurement in Feedback, after the steps — or
 	const w = readAppSpec(addWorkflows(SPEC, none.entries)).workflows.find((x) => x.id === "sim_it")!;
 	eq(w.feedback[0], fb[0], "read back as written");
 	// Without a measurement, empty steps are still refused.
-	throws(() => buildVariants({ change: "steps", dagText: " ", rows: [{ id: "x", title: "", inputs: [] }], data: [], compute: {}, feedback: [], placement: { mode: "under" } }, spec), /steps are empty/);
+	throws(() => buildVariants({ change: "steps", dagText: " ", rows: [{ id: "x", title: "", inputs: [] }], data: [], compute: {}, feedback: [], placement: { mode: "under" } }, spec), /Draw at least one step/);
+	// A version of a workflow: an empty graph + its measurement is no steps too.
+	eq(buildVariants(base({ change: "steps", dagText: BLANK_DAG, feedback: fb }), spec, sim).entries[0].steps, {});
+});
+
+check("an empty step graph is judged like the runtime's dag_is_empty", () => {
+	eq([dagIsEmpty("ops: []\n"), dagIsEmpty(BLANK_DAG), dagIsEmpty(""), dagIsEmpty("# nothing\n"), dagIsEmpty("ops:\n")], [true, true, true, true, true]);
+	eq([dagIsEmpty("ops:\n  - id: a\n"), dagIsEmpty("apiVersion: flowmesh/v1\nspec: {}\n"), dagIsEmpty("ops: [")], [false, false, false], "a FlowMesh file or one that doesn't parse is not judged");
 });
 
 check("a new Python step defines run(): the runner calls it, and it fails without one", () => {

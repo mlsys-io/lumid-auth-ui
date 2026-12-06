@@ -45,7 +45,7 @@ import { plainCause } from "@/lib/activity";
 import { calledWithWords, reportsChips, serviceRefWords, type MeasureService } from "@/lib/measure-service";
 import { ServiceChooser } from "@/components/research/ServiceChooser";
 import {
-	BLANK_CODE, BLANK_DAG, buildVariants, codePath, createdToast, createsSentence, dagPath, describePrompt, draftChatPrompt, draftSnapshotText, syncDataSteps, type DataStepSource, idProblem, inputRowsFrom,
+	BLANK_CODE, BLANK_DAG, EMPTY_STEPS_WORDS, buildVariants, dagIsEmpty, codePath, createdToast, createsSentence, dagPath, describePrompt, draftChatPrompt, draftSnapshotText, syncDataSteps, type DataStepSource, idProblem, inputRowsFrom,
 	inputValue, measurementFor, newWorkflowName, saveErrorWords, suggestId, type ChangeKind, type InputRow, type Placement, type VariantRow,
 } from "@/lib/variant-form";
 
@@ -266,7 +266,11 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		setBusy(true);
 		try {
 			const before = readShape(edit);
-			const kind = change === "code" ? "python" as const : "dag" as const;
+			// An empty step graph is never saved as the steps (2026-12-06): with a
+			// measurement the workflow has no steps; without one, say what's missing.
+			const empty = change !== "code" && dagIsEmpty(dagText);
+			if (empty && !measured) { setError(`${EMPTY_STEPS_WORDS}.`); return; }
+			const kind = change === "code" ? "python" as const : empty ? "none" as const : "dag" as const;
 			const shape = {
 				...before, kind,
 				dag: kind === "dag" ? before.dag || edit.id : before.dag,
@@ -276,7 +280,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			};
 			const base = JSON.parse(editBase ?? "[]") as unknown[];
 			const stepsText = change === "code" ? codeText : dagText;
-			const path = stepsFile(shape);
+			const path = empty ? null : stepsFile(shape);
 			const files = path && (change === "code" ? stepsText : stepsMeaning(stepsText)) !== base[0] ? [{ path, content: stepsText, base_sha: fileSha.current }] : [];
 			if (kind === "python" && files.length && !isAdmin) {
 				setError("Only admins can change Python code, because it runs on the machines as written. Ask in the chat to have it changed.");
