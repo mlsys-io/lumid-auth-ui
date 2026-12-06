@@ -85,7 +85,7 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 
 	const table = useMemo(() => {
 		// Versions that differ in one setting are one row; its expander shows them.
-		const tree = withFamilies(buildResearchTree(app, exps, pending, workflows, groups), exps, { members: true });
+		const tree = withFamilies(buildResearchTree(app, exps, pending, workflows, groups, { versions: true }), exps, { members: true });
 		const expById = new Map(exps.map((e) => [e.id, e]));
 		const wfById = new Map(workflows.map((w) => [w.id, w]));
 		const groupById = new Map(groups.map((g) => [g.id, g]));
@@ -104,7 +104,7 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 				const r = rows.get(n.ref);
 				const st = rowStatus(r);
 				const match: Filter[] = [st.tone === "running" ? "running" : st.tone === "failing" ? "failing" : st.tone === "idle" ? "idle" : "all"];
-				row = { node: n, depth, name: w ? wfLabel(w) : humanId(n.ref), sub: w?.parent ? "version" : undefined, status: st, spark: r?.run_spark || sparkOf.get(n.ref), when: r?.last_run_ts ? fmtAgo(r.last_run_ts) : undefined, match, kids: children };
+				row = { node: n, depth, name: w ? wfLabel(w) : humanId(n.ref), sub: w?.parent ? `made from ${wfById.get(w.parent) ? wfLabel(wfById.get(w.parent)!) : humanId(w.parent)}` : undefined, status: st, spark: r?.run_spark || sparkOf.get(n.ref), when: r?.last_run_ts ? fmtAgo(r.last_run_ts) : undefined, match, kids: children };
 			} else if (n.kind === "node") {
 				const g = groupById.get(n.ref);
 				// "Other workflows" holds the housekeeping ones, which the tree doesn't draw.
@@ -218,7 +218,7 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 function TableRow({ r, selected, open, onToggle, onSelect, picked, onPick, cell }: {
 	r: Row; selected: boolean; open: boolean; onToggle: () => void; onSelect: () => void; picked: boolean; onPick?: () => void; cell: string;
 }) {
-	const size = r.node.kind === "workflow" ? (r.sub === "version" ? DOT_SIZE.variant : DOT_SIZE.workflow)
+	const size = r.node.kind === "workflow" ? (r.sub?.startsWith("made from ") ? DOT_SIZE.variant : DOT_SIZE.workflow)
 		: r.node.kind === "node" ? DOT_SIZE.node : r.node.kind === "experiment" ? DOT_SIZE.experiment : r.node.kind === "version" ? DOT_SIZE.version
 			: r.node.kind === "family" ? DOT_SIZE.family : DOT_SIZE.suggested;
 	const dot = r.node.kind === "node" ? "border-2 border-dashed border-plum-500 bg-card" : r.node.kind === "suggested" ? "border border-dashed border-gold-600 bg-card"

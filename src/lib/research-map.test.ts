@@ -5,7 +5,7 @@ import { rowVersionFailure, feedVersionFailure } from "./version-failure";
 import { workflowTone } from "./tones";
 import { failingWorkflows } from "./research-dashboard";
 import { appPages, pageHref } from "./app-pages";
-import { workflowPress, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId } from "./research-map";
+import { workflowPress, experimentSettings, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId } from "./research-map";
 import { childrenOf, layoutTree } from "./research-tree";
 import { TAXONOMY, TAXONOMY_EXAMPLE } from "./research-taxonomy";
 import { RETIRED_TERMS } from "./glossary";
@@ -128,8 +128,10 @@ const qrWfs = [
 ];
 const qrNodes = [{ id: "windows", title: "Window sweeps", parent: "backtest" }];
 const kolOnLoop = { ...kol, dispatch: { loop: "kol_strategy" }, loops: ["kol_strategy", "kol_poll"] } as unknown as MeExperiment;
-check("tree: app → workflows → experiments → versions; suggestions on their workflow", () => {
-	const t = buildResearchTree("quant-research", [kolOnLoop, won], [{ id: "symbol_over_signal", hypothesis: "h", dispatch_loop: "kol_strategy" }, { id: "kol_alpha", hypothesis: "dup" }], qrWfs, qrNodes);
+check("tree: app → workflows → experiments (→ versions, for the list); suggestions on their workflow", () => {
+	const t = buildResearchTree("quant-research", [kolOnLoop, won], [{ id: "symbol_over_signal", hypothesis: "h", dispatch_loop: "kol_strategy" }, { id: "kol_alpha", hypothesis: "dup" }], qrWfs, qrNodes, { versions: true });
+	// The graph draws an experiment as one node: its versions are its settings.
+	eq(buildResearchTree("quant-research", [kolOnLoop, won], [], qrWfs, qrNodes).nodes.filter((n) => n.kind === "version").length, 0, "graph: no version leaves");
 	eq(t.nodes.filter((n) => n.kind === "workflow" && n.depth === 1).map((n) => n.ref), ["backtest", "kol_strategy"]);
 	eq(t.nodes.find((n) => n.id === "exp:kol_alpha")?.parent, "wf:kol_strategy");
 	eq(t.nodes.find((n) => n.id === "exp:kol_alpha")?.depth, 2);
@@ -144,14 +146,14 @@ check("tree: helpers fold; parentless helpers gather in Other workflows", () => 
 	eq(t.nodes.find((n) => n.id === "node:__other")?.depth, 1);
 	eq(t.nodes.some((n) => n.ref === "harvest_outbox"), false);
 });
-check("tree: a node holds the versions moved into it; versions nest; edges say 'version'", () => {
+check("tree: a folder holds the workflows moved into it; copies nest; no edge says 'version'", () => {
 	const t = buildResearchTree("q", [], [], qrWfs, qrNodes);
 	const at = (id: string) => { const n = t.nodes.find((x) => x.id === id)!; return [n.parent, n.depth]; };
 	eq(at("node:windows"), ["wf:backtest", 2]);
 	eq(at("wf:short_window"), ["node:windows", 3]);
 	eq(at("wf:long_window"), ["node:windows", 3]);
 	eq(at("wf:short_window_2"), ["wf:short_window", 4]);
-	eq(t.edges.find((e) => e.target === "wf:short_window_2")?.label, "version");
+	eq(t.edges.find((e) => e.target === "wf:short_window_2")?.label, undefined);
 });
 check("tree: cycles and unknown parents fall back to the app", () => {
 	const t = buildResearchTree("q", [], [], [{ id: "a" }, { id: "b", parent: "ghost" }], [{ id: "n1", title: "N1", parent: "n2" }, { id: "n2", title: "N2", parent: "n1" }]);
@@ -159,7 +161,7 @@ check("tree: cycles and unknown parents fall back to the app", () => {
 	for (const id of ["node:n1", "node:n2"]) if (!(t.nodes.find((n) => n.id === id)!.depth >= 1)) throw new Error(id);
 });
 check("path: root to a version, and an experiment lights its versions", () => {
-	const t = buildResearchTree("qr", [kolOnLoop], [], [{ id: "kol_strategy" }]);
+	const t = buildResearchTree("qr", [kolOnLoop], [], [{ id: "kol_strategy" }], [], { versions: true });
 	eq([...pathTo(t.nodes, "ver:kol_alpha:musk_v1")].sort(), ["app:qr", "exp:kol_alpha", "ver:kol_alpha:musk_v1", "wf:kol_strategy"]);
 	eq(pathTo(t.nodes, "exp:kol_alpha").size, 6); // app, workflow, experiment, 3 versions
 });
@@ -194,11 +196,21 @@ check("which versions a Run button starts, and from which workflow", () => {
 	eq(experimentLoop({ ...kol, dispatch: { loop: "kol_poll" }, loops: ["kol_strategy", "kol_poll"] } as unknown as MeExperiment), "kol_poll");
 	eq(experimentLoop({ ...kol, dispatch: { loop: "other" }, loops: ["kol_strategy"] } as unknown as MeExperiment), "kol_strategy");
 });
+check("an experiment's settings, said on its one node", () => {
+	const mc = { id: "mc", kind: "arms", arms: [8, 16, 32].map((c) => ({ id: `max_concurrency_${c}`, description: `Max concurrency = ${c}` })),
+		variants: { max_concurrency_16: { n: 3, mean: 22.4 }, max_concurrency_8: { n: 3, mean: 12 } }, best_variant: "max_concurrency_16", comparable: true } as unknown as MeExperiment;
+	const s = experimentSettings(mc);
+	eq(s.setting, "Max concurrency");
+	eq(s.values.map((v) => [v.text, v.tag]), [["8", "trying"], ["16", "leading"], ["32", "not run yet"]]);
+	// Versions that don't share one setting keep their own labels.
+	eq(experimentSettings({ id: "x", kind: "arms", arms: [{ id: "a" }, { id: "b_two" }] } as unknown as MeExperiment), { setting: null, values: [
+		{ id: "a", text: "A", tag: "not run yet" }, { id: "b_two", text: "B two", tag: "not run yet" }] });
+});
 check("summary line counts only versions that actually ran", () => {
 	eq(mapSummary([kol, won], props), "2 experiments · 5 versions tried · 1 suggested");
 	eq(mapSummary([fresh], []), "1 experiment · 2 versions, none tried yet");
 	eq(mapSummary([kol, fresh], []), "2 experiments · 3 of 5 versions tried");
-	eq(mapSummary([kolOnLoop], [], qrWfs), "2 workflows · 6 versions · 1 experiment");
+	eq(mapSummary([kolOnLoop], [], qrWfs), "5 workflows · 1 experiment", "a copy is a workflow; versions live in their experiment");
 	eq(mapSummary([], [], qrWfs.filter((w) => !w.parent)), "2 workflows", "no zero counts");
 });
 
@@ -365,8 +377,8 @@ check("the + leaf: one layer under the selected node, its last child, on a dashe
 });
 
 check("the key is four words, says which ones run, and uses no retired word", () => {
-	eq(TAXONOMY.map((t) => t.id), ["workflow", "version", "experiment", "run"]);
-	eq(TAXONOMY.filter((t) => t.runnable).map((t) => t.id), ["workflow", "version"], "only workflows and versions run");
+	eq(TAXONOMY.map((t) => t.id), ["workflow", "experiment", "run"], "three words: version lives inside an experiment");
+	eq(TAXONOMY.filter((t) => t.runnable).map((t) => t.id), ["workflow", "experiment"], "a press runs a workflow, or an experiment's values");
 	for (const t of [...TAXONOMY.map((x) => `${x.term} ${x.what} ${x.runs}`), ...TAXONOMY_EXAMPLE.map((r) => r.text)]) {
 		for (const retired of Object.keys(RETIRED_TERMS)) {
 			if (new RegExp(`\\b${retired}\\b`, "i").test(t)) throw new Error(`"${t}" uses the retired word "${retired}"`);

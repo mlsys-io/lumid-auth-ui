@@ -132,7 +132,7 @@ check("families: titles sharing a tail name the family by it", () => {
 	eq(fs.map((f) => [f.name, f.sub]), [["concurrency 32", "model 0.6B · 4B"]]);
 });
 check("tree: a family is one node under its experiment; members only in the list", () => {
-	const t = buildResearchTree("mlsys", [serve], [], [{ id: "serve" }]);
+	const t = buildResearchTree("mlsys", [serve], [], [{ id: "serve" }], [], { versions: true });
 	const map = withFamilies(t, [serve]);
 	eq(map.nodes.filter((n) => n.kind === "version").length, 0);
 	const fams = map.nodes.filter((n) => n.kind === "family");
@@ -148,7 +148,7 @@ check("tree: a family is one node under its experiment; members only in the list
 	eq(kids.every((n) => n.kind === "version" && n.depth === 4), true);
 	eq(pathTo(list.nodes, small.id).size, 3 + 1 + 5); // app, workflow, experiment, family, 5 versions
 	// An experiment that doesn't group is left exactly as it was.
-	const plain = withFamilies(buildResearchTree("q", [{ id: "e", kind: "arms", arms: [{ id: "a" }, { id: "b" }] } as unknown as MeExperiment], []), []);
+	const plain = withFamilies(buildResearchTree("q", [{ id: "e", kind: "arms", arms: [{ id: "a" }, { id: "b" }] } as unknown as MeExperiment], [], [], [], { versions: true }), []);
 	eq(plain.nodes.filter((n) => n.kind === "version").length, 2);
 });
 

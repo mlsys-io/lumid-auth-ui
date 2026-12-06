@@ -54,7 +54,7 @@ import { fmtAgo } from "@/lib/activity";
 import {
 	buildResearchTree, comparabilityNote, criteriaInWords, experimentStatus, humanId, mapSummary, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
 	type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
-	shortStatus, rowStatus, triedVersions, experimentLoop, settingRows, experimentLabel, nextStepWords, roundOver} from "@/lib/research-map";
+	shortStatus, rowStatus, triedVersions, experimentLoop, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver} from "@/lib/research-map";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
 import { workflowPath } from "@/lib/run-routes";
 import { loopLabel } from "@/lib/workflow-names";
@@ -250,9 +250,12 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		families: new Map<string, VersionFamily>(),
 		drawnAs: new Map<string, string>(),
 	}), [app, exps, workflows, groups]);
-	// A version folded into a family is selected as its family on the map.
-	const shown = selected ? tree.drawnAs.get(selected) ?? selected : null;
-	const shownMarks = useMemo(() => new Map([...marks].map(([k, v]) => [tree.drawnAs.get(k) ?? k, v] as const)), [marks, tree]);
+	// A version has no dot of its own (2026-12-06): picked in its experiment's
+	// panel, it lights its experiment on the map.
+	const drawnOf = (k: string) => tree.drawnAs.get(k) ?? (k.startsWith("ver:") ? `exp:${k.split(":")[1]}` : k);
+	const shown = selected ? drawnOf(selected) : null;
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	const shownMarks = useMemo(() => new Map([...marks].map(([k, v]) => [drawnOf(k), v] as const)), [marks, tree]);
 	const expById = useMemo(() => new Map(exps.map((e) => [e.id, e])), [exps]);
 	const propById = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals]);
 	const wfById = useMemo(() => new Map(workflows.map((w) => [w.id, w])), [workflows]);
@@ -300,9 +303,15 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	const describe = useCallback((n: MapNode): string => {
 		if (n.kind === "add") { const w = addWords(n.ref); return `${w.label} ${w.sub}`; }
 		if (n.kind === "app") return `${appTitle(app)}: ${mainCount} workflow${mainCount === 1 ? "" : "s"}${running ? ", running now" : ""}`;
-		if (n.kind === "workflow") { const w = wfById.get(n.ref); return `${w ? wfLabel(w) : n.ref}${w?.parent ? " (a version)" : ""}: ${rowStatus(rows.get(n.ref)).text}`; }
+		if (n.kind === "workflow") { const w = wfById.get(n.ref); const p = w?.parent ? wfById.get(w.parent) : undefined; return `${w ? wfLabel(w) : n.ref}${w?.parent ? ` (made from ${p ? wfLabel(p) : humanId(w.parent)})` : ""}: ${rowStatus(rows.get(n.ref)).text}`; }
 		if (n.kind === "node") return `${nodeTitle(n.ref)}: holds ${childCount(n.id)}`;
-		if (n.kind === "experiment") { const e = expById.get(n.ref); return e ? `${experimentLabel(e)}: ${experimentStatus(e).text}` : n.ref; }
+		if (n.kind === "experiment") {
+			const e = expById.get(n.ref);
+			if (!e) return n.ref;
+			const set = experimentSettings(e);
+			const tries = set.values.length ? `; tries ${set.setting ? `${set.setting.toLowerCase()} ` : ""}${set.values.map((v) => v.text).join(", ")}` : "";
+			return `${experimentLabel(e)}: ${experimentStatus(e).text}${tries}`;
+		}
 		if (n.kind === "version") { const v = versionOf(n.id); return v ? `${v.label}: ${v.tag}${v.tag !== "not run yet" ? `, ${v.line}` : ""}` : n.ref; }
 		if (n.kind === "family") { const f = tree.families.get(n.id); return f ? `${f.name}: ${f.sub} — ${familyStatus(f).text}` : n.ref; }
 		return `Suggested: ${humanId(n.ref)}`;
@@ -348,7 +357,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 					<span className={cn("max-w-[12rem] truncate whitespace-nowrap text-nano", st.tone === "running" ? "text-lagoon-700" : st.tone === "failing" ? "text-brick-700" : st.tone === "attention" ? "text-ember-700" : st.tone === "ok" ? "text-gold-700" : "text-ink-600")}>{st.text}</span>
 					{(fb || ne || nv) ? (
 						<span className="mt-0.5 max-w-[12rem] truncate whitespace-nowrap font-mono text-nano text-ink-600">
-							{[fb, ne ? `${ne} experiment${ne === 1 ? "" : "s"}` : "", nv ? `${nv} version${nv === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}
+							{[fb, ne ? `${ne} experiment${ne === 1 ? "" : "s"}` : "", nv ? `${nv} made from it` : ""].filter(Boolean).join(" · ")}
 						</span>
 					) : null}
 				</>
@@ -365,12 +374,37 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 				sub={n.ref === OTHER_NODE ? "housekeeping" : `folder · holds ${k}`} subClass="text-plum-700" mark={mark} />;
 		}
 		if (n.kind === "experiment") {
+			// One node: its versions are its settings, said here — "Max
+			// concurrency 4 · 8 · 16 · 32", the leader in gold — never a leaf
+			// each (2026-12-06: "absorb version").
 			const e = expById.get(n.ref);
 			const st = e ? shortStatus(e) : null;
-			const vs = e ? versionsOf(e) : [];
+			const set = e ? experimentSettings(e) : null;
 			const sw = branchOf.get(n.id);
+			const lead = (t: string) => t === "winning" || t === "leading";
+			const panel = (
+				<>
+					<span className="max-w-[14rem] truncate whitespace-nowrap text-caption font-medium text-ink-900">{e ? experimentLabel(e) : n.ref}</span>
+					{st && <span className={cn("max-w-[14rem] truncate whitespace-nowrap text-nano", st.tone === "running" ? "text-lagoon-700" : st.tone === "failing" ? "text-brick-700" : st.tone === "attention" ? "text-ember-700" : st.tone === "ok" ? "text-gold-700" : "text-ink-600")}>{st.text}</span>}
+					{set && set.values.length > 0 && (
+						<span className="mt-0.5 line-clamp-2 max-w-[14rem] whitespace-normal text-nano text-ink-700" data-settings>
+							{set.setting && <span className="text-ink-600">{set.setting} </span>}
+							{set.values.length > 5 && !set.setting ? (() => {
+								// Many versions that don't share one setting: a count and
+								// the leader, not a wall of labels (MLSys has 14).
+								const top = set.values.find((v) => lead(v.tag));
+								return <span>{set.values.length} versions{top ? <> · <span className="font-semibold text-gold-700">{top.text}{top.value ? ` (${top.value})` : ""}</span> leads</> : ""}</span>;
+							})() : set.values.map((v, i) => (
+								<span key={v.id}>{i > 0 && <span className="text-ink-400"> · </span>}
+									<span className={cn("font-mono", lead(v.tag) ? "font-semibold text-gold-700" : v.tag === "not run yet" ? "text-ink-500" : "text-ink-800")} title={[v.tag, v.value].filter(Boolean).join(" · ")}>{v.text}{lead(v.tag) && v.value ? ` (${v.value})` : ""}</span>
+								</span>
+							))}
+						</span>
+					)}
+				</>
+			);
 			return <Dot size={DOT_SIZE.experiment} className={cn(sw?.bar ?? "bg-plum-400", st?.tone === "failing" && "!ring-brick-500")} ringClass={sw?.ring} label={e ? experimentLabel(e) : n.ref} labelClass="text-micro font-medium text-ink-900"
-				sub={st ? `${st.text} · ${vs.length} version${vs.length === 1 ? "" : "s"}` : undefined} mark={mark} ping={!!e && !!fresh?.has(e.id)} />;
+				panel={panel} panelClass={sw ? cn("border-l-[3px]", sw.border) : undefined} mark={mark} ping={!!e && !!fresh?.has(e.id)} />;
 		}
 		if (n.kind === "version") {
 			const v = versionOf(n.id);
