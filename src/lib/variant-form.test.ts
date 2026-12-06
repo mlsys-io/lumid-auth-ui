@@ -82,6 +82,9 @@ check("definition file paths", () => {
 check("feedback drops blanks, keeps a step with no metrics", () => {
 	eq(cleanFeedback([{ step: " sandbox ", metrics: [{ name: "", better: "higher" }, { name: "ttft", better: "lower", target: NaN }] }, { step: "", metrics: [] }, { step: "judge", metrics: [] }]),
 		[{ step: "sandbox", metrics: [{ name: "ttft", better: "lower" }] }, { step: "judge", metrics: [] }]);
+	// What measures a step, and its pass rule, are kept (trimmed); blank ones are not written.
+	eq(cleanFeedback([{ step: "measure", metrics: [], service: " owner/mlsys-research.simulate ", gate: " meets_constraints >= 1 " }, { step: "x", metrics: [], service: " ", gate: "" }]),
+		[{ step: "measure", metrics: [], service: "owner/mlsys-research.simulate", gate: "meets_constraints >= 1" }, { step: "x", metrics: [] }]);
 });
 check("same steps: reuses the parent's steps, no file, run manual", () => {
 	const b = buildVariants(base({ rows: [{ id: "simulate_fast", title: " Fast ", inputs: [{ key: "task", value: "9.3" }] }] }), spec, sim);

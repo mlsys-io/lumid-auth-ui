@@ -13,13 +13,17 @@ import { specDocument, type AppSpec, type ChainStage, type SpecWorkflow } from "
 /** What the editor shows and changes. Strings throughout: the form's own values. */
 export interface WorkflowShape {
 	/** Exactly one kind, as the workflow declares it. */
-	kind: "python" | "dag" | "chain" | "skills" | "none";
+	kind: "python" | "dag" | "chain" | "skills" | "module" | "none";
 	/** python: the module name (commands/<python>.py); dag: the file path. */
 	python: string;
 	dag: string;
 	/** chain stages in order; an entry keeps the inputs it was written with. */
 	stages: Array<{ use: string; inputs: Record<string, unknown> }>;
 	skills: string[];
+	/** module: the service it measures with ("simulate", "<owner>/<app>.<id>") and the
+	 *  values it is called with, one text per input (JSON for objects and lists). */
+	module: string;
+	moduleInputs: Array<{ name: string; value: string }>;
 	data: string[];
 	/** Input names and their defaults, in order ("" = no default). */
 	inputs: Array<{ name: string; value: string }>;
@@ -48,13 +52,15 @@ function findWorkflow(d: Document.Parsed, id: string): YAMLMap | null {
 export function readShape(wf: SpecWorkflow): WorkflowShape {
 	const compute = obj(wf.compute);
 	const st = wf.steps;
-	const kind: WorkflowShape["kind"] = st.workflows?.length ? "chain" : st.python ? "python" : st.dag ? "dag" : st.skills?.length ? "skills" : "none";
+	const kind: WorkflowShape["kind"] = st.workflows?.length ? "chain" : st.python ? "python" : st.dag ? "dag" : st.skills?.length ? "skills" : st.module ? "module" : "none";
 	return {
 		kind,
 		python: st.python ?? "",
 		dag: st.dag ?? "",
 		stages: (st.workflows ?? []).map((s: ChainStage) => (typeof s === "string" ? { use: s, inputs: {} } : { use: s.use, inputs: s.inputs ?? {} })),
 		skills: [...(st.skills ?? [])],
+		module: st.module ?? "",
+		moduleInputs: Object.entries(st.inputs ?? {}).map(([name, v]) => ({ name, value: str(v) })),
 		data: [...wf.data],
 		inputs: Object.entries(wf.inputs).map(([name, v]) => ({ name, value: str(v) })),
 		site: str(compute.site),
@@ -151,6 +157,18 @@ export function setWorkflowShape(text: string, wfId: string, shape: WorkflowShap
 	if (shape.kind === "dag") setOrDelete(sm, "dag", shape.dag.trim(), d);
 	if (shape.kind === "skills") setOrDelete(sm, "skills", shape.skills.map((k) => k.trim()).filter(Boolean), d);
 	if (shape.kind === "chain") setOrDelete(sm, "workflows", shape.stages.map((s) => (Object.keys(s.inputs).length ? { use: s.use, inputs: s.inputs } : s.use)), d);
+	if (shape.kind === "module") {
+		// The service itself is chosen when the workflow is made; here only what it is called with.
+		const mi: Record<string, unknown> = {};
+		for (const i of shape.moduleInputs) {
+			const k = i.name.trim(), v = i.value.trim();
+			if (!k || !v) continue;
+			if (/^[[{]/.test(v)) {
+				try { mi[k] = JSON.parse(v); } catch { throw new Error(`${k}: this looks like JSON but doesn't parse`); }
+			} else mi[k] = /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v === "true" || v === "false" ? v === "true" : v;
+		}
+		setOrDelete(sm, "inputs", mi, d);
+	}
 
 	setOrDelete(w, "data", shape.data.map((x) => x.trim()).filter(Boolean), d);
 

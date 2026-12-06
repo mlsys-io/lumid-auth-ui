@@ -1,0 +1,89 @@
+// measure-service — "Measure with a service" in New workflow (2026-12-06, round
+// 11 step 3). A service is a compute module — this app's own, or another app's
+// public one (MLSys Research's `simulate`) — that lum.id runs centrally, as you,
+// with hard limits. A workflow measures with it in ONE step
+// (`steps: {module, inputs}`); its top-level numbers become the run's metrics,
+// and the metrics the module declares fill the workflow's Feedback, so nothing
+// has to be guessed or coded. Listing: identity GET /me/measure/instruments
+// ?app=&public=1. Built-in instruments (mlsys-simulator, …) take raw payloads
+// and can't be a workflow step, so they are not offered here.
+
+import type { FeedbackStep } from "./app-spec";
+import { inputGuess, inputLabel, stepModuleRef, type ModuleListItem } from "./modules";
+
+export interface ServiceInput { name: string; label: string; words: string; start: unknown }
+export interface ServiceMetric { name: string; better: "higher" | "lower"; about?: string }
+
+/** One service, ready to show as a card. */
+export interface MeasureService {
+	/** The instrument name: "<app>.<id>" or "<owner>/<app>.<id>". */
+	name: string;
+	/** What the workflow's `steps.module` says: the id for this app's own, else the full name. */
+	ref: string;
+	title: string;
+	about: string;
+	/** "this app", or the app it comes from by its title. */
+	by: string;
+	inputs: ServiceInput[];
+	metrics: ServiceMetric[];
+	/** "Everyone's results are shared" vs only yours, in words. */
+	reuse: string;
+}
+
+/** The services this app can measure with: its own modules first, then other
+ *  apps' public ones; refused or malformed entries are left out. */
+export function measureServices(app: string, listing?: ModuleListItem[] | null): MeasureService[] {
+	const out: MeasureService[] = [];
+	for (const it of listing ?? []) {
+		if (it.kind !== "module" || it.refused || !it.name) continue;
+		const own = !it.owner && it.name.startsWith(`${app}.`);
+		if (!own && !(it.public && it.owner)) continue;
+		const id = it.name.slice(it.name.lastIndexOf(".") + 1);
+		out.push({
+			name: it.name,
+			ref: stepModuleRef(app, it.name),
+			title: it.title?.trim() || inputLabel(id),
+			about: it.about?.trim() ?? "",
+			by: own ? "this app" : it.app_title?.trim() || inputLabel(it.app ?? ""),
+			inputs: Object.entries(it.inputs ?? {}).map(([name, words]) => ({ name, label: inputLabel(name), words, start: inputGuess(words) })),
+			metrics: (it.metrics ?? []).filter((m) => m && typeof m.name === "string" && (m.better === "higher" || m.better === "lower")),
+			reuse: it.share === "global" ? "Results are shared with everyone who asks the same question" : "Results are kept for you",
+		});
+	}
+	return out.sort((a, b) => Number(b.by === "this app") - Number(a.by === "this app"));
+}
+
+/** Feedback for a workflow that measures with `service`: one step, "measure",
+ *  reporting the service's declared metrics. None declared → no Feedback (say
+ *  so on the screen rather than invent names). */
+export function serviceFeedback(service: MeasureService): FeedbackStep[] {
+	if (!service.metrics.length) return [];
+	return [{ step: "measure", service: service.name, metrics: service.metrics.map((m) => ({ name: m.name, better: m.better })) }];
+}
+
+/** A form value back to what the service gets: numbers stay numbers, JSON
+ *  objects and lists parse, empty means "leave it out". `null` + `problem`
+ *  when JSON-looking text doesn't parse. */
+export function serviceInputValue(text: string, start: unknown): { value?: unknown; problem?: string } {
+	const t = text.trim();
+	if (!t) return {};
+	if (typeof start === "number" && /^-?\d+(\.\d+)?$/.test(t)) return { value: Number(t) };
+	if (typeof start === "boolean" && (t === "true" || t === "false")) return { value: t === "true" };
+	if (/^[[{]/.test(t)) {
+		try { return { value: JSON.parse(t) }; } catch { return { problem: "This looks like JSON but doesn't parse." }; }
+	}
+	return { value: t };
+}
+
+/** The starting text of an input's field. */
+export function serviceInputText(start: unknown): string {
+	if (start === "" || start == null) return "";
+	return typeof start === "string" ? start : JSON.stringify(start);
+}
+
+/** "Reports goodput_tok_s (higher is better) and ttft_ms_p99 (lower is better)." */
+export function serviceMetricWords(metrics: ServiceMetric[]): string {
+	if (!metrics.length) return "It declares no metrics; its runs still record every number it returns.";
+	const parts = metrics.map((m) => `${m.name} (${m.better} is better)`);
+	return `Reports ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0]}.`;
+}

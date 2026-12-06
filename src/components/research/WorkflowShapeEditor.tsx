@@ -183,6 +183,20 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 						{fileChanged && !(file.state === "ok" && file.fresh) && <p className="text-micro text-ink-600">Changed from the saved file.</p>}
 					</div>
 				)}
+				{draft.kind === "module" && (
+					<div className="space-y-2" data-shape-module>
+						<p className="text-caption text-ink-700">It measures with the service <code className="font-mono text-ink-900">{draft.module}</code>, called with:</p>
+						{!draft.moduleInputs.length && <p className="text-micro text-ink-600">No inputs: the service uses its defaults.</p>}
+						{draft.moduleInputs.map((i, k) => (
+							<div key={i.name || k}>
+								<label htmlFor={`shape-mi-${k}`} className="text-micro font-medium text-ink-700">{i.name}</label>
+								<input id={`shape-mi-${k}`} value={i.value} onChange={(e) => set({ moduleInputs: draft.moduleInputs.map((x, j) => (j === k ? { ...x, value: e.target.value } : x)) })}
+									className={cn(field, "mt-0.5 font-mono text-micro")} />
+							</div>
+						))}
+						<p className="text-micro text-ink-600">Empty uses the service&apos;s default. A different service is a new workflow (New workflow → Measure with a service).</p>
+					</div>
+				)}
 				{draft.kind === "none" && <p className="text-caption text-ink-600">It declares no steps. Add some with New version, or in Manage → Spec.</p>}
 			</section>
 

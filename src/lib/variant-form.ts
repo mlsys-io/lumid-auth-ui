@@ -140,6 +140,10 @@ export function cleanFeedback(fb: FeedbackStep[]): FeedbackStep[] {
 			metrics: f.metrics
 				.map((m) => ({ name: m.name.trim(), better: m.better, ...(m.target != null && Number.isFinite(m.target) ? { target: m.target } : {}) }))
 				.filter((m) => m.name),
+			// What measures the step and its pass rule survive a save (2026-12-06:
+			// they were dropped here, so a "measured by" or a gate never reached the spec).
+			...(f.service?.trim() ? { service: f.service.trim() } : {}),
+			...(f.gate?.trim() ? { gate: f.gate.trim() } : {}),
 		}))
 		.filter((f) => f.step);
 }
@@ -518,7 +522,9 @@ export function syncDataSteps(dagText: string, picked: DataStepSource[], added: 
  * experiment on a workflow that fetches its own data (2026-12-03).
  */
 export function experimentNeedsData(kind: string): boolean {
-	return kind !== "dag";
+	// A step graph names its own inputs; a service step is called with its own
+	// inputs (its versions vary those), so neither needs a dataset.
+	return kind !== "dag" && kind !== "module";
 }
 
 /**

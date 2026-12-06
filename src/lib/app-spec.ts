@@ -34,7 +34,12 @@ export interface SpecWorkflow {
 	/** "manual" or a cron. */
 	run: string;
 	/** `workflows`: a chain of other workflows, run in order (see ChainStage). */
-	steps: { python?: string; dag?: string; skills?: string[]; workflows?: ChainStage[] };
+	steps: {
+		python?: string; dag?: string; skills?: string[]; workflows?: ChainStage[];
+		/** `module`: a compute module or another app's public service, by name ("simulate",
+		 *  "<owner>/<app>.<id>"); `inputs` are the values it is called with. */
+		module?: string; inputs?: Record<string, unknown>;
+	};
 	inputs: Record<string, unknown>;
 	data: string[];
 	compute: { site?: string; gpu?: string };
@@ -200,7 +205,7 @@ function workflowOf(w: Obj, legacy: boolean): SpecWorkflow {
 		run: !run || run === "@trigger" || run === "manual" ? "manual" : run,
 		steps: legacy
 			? eng.type === "command" ? { python: s(eng.module) } : eng.type === "lumilake" || eng.type === "flowmesh" ? { dag: s(eng.workflow) } : list(w.skills).length ? { skills: list(w.skills).map(s) } : {}
-			: { ...(steps.python ? { python: s(steps.python) } : {}), ...(steps.dag ? { dag: s(steps.dag) } : {}), ...(list(steps.skills).length ? { skills: list(steps.skills).map(s) } : {}), ...(chainOf(steps.workflows).length ? { workflows: chainOf(steps.workflows) } : {}) },
+			: { ...(steps.python ? { python: s(steps.python) } : {}), ...(steps.dag ? { dag: s(steps.dag) } : {}), ...(list(steps.skills).length ? { skills: list(steps.skills).map(s) } : {}), ...(chainOf(steps.workflows).length ? { workflows: chainOf(steps.workflows) } : {}), ...(s(steps.module) ? { module: s(steps.module), ...(Object.keys(obj(steps.inputs)).length ? { inputs: obj(steps.inputs) } : {}) } : {}) },
 		inputs: obj(w.inputs),
 		data: list(w.data ?? w.datasets).map(s).filter(Boolean),
 		compute,
