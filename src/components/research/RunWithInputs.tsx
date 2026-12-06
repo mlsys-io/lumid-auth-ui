@@ -12,7 +12,7 @@ import { Play } from "lucide-react";
 import { me } from "@/api/me";
 import type { SpecWorkflow } from "@/lib/app-spec";
 import { readShape, stepsFile } from "@/lib/workflow-shape";
-import { kindOf, readGraphInputs, runArgs, type WfInput } from "@/lib/workflow-inputs";
+import { kindOf, measurementInputs, readGraphInputs, runArgs, type WfInput } from "@/lib/workflow-inputs";
 import { Field, FormDialog, FormFooter, fieldCls } from "@/components/ui/form-dialog";
 import { cn } from "@/lib/utils";
 
@@ -20,8 +20,14 @@ type Run = (args: Record<string, string | string[]> | undefined) => Promise<void
 
 const lastKey = (app: string, wf: string) => `lumid:run-inputs:${app}:${wf}`;
 
-/** What a run of `wf` can set (web data excluded). Never throws: unreadable → none. */
+/** What a run of `wf` can set (web data excluded): its steps' inputs, then what
+ *  its measurements are called with. Never throws: unreadable → none. */
 export async function runnableInputs(app: string, wf: SpecWorkflow): Promise<WfInput[]> {
+	const own = await stepInputs(app, wf);
+	return [...own, ...measurementInputs(wf.feedback).filter((m) => !own.some((i) => i.name === m.name))];
+}
+
+async function stepInputs(app: string, wf: SpecWorkflow): Promise<WfInput[]> {
 	const shape = readShape(wf);
 	if (shape.kind === "dag") {
 		const path = stepsFile(shape);

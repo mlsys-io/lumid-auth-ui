@@ -156,6 +156,8 @@ export function setWorkflowShape(text: string, wfId: string, shape: WorkflowShap
 	const sm = steps as YAMLMap;
 	if (shape.kind === "python") setOrDelete(sm, "python", shape.python.trim(), d);
 	if (shape.kind === "dag") setOrDelete(sm, "dag", shape.dag.trim(), d);
+	// No steps (a measurement is the run): the step graph goes; anything else it carries stays.
+	if (shape.kind === "none") sm.delete("dag");
 	if (shape.kind === "skills") setOrDelete(sm, "skills", shape.skills.map((k) => k.trim()).filter(Boolean), d);
 	if (shape.kind === "chain") setOrDelete(sm, "workflows", shape.stages.map((s) => (s.module
 		? { module: s.module, ...(s.use && s.use !== measureStepId(s.module) ? { id: s.use } : {}), ...(Object.keys(s.inputs).length ? { inputs: s.inputs } : {}) }

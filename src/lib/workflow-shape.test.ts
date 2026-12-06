@@ -68,6 +68,12 @@ check("an unchanged form hands the spec text back untouched", () => {
 	for (const id of ["simulate", "screen", "graph", "sandbox"]) eq(setWorkflowShape(SPEC, id, readShape(wf(id))), SPEC, id);
 });
 
+check("no steps (a measurement is the run): the empty step graph is dropped", () => {
+	const out = setWorkflowShape(SPEC, "graph", { ...readShape(wf("graph")), kind: "none" });
+	const g = readAppSpec(out).workflows.find((w) => w.id === "graph")!;
+	eq([g.steps.dag, readShape(g).kind], [undefined, "none"]);
+});
+
 check("reordering a chain keeps each stage's inputs and the comment", () => {
 	const s = readShape(wf("screen"));
 	const out = setWorkflowShape(SPEC, "screen", { ...s, stages: [s.stages[1], s.stages[0]] });

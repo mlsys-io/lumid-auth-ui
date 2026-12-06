@@ -164,6 +164,25 @@ export function dagOpCount(text?: string): number {
 	try { const d = parseYaml(text || "") as { ops?: unknown[] } | null; return Array.isArray(d?.ops) ? d.ops.length : 0; } catch { return 0; }
 }
 
+/** True when a step-graph file is a Lumilake graph with nothing drawn yet
+ *  (`ops: []`, or no content) — the same rule as the runtime's
+ *  spec_v2.dag_is_empty. A FlowMesh file (`spec:`) or one that doesn't parse
+ *  is not judged here. Saving such a graph as a workflow's steps made the
+ *  operator's Simulate fail (2026-12-06: Lumilake refuses an empty graph, 422),
+ *  so it is never saved as steps: with a measurement it is no steps, without
+ *  one the save is refused. */
+export function dagIsEmpty(text?: string): boolean {
+	let d: unknown;
+	try { d = parseYaml(text || ""); } catch { return false; }
+	if (d == null) return true;
+	if (typeof d !== "object" || Array.isArray(d) || !("ops" in d)) return false;
+	const ops = (d as { ops?: unknown }).ops;
+	return ops == null || (Array.isArray(ops) && ops.length === 0);
+}
+
+/** Said when a workflow would be saved with an empty step graph and no measurement. */
+export const EMPTY_STEPS_WORDS = "Draw at least one step, or measure it with a service (Goal tab)";
+
 /** A measurement by `service` as a feedback step: named after the service
  *  (unique among `existing`), the service's own starting inputs and the metrics
  *  it declares. The inputs are DEFAULTS: a version's input of the same name wins
@@ -194,7 +213,9 @@ export function buildVariants(form: VariantForm, spec: AppSpec, parent?: SpecWor
 	// A workflow whose feedback measures with a service may have no steps of its
 	// own: the measurement is the run (LumidOS spec_v2.feedback_measures).
 	const measured = form.feedback.some((f) => f.module?.trim());
-	if (!parent && measured && form.change === "steps" && dagOpCount(form.dagText) === 0) {
+	if (form.change === "steps" && dagIsEmpty(form.dagText)) {
+		// Nothing drawn is no steps, never an empty graph saved as steps.
+		if (!measured) throw new Error(EMPTY_STEPS_WORDS);
 		steps = {};
 	} else if (form.change === "steps") {
 		if (!form.dagText?.trim()) throw new Error("The steps are empty");
