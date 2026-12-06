@@ -312,7 +312,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				{/* Secondary + quiet: the two "make something" verbs, text on hover-free
 				    buttons rather than four equal boxes under the title. */}
 				<span className="mx-0.5 h-4 w-px bg-ink-200" aria-hidden />
-				<button type="button" onClick={onTrySetups} title="Try values of one input — one version per value, compared on a metric"
+				<button type="button" onClick={onTrySetups} title="Change one setting — each value becomes a version, compared on one number"
 					className={verbQuiet}>
 					<Plus className="h-3.5 w-3.5" />New experiment
 				</button>
@@ -371,7 +371,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				label={`${isVariant ? "New version of" : "New experiment on"} ${wfLabel(wf)}`} style={wider} page={page}
 				sub={<p className="text-caption text-ink-600">{isVariant
 					? "A new version of this workflow — change its steps, data, compute or feedback. It runs only when you start it."
-					: "Try values of one input: one version per value, compared on one metric. Nothing runs until you press Run."}</p>}>
+					: "Change one setting: each value you pick becomes a version, compared on one number. Nothing runs until you press Run."}</p>}>
 				<Suspense fallback={<div className="m-3 h-40 rounded-lg lumen-skeleton" role="status" aria-label="Opening the form" />}>
 					{isVariant
 						? <div className="flex min-h-0 flex-1 flex-col"><VariantSheetBody app={app} parent={wf} spec={spec} save={save} onClose={back} onCreated={(ids) => { back(); if (ids[0]) onSelect(`wf:${ids[0]}`); }} /></div>

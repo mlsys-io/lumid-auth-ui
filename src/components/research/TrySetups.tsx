@@ -13,6 +13,9 @@ import { runnableInputs } from "@/components/research/RunWithInputs";
 import { openEditWorkflow } from "@/components/research/new-workflow";
 import { readShape, stepsFile } from "@/lib/workflow-shape";
 import { experimentChatPrompt, experimentMetricChoices, experimentNeedsData } from "@/lib/variant-form";
+import { measureServices, type MeasureService } from "@/lib/measure-service";
+import { defaultJudgedOn, setupArms, setupChoices, setupQuestion } from "@/lib/setups";
+import { plainCause } from "@/lib/activity";
 import { Button } from "@/components/ui/button";
 import { AskChatLink, Field, FormDialog, fieldCls } from "@/components/ui/form-dialog";
 import { cn } from "@/lib/utils";
@@ -23,12 +26,17 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(
  *  view, with Back), so a panel action never stacks a popup on the panel.
  *
  *  2026-12-03 (operator, trying "should I bring an umbrella in several
- *  cities?"): Vary now lists the inputs the workflow REALLY reads — a step
- *  graph's come from its steps file, as Run asks for them — and says so when
- *  there are none, instead of a free-text box whose value nothing would read
- *  (every setup would have run the same). A step graph needs no data (the
- *  scheduler waives it). Judged on offers the numbers the last run reported.
- *  And the chat can do it: draft the input first if needed, then propose. */
+ *  cities?"): the choices are the inputs the workflow REALLY reads — a step
+ *  graph's come from its steps file, as Run asks for them — and it says so when
+ *  there are none. A step graph needs no data (the scheduler waives it).
+ *
+ *  2026-12-06 (operator: "this setup is still too complex, not user
+ *  friendly" → "1+2"): one question — "Compare" — over the settings in words.
+ *  A service the workflow is measured with lists its knobs (identity #268);
+ *  they come first, with suggested values as chips, and a knob inside an
+ *  object input (the simulator's `overrides`) is written as that object, never
+ *  as `path=value` text the service refuses. The question is written for you;
+ *  "Judged on" is the workflow's goal, in words, with Change. */
 export function TrySetupsBody({ app, wf, spec, onCreated }: {
 	app: string; wf: SpecWorkflow; spec: AppSpec; onCreated: (experimentId: string) => void;
 }) {
@@ -40,6 +48,18 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 		runnableInputs(app, wf).then((ins) => { if (live) setInputs(ins.map((i) => i.name)); }).catch(() => { if (live) setInputs(Object.keys(wf.inputs)); });
 		return () => { live = false; };
 	}, [app, wf]);
+	// The services it is measured with, for their knobs (none → [] at once).
+	const measured = wf.feedback.some((f) => !!f.module?.trim());
+	const [services, setServices] = useState<MeasureService[] | null>(measured ? null : []);
+	useEffect(() => {
+		if (!measured) { setServices([]); return; }
+		let live = true;
+		setServices(null);
+		me.moduleInstruments(app, { public: true })
+			.then((r) => { if (live) setServices(measureServices(app, r.instruments)); })
+			.catch(() => { if (live) setServices([]); });
+		return () => { live = false; };
+	}, [app, measured]);
 	// The numbers its newest finished run reported.
 	const [lastRun, setLastRun] = useState<Record<string, unknown> | null>(null);
 	useEffect(() => {
@@ -58,49 +78,70 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 		return out;
 	}, [wf]);
 	const metrics = useMemo(() => experimentMetricChoices(declared, lastRun), [declared, lastRun]);
-	const [question, setQuestion] = useState("");
-	const [input, setInput] = useState("");
-	useEffect(() => { if (inputs && !inputs.includes(input)) setInput(inputs[0] ?? ""); }, [inputs]); // eslint-disable-line react-hooks/exhaustive-deps
-	const [values, setValues] = useState("");
+	const choices = useMemo(() => (inputs && services ? setupChoices(wf.feedback, services, inputs) : null), [wf.feedback, services, inputs]);
+	const [key, setKey] = useState("");
+	const choice = choices?.find((c) => c.key === key);
+	// A new choice starts with its suggested values picked.
+	const [picked, setPicked] = useState<string[]>([]);
+	const pick = (k: string) => { setKey(k); setPicked((choices?.find((c) => c.key === k)?.values ?? []).slice(0, 6)); setAdding(""); };
+	useEffect(() => { if (choices && !choices.some((c) => c.key === key) && choices[0]) pick(choices[0].key); }, [choices]); // eslint-disable-line react-hooks/exhaustive-deps
+	const [adding, setAdding] = useState("");
+	const addValue = () => {
+		const parts = adding.split(",").map((v) => v.trim()).filter(Boolean);
+		if (parts.length) setPicked((p) => [...p, ...parts.filter((v) => !p.includes(v))]);
+		setAdding("");
+	};
+	const toggle = (v: string) => setPicked((p) => (p.includes(v) ? p.filter((x) => x !== v) : [...p, v]));
 	const [metric, setMetric] = useState("");
-	useEffect(() => { if (!metric && metrics[0]) setMetric(metrics[0].name); }, [metrics]); // eslint-disable-line react-hooks/exhaustive-deps
+	const [changingMetric, setChangingMetric] = useState(false);
+	useEffect(() => {
+		if (metric) return;
+		const want = defaultJudgedOn(wf.goal?.metric, wf.feedback);
+		const m = metrics.find((x) => x.name === want) ?? metrics[0];
+		if (m) setMetric(m.name); else if (want) setMetric(want);
+	}, [metrics]); // eslint-disable-line react-hooks/exhaustive-deps
 	const [busy, setBusy] = useState(false);
 	const needsData = experimentNeedsData(readShape(wf).kind);
 	const data = wf.data[0] || (needsData ? spec.data[0] : "") || "";
-	const vals = values.split(",").map((v) => v.trim()).filter(Boolean);
-	const better = metrics.find((m) => m.name === metric)?.better ?? "higher";
-	const noInputs = inputs !== null && inputs.length === 0;
-	const ready = !!input && !!inputs?.includes(input) && vals.length >= 2 && !!metric && (!needsData || !!data);
+	const better = metrics.find((m) => m.name === metric)?.better ?? (wf.goal?.metric === metric ? wf.goal?.better : undefined) ?? "higher";
+	const noInputs = choices !== null && choices.length === 0;
+	const arms = choice ? setupArms(choice, picked) : [];
+	const question = choice && metric ? setupQuestion(choice.title, metric, better) : "";
+	const ready = !!choice && arms.length >= 2 && !!metric && (!needsData || !!data);
+	const extra = choice ? picked.filter((v) => !choice.values.includes(v)) : [];
 	const askChat = () => window.dispatchEvent(new CustomEvent("studio:ask", { detail: {
-		prompt: experimentChatPrompt({ app, workflow: wf.id, label: wfLabel(wf), inputs: inputs ?? [], question, vary: input, values: vals, metric, stepsFile: stepsFile(readShape(wf)) }),
+		prompt: experimentChatPrompt({ app, workflow: wf.id, label: wfLabel(wf), inputs: inputs ?? [], question, vary: choice?.key, values: picked, metric, stepsFile: stepsFile(readShape(wf)) }),
 		context: { app, workflow: wf.id },
 	} }));
 	const create = async () => {
+		if (!choice) return;
 		setBusy(true);
-		const id = slug(`${wf.id}_${input}_${Date.now().toString(36).slice(-4)}`);
+		const id = slug(`${wf.id}_${choice.path ?? choice.input}_${Date.now().toString(36).slice(-4)}`);
 		try {
 			await me.upsertExperiment(app, {
 				id, loop: wf.id, kind: "arms",
-				description: question.trim() || `Which ${input} works best for ${wfLabel(wf)}?`,
+				description: question || `Which ${choice.title.toLowerCase()} works best for ${wfLabel(wf)}?`,
 				metric: { name: metric, higher_is_better: better !== "lower" },
 				...(data ? { dataset_id: data } : {}),
-				arms: vals.map((v) => ({ id: slug(`${input}_${v}`) || v, [input]: v, description: `${input} = ${v}` })),
+				arms,
 			} as Parameters<typeof me.upsertExperiment>[1]);
 			window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["experiments"] } }));
-			toast.success(`${vals.length} setups ready`, { description: "Nothing has run yet — press “Run the untried versions” when you're ready." });
+			toast.success(`${arms.length} setups ready`, { description: "Nothing has run yet — press “Run the untried versions” when you're ready." });
 			onCreated(id);
 		} catch (e) {
-			toast.error("Couldn't set up the experiment", { description: String((e as Error).message || e) });
+			toast.error("Couldn't set up the experiment", { description: plainCause(String((e as Error).message || e)) });
 		} finally { setBusy(false); }
 	};
+	const chip = (v: string, on: boolean) => (
+		<button key={v} type="button" aria-pressed={on} onClick={() => toggle(v)} data-value={v}
+			className={cn("rounded-lg border px-2.5 py-1 font-mono text-caption transition-colors",
+				on ? "border-ink-800 bg-ink-800 text-white" : "border-ink-200 bg-card text-ink-700 hover:border-ink-400 hover:text-ink-900")}>{v}</button>
+	);
+	const metricWords = metric ? humanMetric(metric).label : "";
 	return (
 		<div className="space-y-4">
-			<p className="text-caption text-ink-700">Same workflow, different settings: one setup per value. They're compared on one metric.</p>
-			<Field label="The question" optional htmlFor="ts-q">
-				<input id="ts-q" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={`Which ${input || "setting"} works best?`} className={fieldCls} />
-			</Field>
-			{inputs === null ? (
-				<div className="h-16 rounded-lg lumen-skeleton" role="status" aria-label="Reading its inputs" />
+			{choices === null ? (
+				<div className="h-16 rounded-lg lumen-skeleton" role="status" aria-label="Reading what it can change" />
 			) : noInputs ? (
 				// Nothing to vary: say so, and offer the two ways to fix it.
 				<div className="space-y-2 rounded-lg border border-ember-200 bg-ember-50 px-3 py-2.5" data-no-inputs>
@@ -112,28 +153,58 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 				</div>
 			) : (
 				<>
-					<div className="grid grid-cols-2 gap-3">
-						<Field label="Vary" htmlFor="ts-vary">
-							<select id="ts-vary" value={input} onChange={(e) => setInput(e.target.value)} className={fieldCls}>
-								{inputs.map((k) => <option key={k} value={k}>{k}</option>)}
-							</select>
-						</Field>
-						<Field label="Judged on" htmlFor="ts-metric" hint={metrics.length ? undefined : "It has reported no numbers yet — run it once, or type the name of one it returns."}>
-							<input id="ts-metric" list="ts-metrics" value={metric} onChange={(e) => setMetric(e.target.value.trim())} placeholder="a number its runs report" className={cn(fieldCls, "font-mono")} />
-							<datalist id="ts-metrics">
-								{metrics.map((m) => <option key={m.name} value={m.name}>{humanMetric(m.name).label} — {m.from === "feedback" ? `${m.better} is better` : "from its last run"}</option>)}
-							</datalist>
-						</Field>
-					</div>
-					<Field label="Values" htmlFor="ts-values" hint="Separated by commas — two or more.">
-						<input id="ts-values" value={values} onChange={(e) => setValues(e.target.value)} placeholder="e.g. 8, 16, 32" className={cn(fieldCls, "font-mono")} />
+					<Field label="Compare" htmlFor="ts-vary" hint={choice?.about}>
+						<select id="ts-vary" value={key} onChange={(e) => pick(e.target.value)} className={fieldCls}>
+							{choices.map((c) => <option key={c.key} value={c.key}>{c.title}</option>)}
+						</select>
 					</Field>
+					<Field label="Values to try" htmlFor="ts-values" hint={choice?.values.length ? "Pick two or more, or add your own." : "Add two or more."}>
+						<div className="space-y-2">
+							{(choice?.values.length || extra.length) ? (
+								<div className="flex flex-wrap gap-1.5" data-values>
+									{choice?.values.map((v) => chip(v, picked.includes(v)))}
+									{extra.map((v) => chip(v, true))}
+								</div>
+							) : null}
+							<div className="flex gap-2">
+								<input id="ts-values" value={adding} onChange={(e) => setAdding(e.target.value)}
+									onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addValue(); } }}
+									onBlur={addValue}
+									placeholder={choice?.values.length ? "Another value" : "e.g. 8, 16, 32"} className={cn(fieldCls, "font-mono")} />
+								<Button size="sm" variant="secondary" onClick={addValue} disabled={!adding.trim()}>Add</Button>
+							</div>
+						</div>
+					</Field>
+					<div className="space-y-1.5" data-judged-on>
+						{!changingMetric && metric ? (
+							<p className="text-meta text-ink-800">
+								<span className="font-medium">Judged on</span> {metricWords} — {better === "lower" ? "lower" : "higher"} is better.{" "}
+								<button type="button" onClick={() => setChangingMetric(true)} className="text-caption text-ink-600 underline underline-offset-2 hover:text-ink-900">Change</button>
+							</p>
+						) : metrics.length ? (
+							<Field label="Judged on" htmlFor="ts-metric">
+								<select id="ts-metric" value={metric} onChange={(e) => { setMetric(e.target.value); setChangingMetric(false); }} className={fieldCls}>
+									{!metrics.some((m) => m.name === metric) && <option value="">Pick a number…</option>}
+									{metrics.map((m) => <option key={m.name} value={m.name}>{humanMetric(m.name).label} — {m.from === "feedback" ? `${m.better} is better` : "from its last run"}</option>)}
+								</select>
+							</Field>
+						) : (
+							<Field label="Judged on" htmlFor="ts-metric" hint="It has reported no numbers yet — run it once, or type the name of one it returns.">
+								<input id="ts-metric" value={metric} onChange={(e) => setMetric(e.target.value.trim())} placeholder="a number its runs report" className={cn(fieldCls, "font-mono")} />
+							</Field>
+						)}
+					</div>
+					{question && arms.length >= 2 && (
+						<p className="rounded-lg bg-ink-50 px-3 py-2 text-caption text-ink-700" data-question>
+							Asks: <span className="text-ink-900">{question}</span> — {arms.length} versions: {arms.map((a) => a.description.split(" = ").pop()).join(" · ")}
+						</p>
+					)}
 					{needsData && !data && <p className="text-caption text-ember-700">This workflow names no data to run on — add it in its definition first.</p>}
 				</>
 			)}
 			<div className="flex flex-wrap items-center gap-2 border-t border-ink-100 pt-3">
 				{!noInputs && <AskChatLink onClick={askChat}>or describe it in chat</AskChatLink>}
-				<span className="ml-auto text-caption text-ink-600">{vals.length >= 2 ? `${vals.length} setups${data ? ` on ${data}` : ""}` : noInputs ? "" : "Two values or more"}</span>
+				<span className="ml-auto text-caption text-ink-600">{arms.length >= 2 ? `${arms.length} setups${data ? ` on ${data}` : ""}` : noInputs ? "" : "Two values or more"}</span>
 				{!noInputs && <Button variant="accent" size="sm" onClick={create} disabled={!ready || busy}>{busy ? "Setting up…" : "Set up the experiment"}</Button>}
 			</div>
 		</div>

@@ -14,6 +14,7 @@ import { inputGuess, inputLabel, stepModuleRef, type ModuleListItem } from "./mo
 
 export interface ServiceInput { name: string; label: string; words: string; start: unknown }
 export interface ServiceMetric { name: string; better: "higher" | "lower"; about?: string }
+export interface ServiceKnob { name: string; title: string; in?: string; values: Array<string | number | boolean>; about?: string }
 
 /** One service, ready to show as a card. */
 export interface MeasureService {
@@ -27,6 +28,8 @@ export interface MeasureService {
 	by: string;
 	inputs: ServiceInput[];
 	metrics: ServiceMetric[];
+	/** The settings worth comparing, as the service declares them. */
+	knobs: ServiceKnob[];
 	/** "Everyone's results are shared" vs only yours, in words. */
 	reuse: string;
 }
@@ -48,6 +51,10 @@ export function measureServices(app: string, listing?: ModuleListItem[] | null):
 			by: own ? "this app" : it.app_title?.trim() || inputLabel(it.app ?? ""),
 			inputs: Object.entries(it.inputs ?? {}).map(([name, words]) => ({ name, label: inputLabel(name), words, start: inputGuess(words) })),
 			metrics: (it.metrics ?? []).filter((m) => m && typeof m.name === "string" && (m.better === "higher" || m.better === "lower")),
+			knobs: (it.knobs ?? []).filter((k) => k && typeof k.name === "string" && k.name.trim()).map((k) => ({
+				name: k.name.trim(), title: k.title?.trim() || inputLabel(k.name), ...(k.in?.trim() ? { in: k.in.trim() } : {}),
+				values: Array.isArray(k.values) ? k.values.filter((v) => ["string", "number", "boolean"].includes(typeof v)) : [], ...(k.about ? { about: k.about } : {}),
+			})),
 			reuse: it.share === "global" ? "Results are shared with everyone who asks the same question" : "Results are kept for you",
 		});
 	}
