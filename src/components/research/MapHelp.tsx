@@ -43,7 +43,6 @@ export function TaxonomyGlyph({ id }: { id: TaxonomyEntry["id"] }) {
 	const dot = "inline-block rounded-full";
 	switch (id) {
 		case "workflow": return <span className={cn(dot, "h-3 w-3 bg-plum-500 ring-[3px] ring-plum-200/60")} />;
-		case "version": return <span className={cn(dot, "h-2 w-2 bg-plum-300")} />;
 		case "experiment": return <span className={cn(dot, "h-2.5 w-2.5 bg-plum-400 ring-[3px] ring-plum-200/60")} />;
 		case "run": return <span className="inline-flex gap-[2px]">{[0, 1, 2].map((i) => <span key={i} className="h-1.5 w-1.5 rounded-sm bg-gold-500" />)}</span>;
 	}
@@ -79,7 +78,7 @@ function HelpButton({ label, glyph, title, description, children, testId }: {
 export function TaxonomyHelp() {
 	return (
 		<HelpButton testId="graph" label="What's on the graph" title="What's on the graph"
-			description="Four kinds of dot, from left to right: what you run, what you changed, what you're asking, and what happened."
+			description="From left to right: what you run, and the questions you ask of it. Each press leaves a run."
 			glyph={
 				<svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden>
 					<path d="M4 8 C7 8 7 3.5 11 3.5 M4 8 C7 8 7 12.5 11 12.5" className="fill-none stroke-current" strokeWidth="1.3" />
@@ -119,7 +118,7 @@ export function TaxonomyHelp() {
 						);
 					})}
 				</ul>
-				<p className="mt-2 text-caption text-ink-700">The experiment runs nothing itself: pressing Run on it runs its two versions, San Francisco and Los Angeles, and each press leaves a run you can compare.</p>
+				<p className="mt-2 text-caption text-ink-700">The experiment is one dot: San Francisco and Los Angeles are written on it, not drawn as dots of their own. Pressing Run on it runs Umbrella check once per city, and the city with the higher number leads.</p>
 			</div>
 		</HelpButton>
 	);
@@ -132,8 +131,8 @@ export function MouseHelp() {
 		[<MouseGlyph wheel className="w-4 h-6" />, "Scroll the wheel to zoom in and out."],
 		[<MouseGlyph right className="w-4 h-6" />, "Right-drag, or hold shift and drag, to tilt and turn it."],
 		[<TwoFingerGlyph className="w-5 h-5" />, "On a trackpad or a phone: drag with two fingers to move, pinch to zoom."],
-		[<TaxonomyGlyph id="version" />, <>Click a dot or its name to open it — say <i>city = San Francisco</i> — in the panel beside the map.</>],
-		[<span className="rounded-full border border-ink-300 bg-card px-1.5 text-nano text-ink-700">+2</span>, <>Click <b className="font-medium">+N</b> under a dot to unfold what's inside it (an experiment's versions: San Francisco, Los Angeles); <b className="font-medium">−</b> folds it again.</>],
+		[<TaxonomyGlyph id="experiment" />, <>Click a dot or its name to open it — say <i>Which city needs one?</i> — in the panel beside the map, with each city's result.</>],
+		[<span className="rounded-full border border-ink-300 bg-card px-1.5 text-nano text-ink-700">+2</span>, <>Click <b className="font-medium">+N</b> under a dot to unfold what's under it (a workflow's experiments and the workflows made from it); <b className="font-medium">−</b> folds it again.</>],
 		[<span className="font-mono text-caption text-ink-700">←→</span>, "Arrow keys move it; shift and an arrow tilt it."],
 		[<RotateCcw className="h-4 w-4" aria-hidden />, "Back to the start: the app and its workflows, as the map first opens."],
 	];

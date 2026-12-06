@@ -165,18 +165,20 @@ on* (casebook), with memory banks and prompts folded at the bottom.
 
 **Map help is a centred pop-up (2026-12-06**, operator: "what's on the graph, and mouse instruction use pop up panel on the center. use SF, LA as example"). The tree and mouse buttons in the map's corner open `MapHelp.tsx` dialogs (`TaxonomyHelp`, `MouseHelp`; the one form format, no footer) instead of hover tooltips; the dialog stops its events so a click inside never selects a node. The worked example is Umbrella check → city = San Francisco / Los Angeles, with a run under each.
 
-**Four words (2026-12-03, operator: "experiment and version seem the same?" →
-"merge variant + version" → "four words, tidier graph").** The graph and its key
-(`lib/research-taxonomy.ts`, the tree icon beside the mouse help) use only
-**workflow · version · experiment · run**. A workflow made from another (`parent`)
-is a **version** of it (its steps changed), as a setup an experiment tries is (a
-setting changed); "variant" is a retired word (`glossary.ts`). Only workflows and
-versions run; an experiment runs its versions; a run is one press. The graph draws
-no "group of versions" dots (versions show one by one, folded past 8), no
-suggestion dots (they live in Needs you, which still opens their approval card)
-and no "Other workflows" folder; a folder shows only when the app made one. The
-summary counts workflows · versions (copies + experiment versions) · experiments,
-never a zero. This supersedes "variants" and "nodes" in the round 8 notes below.
+**Three words (2026-12-06, operator: "different versions … are actually the same
+experiment with different parameters … doesn't need to spawn many leafs" → "can you
+absorb 'version'? that should be within experiment already"; was four words from
+2026-12-03).** The graph and its key (`lib/research-taxonomy.ts`, `MapHelp.tsx`) use
+**workflow · experiment · run**. An experiment is ONE node: its versions are its
+settings, said on the node (`experimentSettings`: "Max concurrency 8 · 16 · 32", the
+leader in gold; past five mixed labels, "14 versions · X leads"), never a leaf each.
+`buildResearchTree` draws version leaves only with `{versions: true}` — the List view's
+rows. A version picked in the experiment panel lights its experiment on the map
+(`drawnOf`). A workflow made from another (`parent`) is a workflow, "made from X", drawn
+under it; "variant" is a retired word (`glossary.ts`), and "version" lives on only
+inside an experiment. The graph draws no suggestion dots (they live in Needs you) and no
+"Other workflows" folder. The summary counts workflows · experiments, never a zero.
+This supersedes "variants" and "nodes" in the round 8 notes below.
 
 **A measurement is set in a workflow's Feedback (2026-12-06).** Operator, after a short-lived
 "Steps in order" card: "can you just let me create a workflow like before? and in the workflow

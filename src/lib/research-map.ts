@@ -579,8 +579,10 @@ export function buildResearchTree(
 	groups: GraphNode[] = [],
 	/** otherNode: gather parentless housekeeping workflows in an "Other
 	 *  workflows" folder (default). The graph turns it off (2026-12-03: folders
-	 *  appear only when you make one) and leaves them to the list. */
-	opts: { otherNode?: boolean } = {},
+	 *  appear only when you make one) and leaves them to the list.
+	 *  versions: a leaf per version under its experiment — the list's rows only;
+	 *  the graph draws an experiment as one node (2026-12-06). */
+	opts: { otherNode?: boolean; versions?: boolean } = {},
 ): { nodes: MapNode[]; edges: MapEdge[] } {
 	const root = `app:${app}`;
 	const wfIds = new Set(workflows.map((w) => w.id));
@@ -611,7 +613,12 @@ export function buildResearchTree(
 	for (const e of exps) {
 		const loop = experimentLoop(e);
 		put(`exp:${e.id}`, "experiment", e.id, loop && kindOf.get(`wf:${loop}`) === "workflow" ? `wf:${loop}` : root);
-		for (const v of versionsOf(e)) put(`ver:${e.id}:${v.id}`, "version", v.id, `exp:${e.id}`);
+		// Its versions are settings of the one experiment, not things of their own
+		// (2026-12-06, operator: "different versions … are actually the same
+		// experiment with different parameters … doesn't need to spawn many
+		// leafs" → "absorb version"): the node says them (experimentSettings).
+		// The list (versions: true) still gives each one a row.
+		if (opts.versions) for (const v of versionsOf(e)) put(`ver:${e.id}:${v.id}`, "version", v.id, `exp:${e.id}`);
 	}
 	for (const p of proposals.filter((p) => !byExp.has(p.id))) {
 		const loop = p.dispatch_loop || p.dispatch?.loop;
@@ -636,7 +643,7 @@ export function buildResearchTree(
 		const kind = kindOf.get(id)!;
 		const par = parentOf.get(id)!;
 		nodes.push({ id, kind, depth: depthOf(id), ref: refOf.get(id)!, parent: par });
-		const label = kind === "workflow" && par.startsWith("wf:") ? "version" : kind === "suggested" ? "suggested" : undefined;
+		const label = kind === "suggested" ? "suggested" : undefined;
 		edges.push({ id: `${par}->${id}`, source: par, target: id, dashed: kind === "suggested", label });
 	}
 	return { nodes, edges };
@@ -662,16 +669,12 @@ export function pathTo(nodes: MapNode[], id: string): Set<string> {
 /** The map's status line, in words. */
 export function mapSummary(exps: MeExperiment[], proposals: Proposal[], workflows: GraphWorkflow[] = [], expsFailed = false): string {
 	if (workflows.length) {
-		// Four words on the graph (2026-12-03): workflow, version, experiment,
-		// run. A version is any changed copy — a workflow made from another, or
-		// a setup an experiment tries — so both count as versions. Suggestions
-		// live in Needs you, not on the graph, so they aren't counted here.
+		// Three words on the graph (2026-12-06): workflow, experiment, run. A
+		// workflow made from another is a workflow; an experiment's versions are
+		// its settings, said on its node. Suggestions live in Needs you.
 		const main = workflows.filter((w) => !w.helper);
-		const copies = main.filter((w) => w.parent).length;
-		const versions = copies + exps.reduce((k, e) => k + versionsOf(e).length, 0);
 		const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
-		const parts = [n(main.length - copies, "workflow")];
-		if (versions) parts.push(n(versions, "version"));
+		const parts = [n(main.length, "workflow")];
 		// A failed read is not "0 experiments".
 		if (expsFailed) parts.push("experiments didn't load");
 		else if (exps.length) parts.push(n(exps.length, "experiment"));
@@ -686,6 +689,19 @@ export function mapSummary(exps: MeExperiment[], proposals: Proposal[], workflow
 	const parts = [`${exps.length} experiment${exps.length === 1 ? "" : "s"}`, triedWords];
 	if (sug) parts.push(`${sug} suggested`);
 	return parts.join(" · ");
+}
+
+/** What an experiment tries, said on its node: "Max concurrency" and its
+ *  values, the leader marked — when every version reads "<setting> = <value>"
+ *  (New experiment writes that); else each version's own label. */
+export function experimentSettings(e: MeExperiment): { setting: string | null; values: Array<{ id: string; text: string; tag: string; value?: string }> } {
+	const vs = versionsOf(e);
+	const pairs = vs.map((v) => /^(.+?)\s*=\s*(.+)$/.exec(v.description || "") ?? /^(.+?)\s*=\s*(.+)$/.exec(v.label));
+	const one = pairs.length > 0 && pairs.every((p) => p && p[1].trim() === pairs[0]![1].trim());
+	return {
+		setting: one ? pairs[0]![1].trim() : null,
+		values: vs.map((v, i) => ({ id: v.id, text: one ? pairs[i]![2].trim() : v.label, tag: v.tag, ...(v.value ? { value: v.value } : {}) })),
+	};
 }
 
 /** When versions can't be compared: what differed between them and what to
