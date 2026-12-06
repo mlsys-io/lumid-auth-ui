@@ -1097,7 +1097,7 @@ function MeasureInputs({ inputs, onChange }: { inputs: Record<string, unknown>; 
 		<div className="pl-3 space-y-1">
 			<div className="text-caption font-medium text-ink-700">What it&apos;s called with <span className="font-normal text-ink-600">· optional</span></div>
 			<InputRowsEditor rows={rows} own={{}} onChange={push} />
-			<p className="text-micro text-ink-600">Use <code className="font-mono text-ink-800">{"{{ prev.<metric> }}"}</code> for a number the steps reported, <code className="font-mono text-ink-800">{"{{ args.<name> }}"}</code> for one of the run&apos;s inputs. Leave it empty to use the service&apos;s defaults; an input left out here takes the run&apos;s value, so a version can change it.</p>
+			<p className="text-micro text-ink-600">Use <code className="font-mono text-ink-800">{"{{ prev.<metric> }}"}</code> for a number the steps reported, <code className="font-mono text-ink-800">{"{{ args.<name> }}"}</code> for one of the run&apos;s inputs. These are defaults: a version&apos;s input with the same name wins, so an experiment can vary them.</p>
 		</div>
 	);
 }

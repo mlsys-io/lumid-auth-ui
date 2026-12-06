@@ -131,7 +131,12 @@ export function codePath(module: string): string {
 
 /** What a new workflow starts from when it has no parent. */
 export const BLANK_DAG = "# The steps of this workflow. Add one with + Add.\nops: []\n";
-export const BLANK_CODE = "# One Python step. Read inputs from argv / env, print a JSON result.\nimport json\n\nprint(json.dumps({\"ok\": True}))\n";
+/** The Python step a new workflow starts from. The runner imports
+ *  commands/<id>.py and calls its run() with the run's inputs (LumidOS
+ *  app_runner._run_command_engine); numbers under "metrics" are what the run
+ *  reports. (Until 2026-12-06 this printed JSON and had no run(), so every
+ *  workflow written from it failed: "commands.<id> has no run() callable".) */
+export const BLANK_CODE = "# One Python step. lum.id calls run() with this run's inputs.\n# Return a dict; the numbers under \"metrics\" are what the run reports.\n\n\ndef run(**inputs) -> dict:\n    return {\"ok\": True, \"metrics\": {}}\n";
 
 // ── feedback ─────────────────────────────────────────────────────────────
 
@@ -160,15 +165,16 @@ export function dagOpCount(text?: string): number {
 }
 
 /** A measurement by `service` as a feedback step: named after the service
- *  (unique among `existing`) and the metrics it declares. It starts with NO
- *  inputs of its own: the service's defaults apply, and a run's inputs (a
- *  version's) fill any it leaves unset — one written here would win over them. */
-export function measurementFor(service: { ref: string; metrics: Array<{ name: string; better: "higher" | "lower" }> }, existing: FeedbackStep[]): FeedbackStep {
+ *  (unique among `existing`), the service's own starting inputs and the metrics
+ *  it declares. The inputs are DEFAULTS: a version's input of the same name wins
+ *  (LumidOS #213) — and a service of another app takes only the names listed. */
+export function measurementFor(service: { ref: string; inputs: Array<{ name: string; start: unknown }>; metrics: Array<{ name: string; better: "higher" | "lower" }> }, existing: FeedbackStep[]): FeedbackStep {
 	const base = measureStepId(service.ref).toLowerCase().replace(/[^a-z0-9_-]+/g, "_") || "measure";
 	const taken = new Set(existing.map((f) => f.step));
 	let step = base;
 	for (let n = 2; taken.has(step); n++) step = `${base}_${n}`;
-	return { step, module: service.ref, metrics: service.metrics.map((m) => ({ ...m })) };
+	const inputs = Object.fromEntries(service.inputs.filter((i) => i.start !== "" && i.start != null).map((i) => [i.name, i.start]));
+	return { step, module: service.ref, ...(Object.keys(inputs).length ? { inputs } : {}), metrics: service.metrics.map((m) => ({ ...m })) };
 }
 
 /** Turn the form into addWorkflows' arguments and the files to save. Throws a sentence. */
