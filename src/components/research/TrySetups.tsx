@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { me } from "@/api/me";
 import type { AppSpec, SpecWorkflow } from "@/lib/app-spec";
+import { chainStages } from "@/lib/app-spec";
 import { humanMetric } from "@/lib/run-answer";
 import { wfLabel } from "@/components/research/WorkflowPanel";
 import { runnableInputs } from "@/components/research/RunWithInputs";
@@ -78,7 +79,7 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 		return out;
 	}, [wf]);
 	const metrics = useMemo(() => experimentMetricChoices(declared, lastRun), [declared, lastRun]);
-	const choices = useMemo(() => (inputs && services ? setupChoices(wf.feedback, services, inputs) : null), [wf.feedback, services, inputs]);
+	const choices = useMemo(() => (inputs && services ? setupChoices(wf.feedback, services, inputs, chainStages(wf.steps)) : null), [wf.feedback, wf.steps, services, inputs]);
 	const [key, setKey] = useState("");
 	const choice = choices?.find((c) => c.key === key);
 	// A new choice starts with its suggested values picked.

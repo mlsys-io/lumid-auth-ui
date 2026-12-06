@@ -7,7 +7,7 @@
 // flow-style maps and every key this editor does not know about (compute.budget,
 // skills_invoked, knowledge_agent, ...).
 
-import { isMap, isScalar, isSeq, type Document, type YAMLMap, type YAMLSeq } from "yaml";
+import { isMap, isScalar, isSeq, parse as parseYaml, type Document, type YAMLMap, type YAMLSeq } from "yaml";
 import { chainStages, measureStepId, specDocument, type AppSpec, type SpecWorkflow } from "./app-spec";
 
 /** What the editor shows and changes. Strings throughout: the form's own values. */
@@ -68,6 +68,18 @@ export function readShape(wf: SpecWorkflow): WorkflowShape {
 		memory: str(compute.memory),
 		run: wf.run || "manual",
 	};
+}
+
+/** A step graph with nothing in it (`ops: []`, as New workflow starts one):
+ *  such a workflow is offered service steps instead of an empty canvas. */
+export function emptyStepGraph(text: string): boolean {
+	let o: unknown;
+	try { o = parseYaml(text); } catch { return false; }
+	if (o == null) return true;
+	if (typeof o !== "object" || Array.isArray(o)) return false;
+	const r = o as Record<string, unknown>;
+	if (r.spec != null) return false;
+	return ["ops", "tasks", "nodes", "steps"].every((k) => r[k] == null || (Array.isArray(r[k]) && (r[k] as unknown[]).length === 0));
 }
 
 /** The file a workflow's steps live in, or null (a chain or skills list lives in the spec). */
@@ -159,6 +171,12 @@ export function setWorkflowShape(text: string, wfId: string, shape: WorkflowShap
 	// No steps (a measurement is the run): the step graph goes; anything else it carries stays.
 	if (shape.kind === "none") sm.delete("dag");
 	if (shape.kind === "skills") setOrDelete(sm, "skills", shape.skills.map((k) => k.trim()).filter(Boolean), d);
+	// A chain's steps are its stages: an empty step graph left from New workflow goes.
+	if (shape.kind === "chain") {
+		sm.delete("dag");
+		// `steps: {dag: x}` was one line; a list of stages reads as a block.
+		if (shape.stages.some((st) => st.module || Object.keys(st.inputs).length)) sm.flow = false;
+	}
 	if (shape.kind === "chain") setOrDelete(sm, "workflows", shape.stages.map((s) => (s.module
 		? { module: s.module, ...(s.use && s.use !== measureStepId(s.module) ? { id: s.use } : {}), ...(Object.keys(s.inputs).length ? { inputs: s.inputs } : {}) }
 		: Object.keys(s.inputs).length ? { use: s.use, inputs: s.inputs } : s.use)), d);

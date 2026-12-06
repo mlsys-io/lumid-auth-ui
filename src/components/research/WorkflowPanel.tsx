@@ -30,6 +30,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { humanMetric, fmtMetricValue, measuredLine, runSaid } from "@/lib/run-answer";
 import { instrumentName } from "@/lib/measure";
 import { measurementSummaries, stageMeasuredOn } from "@/lib/measure-service";
+import { stepFacts, type StepFacts } from "@/lib/service-steps";
+import { useMeasureServices } from "@/hooks/useMeasureServices";
+import { chainStages } from "@/lib/app-spec";
 
 const mLabel = (name: string) => humanMetric(name).label;
 /** A metric value with its unit, the way the run page writes it. */
@@ -51,7 +54,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { readShape } from "@/lib/workflow-shape";
 import { liveRunLine, type LiveJob } from "@/lib/run-live";
 import { fleet } from "@/api/fleet";
-import { openEditWorkflow, type EditTab } from "@/components/research/new-workflow";
+import { openEditWorkflow, useServiceStepsRequests, type EditTab } from "@/components/research/new-workflow";
 import { Button } from "@/components/ui/button";
 import { AskChatLink } from "@/components/ui/form-dialog";
 import { legacyEditWords, legacyEditChatPrompt } from "@/lib/variant-form";
@@ -218,7 +221,11 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	const { cycles, reload, watch } = useCycles(app, wf.id, limit);
 	// A form shown in this panel in place of its tabs (Back returns).
 	const [form, setForm] = useState<null | "variant" | "setups" | "edit" | "edit-text">(null);
+	// The canvas asked for service steps: this panel's editor, opened on the chooser.
+	const [chooseFirst, setChooseFirst] = useState(false);
 	useEffect(() => { setForm(null); }, [wf.id]);
+	// After the reset above: effects run in order, and a request taken on mount must win.
+	useServiceStepsRequests(app, wf.id, () => { setChooseFirst(true); setForm("edit"); });
 	useEffect(() => { onForm?.(!page && form !== null); }, [page, form, onForm]);
 	useEffect(() => () => onForm?.(false), [onForm]);
 	const onMakeVariant = () => setForm("variant");
@@ -348,7 +355,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 		);
 	}
 	if (form === "edit") {
-		const back = () => setForm(null);
+		const back = () => { setForm(null); setChooseFirst(false); };
 		const wider = !page && style ? { ...style, width: Math.max(Number(style.width) || 0, 600) } : style;
 		return (
 			<PanelShell kicker="Edit workflow" title={wfLabel(wf)} onClose={onClose} onBack={back} backLabel={`Back to ${wfLabel(wf)}`}
@@ -356,7 +363,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				sub={<p className="text-caption text-ink-600">Its steps, data, inputs and where it runs. Nothing runs until you press Run.</p>}>
 				<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-3">
 					<Suspense fallback={<div className="h-56 rounded-lg lumen-skeleton" role="status" aria-label="Opening the editor" />}>
-						<WorkflowShapeEditor app={app} wf={wf} spec={spec} save={save} onDone={back} />
+						<WorkflowShapeEditor app={app} wf={wf} spec={spec} save={save} onDone={back} startChoosing={chooseFirst} />
 					</Suspense>
 				</div>
 			</PanelShell>
@@ -536,6 +543,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 			<dl className="grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-1.5 text-caption">
 				{lines.map(([k, v]) => (<Fragment key={k}><dt className="text-ink-600">{k}</dt><dd className="min-w-0 text-ink-900">{v}</dd></Fragment>))}
 			</dl>
+			<StepStrip app={app} wf={wf} detail={latestDetail} />
 			{(exps.length > 0 || variants.length > 0) && (
 				<section aria-label="Under it" className="space-y-1">
 					<h3 className="eyebrow">Under it</h3>
@@ -559,6 +567,55 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 }
 
 // ── Steps: the workflow as a graph ────────────────────────────────────────
+
+const STEP_TONE: Record<StepFacts["status"], { words: string; cls: string }> = {
+	done: { words: "done", cls: "text-gold-700" },
+	reused: { words: "reused", cls: "text-gold-700" },
+	failed: { words: "failed", cls: "text-brick-700" },
+	held: { words: "held", cls: "text-ember-700" },
+	filtered: { words: "stopped the run", cls: "text-ember-700" },
+	skipped: { words: "skipped", cls: "text-ink-600" },
+	waiting: { words: "not run yet", cls: "text-ink-600" },
+};
+
+/** A workflow made of service steps, left to right, each with what it said on
+ *  the latest run (2026-12-07, "how the hardware and workload looks like?"):
+ *  Workload → Hardware → Compose → Simulate. Only for chains with a service step;
+ *  the measurement (Feedback) is drawn last, as the run ends with it. */
+function StepStrip({ app, wf, detail }: { app: string; wf: SpecWorkflow; detail: MeCycleDetail | null }) {
+	const stages = chainStages(wf.steps);
+	const measures = wf.feedback.filter((f) => f.module?.trim()).map((f) => ({ use: f.step, inputs: f.inputs ?? {}, module: f.module }));
+	const drawn = stages.some((s) => s.module) ? [...stages, ...measures] : [];
+	const services = useMeasureServices(app, drawn.length > 0);
+	if (!drawn.length) return null;
+	const facts = stepFacts(drawn, (detail?.summary as Record<string, unknown> | undefined)?.stages, services);
+	return (
+		<section aria-label="Steps" className="space-y-1.5" data-step-strip>
+			<h3 className="eyebrow">Steps{detail ? ", on the latest run" : ""}</h3>
+			<ol className="flex gap-1.5 overflow-x-auto pb-1">
+				{facts.map((f, i) => (
+					<li key={f.id} className="flex shrink-0 items-stretch gap-1.5" data-step={f.id} data-status={f.status}>
+						{i > 0 && <ArrowRight className="h-3.5 w-3.5 self-center text-ink-400" aria-hidden />}
+						<div className={cn("w-40 space-y-1 rounded-lg border bg-card px-2.5 py-2", i >= stages.length ? "border-gold-300" : "border-ink-200")}>
+							<div className="flex items-baseline gap-1.5">
+								<span className="truncate text-caption font-medium text-ink-900" title={f.id}>{f.title}</span>
+								<span className={cn("ml-auto shrink-0 text-nano", STEP_TONE[f.status].cls)}>{STEP_TONE[f.status].words}</span>
+							</div>
+							{i >= stages.length && <p className="text-nano text-ink-600">measures the run</p>}
+							{f.numbers.map((n) => (
+								<p key={n.name} className="flex items-baseline justify-between gap-1 text-micro">
+									<span className="truncate text-ink-600">{mLabel(n.name)}</span>
+									<span className="font-mono tabular-nums text-ink-900">{mVal(n.name, n.value)}</span>
+								</p>
+							))}
+							{f.measuredOn && <p className="line-clamp-3 text-nano text-ink-600" title={f.measuredOn}>{f.measuredOn}</p>}
+						</div>
+					</li>
+				))}
+			</ol>
+		</section>
+	);
+}
 
 
 
