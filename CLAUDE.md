@@ -182,12 +182,15 @@ creation can specify feedback/measurement". New workflow is Draw the steps · Wr
 workflows you have, in order — only once the app has some) · chat. In the Goal tab's "How is a run
 judged?", **Measure with a service** (`ServiceChooser.tsx`: this app's services, shared ones, Make a
 service) adds a feedback step `{step, module, inputs?, metrics, gate?}` (`variant-form
-measurementFor`, no inputs of its own so a version's inputs reach the service). The runtime runs it
+measurementFor`, pre-filled with the service's defaults — DEFAULTS: a version's input of the same
+name wins, LumidOS #213; a service of another app takes only the names listed). The runtime runs it
 AFTER the workflow's steps in the same run (LumidOS #212 `feedback_measures`: a chain of a hidden
 `<id>__steps` helper, then the measurement); with no steps drawn the measurement is the run
 (`steps: {}`). "Go on only if" writes its `gate`. A `service:` without `module` stays a label. A
 service shows as `serviceRefWords` ("simulate, from mlsys-research"), never with the owner's id.
 Measure stages inside `steps.workflows` (#211) still read and run, but the UI no longer adds them.
+A new Python step (`BLANK_CODE`) defines `def run(**inputs) -> dict` — the runner calls run(); the
+old template only printed JSON, so every workflow written from it failed.
 
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
