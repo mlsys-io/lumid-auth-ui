@@ -45,7 +45,8 @@ export function ServiceChooser({ app, appName, save, busy, onPick, onCancel }: {
 		if (s) { setMade(null); onPick(s); }
 	}, [made, services, app, onPick]);
 
-	// Describe it; the chat builds it (2026-12-06: "Make a service — too complex").
+	// Describe it; the chat registers it (2026-12-06: "Make a service — too complex";
+	// then: "'Make a service' should be 'register'").
 	const [describing, setDescribing] = useState(false);
 	const [what, setWhat] = useState("");
 	const [reports, setReports] = useState<Array<{ name: string; better: "higher" | "lower" }>>([]);
@@ -94,8 +95,8 @@ export function ServiceChooser({ app, appName, save, busy, onPick, onCancel }: {
 			<div className="rounded-xl border border-dashed border-ink-300 bg-card p-3 space-y-2" data-make-service>
 				{!describing ? (
 					<div className="flex flex-wrap items-center gap-2">
-						<Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setDescribing(true)}><Plus className="h-3.5 w-3.5" />Make a service</Button>
-						<span className="text-micro text-ink-600">Describe what it should measure; the chat builds it for you to approve.</span>
+						<Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setDescribing(true)}><Plus className="h-3.5 w-3.5" />Register a service</Button>
+						<span className="text-micro text-ink-600">None fits? Describe what it should measure; the chat registers it for you to approve.</span>
 						<button type="button" className="ml-auto text-micro text-ink-600 underline-offset-2 hover:underline" onClick={() => setTick((n) => n + 1)}>Check again</button>
 					</div>
 				) : (
@@ -118,14 +119,14 @@ export function ServiceChooser({ app, appName, save, busy, onPick, onCancel }: {
 						<div className="flex flex-wrap items-center gap-2 pt-1">
 							<button type="button" className="text-micro text-ink-600 underline-offset-2 hover:underline" onClick={() => { setDescribing(false); setMaking(true); }}>Advanced: I have an image</button>
 							<Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={() => setDescribing(false)}>Cancel</Button>
-							<Button type="button" variant="accent" size="sm" disabled={!what.trim()} onClick={askChat}>Ask the chat to make it</Button>
+							<Button type="button" variant="accent" size="sm" disabled={!what.trim()} onClick={askChat}>Ask the chat to register it</Button>
 						</div>
 					</div>
 				)}
 			</div>
 			{making && (
 				<ModuleSheet app={app} takenIds={ownIds} save={save} onClose={() => setMaking(false)}
-					onSaved={(id) => { setMaking(false); setMade(id); setTick((n) => n + 1); toast.success("Made the service. It's added as a step."); }} />
+					onSaved={(id) => { setMaking(false); setMade(id); setTick((n) => n + 1); toast.success("Registered the service. It measures this workflow."); }} />
 			)}
 		</div>
 	);

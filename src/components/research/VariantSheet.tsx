@@ -42,7 +42,7 @@ import { ComputePicker } from "@/components/compute/ComputePicker";
 import { addWorkflows, nodeIdFrom, setFeedback, setWorkflowGoal, type AppGoal, type AppSpec, type FeedbackStep, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
 import { readShape, setWorkflowShape, setWorkflowTitle, stepsFile } from "@/lib/workflow-shape";
 import { plainCause } from "@/lib/activity";
-import { serviceRefWords, type MeasureService } from "@/lib/measure-service";
+import { calledWithWords, reportsChips, serviceRefWords, type MeasureService } from "@/lib/measure-service";
 import { ServiceChooser } from "@/components/research/ServiceChooser";
 import {
 	BLANK_CODE, BLANK_DAG, buildVariants, codePath, createdToast, createsSentence, dagPath, describePrompt, draftChatPrompt, draftSnapshotText, syncDataSteps, type DataStepSource, idProblem, inputRowsFrom,
@@ -1008,57 +1008,22 @@ export function FeedbackEditor({ value, onChange, measure }: { value: FeedbackSt
 	return (
 		<div className="space-y-2">
 			{value.length === 0 && <p className="text-caption text-ink-600">No feedback yet — runs finish without a score.</p>}
-			{value.map((f, i) => (
-				<div key={i} className={cn("rounded-xl border bg-card p-3 space-y-2", f.module ? "border-gold-300" : "border-ink-200")} data-feedback-step={f.step} data-measured={f.module ? "" : undefined}>
-					{f.module && (
-						<p className="flex items-center gap-1.5 text-caption text-ink-800">
-							<Gauge className="h-3.5 w-3.5 text-gold-700" aria-hidden />
-							Measured by the service <span className="font-medium" title={f.module}>{serviceRefWords(f.module)}</span>, after the workflow&apos;s steps
-						</p>
-					)}
+			{value.map((f, i) => f.module ? (
+				<MeasurementCard key={i} index={i} f={f} onChange={(patch) => setStep(i, patch)} onRemove={() => onChange(value.filter((_, j) => j !== i))} />
+			) : (
+				<div key={i} className="rounded-xl border border-ink-200 bg-card p-3 space-y-2" data-feedback-step={f.step}>
 					<div className="flex items-center gap-2">
-						<label className="text-caption text-ink-600 shrink-0" htmlFor={`fb-step-${i}`}>{f.module ? "Step name" : "Feedback from"}</label>
+						<label className="text-caption text-ink-600 shrink-0" htmlFor={`fb-step-${i}`}>Feedback from</label>
 						<input id={`fb-step-${i}`} value={f.step} onChange={(e) => setStep(i, { step: e.target.value })} placeholder="e.g. sandbox" className={cn(field, "py-1")} />
 						<button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={`Remove the feedback from ${f.step || "this step"}`} className="p-1.5 text-ink-600 hover:text-brick-700 rounded">
 							<Trash2 className="w-3.5 h-3.5" />
 						</button>
 					</div>
-					{f.service && !f.module && (
+					{f.service && (
 						<p className="pl-3 text-micro text-ink-600" data-measured-by>Measured by the service <span className="font-medium text-ink-800" title={f.service}>{serviceRefWords(f.service)}</span></p>
 					)}
-					{f.module && <MeasureInputs inputs={f.inputs ?? {}} onChange={(inputs) => setStep(i, { inputs })} />}
-					{f.metrics.map((m, k) => {
-						const setMetric = (patch: Partial<typeof m>) => setStep(i, { metrics: f.metrics.map((x, j) => (j === k ? { ...x, ...patch } : x)) });
-						return (
-							<div key={k} className="flex flex-wrap items-center gap-2 pl-3">
-								<input value={m.name} onChange={(e) => setMetric({ name: e.target.value })} placeholder="metric, e.g. ttft_p99_ms" aria-label="Metric name" className={cn(field, "py-1 flex-1 min-w-36")} />
-								<select value={m.better} onChange={(e) => setMetric({ better: e.target.value as "higher" | "lower" })} aria-label="Which way is better" className={cn(field, "py-1 w-auto")}>
-									<option value="higher">higher is better</option>
-									<option value="lower">lower is better</option>
-								</select>
-								<input
-									type="number"
-									value={m.target ?? ""}
-									onChange={(e) => setMetric({ target: e.target.value === "" ? undefined : Number(e.target.value) })}
-									placeholder="aim for (optional)"
-									aria-label="Target"
-									className={cn(field, "py-1 w-36")}
-								/>
-								<button type="button" onClick={() => setStep(i, { metrics: f.metrics.filter((_, j) => j !== k) })} aria-label={`Remove ${m.name || "this metric"}`} className="p-1.5 text-ink-600 hover:text-brick-700 rounded">
-									<Trash2 className="w-3.5 h-3.5" />
-								</button>
-							</div>
-						);
-					})}
-					<button type="button" onClick={() => setStep(i, { metrics: [...f.metrics, { name: "", better: "higher" }] })} className="ml-3 inline-flex items-center gap-1 text-caption text-gold-700 hover:text-gold-800 font-medium">
-						<Plus className="w-3.5 h-3.5" />Add a metric
-					</button>
-					<div className="pl-3 pt-1">
-						<label htmlFor={`fb-gate-${i}`} className="text-caption font-medium text-ink-700">Go on only if <span className="font-normal text-ink-600">· optional</span></label>
-						<input id={`fb-gate-${i}`} value={f.gate ?? ""} onChange={(e) => setStep(i, { gate: e.target.value })} spellCheck={false}
-							placeholder={`e.g. ${f.metrics.find((m) => m.name)?.name || "score"} >= 1`} data-gate className={cn(field, "mt-1 py-1 font-mono")} />
-						<p className="mt-0.5 text-micro text-ink-600">A rule over these metrics. A run that misses it stops at this step; leave it empty to only measure.</p>
-					</div>
+					<MetricRows metrics={f.metrics} onChange={(metrics) => setStep(i, { metrics })} />
+					<GateField index={i} f={f} onChange={(gate) => setStep(i, { gate })} />
 				</div>
 			))}
 			{choosing && measure ? (
@@ -1079,6 +1044,91 @@ export function FeedbackEditor({ value, onChange, measure }: { value: FeedbackSt
 	);
 }
 
+/** A feedback step's metrics, editable: name, which way is better, an optional aim. */
+function MetricRows({ metrics, onChange }: { metrics: FeedbackStep["metrics"]; onChange: (m: FeedbackStep["metrics"]) => void }) {
+	return (
+		<>
+			{metrics.map((m, k) => {
+				const setMetric = (patch: Partial<typeof m>) => onChange(metrics.map((x, j) => (j === k ? { ...x, ...patch } : x)));
+				return (
+					<div key={k} className="flex flex-wrap items-center gap-2 pl-3">
+						<input value={m.name} onChange={(e) => setMetric({ name: e.target.value })} placeholder="metric, e.g. ttft_p99_ms" aria-label="Metric name" className={cn(field, "py-1 flex-1 min-w-36")} />
+						<select value={m.better} onChange={(e) => setMetric({ better: e.target.value as "higher" | "lower" })} aria-label="Which way is better" className={cn(field, "py-1 w-auto")}>
+							<option value="higher">higher is better</option>
+							<option value="lower">lower is better</option>
+						</select>
+						<input type="number" value={m.target ?? ""} onChange={(e) => setMetric({ target: e.target.value === "" ? undefined : Number(e.target.value) })}
+							placeholder="aim for (optional)" aria-label="Target" className={cn(field, "py-1 w-36")} />
+						<button type="button" onClick={() => onChange(metrics.filter((_, j) => j !== k))} aria-label={`Remove ${m.name || "this metric"}`} className="p-1.5 text-ink-600 hover:text-brick-700 rounded">
+							<Trash2 className="w-3.5 h-3.5" />
+						</button>
+					</div>
+				);
+			})}
+			<button type="button" onClick={() => onChange([...metrics, { name: "", better: "higher" }])} className="ml-3 inline-flex items-center gap-1 text-caption text-gold-700 hover:text-gold-800 font-medium">
+				<Plus className="w-3.5 h-3.5" />Add a metric
+			</button>
+		</>
+	);
+}
+
+/** "Go on only if": the step's gate. */
+function GateField({ index, f, onChange }: { index: number; f: FeedbackStep; onChange: (gate: string) => void }) {
+	return (
+		<div className="pl-3 pt-1">
+			<label htmlFor={`fb-gate-${index}`} className="text-caption font-medium text-ink-700">Go on only if <span className="font-normal text-ink-600">· optional</span></label>
+			<input id={`fb-gate-${index}`} value={f.gate ?? ""} onChange={(e) => onChange(e.target.value)} spellCheck={false}
+				placeholder={`e.g. ${f.metrics.find((m) => m.name)?.name || "score"} >= 1`} data-gate className={cn(field, "mt-1 py-1 font-mono")} />
+			<p className="mt-0.5 text-micro text-ink-600">A rule over what it reports. A run that misses it stops here; leave it empty to only measure.</p>
+		</div>
+	);
+}
+
+/** A measurement by a service, simply (2026-12-06, operator: "should be
+ *  simplified. what to do with other inputs like goodput_tok_s?"): what it
+ *  REPORTS is read-only (they are its results, not inputs to fill), what it is
+ *  called with is one line with Change, then "Go on only if". Edit opens the
+ *  metrics for an aim; the step name is the service's own. */
+function MeasurementCard({ index, f, onChange, onRemove }: { index: number; f: FeedbackStep; onChange: (p: Partial<FeedbackStep>) => void; onRemove: () => void }) {
+	const [changing, setChanging] = useState(false);
+	const [editing, setEditing] = useState(false);
+	const chips = reportsChips(f.metrics);
+	return (
+		<div className="rounded-xl border border-gold-300 bg-card p-3 space-y-2.5" data-feedback-step={f.step} data-measured="">
+			<div className="flex items-start gap-2">
+				<Gauge className="mt-0.5 h-4 w-4 shrink-0 text-gold-700" aria-hidden />
+				<p className="flex-1 text-meta text-ink-900">Measured by <span className="font-medium" title={f.module}>{serviceRefWords(f.module ?? "")}</span><span className="block text-micro text-ink-600">after the workflow&apos;s steps, every run</span></p>
+				<button type="button" onClick={onRemove} aria-label="Remove this measurement" className="p-1.5 text-ink-600 hover:text-brick-700 rounded"><Trash2 className="w-3.5 h-3.5" /></button>
+			</div>
+			<div className="pl-6 space-y-1" data-reports>
+				<div className="flex items-center gap-2">
+					<span className="text-caption font-medium text-ink-700">Reports</span>
+					<span className="text-micro text-ink-600">its results — nothing to fill in · ↑ higher is better, ↓ lower</span>
+					<button type="button" onClick={() => setEditing((v) => !v)} className="ml-auto text-micro text-ink-600 hover:text-ink-900 hover:underline">{editing ? "Done" : "Edit"}</button>
+				</div>
+				{editing ? <MetricRows metrics={f.metrics} onChange={(metrics) => onChange({ metrics })} /> : (
+					<ul className="flex flex-wrap gap-1.5">
+						{chips.length ? chips.map((c) => (
+							<li key={c.name} title={`${c.name} — ${c.better} is better`} className="rounded-full border border-ink-200 bg-ink-50 px-2 py-0.5 text-micro text-ink-800">
+								{c.label} <span aria-label={`${c.better} is better`}>{c.better === "higher" ? "↑" : "↓"}</span>
+							</li>
+						)) : <li className="text-micro text-ink-600">The service declares no metrics; its numbers show after the first run.</li>}
+					</ul>
+				)}
+			</div>
+			<div className="pl-6" data-called-with>
+				<div className="flex items-center gap-2">
+					<span className="text-caption font-medium text-ink-700">Called with</span>
+					{!changing && <span className="min-w-0 truncate font-mono text-micro text-ink-800">{calledWithWords(f.inputs)}</span>}
+					<button type="button" onClick={() => setChanging((v) => !v)} className="ml-auto text-micro text-ink-600 hover:text-ink-900 hover:underline">{changing ? "Done" : "Change"}</button>
+				</div>
+				{changing && <MeasureInputs inputs={f.inputs ?? {}} onChange={(inputs) => onChange({ inputs })} />}
+			</div>
+			<div className="pl-3"><GateField index={index} f={f} onChange={(gate) => onChange({ gate })} /></div>
+		</div>
+	);
+}
+
 /** What a measurement is called with: name = value rows. A value keeps its type
  *  (a number stays a number); `{{ prev.<metric> }}` and `{{ args.<name> }}` stay text. */
 function MeasureInputs({ inputs, onChange }: { inputs: Record<string, unknown>; onChange: (v: Record<string, unknown>) => void }) {
@@ -1095,7 +1145,6 @@ function MeasureInputs({ inputs, onChange }: { inputs: Record<string, unknown>; 
 	};
 	return (
 		<div className="pl-3 space-y-1">
-			<div className="text-caption font-medium text-ink-700">What it&apos;s called with <span className="font-normal text-ink-600">· optional</span></div>
 			<InputRowsEditor rows={rows} own={{}} onChange={push} />
 			<p className="text-micro text-ink-600">Use <code className="font-mono text-ink-800">{"{{ prev.<metric> }}"}</code> for a number the steps reported, <code className="font-mono text-ink-800">{"{{ args.<name> }}"}</code> for one of the run&apos;s inputs. These are defaults: a version&apos;s input with the same name wins, so an experiment can vary them.</p>
 		</div>

@@ -1,4 +1,4 @@
-import { measureServices, serviceFeedback, serviceInputValue, serviceInputText, serviceMetricWords, makeServiceChatPrompt, serviceRefWords } from "./measure-service";
+import { measureServices, serviceFeedback, serviceInputValue, serviceInputText, serviceMetricWords, makeServiceChatPrompt, serviceRefWords, reportsChips, calledWithWords } from "./measure-service";
 import type { ModuleListItem } from "./modules";
 
 type Check = { name: string; run: () => void };
@@ -56,11 +56,11 @@ check("the metrics in words", () => {
 	eq(serviceMetricWords([]).startsWith("It declares no metrics"), true);
 });
 
-check("ask the chat to make a service: what it measures, the base image, proposes for approval, runs nothing", () => {
+check("ask the chat to register a service: what it measures, the base image, proposes for approval, runs nothing", () => {
 	const p = makeServiceChatPrompt("My Serving Lab");
 	for (const must of [/My Serving Lab/, /Ask me what it should measure/, /pinned by digest/, /metrics it reports/, /for my approval/, /Don't run anything/, /sha256:[0-9a-f]{64}/, /512 characters/]) if (!must.test(p)) throw new Error(`missing ${must}`);
 	const q = makeServiceChatPrompt("My Serving Lab", { what: " the $ cost per 1k tokens from a GPU's hourly price and its tok/s ", metrics: [{ name: "usd_per_1k_tok", better: "lower" }, { name: " ", better: "higher" }] });
-	if (!q.startsWith("Help me make a service for My Serving Lab: the $ cost per 1k tokens")) throw new Error(q.slice(0, 80));
+	if (!q.startsWith("Help me register a service for My Serving Lab: the $ cost per 1k tokens")) throw new Error(q.slice(0, 80));
 	if (/Ask me what it should measure/.test(q)) throw new Error("a described service is not asked about again");
 	if (!q.includes("It reports usd_per_1k_tok (lower is better).")) throw new Error("metrics");
 	if (makeServiceChatPrompt("Lab", { what: "Counts tokens." }).includes("tokens..")) throw new Error("one full stop, not two");
@@ -70,6 +70,13 @@ check("a service's name in words never shows the owner's account id", () => {
 	eq(serviceRefWords("a3f48236-ffe9-4fb9-9548-6e044d5cd9c7/mlsys-research.simulate"), "simulate, from mlsys-research");
 	eq(serviceRefWords("my-lab.trace_stats"), "trace_stats, from my-lab");
 	eq(serviceRefWords("mlsys-simulator"), "mlsys-simulator");
+});
+
+check("a measurement in words: what it reports (read-only), what it's called with", () => {
+	eq(reportsChips([{ name: "goodput_tok_s", better: "higher" }, { name: "ttft_ms_p99", better: "lower" }, { name: " ", better: "higher" }]).map((c) => [c.label, c.better]),
+		[["Goodput", "higher"], ["TTFT p99", "lower"]]);
+	eq(calledWithWords({ task: 9.2, base: "baseline", overrides: {} }), "task 9.2 · base baseline · overrides {}");
+	eq(calledWithWords({}), "the service's defaults");
 });
 
 export function run(): number {

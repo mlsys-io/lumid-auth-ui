@@ -51,7 +51,7 @@ export default function ModuleSheet({ app, entry, at, takenIds, save, onClose, o
 	const problemOf = (field: keyof ModuleForm | "limits") => problems.find((p) => p.field === field)?.words;
 	// Say a field's problem once the reader has touched it, or tried to save.
 	const show = (field: keyof ModuleForm | "limits", touched: boolean) => (tried || touched ? problemOf(field) : undefined);
-	const label = editing ? "Edit service" : "Make a service";
+	const label = editing ? "Edit service" : "Register a service";
 
 	const onSave = async () => {
 		setTried(true);
@@ -237,7 +237,7 @@ export default function ModuleSheet({ app, entry, at, takenIds, save, onClose, o
 						<p className="flex-1 text-micro text-ink-600">{savesWords(app, "module")}</p>
 						<Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
 						<Button onClick={onSave} disabled={busy} data-testid="module-save">
-							{busy && <Loader2 className="animate-spin" />} {editing ? "Save" : "Make it"}
+							{busy && <Loader2 className="animate-spin" />} {editing ? "Save" : "Register"}
 						</Button>
 					</div>
 				</footer>

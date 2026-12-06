@@ -130,7 +130,7 @@ export function ModulesView({ app, specText, loading, specError, listing, listEr
 				<h2 className="text-meta font-medium text-ink-800">Services</h2>
 				{editable && rows.length > 0 && (
 					<Button size="sm" variant="secondary" className="ml-auto" onClick={() => setSheet({ kind: "register" })}>
-						<Plus /> Make a service
+						<Plus /> Register a service
 					</Button>
 				)}
 			</div>
@@ -143,7 +143,7 @@ export function ModulesView({ app, specText, loading, specError, listing, listEr
 						A service is a small CPU-only program in a pinned image — a simulator, a small model or a data-processing step — that lum.id runs for this app&apos;s workflows (New workflow → Measure with a service), with hard limits, as whoever uses it. Share it and other apps can use it too.
 					</p>
 					{editable
-						? <Button size="sm" onClick={() => setSheet({ kind: "register" })}><Plus /> Make a service</Button>
+						? <Button size="sm" onClick={() => setSheet({ kind: "register" })}><Plus /> Register a service</Button>
 						: <p className="text-micro text-ink-600">Only the app&apos;s owner can make one.</p>}
 				</div>
 			) : (
