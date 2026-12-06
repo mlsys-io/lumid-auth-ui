@@ -19,7 +19,14 @@ export interface FeedbackMetric { name: string; better: "higher" | "lower"; targ
  * the evaluator `done_when` uses). A version that fails it stops at this step; no gate =
  * the step only measures. The runtime reads it as `engine.gates` (spec_v2).
  */
-export interface FeedbackStep { step: string; metrics: FeedbackMetric[]; service?: string; gate?: string }
+export interface FeedbackStep {
+	step: string; metrics: FeedbackMetric[]; service?: string; gate?: string;
+	/** A MEASUREMENT (2026-12-06): the service (`<owner>/<app>.<id>` or this app's
+	 *  module) that measures each run after the workflow's own steps — LumidOS
+	 *  spec_v2.feedback_measures. `inputs` may use `{{ prev.<metric> }}` (what the
+	 *  steps reported) and `{{ args.<name> }}`; a run input fills any left out. */
+	module?: string; inputs?: Record<string, unknown>;
+}
 
 export interface SpecWorkflow {
 	id: string;
@@ -169,8 +176,9 @@ const s = (v: unknown): string => (v == null ? "" : String(v));
 function feedbackOf(v: unknown): FeedbackStep[] {
 	return list(v).map((st) => {
 		const o = obj(st);
+		const mod = s(o.module).trim();
 		return {
-			step: s(o.step),
+			step: s(o.step) || (mod ? measureStepId(mod) : ""),
 			metrics: list(o.metrics).map((m) => {
 				const mo = obj(m);
 				const t = Number(mo.target);
@@ -178,6 +186,7 @@ function feedbackOf(v: unknown): FeedbackStep[] {
 			}).filter((m) => m.name),
 			...(s(o.service).trim() ? { service: s(o.service).trim() } : {}),
 			...(typeof o.gate === "string" && o.gate.trim() ? { gate: o.gate.trim() } : {}),
+			...(mod ? { module: mod, ...(Object.keys(obj(o.inputs)).length ? { inputs: obj(o.inputs) } : {}) } : {}),
 		};
 	}).filter((st) => st.step);
 }
@@ -187,6 +196,7 @@ const metricsOut = (f: FeedbackStep) => f.metrics.map((m) => ({ name: m.name, be
 const feedbackOut = (f: FeedbackStep): Obj => ({
 	step: f.step,
 	...(f.service ? { service: f.service } : {}),
+	...(f.module ? { module: f.module, ...(f.inputs && Object.keys(f.inputs).length ? { inputs: f.inputs } : {}) } : {}),
 	metrics: metricsOut(f),
 	...(f.gate?.trim() ? { gate: f.gate.trim() } : {}),
 });
@@ -593,6 +603,10 @@ export function setFeedback(text: string, workflowId: string, feedback: Feedback
 		const was = feedbackOf([m.toJSON()])[0]?.metrics ?? [];
 		if (JSON.stringify(was) !== JSON.stringify(f.metrics)) m.set("metrics", d.createNode(metricsOut(f)));
 		if (f.gate?.trim()) m.set("gate", f.gate.trim()); else m.delete("gate");
+		if (f.module) m.set("module", f.module); else m.delete("module");
+		if (f.module && f.inputs && Object.keys(f.inputs).length) {
+			if (JSON.stringify(obj(m.toJSON()).inputs ?? null) !== JSON.stringify(f.inputs)) m.set("inputs", d.createNode(f.inputs));
+		} else m.delete("inputs");
 		return m;
 	});
 	return String(d);

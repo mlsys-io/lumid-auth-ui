@@ -12,11 +12,9 @@
 // One save: the spec edit and the steps file go in one PUT with base_sha, so a
 // half-saved workflow can't happen (useAppGraph.save retries a 409 once).
 
-import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Gauge, Loader2, Plus, X } from "lucide-react";
-import { ServiceChooser } from "@/components/research/ServiceChooser";
-import { inputValue, measureRowFor, inputsFrom } from "@/lib/variant-form";
-import type { MeasureService } from "@/lib/measure-service";
+import { inputValue } from "@/lib/variant-form";
 import { toast } from "sonner";
 import { me } from "@/api/me";
 import { AuthContext } from "@/hooks/useAuth";
@@ -93,15 +91,6 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 	const problems = shapeProblems(draft, spec, wf.id);
 	const changed = shapeChanged(start, draft) || fileChanged || goalChanged;
 	const stageChoices = spec.workflows.filter((w) => w.id !== wf.id && !w.steps.workflows?.length);
-	// "Measure with a service" as a step (2026-12-06): the same chooser New workflow uses.
-	const [addingMeasure, setAddingMeasure] = useState(false);
-	const addMeasure = useCallback((svc: MeasureService) => {
-		setDraft((d) => {
-			const row = measureRowFor(svc, d.stages.map((x) => ({ use: x.use, inputs: [] })));
-			return { ...d, stages: [...d.stages, { use: row.use, module: row.module, inputs: inputsFrom(row.inputs, row.starts) }] };
-		});
-		setAddingMeasure(false);
-	}, []);
 
 	const onSave = async () => {
 		setSaving(true);
@@ -176,14 +165,7 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 								</li>
 							))}
 						</ol>
-						{addingMeasure ? (
-							<ServiceChooser app={app} appName={spec.title || app} save={(e) => save(e)} busy={saving} onPick={addMeasure} onCancel={() => setAddingMeasure(false)} />
-						) : (
-							<div className="flex flex-wrap items-center gap-3">
-								<button type="button" onClick={() => set({ stages: [...draft.stages, { use: "", inputs: {} }] })} className="inline-flex items-center gap-1 text-caption text-ink-700 hover:text-ink-900"><Plus className="h-3.5 w-3.5" />Add a workflow step</button>
-								<button type="button" data-add-measure onClick={() => setAddingMeasure(true)} className="inline-flex items-center gap-1 text-caption text-ink-700 hover:text-ink-900"><Gauge className="h-3.5 w-3.5" />Measure with a service</button>
-							</div>
-						)}
+						<button type="button" onClick={() => set({ stages: [...draft.stages, { use: "", inputs: {} }] })} className="inline-flex items-center gap-1 text-caption text-ink-700 hover:text-ink-900"><Plus className="h-3.5 w-3.5" />Add a workflow</button>
 					</div>
 				)}
 				{draft.kind === "skills" && (

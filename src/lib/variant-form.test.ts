@@ -3,7 +3,7 @@ import { readAppSpec, addWorkflows } from "./app-spec";
 import {
 	idProblem, suggestId, inputRowsFrom, inputValue, inputsFrom, dagPath, codePath, cleanFeedback,
 	buildVariants, describePrompt, saveErrorWords, type VariantForm,
-	buildChain, chainRowFor, chainStageFrom, chainFeedback, chainable, chainEnabled, passesOn, passesOnRow, measureRowFor,
+	buildChain, chainRowFor, chainStageFrom, chainFeedback, chainable, chainEnabled, passesOn, passesOnRow, measureRowFor, measurementFor,
 	newWorkflowName, createsSentence, createdToast, newWorkflowChatPrompt, definitionLines,
 	experimentNeedsData, experimentMetricChoices, experimentChatPrompt, nextRunsChatPrompt, goalChatPrompt, HANDOFF_NO_SEARCH, draftSnapshotText, legacyEditWords, legacyEditChatPrompt } from "./variant-form";
 import { RETIRED_TERMS } from "./glossary";
@@ -294,6 +294,22 @@ check("a measure step: a service as one step of a workflow, with its own feedbac
 	eq(passesOnRow(chainRowFor(sim), a, 2, spec).inputs, ["{{ prev.objective }}"]);
 	const w = readAppSpec(addWorkflows(SPEC, built.entries)).workflows.find((x) => x.id === "screen")!;
 	eq(w.steps.workflows, [{ module: "owner/mlsys-research.simulate", inputs: { task: "9.2", overrides: {} } }], "read back as written");
+});
+
+check("Measure with a service: a measurement in Feedback, after the steps — or the whole run when there are none", () => {
+	const svc = { ref: "owner/mlsys-research.simulate", inputs: [{ name: "task", start: "9.2" }, { name: "base", start: "" }], metrics: [{ name: "goodput_tok_s", better: "higher" as const }] };
+	const m = measurementFor(svc, []);
+	eq(m, { step: "simulate", module: "owner/mlsys-research.simulate", metrics: [{ name: "goodput_tok_s", better: "higher" }] }, "no inputs of its own: versions fill them");
+	eq(measurementFor(svc, [m]).step, "simulate_2", "a second one gets its own name");
+	const fb = cleanFeedback([{ ...m, inputs: { task: "9.2" }, gate: " meets_constraints >= 1 " }]);
+	eq(fb[0], { step: "simulate", metrics: [{ name: "goodput_tok_s", better: "higher" }], gate: "meets_constraints >= 1", module: "owner/mlsys-research.simulate", inputs: { task: "9.2" } }, "the service and its inputs survive a save");
+	// No steps drawn + a measurement: the workflow is the measurement (no file, `steps: {}`).
+	const none = buildVariants({ change: "steps", dagText: "ops: []\n", rows: [{ id: "sim_it", title: "Simulate", inputs: [] }], data: [], compute: {}, feedback: fb, placement: { mode: "under" } }, spec);
+	eq([none.entries[0].steps, none.files], [{}, []]);
+	const w = readAppSpec(addWorkflows(SPEC, none.entries)).workflows.find((x) => x.id === "sim_it")!;
+	eq(w.feedback[0], fb[0], "read back as written");
+	// Without a measurement, empty steps are still refused.
+	throws(() => buildVariants({ change: "steps", dagText: " ", rows: [{ id: "x", title: "", inputs: [] }], data: [], compute: {}, feedback: [], placement: { mode: "under" } }, spec), /steps are empty/);
 });
 
 export const caseCount = checks.length;

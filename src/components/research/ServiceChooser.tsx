@@ -16,7 +16,7 @@ import { me } from "@/api/me";
 import { Button } from "@/components/ui/button";
 import { plainCause } from "@/lib/activity";
 import { measureServices, serviceMetricWords, makeServiceChatPrompt, type MeasureService } from "@/lib/measure-service";
-import { field } from "./VariantSheet";
+import { fieldCls as field } from "@/components/ui/form-dialog";
 
 type Save = (edit: (text: string) => string) => Promise<unknown>;
 

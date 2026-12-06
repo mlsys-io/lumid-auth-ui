@@ -338,4 +338,19 @@ export function run(): number {
 	}
 	return failed;
 }
+check("setFeedback writes and edits a measurement (module + inputs) in place", () => {
+	const m = { step: "simulate", metrics: [{ name: "goodput_tok_s", better: "higher" as const }], gate: "meets_constraints >= 1", module: "owner/mlsys-research.simulate", inputs: { task: "9.2", seed: "{{ prev.seed }}" } };
+	const out = setFeedback(V2, "simulate", [m]);
+	const fb = readAppSpec(out).workflows.find((w) => w.id === "simulate")!.feedback;
+	if (JSON.stringify(fb) !== JSON.stringify([m])) throw new Error(JSON.stringify(fb));
+	const out2 = setFeedback(out, "simulate", [{ ...m, inputs: { task: "9.1" } }]);
+	const fb2 = readAppSpec(out2).workflows.find((w) => w.id === "simulate")!.feedback[0];
+	if (JSON.stringify(fb2.inputs) !== JSON.stringify({ task: "9.1" }) || fb2.module !== m.module) throw new Error(JSON.stringify(fb2));
+	const out3 = setFeedback(out2, "simulate", [{ step: "simulate", metrics: m.metrics }]);
+	if (/module:|inputs:\s*\{?\s*task/.test(out3.split("feedback:")[1] ?? "")) throw new Error("a step that no longer measures keeps no module or inputs");
+	// No `step:` written: named after the service.
+	const bare = readAppSpec("name: x\nworkflows:\n- id: w\n  steps: {}\n  feedback:\n  - module: o/a.trace_stats\n    metrics: []\n").workflows[0].feedback[0];
+	if (bare.step !== "trace_stats" || bare.module !== "o/a.trace_stats") throw new Error(JSON.stringify(bare));
+});
+
 export const caseCount = checks.length;

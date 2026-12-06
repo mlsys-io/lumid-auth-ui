@@ -147,11 +147,29 @@ export function cleanFeedback(fb: FeedbackStep[]): FeedbackStep[] {
 			// they were dropped here, so a "measured by" or a gate never reached the spec).
 			...(f.service?.trim() ? { service: f.service.trim() } : {}),
 			...(f.gate?.trim() ? { gate: f.gate.trim() } : {}),
+			...(f.module?.trim() ? { module: f.module.trim(), ...(f.inputs && Object.keys(f.inputs).length ? { inputs: f.inputs } : {}) } : {}),
 		}))
 		.filter((f) => f.step);
 }
 
 // ── the whole form ───────────────────────────────────────────────────────
+
+/** How many steps a step-graph file has (0 when it has none or doesn't parse). */
+export function dagOpCount(text?: string): number {
+	try { const d = parseYaml(text || "") as { ops?: unknown[] } | null; return Array.isArray(d?.ops) ? d.ops.length : 0; } catch { return 0; }
+}
+
+/** A measurement by `service` as a feedback step: named after the service
+ *  (unique among `existing`) and the metrics it declares. It starts with NO
+ *  inputs of its own: the service's defaults apply, and a run's inputs (a
+ *  version's) fill any it leaves unset — one written here would win over them. */
+export function measurementFor(service: { ref: string; metrics: Array<{ name: string; better: "higher" | "lower" }> }, existing: FeedbackStep[]): FeedbackStep {
+	const base = measureStepId(service.ref).toLowerCase().replace(/[^a-z0-9_-]+/g, "_") || "measure";
+	const taken = new Set(existing.map((f) => f.step));
+	let step = base;
+	for (let n = 2; taken.has(step); n++) step = `${base}_${n}`;
+	return { step, module: service.ref, metrics: service.metrics.map((m) => ({ ...m })) };
+}
 
 /** Turn the form into addWorkflows' arguments and the files to save. Throws a sentence. */
 export function buildVariants(form: VariantForm, spec: AppSpec, parent?: SpecWorkflow): BuiltVariants {
@@ -167,7 +185,12 @@ export function buildVariants(form: VariantForm, spec: AppSpec, parent?: SpecWor
 	// variant made here runs the same steps with its own inputs.
 	const files: BuiltVariants["files"] = [];
 	let steps: NewWorkflow["steps"];
-	if (form.change === "steps") {
+	// A workflow whose feedback measures with a service may have no steps of its
+	// own: the measurement is the run (LumidOS spec_v2.feedback_measures).
+	const measured = form.feedback.some((f) => f.module?.trim());
+	if (!parent && measured && form.change === "steps" && dagOpCount(form.dagText) === 0) {
+		steps = {};
+	} else if (form.change === "steps") {
 		if (!form.dagText?.trim()) throw new Error("The steps are empty");
 		files.push({ path: dagPath(ids[0]), content: form.dagText.endsWith("\n") ? form.dagText : form.dagText + "\n" });
 		steps = { dag: ids[0] };
