@@ -22,23 +22,23 @@ check("winners first, then most results", () => {
 	const b = exp({ id: "b", best_variant: "y", criteria_met: true, variants: { y: { n: 5, mean: 2 } }, n_results: 5 });
 	eq(bestResults([a, b]).map((r) => r.select), ["exp:b", "exp:a"]);
 });
-check("headline order: new best, failing, ideas, collecting", () => {
+check("headline order: new best, ideas, collecting — never a failure", () => {
 	const win = exp({ best_variant: "musk_lean", criteria_met: true, updated_at: "2026-11-26T10:00:00Z", variants: { musk_lean: { n: 20, mean: 1.42 } } });
-	const h = researchHeadline({ exps: [win], failing: [], ideas: 2, now: NOW })!;
+	const h = researchHeadline({ exps: [win], ideas: 2, now: NOW })!;
 	eq(h.tone, "ok");
 	if (!h.text.startsWith("New best on KOL alpha: Musk lean wins with") || !h.text.endsWith(" · 2 ideas to try")) throw new Error(h.text);
 	const old = exp({ best_variant: "musk_lean", criteria_met: true, updated_at: "2026-11-01T10:00:00Z", variants: { musk_lean: { n: 20, mean: 1.42 } } });
-	const f = researchHeadline({ exps: [old], failing: [{ id: "bt", label: "Backtest", select: "wf:bt" }], ideas: 0, now: NOW })!;
-	eq([f.tone, f.text, f.select], ["failing", "Backtest is failing — its latest run didn't finish", "wf:bt"]);
-	eq(researchHeadline({ exps: [], failing: [], ideas: 1, now: NOW })!.text, "1 idea to try — open one to decide");
+	// A failure is shown by the Needs you tile, not repeated as the headline.
+	eq(researchHeadline({ exps: [old], ideas: 0, now: NOW }), null);
+	eq(researchHeadline({ exps: [], ideas: 1, now: NOW })!.text, "1 idea to try — open one to decide");
 	const col = exp({ n_results: 18, min_samples: 10, arms: [{ id: "a" }, { id: "b" }, { id: "c" }], variants: { a: { n: 9, mean: 1 } } });
-	eq(researchHeadline({ exps: [col], failing: [], ideas: 0, now: NOW })!.text, "KOL alpha: collecting results: 18 of 30");
-	eq(researchHeadline({ exps: [], failing: [], ideas: 0, now: NOW }), null);
+	eq(researchHeadline({ exps: [col], ideas: 0, now: NOW })!.text, "KOL alpha: collecting results: 18 of 30");
+	eq(researchHeadline({ exps: [], ideas: 0, now: NOW }), null);
 });
 check("a leader that changed since the last visit is news", () => {
 	const lead = exp({ best_variant: "b", updated_at: "2026-10-01T00:00:00Z", variants: { b: { n: 9, mean: 3 } } });
-	if (!researchHeadline({ exps: [lead], failing: [], ideas: 0, seen: { kol_alpha: "A" }, now: NOW })!.text.includes("B now leads")) throw new Error("expected news");
-	eq(researchHeadline({ exps: [lead], failing: [], ideas: 0, seen: { kol_alpha: "B" }, now: NOW })?.tone ?? null, null);
+	if (!researchHeadline({ exps: [lead], ideas: 0, seen: { kol_alpha: "A" }, now: NOW })!.text.includes("B now leads")) throw new Error("expected news");
+	eq(researchHeadline({ exps: [lead], ideas: 0, seen: { kol_alpha: "B" }, now: NOW })?.tone ?? null, null);
 });
 check("failing workflows and the week", () => {
 	const rows = new Map<string, MeWorkflowRow>([
@@ -46,15 +46,10 @@ check("failing workflows and the week", () => {
 		["ft", { slug: "q:ft", last_run_ok: false, running: true, cost_cents_mtd: 80 } as MeWorkflowRow],
 	]);
 	eq(failingWorkflows(rows, (id) => id.toUpperCase()).map((f) => f.label), ["BT"]);
-	// The cause rides along, and the headline says where and why.
+	// The cause rides along (the Needs you tile says where and why).
 	const causes = new Map([["bt", "At Dev eval: Not signed in (HTTP 401)"]]);
 	const f = failingWorkflows(rows, (id) => id.toUpperCase(), causes);
 	eq(f[0].cause, "At Dev eval: Not signed in (HTTP 401)");
-	eq(researchHeadline({ exps: [], failing: f, ideas: 0, now: NOW })!.text, "BT is failing — At Dev eval: Not signed in (HTTP 401)");
-	eq(researchHeadline({ exps: [], failing: [f[0], { ...f[0], id: "x", label: "X" }], ideas: 0, now: NOW })!.text,
-		"2 workflows are failing, all the same way: At Dev eval: Not signed in (HTTP 401)");
-	eq(researchHeadline({ exps: [], failing: [f[0], { id: "x", label: "X", select: "wf:x" }], ideas: 0, now: NOW })!.text,
-		"2 workflows are failing · BT — At Dev eval: Not signed in (HTTP 401)");
 	eq(failingWorkflows(rows, (id) => id, new Map([["bt", "No reason recorded"]]))[0].cause, undefined);
 	const runs = [
 		{ run_id: "1", workflow_slug: "q:bt", app: "q", state: "succeeded", started_at: NOW - 3600 },
@@ -72,7 +67,7 @@ check("a top number a gate stopped is not a lead", () => {
 	const b = bestResult(stopped)!;
 	eq([b.standing, b.stoppedAt], ["didn't pass a step", "Robustness"]);
 	eq(bestResults([stopped, mk("l", {})]).map((x) => x.select), ["exp:l", "exp:s"]);
-	eq(researchHeadline({ exps: [stopped], failing: [], ideas: 0, seen: { s: "B" }, now: NOW }), null);
+	eq(researchHeadline({ exps: [stopped], ideas: 0, seen: { s: "B" }, now: NOW }), null);
 });
 check("a unit is written once", () => {
 	for (const k of ["energy_j_per_request", "energy_j_per_token", "latency_ms", "cost_usd"]) {
@@ -112,7 +107,7 @@ check("a yes/no metric reads as words, never 'Meets constraints yes'", () => {
 		arms: [{ id: "u85", title: "Util 0.85" }] as never, variants: { u85: { n: 4, mean: 1 }, u70: { n: 4, mean: 0 } } });
 	const b = bestResult(e)!;
 	eq([b.valueText, b.yesNo], ["meets constraints", "meets every constraint"]);
-	const h = researchHeadline({ exps: [e], failing: [], ideas: 0, now: NOW })!;
+	const h = researchHeadline({ exps: [e], ideas: 0, now: NOW })!;
 	if (!h.text.endsWith("Util 0.85 wins: meets every constraint")) throw new Error(h.text);
 	eq(bestTileLines(b, "yes · no simulated"), { value: "meets constraints" });
 	eq(bestResultValue(b), "meets constraints");

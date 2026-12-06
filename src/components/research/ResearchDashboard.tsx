@@ -119,7 +119,7 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 		for (const b of best) now[b.select.slice(4)] = b.leader;
 		try { localStorage.setItem(seenKey(app), JSON.stringify(now)); } catch { /* private mode */ }
 	}, [app, best, exps.length]);
-	const headline = researchHeadline({ exps, failing, ideas: pending.length, firstIdea: pending[0] ? `sug:${pending[0].id}` : undefined, seen });
+	const headline = researchHeadline({ exps, ideas: pending.length, firstIdea: pending[0] ? `sug:${pending[0].id}` : undefined, seen });
 
 	const usage = useAppUsage(app);
 	const instruments = useMemo(() => specServices(spec), [spec]);
