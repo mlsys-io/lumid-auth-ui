@@ -7,7 +7,9 @@
 // mapping: lib/measure-service.
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Gauge, Loader2 } from "lucide-react";
+import { ArrowLeft, Gauge, Loader2, Plus } from "lucide-react";
+import ModuleSheet from "@/components/modules/ModuleSheet";
+import { AskChatLink } from "@/components/ui/form-dialog";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { me } from "@/api/me";
@@ -18,7 +20,7 @@ import { addModuleWorkflow, workflowIdFrom } from "@/lib/modules";
 import { createdToast } from "@/lib/variant-form";
 import { plainCause } from "@/lib/activity";
 import {
-	measureServices, serviceFeedback, serviceInputText, serviceInputValue, serviceMetricWords, type MeasureService,
+	measureServices, serviceFeedback, serviceInputText, serviceInputValue, serviceMetricWords, makeServiceChatPrompt, type MeasureService,
 } from "@/lib/measure-service";
 import { SectionTitle, field } from "./VariantSheet";
 
@@ -32,6 +34,11 @@ export default function ServicePicker({ app, appName, spec, save, initialNode, o
 	const [services, setServices] = useState<MeasureService[] | null>(null);
 	const [readError, setReadError] = useState<string | null>(null);
 	const [tick, setTick] = useState(0);
+	// The creator: "Make a service" registers one in this app (Manage's own form),
+	// then it is listed and chosen here (2026-12-06, operator: "where comes the
+	// service? can create one?" → "need some picker and creator").
+	const [making, setMaking] = useState(false);
+	const [made, setMade] = useState<string | null>(null);
 	useEffect(() => {
 		let live = true;
 		setServices(null); setReadError(null);
@@ -42,6 +49,12 @@ export default function ServicePicker({ app, appName, spec, save, initialNode, o
 	}, [app, tick]);
 
 	const [picked, setPicked] = useState<MeasureService | null>(null);
+	useEffect(() => {
+		if (!made || !services) return;
+		const s = services.find((x) => x.name === `${app}.${made}`);
+		if (s) { pick(s); setMade(null); }
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [made, services, app]);
 	const [values, setValues] = useState<Record<string, string>>({});
 	const [title, setTitle] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -64,6 +77,12 @@ export default function ServicePicker({ app, appName, spec, save, initialNode, o
 		}
 		return { inputs, problems };
 	}, [picked, values]);
+
+	const askChat = () => {
+		window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt: makeServiceChatPrompt(appName), context: { app } } }));
+		toast.success("It's in the chat — press send.");
+	};
+	const ownIds = useMemo(() => (services ?? []).filter((x) => x.by === "this app").map((x) => x.name.slice(app.length + 1)), [services, app]);
 
 	const create = async () => {
 		if (!picked || busy || Object.keys(parsed.problems).length) return;
@@ -88,31 +107,44 @@ export default function ServicePicker({ app, appName, spec, save, initialNode, o
 		<>
 			<div className="flex-1 overflow-y-auto px-5 py-4 space-y-6" data-service-picker>
 				<section aria-label="Pick a service" className="space-y-3">
-					<SectionTitle n={1} title="The service" hint={`Run centrally, as you, with hard limits. Its numbers become each run's results in ${appName}.`} />
+					<SectionTitle n={1} title="The service" hint={`A service is a small program lum.id runs for you — centrally, as you, within limits — that returns numbers. Its numbers become each run's results in ${appName}.`} />
 					{services === null ? (
 						<div className="grid gap-2 sm:grid-cols-2">{[0, 1].map((k) => <div key={k} className="h-24 rounded-xl lumen-skeleton" role="status" aria-label="Reading the services" />)}</div>
 					) : readError ? (
 						<p className="text-caption text-brick-700">Couldn&apos;t read the services: {readError}{" "}
 							<button type="button" className="underline underline-offset-2" onClick={() => setTick((n) => n + 1)}>Try again</button></p>
-					) : !services.length ? (
-						<p className="rounded-xl border border-dashed border-ink-300 px-3 py-4 text-caption text-ink-600">No services yet. An app offers one by declaring a public compute module.</p>
 					) : (
-						<div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Services">
-							{services.map((s) => (
-								<button key={s.name} type="button" role="radio" aria-checked={picked?.name === s.name} data-service={s.name}
-									onClick={() => pick(s)} disabled={busy}
-									className={cn("text-left rounded-xl border p-3 transition-colors",
-										picked?.name === s.name ? "border-gold-500 bg-gold-50/60 ring-2 ring-gold-200" : "border-ink-200 bg-card hover:border-gold-300")}>
-									<span className="flex items-center gap-2">
-										<Gauge className="h-4 w-4 text-gold-700" aria-hidden />
-										<span className="text-meta font-medium text-ink-900">{s.title}</span>
-										<span className="ml-auto text-micro text-ink-600 whitespace-nowrap">from {s.by}</span>
-									</span>
-									{s.about && <span className="mt-1 block text-caption text-ink-700">{s.about}</span>}
-									<span className="mt-1 block text-micro text-ink-600">{serviceMetricWords(s.metrics)}</span>
-								</button>
+						<>
+							{[{ key: "own", title: `In ${appName}`, list: services.filter((x) => x.by === "this app"), empty: `${appName} offers no services yet — make one below.` },
+							  { key: "shared", title: "Shared by other apps", list: services.filter((x) => x.by !== "this app"), empty: "No other app shares a service yet." }].map((g) => (
+								<div key={g.key} className="space-y-1.5" data-service-group={g.key}>
+									<h4 className="eyebrow">{g.title}</h4>
+									{!g.list.length ? <p className="text-micro text-ink-600">{g.empty}</p> : (
+										<div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label={g.title}>
+											{g.list.map((s) => (
+												<button key={s.name} type="button" role="radio" aria-checked={picked?.name === s.name} data-service={s.name}
+													onClick={() => pick(s)} disabled={busy}
+													className={cn("flex flex-col items-stretch justify-start text-left rounded-xl border p-3 transition-colors",
+														picked?.name === s.name ? "border-gold-500 bg-gold-50/60 ring-2 ring-gold-200" : "border-ink-200 bg-card hover:border-gold-300")}>
+													<span className="flex items-center gap-2">
+														<Gauge className="h-4 w-4 text-gold-700" aria-hidden />
+														<span className="text-meta font-medium text-ink-900">{s.title}</span>
+														{g.key === "shared" && <span className="ml-auto text-micro text-ink-600 whitespace-nowrap">from {s.by}</span>}
+													</span>
+													{s.about && <span className="mt-1 block text-caption text-ink-700">{s.about}</span>}
+													<span className="mt-1 block text-micro text-ink-600">{serviceMetricWords(s.metrics)}</span>
+												</button>
+											))}
+										</div>
+									)}
+								</div>
 							))}
-						</div>
+							<div className="rounded-xl border border-dashed border-ink-300 p-3 space-y-1.5" data-make-service>
+								<Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setMaking(true)}><Plus className="h-3.5 w-3.5" />Make a service</Button>
+								<p className="text-micro text-ink-600">A container image and the one command it runs: it reads one JSON object and prints one back. Name its inputs and the numbers it reports; share it with everyone if you like. Runs centrally — no GPU, no network.</p>
+								<AskChatLink onClick={askChat}>or ask the chat to make one for you</AskChatLink>
+							</div>
+						</>
 					)}
 				</section>
 
@@ -141,6 +173,10 @@ export default function ServicePicker({ app, appName, spec, save, initialNode, o
 					</>
 				)}
 			</div>
+			{making && (
+				<ModuleSheet app={app} takenIds={ownIds} save={save} onClose={() => setMaking(false)}
+					onSaved={(id) => { setMaking(false); setMade(id); setTick((n) => n + 1); toast.success("Made the service. It's chosen below."); }} />
+			)}
 			<FormFooter
 				error={error}
 				left={<Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onBack}><ArrowLeft className="h-3.5 w-3.5" />Back</Button>}

@@ -87,3 +87,10 @@ export function serviceMetricWords(metrics: ServiceMetric[]): string {
 	const parts = metrics.map((m) => `${m.name} (${m.better} is better)`);
 	return `Reports ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0]}.`;
 }
+
+/** What "or ask the chat to make one" pre-fills: the chat drafts the module
+ *  entry (image pinned by digest, the one command, inputs, what it reports) and
+ *  proposes the spec edit for approval; nothing is saved or run unasked. */
+export function makeServiceChatPrompt(appName: string): string {
+	return `Help me make a service for ${appName}: a compute module lum.id runs centrally (one JSON object in on stdin, one out on stdout; its top-level numbers are the results). Ask me what it should measure, then propose the modules: entry — an image pinned by digest, the one command it runs, its inputs in words, and the metrics it reports with which way is better — as a spec edit for my approval. Don't run anything.`;
+}

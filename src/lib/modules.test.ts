@@ -357,4 +357,17 @@ export async function runAsync(): Promise<number> {
 	}
 	return failed;
 }
+check("a module declares what it reports: read, written, and checked by name", () => {
+	const f = formFromEntry({ id: "sim", image: "x", run: "y", metrics: [{ name: "goodput_tok_s", better: "higher" }, { name: "ttft_ms_p99", better: "lower" }, "meets_constraints"] });
+	eq(f.metrics, [{ name: "goodput_tok_s", better: "higher" }, { name: "ttft_ms_p99", better: "lower" }, { name: "meets_constraints", better: "higher" }]);
+	eq(entryFromForm({ ...f, metrics: [...f.metrics, { name: "  ", better: "lower" }] }).metrics,
+		[{ name: "goodput_tok_s", better: "higher" }, { name: "ttft_ms_p99", better: "lower" }, { name: "meets_constraints", better: "higher" }], "blank rows dropped");
+	eq("metrics" in entryFromForm({ ...f, metrics: [] }), false, "none declared, no key");
+	eq(blankModuleForm().metrics, []);
+	const named = (m: Array<{ name: string; better: "higher" | "lower" }>) => formProblems({ ...blankModuleForm(), id: "a", image: f.image, run: "y", metrics: m }, []).filter((p) => p.field === "metrics").map((p) => p.words);
+	eq(named([{ name: "TTFT-p99", better: "lower" }]).length, 1, "a bad name");
+	eq(named([{ name: "a", better: "lower" }, { name: "a", better: "higher" }]).length, 1, "a duplicate");
+	eq(named([{ name: "goodput_tok_s", better: "higher" }]), []);
+});
+
 export const caseCount = checks.length;
