@@ -56,9 +56,14 @@ check("the metrics in words", () => {
 	eq(serviceMetricWords([]).startsWith("It declares no metrics"), true);
 });
 
-check("ask the chat to make a service: it proposes for approval, runs nothing", () => {
+check("ask the chat to make a service: what it measures, the base image, proposes for approval, runs nothing", () => {
 	const p = makeServiceChatPrompt("My Serving Lab");
-	for (const must of [/My Serving Lab/, /pinned by digest/, /metrics it reports/, /for my approval/, /Don't run anything/]) if (!must.test(p)) throw new Error(`missing ${must}`);
+	for (const must of [/My Serving Lab/, /Ask me what it should measure/, /pinned by digest/, /metrics it reports/, /for my approval/, /Don't run anything/, /sha256:[0-9a-f]{64}/, /512 characters/]) if (!must.test(p)) throw new Error(`missing ${must}`);
+	const q = makeServiceChatPrompt("My Serving Lab", { what: " the $ cost per 1k tokens from a GPU's hourly price and its tok/s ", metrics: [{ name: "usd_per_1k_tok", better: "lower" }, { name: " ", better: "higher" }] });
+	if (!q.startsWith("Help me make a service for My Serving Lab: the $ cost per 1k tokens")) throw new Error(q.slice(0, 80));
+	if (/Ask me what it should measure/.test(q)) throw new Error("a described service is not asked about again");
+	if (!q.includes("It reports usd_per_1k_tok (lower is better).")) throw new Error("metrics");
+	if (makeServiceChatPrompt("Lab", { what: "Counts tokens." }).includes("tokens..")) throw new Error("one full stop, not two");
 });
 
 export function run(): number {

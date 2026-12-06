@@ -9,7 +9,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Gauge, Loader2, Plus } from "lucide-react";
 import ModuleSheet from "@/components/modules/ModuleSheet";
-import { AskChatLink } from "@/components/ui/form-dialog";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { me } from "@/api/me";
@@ -78,10 +77,17 @@ export default function ServicePicker({ app, appName, spec, save, initialNode, o
 		return { inputs, problems };
 	}, [picked, values]);
 
+	// Describe it; the chat builds it (2026-12-06: "Make a service — too complex").
+	// Inline here, never a pop-up; the full form is "Advanced: I have an image".
+	const [describing, setDescribing] = useState(false);
+	const [what, setWhat] = useState("");
+	const [reports, setReports] = useState<Array<{ name: string; better: "higher" | "lower" }>>([]);
 	const askChat = () => {
-		window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt: makeServiceChatPrompt(appName), context: { app } } }));
-		toast.success("It's in the chat — press send.");
+		window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt: makeServiceChatPrompt(appName, { what, metrics: reports }), context: { app } } }));
+		toast.success("It's in the chat — press send. When the service is made, it shows up here.");
+		setDescribing(false); setWhat(""); setReports([]);
 	};
+	const refresh = () => setTick((n) => n + 1);
 	const ownIds = useMemo(() => (services ?? []).filter((x) => x.by === "this app").map((x) => x.name.slice(app.length + 1)), [services, app]);
 
 	const create = async () => {
@@ -139,10 +145,37 @@ export default function ServicePicker({ app, appName, spec, save, initialNode, o
 									)}
 								</div>
 							))}
-							<div className="rounded-xl border border-dashed border-ink-300 p-3 space-y-1.5" data-make-service>
-								<Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setMaking(true)}><Plus className="h-3.5 w-3.5" />Make a service</Button>
-								<p className="text-micro text-ink-600">A container image and the one command it runs: it reads one JSON object and prints one back. Name its inputs and the numbers it reports; share it with everyone if you like. Runs centrally — no GPU, no network.</p>
-								<AskChatLink onClick={askChat}>or ask the chat to make one for you</AskChatLink>
+							<div className="rounded-xl border border-dashed border-ink-300 p-3 space-y-2" data-make-service>
+								{!describing ? (
+									<div className="flex flex-wrap items-center gap-2">
+										<Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setDescribing(true)}><Plus className="h-3.5 w-3.5" />Make a service</Button>
+										<span className="text-micro text-ink-600">Describe what it should measure; the chat builds it for you to approve.</span>
+										<button type="button" className="ml-auto text-micro text-ink-600 underline-offset-2 hover:underline" onClick={() => { void refresh(); }}>Check again</button>
+									</div>
+								) : (
+									<div className="space-y-2" data-describe-service>
+										<label htmlFor="svc-what" className="text-caption font-medium text-ink-700">What should it measure?</label>
+										<textarea id="svc-what" rows={3} value={what} onChange={(e) => setWhat(e.target.value)} className={cn(field, "resize-y")}
+											placeholder="e.g. The $ cost per 1k tokens of a design, from the GPU's hourly price and its tokens per second." />
+										<div className="text-caption font-medium text-ink-700">It reports <span className="font-normal text-ink-600">(optional)</span></div>
+										{reports.map((m, i) => (
+											<div key={i} className="flex items-center gap-2">
+												<input aria-label={`Metric ${i + 1} name`} value={m.name} placeholder="usd_per_1k_tok" spellCheck={false}
+													onChange={(e) => setReports((r) => r.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} className={cn(field, "flex-1 font-mono text-caption")} />
+												<select aria-label={`Metric ${i + 1}: which way is better`} value={m.better}
+													onChange={(e) => setReports((r) => r.map((x, j) => (j === i ? { ...x, better: e.target.value as "higher" | "lower" } : x)))} className={cn(field, "w-auto")}>
+													<option value="higher">Higher is better</option><option value="lower">Lower is better</option>
+												</select>
+											</div>
+										))}
+										<button type="button" className="text-micro text-ink-700 hover:text-ink-900" onClick={() => setReports((r) => [...r, { name: "", better: "higher" }])}>+ Add a metric</button>
+										<div className="flex flex-wrap items-center gap-2 pt-1">
+											<button type="button" className="text-micro text-ink-600 underline-offset-2 hover:underline" onClick={() => { setDescribing(false); setMaking(true); }}>Advanced: I have an image</button>
+											<Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={() => setDescribing(false)}>Cancel</Button>
+											<Button type="button" variant="accent" size="sm" disabled={!what.trim()} onClick={askChat}>Ask the chat to make it</Button>
+										</div>
+									</div>
+								)}
 							</div>
 						</>
 					)}
