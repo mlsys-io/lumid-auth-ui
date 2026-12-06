@@ -1,4 +1,4 @@
-import { measureServices, serviceFeedback, serviceInputValue, serviceInputText, serviceMetricWords, makeServiceChatPrompt, serviceRefWords, reportsChips, calledWithWords } from "./measure-service";
+import { measureServices, serviceFeedback, serviceInputValue, serviceInputText, serviceMetricWords, makeServiceChatPrompt, serviceRefWords, reportsChips, calledWithWords, measurementSummaries, stageMeasuredOn } from "./measure-service";
 import type { ModuleListItem } from "./modules";
 
 type Check = { name: string; run: () => void };
@@ -75,7 +75,13 @@ check("a service's name in words never shows the owner's account id", () => {
 check("a measurement in words: what it reports (read-only), what it's called with", () => {
 	eq(reportsChips([{ name: "goodput_tok_s", better: "higher" }, { name: "ttft_ms_p99", better: "lower" }, { name: " ", better: "higher" }]).map((c) => [c.label, c.better]),
 		[["Goodput", "higher"], ["TTFT p99", "lower"]]);
-	eq(calledWithWords({ task: 9.2, base: "baseline", overrides: {} }), "task 9.2 · base baseline · overrides {}");
+	eq(calledWithWords({ task: 9.2, base: "baseline", overrides: {} }), "task 9.2 · base baseline · overrides —");
+	eq(calledWithWords({ overrides: "serving.max_concurrency=8", seed: "" }), "overrides serving.max_concurrency=8 · seed —");
+	// The panel's "Measured by" (operator: "where can I view the measurement? and its parameters?").
+	eq(measurementSummaries([{ module: "a3f4/mlsys-research.simulate", inputs: { task: 9.2, workload: "development" }, gate: " meets_constraints >= 1 " }, { gate: "plain only" }]),
+		[{ module: "a3f4/mlsys-research.simulate", by: serviceRefWords("a3f4/mlsys-research.simulate"), calledWith: "task 9.2 · workload development", gate: "meets_constraints >= 1" }]);
+	eq(stageMeasuredOn({ stages: [{ loop: "x__steps" }, { loop: "simulate", measured_on: "MLSys simulator 1.24.0 · task 9.2" }] }), "MLSys simulator 1.24.0 · task 9.2");
+	eq([stageMeasuredOn(null), stageMeasuredOn({ stages: "no" })], [null, null]);
 	eq(calledWithWords({}), "the service's defaults");
 });
 

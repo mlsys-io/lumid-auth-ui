@@ -95,7 +95,30 @@ export function reportsChips(metrics: Array<{ name: string; better: "higher" | "
 export function calledWithWords(inputs: Record<string, unknown> | undefined): string {
 	const e = Object.entries(inputs ?? {});
 	if (!e.length) return "the service's defaults";
-	return e.map(([k, v]) => `${k} ${typeof v === "string" ? v : JSON.stringify(v)}`).join(" · ");
+	const word = (v: unknown) => (v === "" || v == null || (typeof v === "object" && !Array.isArray(v) && !Object.keys(v as object).length) ? "—"
+		: typeof v === "string" ? v : JSON.stringify(v));
+	return e.map(([k, v]) => `${k} ${word(v)}`).join(" · ");
+}
+
+/** A workflow's measurements in words, for its panel (2026-12-06, operator:
+ *  "where can I view the measurement? and its parameters?"). */
+export function measurementSummaries(feedback: Array<{ module?: string; inputs?: Record<string, unknown>; gate?: string }>): Array<{ module: string; by: string; calledWith: string; gate?: string }> {
+	return feedback.filter((f) => f.module?.trim()).map((f) => ({
+		module: f.module!.trim(), by: serviceRefWords(f.module!.trim()), calledWith: calledWithWords(f.inputs),
+		...(f.gate?.trim() ? { gate: f.gate.trim() } : {}),
+	}));
+}
+
+/** What a run's measurement says it was measured on (a chain stage's
+ *  `measured_on`: "MLSys simulator 1.24.0 · protocol-v1.21 · task 9.2, …"). */
+export function stageMeasuredOn(summary: unknown): string | null {
+	const stages = (summary as { stages?: unknown } | null)?.stages;
+	if (!Array.isArray(stages)) return null;
+	for (const st of stages) {
+		const on = (st as { measured_on?: unknown } | null)?.measured_on;
+		if (typeof on === "string" && on.trim()) return on.trim();
+	}
+	return null;
 }
 
 /** The starting text of an input's field. */
