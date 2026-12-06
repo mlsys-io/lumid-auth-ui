@@ -145,9 +145,11 @@ export function failingWorkflows(rows: Map<string, MeWorkflowRow>, label: (id: s
 export interface Headline { text: string; tone: Tone; select?: string }
 
 /** One sentence on what matters most right now, in this order: a new best
- *  this week · something failing · ideas waiting · results coming in. */
+ *  this week · ideas waiting · results coming in. A failure is NOT repeated
+ *  here (2026-12-06, operator: "the top error message bar is not needed"): it
+ *  already shows where it is acted on — the Needs you tile, the tree, the rail. */
 export function researchHeadline(input: {
-	exps: MeExperiment[]; failing: FailingWorkflow[]; ideas: number;
+	exps: MeExperiment[]; ideas: number;
 	/** The first idea's graph id, so the sentence can open it. */
 	firstIdea?: string;
 	/** experiment id → the leader last seen by this viewer (to say "new"). */
@@ -166,17 +168,6 @@ export function researchHeadline(input: {
 	if (fresh) {
 		const verb = fresh.standing === "winning" ? "wins" : "now leads";
 		return { tone: "ok", select: fresh.select, text: tail(`New best on ${fresh.experiment}: ${fresh.leader} ${verb}${fresh.yesNo ? `: ${fresh.yesNo}` : ` with ${fresh.metric} ${fresh.valueText}`}`) };
-	}
-	// A failure says where and why (the run feed's cause), not only which.
-	const [f0] = input.failing;
-	if (input.failing.length === 1) return { tone: "failing", select: f0.select, text: tail(`${f0.label} is failing — ${f0.cause ?? "its latest run didn't finish"}`) };
-	if (input.failing.length > 1) {
-		const n = input.failing.length;
-		const same = f0.cause && input.failing.every((f) => f.cause === f0.cause);
-		const text = same ? `${n} workflows are failing, all the same way: ${f0.cause}`
-			: f0.cause ? `${n} workflows are failing · ${f0.label} — ${f0.cause}`
-			: `${n} workflows are failing: ${input.failing.slice(0, 2).map((f) => f.label).join(", ")}${n > 2 ? "…" : ""}`;
-		return { tone: "failing", select: f0.select, text: tail(text) };
 	}
 	if (ideas) return { tone: "attention", select: input.firstIdea, text: `${ideas[0].toUpperCase()}${ideas.slice(1)} — open one to decide` };
 	for (const e of input.exps) {
