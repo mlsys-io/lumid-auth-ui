@@ -1,4 +1,4 @@
-import { measureServices, serviceFeedback, serviceInputValue, serviceInputText, serviceMetricWords } from "./measure-service";
+import { measureServices, serviceFeedback, serviceInputValue, serviceInputText, serviceMetricWords, makeServiceChatPrompt } from "./measure-service";
 import type { ModuleListItem } from "./modules";
 
 type Check = { name: string; run: () => void };
@@ -54,6 +54,11 @@ check("the metrics in words", () => {
 	eq(serviceMetricWords([{ name: "goodput_tok_s", better: "higher" }, { name: "ttft_ms_p99", better: "lower" }]),
 		"Reports goodput_tok_s (higher is better) and ttft_ms_p99 (lower is better).");
 	eq(serviceMetricWords([]).startsWith("It declares no metrics"), true);
+});
+
+check("ask the chat to make a service: it proposes for approval, runs nothing", () => {
+	const p = makeServiceChatPrompt("My Serving Lab");
+	for (const must of [/My Serving Lab/, /pinned by digest/, /metrics it reports/, /for my approval/, /Don't run anything/]) if (!must.test(p)) throw new Error(`missing ${must}`);
 });
 
 export function run(): number {

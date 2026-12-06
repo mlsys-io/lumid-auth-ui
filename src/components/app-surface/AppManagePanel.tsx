@@ -427,7 +427,6 @@ export default function AppManagePanel() {
 	}
 
 	const title = effectiveName || appTitle(app);
-	const modules = Array.isArray(js?.modules) ? (js?.modules as unknown[]) : [];
 	return (
 		<div className="mx-auto w-full max-w-3xl space-y-4 px-6 py-5" data-manage-page>
 			{/* Header (polished 2026-11-30): where you are, what this page is for. */}
@@ -507,11 +506,16 @@ export default function AppManagePanel() {
 			{/* Get updates — moved here from the app menu (2026-11-30) */}
 			<UpdateSection app={app} readOnly={readOnly} onUpdated={reload} />
 
-			{/* Advanced — folded: compute modules (when declared), memory + datasets, the raw spec */}
+			{/* Services — the compute modules this app offers, always shown: making one is
+			    how an app gets a service for "Measure with a service" (2026-12-06). */}
+			<div className="rounded-xl border border-ink-200 bg-card p-4 space-y-3" id="services" data-manage-services>
+				<ModulesPanel app={app} readOnly={readOnly} onSaved={reload} />
+			</div>
+
+			{/* Advanced — folded: memory + datasets, the raw spec */}
 			<details className="rounded-xl border border-ink-200 bg-card px-4 py-3" data-manage-advanced>
 				<summary className="cursor-pointer text-meta font-medium text-ink-800">Advanced</summary>
 				<div className="mt-3 space-y-3">
-					{modules.length > 0 && <ModulesPanel app={app} readOnly={readOnly} onSaved={reload} />}
 					{memoryAgents.length > 0 && (
 						<div className="text-caption text-ink-600 flex items-start gap-1.5">
 							<BookOpen className="w-3.5 h-3.5 text-plum-600 mt-0.5 flex-shrink-0" />

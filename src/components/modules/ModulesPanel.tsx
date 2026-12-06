@@ -127,24 +127,24 @@ export function ModulesView({ app, specText, loading, specError, listing, listEr
 		<>
 			<div className="flex items-center gap-2">
 				<Cpu className="w-3.5 h-3.5 text-ink-600" />
-				<h2 className="text-meta font-medium text-ink-800">Compute modules</h2>
+				<h2 className="text-meta font-medium text-ink-800">Services</h2>
 				{editable && rows.length > 0 && (
 					<Button size="sm" variant="secondary" className="ml-auto" onClick={() => setSheet({ kind: "register" })}>
-						<Plus /> Register a module
+						<Plus /> Make a service
 					</Button>
 				)}
 			</div>
 
 			{loading ? (
-				<p className="text-caption text-ink-600 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading this app&apos;s modules…</p>
+				<p className="text-caption text-ink-600 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading this app&apos;s services…</p>
 			) : rows.length === 0 ? (
 				<div className="rounded-lg border border-dashed border-ink-300 px-4 py-5 text-center space-y-3" data-testid="modules-empty">
 					<p className="text-caption text-ink-600 max-w-md mx-auto">
-						A module is a small CPU-only program in a pinned image — a small model or a data-processing step — that lum.id runs for this app&apos;s workflows, with hard limits, as whoever uses it.
+						A service is a small CPU-only program in a pinned image — a simulator, a small model or a data-processing step — that lum.id runs for this app&apos;s workflows (New workflow → Measure with a service), with hard limits, as whoever uses it. Share it and other apps can use it too.
 					</p>
 					{editable
-						? <Button size="sm" onClick={() => setSheet({ kind: "register" })}><Plus /> Register a module</Button>
-						: <p className="text-micro text-ink-600">Only the app&apos;s owner can register one.</p>}
+						? <Button size="sm" onClick={() => setSheet({ kind: "register" })}><Plus /> Make a service</Button>
+						: <p className="text-micro text-ink-600">Only the app&apos;s owner can make one.</p>}
 				</div>
 			) : (
 				<ul className="space-y-2" data-testid="modules-own">

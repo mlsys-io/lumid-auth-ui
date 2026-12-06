@@ -51,7 +51,7 @@ export default function ModuleSheet({ app, entry, at, takenIds, save, onClose, o
 	const problemOf = (field: keyof ModuleForm | "limits") => problems.find((p) => p.field === field)?.words;
 	// Say a field's problem once the reader has touched it, or tried to save.
 	const show = (field: keyof ModuleForm | "limits", touched: boolean) => (tried || touched ? problemOf(field) : undefined);
-	const label = editing ? "Edit module" : "Register a module";
+	const label = editing ? "Edit service" : "Make a service";
 
 	const onSave = async () => {
 		setTried(true);
@@ -147,6 +147,29 @@ export default function ModuleSheet({ app, entry, at, takenIds, save, onClose, o
 						<FieldProblem words={show("inputs", false)} />
 					</section>
 
+					{/* What it reports — fills the Feedback of a workflow that measures with it */}
+					<section className="space-y-2" data-module-metrics>
+						<div className={LABEL}>What it reports</div>
+						<p className="text-micro text-ink-600 -mt-1">The numbers it writes at the top of its output, and which way is better. A workflow that measures with it uses these as its feedback.</p>
+						{form.metrics.map((m, i) => (
+							<div key={i} className="flex gap-2 items-center">
+								<input aria-label={`Metric ${i + 1} name`} className={cn(FIELD, "font-mono flex-1 min-w-0")} value={m.name} placeholder="ttft_ms_p99"
+									onChange={(e) => set("metrics", form.metrics.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} disabled={busy} spellCheck={false} />
+								<Segmented<"higher" | "lower"> size="sm" aria-label={`Metric ${i + 1}: which way is better`} value={m.better}
+									onChange={(v) => set("metrics", form.metrics.map((x, j) => (j === i ? { ...x, better: v } : x)))}
+									options={[{ value: "higher", label: "Higher is better" }, { value: "lower", label: "Lower is better" }]} />
+								<Button variant="ghost" size="icon-sm" aria-label={`Remove metric ${m.name || i + 1}`} disabled={busy}
+									onClick={() => set("metrics", form.metrics.filter((_, j) => j !== i))}>
+									<Trash2 />
+								</Button>
+							</div>
+						))}
+						<Button variant="ghost" size="sm" onClick={() => set("metrics", [...form.metrics, { name: "", better: "higher" }])} disabled={busy}>
+							<Plus /> Add a metric
+						</Button>
+						<FieldProblem words={show("metrics", false)} />
+					</section>
+
 					{/* Limits */}
 					<section className="space-y-2">
 						<div className={LABEL}>Limits</div>
@@ -214,7 +237,7 @@ export default function ModuleSheet({ app, entry, at, takenIds, save, onClose, o
 						<p className="flex-1 text-micro text-ink-600">{savesWords(app, "module")}</p>
 						<Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
 						<Button onClick={onSave} disabled={busy} data-testid="module-save">
-							{busy && <Loader2 className="animate-spin" />} {editing ? "Save" : "Register"}
+							{busy && <Loader2 className="animate-spin" />} {editing ? "Save" : "Make it"}
 						</Button>
 					</div>
 				</footer>

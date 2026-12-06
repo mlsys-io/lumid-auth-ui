@@ -487,13 +487,16 @@ export function publicStatusWords(st: PublicModulesStatus | undefined | null): s
 export interface ModuleForm {
 	id: string; title: string; about: string; image: string; run: string;
 	inputs: Array<{ name: string; words: string }>;
+	/** What it reports — its top-level numbers, and which way is better — so a
+	 *  workflow that measures with it fills its Feedback (2026-12-06). */
+	metrics: Array<{ name: string; better: "higher" | "lower" }>;
 	cpu: string; memory: string; memoryUnit: "Mi" | "Gi"; timeout: string;
 	share: "you" | "everyone"; public: boolean;
 }
 
 export function blankModuleForm(): ModuleForm {
 	return {
-		id: "", title: "", about: "", image: "", run: "", inputs: [{ name: "", words: "" }],
+		id: "", title: "", about: "", image: "", run: "", inputs: [{ name: "", words: "" }], metrics: [],
 		cpu: String(MODULE_DEFAULTS.cpu), memory: "1", memoryUnit: "Gi", timeout: String(MODULE_DEFAULTS.timeoutS),
 		share: "you", public: false,
 	};
@@ -507,6 +510,9 @@ export function formFromEntry(e: Obj): ModuleForm {
 	return {
 		id: str(e.id), title: str(e.title), about: str(e.about), image: str(e.image), run: str(e.run),
 		inputs: Object.entries(obj(e.inputs)).map(([name, words]) => ({ name, words: str(words) })),
+		metrics: (Array.isArray(e.metrics) ? e.metrics : []).map((m) => (typeof m === "string"
+			? { name: m, better: "higher" as const }
+			: { name: str(obj(m).name), better: str(obj(m).better) === "lower" ? "lower" as const : "higher" as const })),
 		cpu: "cpu" in lim ? str(lim.cpu) : String(MODULE_DEFAULTS.cpu),
 		memory: mi == null ? str(lim.memory) : gi ? String(mi / 1024) : String(mi),
 		memoryUnit: gi ? "Gi" : "Mi",
@@ -531,6 +537,8 @@ export function entryFromForm(f: ModuleForm): Obj {
 	const inputs: Record<string, string> = {};
 	for (const r of f.inputs) if (r.name.trim()) inputs[r.name.trim()] = r.words.trim();
 	if (Object.keys(inputs).length) e.inputs = inputs;
+	const metrics = (f.metrics ?? []).filter((m) => m.name.trim()).map((m) => ({ name: m.name.trim(), better: m.better }));
+	if (metrics.length) e.metrics = metrics;
 	const limits: Obj = {};
 	if (f.cpu.trim()) limits.cpu = numOrRaw(f.cpu);
 	if (f.memory.trim()) {
@@ -553,6 +561,11 @@ export function formProblems(f: ModuleForm, takenIds: Iterable<string>): { field
 	const names = f.inputs.map((r) => r.name.trim()).filter(Boolean);
 	const dup = names.find((n, i) => names.indexOf(n) !== i);
 	if (dup) out.push({ field: "inputs", words: `Two inputs are both called "${dup}".` });
+	const mnames = (f.metrics ?? []).map((m) => m.name.trim()).filter(Boolean);
+	const bad = mnames.find((n) => !/^[a-z][a-z0-9_]{0,63}$/.test(n));
+	if (bad) out.push({ field: "metrics", words: `"${bad}" isn't a metric name: lowercase letters, digits and _, starting with a letter (e.g. ttft_ms_p99).` });
+	const mdup = mnames.find((n, i) => mnames.indexOf(n) !== i);
+	if (mdup) out.push({ field: "metrics", words: `Two metrics are both called "${mdup}".` });
 	const c = checkModule(entryFromForm(f));
 	if (c.problem) {
 		const p = c.problem;
