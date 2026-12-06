@@ -18,9 +18,9 @@
 // offers the chat as a link on its first step — so the body then drops the
 // "Describe it" card and says, before saving, exactly what will be created.
 
-import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clearFormMemo, formMemoKey, readFormMemo, writeFormMemo } from "@/lib/form-memo";
-import { ArrowLeft, Check, Code2, GitBranch, Loader2, MessagesSquare, Plus, Redo2, Shuffle, Sparkles, Trash2, Undo2, Workflow as WorkflowIcon } from "lucide-react";
+import { ArrowLeft, Check, Code2, Gauge, GitBranch, Loader2, MessagesSquare, Plus, Redo2, Shuffle, Sparkles, Trash2, Undo2, Workflow as WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { me } from "@/api/me";
@@ -42,10 +42,11 @@ import { ComputePicker } from "@/components/compute/ComputePicker";
 import { addWorkflows, nodeIdFrom, setFeedback, setWorkflowGoal, type AppGoal, type AppSpec, type FeedbackStep, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
 import { readShape, setWorkflowShape, setWorkflowTitle, stepsFile } from "@/lib/workflow-shape";
 import { plainCause } from "@/lib/activity";
-import { serviceRefWords } from "@/lib/measure-service";
+import { serviceRefWords, type MeasureService } from "@/lib/measure-service";
+import { ServiceChooser } from "@/components/research/ServiceChooser";
 import {
 	BLANK_CODE, BLANK_DAG, buildVariants, codePath, createdToast, createsSentence, dagPath, describePrompt, draftChatPrompt, draftSnapshotText, syncDataSteps, type DataStepSource, idProblem, inputRowsFrom,
-	newWorkflowName, saveErrorWords, suggestId, type ChangeKind, type InputRow, type Placement, type VariantRow,
+	inputValue, measurementFor, newWorkflowName, saveErrorWords, suggestId, type ChangeKind, type InputRow, type Placement, type VariantRow,
 } from "@/lib/variant-form";
 
 // The DAG editor (canvas + inspector) is heavy; load it only when "Edit the steps" opens.
@@ -133,7 +134,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		const c = (edit?.compute ?? {}) as { site?: unknown; gpu?: unknown };
 		return Object.fromEntries(Object.entries({ site: c.site, gpu: c.gpu }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
 	});
-	const [feedback, setFeedbackState] = useState<FeedbackStep[]>(from?.feedback.map((f) => ({ step: f.step, metrics: f.metrics.map((m) => ({ ...m })) })) ?? []);
+	const [feedback, setFeedbackState] = useState<FeedbackStep[]>(from?.feedback.map((f) => ({ ...f, metrics: f.metrics.map((m) => ({ ...m })), ...(f.inputs ? { inputs: { ...f.inputs } } : {}) })) ?? []);
 	const setFeedbackForm = setFeedbackState;
 	// 5 · name and node (Edit keeps the workflow's id; only its title changes)
 	const [rows, setRows] = useState<VariantRow[]>(() => [edit
@@ -321,6 +322,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// on Goal, then Data, then its Steps — built by hand or by the chat from the plan.
 	// Edit opens on the Steps, which is what people come to change; the tabs are New workflow's.
 	const firstTab: Tab = edit ? initialTab ?? "how" : parent ? "how" : "feedback";
+	const measureFrom = useMemo(() => ({ app, appName: appName || spec.title || app, save: (e: (t: string) => string) => save(e) }), [app, appName, spec.title, save]);
+	// A service measures each run (feedback[].module): the steps may be left empty — the measurement is the run.
+	const measured = feedback.some((f) => f.module);
 	const [tab, setTab] = useState<Tab>(firstTab);
 	const [seen, setSeen] = useState<Set<Tab>>(() => new Set<Tab>([firstTab]));
 	const pick = (t: Tab) => { setTab(t); setSeen((v) => new Set(v).add(t)); };
@@ -358,7 +362,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	})();
 	const tabHow = parent
 		? { k: "how" as const, title: "How it changes", status: howWords, done: seen.has("how") && tab !== "how" }
-		: { k: "how" as const, title: "Steps", status: stepCount ? (change === "code" ? "Python code" : `${nodeCount} step${nodeCount === 1 ? "" : "s"}`) : "needed", done: tab !== "how" && stepCount > 0 };
+		: { k: "how" as const, title: "Steps", status: stepCount ? (change === "code" ? "Python code" : `${nodeCount} step${nodeCount === 1 ? "" : "s"}`) : measured && change === "steps" ? "none — the measurement is the run" : "needed", done: tab !== "how" && (stepCount > 0 || (measured && change === "steps")) };
 	// No data is a valid answer (2026-12-01, operator: "should be able to use no
 	// data") — steps that fetch their own (a web request, an API) need none.
 	const tabData = { k: "data" as const, title: "Data", status: data.length ? `${data.length} picked` : "no data", done: seen.has("data") && tab !== "data" };
@@ -388,7 +392,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const unsettled: string | null = parent || change === "describe" ? null : (() => {
 		const todo = [
 			!edit && !goalText.trim() && "the goal (Goal tab)",
-			stepCount === 0 && (change === "code" ? "the code (Steps tab)" : "at least one step (Steps tab)"),
+			stepCount === 0 && !(measured && change === "steps") && (change === "code" ? "the code (Steps tab)" : "at least one step (Steps tab), or a measurement by a service (Goal tab)"),
 		].filter(Boolean) as string[];
 		return todo.length ? `Still to settle: ${todo.join(" and ")}.` : null;
 	})();
@@ -494,7 +498,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		setChange("steps"); setDag({ state: "ok", text: d.steps_yaml }); setDagText(d.steps_yaml); setStepsVersion((v) => v + 1);
 		if (d.data) setData(d.data);
 		if (d.compute) setCompute(d.compute);
-		if (d.feedback) setFeedbackForm(d.feedback.map((f) => ({ step: f.step, metrics: f.metrics.map((m) => ({ ...m })) })));
+		if (d.feedback) setFeedbackForm(d.feedback.map((f) => ({ ...f, metrics: f.metrics.map((m) => ({ ...m })) })));
 		if (!edit) setRows((rs) => rs.map((r, i) => (i ? r : { ...r, title: d.title, id: autoId(d.title) })));
 		setChatNotes({ title: d.title, problems: d.problems ?? [] });
 		pick("how");
@@ -753,8 +757,8 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 								placeholder="e.g. Tell me each morning whether I need an umbrella in Singapore" />
 						</Field>
 						<Field label="How is a run judged?" optional
-							hint={<>The numbers its steps report, by name — a step that returns <span className="font-mono">{"{\"rain_prob\": 0.7}"}</span> reports <span className="font-mono">rain_prob</span> — and which way is better. Not sure yet? Leave it; the chat can propose them with the steps.</>}>
-							<FeedbackEditor value={feedback} onChange={setFeedbackForm} />
+							hint={<>The numbers its steps report, by name — a step that returns <span className="font-mono">{"{\"rain_prob\": 0.7}"}</span> reports <span className="font-mono">rain_prob</span> — and which way is better. Or <span className="font-medium text-ink-800">Measure with a service</span>: a service (like the MLSys simulator) measures each run after its steps and reports its own numbers. Not sure yet? Leave it; the chat can propose them with the steps.</>}>
+							<FeedbackEditor value={feedback} onChange={setFeedbackForm} measure={measureFrom} />
 						</Field>
 						{allMetrics.some((m) => m.name.trim()) && (
 							<div className="grid gap-3 sm:grid-cols-2">
@@ -785,7 +789,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 						<p className="text-caption text-ink-600">{parent
 							? `Inherited from ${wfName(parent)}; change what this one is judged on.`
 							: <>What judges each run: the numbers its steps report in their results, by name — a step that returns <span className="font-mono">{"{\"goodput_tok_s\": 412}"}</span> reports <span className="font-mono">goodput_tok_s</span> — and which way is better. Not sure what yours report? Ask the chat, or come back after a first run.</>}</p>
-						<FeedbackEditor value={feedback} onChange={setFeedbackForm} />
+						<FeedbackEditor value={feedback} onChange={setFeedbackForm} measure={measureFrom} />
 					</section>
 				)}
 				{tab === "name" && edit && (
@@ -987,23 +991,42 @@ function CodePane({ parent, loaded, value, onChange, canSave, newPath }: {
 	);
 }
 
-export function FeedbackEditor({ value, onChange }: { value: FeedbackStep[]; onChange: (v: FeedbackStep[]) => void }) {
+/** Where "Measure with a service" looks for services (the app's, and shared ones). */
+export interface MeasureFrom { app: string; appName: string; save: (edit: (t: string) => string) => Promise<unknown> }
+
+export function FeedbackEditor({ value, onChange, measure }: { value: FeedbackStep[]; onChange: (v: FeedbackStep[]) => void; measure?: MeasureFrom }) {
 	const setStep = (i: number, patch: Partial<FeedbackStep>) => onChange(value.map((f, j) => (j === i ? { ...f, ...patch } : f)));
+	// "Measure with a service" (2026-12-06, operator: "in the workflow creation can
+	// specify feedback/measurement"): a service measures each run after its steps.
+	const [choosing, setChoosing] = useState(false);
+	const valueRef = useRef(value);
+	valueRef.current = value;
+	const addMeasurement = useCallback((svc: MeasureService) => {
+		onChange([...valueRef.current, measurementFor(svc, valueRef.current)]);
+		setChoosing(false);
+	}, [onChange]);
 	return (
 		<div className="space-y-2">
 			{value.length === 0 && <p className="text-caption text-ink-600">No feedback yet — runs finish without a score.</p>}
 			{value.map((f, i) => (
-				<div key={i} className="rounded-xl border border-ink-200 bg-card p-3 space-y-2">
+				<div key={i} className={cn("rounded-xl border bg-card p-3 space-y-2", f.module ? "border-gold-300" : "border-ink-200")} data-feedback-step={f.step} data-measured={f.module ? "" : undefined}>
+					{f.module && (
+						<p className="flex items-center gap-1.5 text-caption text-ink-800">
+							<Gauge className="h-3.5 w-3.5 text-gold-700" aria-hidden />
+							Measured by the service <span className="font-medium" title={f.module}>{serviceRefWords(f.module)}</span>, after the workflow&apos;s steps
+						</p>
+					)}
 					<div className="flex items-center gap-2">
-						<label className="text-caption text-ink-600 shrink-0" htmlFor={`fb-step-${i}`}>Feedback from</label>
+						<label className="text-caption text-ink-600 shrink-0" htmlFor={`fb-step-${i}`}>{f.module ? "Step name" : "Feedback from"}</label>
 						<input id={`fb-step-${i}`} value={f.step} onChange={(e) => setStep(i, { step: e.target.value })} placeholder="e.g. sandbox" className={cn(field, "py-1")} />
 						<button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={`Remove the feedback from ${f.step || "this step"}`} className="p-1.5 text-ink-600 hover:text-brick-700 rounded">
 							<Trash2 className="w-3.5 h-3.5" />
 						</button>
 					</div>
-					{f.service && (
+					{f.service && !f.module && (
 						<p className="pl-3 text-micro text-ink-600" data-measured-by>Measured by the service <span className="font-medium text-ink-800" title={f.service}>{serviceRefWords(f.service)}</span></p>
 					)}
+					{f.module && <MeasureInputs inputs={f.inputs ?? {}} onChange={(inputs) => setStep(i, { inputs })} />}
 					{f.metrics.map((m, k) => {
 						const setMetric = (patch: Partial<typeof m>) => setStep(i, { metrics: f.metrics.map((x, j) => (j === k ? { ...x, ...patch } : x)) });
 						return (
@@ -1038,9 +1061,43 @@ export function FeedbackEditor({ value, onChange }: { value: FeedbackStep[]; onC
 					</div>
 				</div>
 			))}
-			<button type="button" onClick={() => onChange([...value, { step: "", metrics: [{ name: "", better: "higher" }] }])} className="inline-flex items-center gap-1 text-caption text-gold-700 hover:text-gold-800 font-medium">
-				<Plus className="w-3.5 h-3.5" />Add a feedback step
-			</button>
+			{choosing && measure ? (
+				<ServiceChooser app={measure.app} appName={measure.appName} save={measure.save} onPick={addMeasurement} onCancel={() => setChoosing(false)} />
+			) : (
+				<div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+					{measure && (
+						<button type="button" data-add-measurement onClick={() => setChoosing(true)} className="inline-flex items-center gap-1 text-caption text-gold-700 hover:text-gold-800 font-medium">
+							<Gauge className="w-3.5 h-3.5" />Measure with a service
+						</button>
+					)}
+					<button type="button" onClick={() => onChange([...value, { step: "", metrics: [{ name: "", better: "higher" }] }])} className="inline-flex items-center gap-1 text-caption text-gold-700 hover:text-gold-800 font-medium">
+						<Plus className="w-3.5 h-3.5" />Add a feedback step
+					</button>
+				</div>
+			)}
+		</div>
+	);
+}
+
+/** What a measurement is called with: name = value rows. A value keeps its type
+ *  (a number stays a number); `{{ prev.<metric> }}` and `{{ args.<name> }}` stay text. */
+function MeasureInputs({ inputs, onChange }: { inputs: Record<string, unknown>; onChange: (v: Record<string, unknown>) => void }) {
+	const [rows, setRows] = useState<InputRow[]>(() => inputRowsFrom(inputs));
+	const push = (next: InputRow[]) => {
+		setRows(next);
+		const out: Record<string, unknown> = {};
+		for (const r of next) {
+			const k = r.key.trim();
+			if (!k || k in out) continue;
+			try { out[k] = inputValue(r.value, inputs[k]); } catch { out[k] = r.value; }
+		}
+		onChange(out);
+	};
+	return (
+		<div className="pl-3 space-y-1">
+			<div className="text-caption font-medium text-ink-700">What it&apos;s called with <span className="font-normal text-ink-600">· optional</span></div>
+			<InputRowsEditor rows={rows} own={{}} onChange={push} />
+			<p className="text-micro text-ink-600">Use <code className="font-mono text-ink-800">{"{{ prev.<metric> }}"}</code> for a number the steps reported, <code className="font-mono text-ink-800">{"{{ args.<name> }}"}</code> for one of the run&apos;s inputs. These are defaults: a version&apos;s input with the same name wins, so an experiment can vary them.</p>
 		</div>
 	);
 }

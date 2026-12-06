@@ -176,18 +176,21 @@ and no "Other workflows" folder; a folder shows only when the app made one. The
 summary counts workflows · versions (copies + experiment versions) · experiments,
 never a zero. This supersedes "variants" and "nodes" in the round 8 notes below.
 
-**Measuring is a step, not a workflow (2026-12-06, operator: "measurement is a kind of node
-in workflow, instead of it's a workflow by itself").** New workflow's third card is **Steps in
-order** (`ChainBuilder` in `WorkflowSheet.tsx`, open even on an app with no workflows): each step is
-a workflow the app has, or **Measure with a service** — `ServiceChooser.tsx` (this app's services,
-ones other apps share, Make a service) adds a `{module, id?, inputs?}` stage
-(`variant-form measureRowFor`). A measure step takes the step before's results as
-`{{ prev.<metric> }}` in an input (`passesOnRow`; `inputValue` keeps such a reference as text); its
-service's metrics start the Feedback, where **"Go on only if"** writes the step's `gate`. The
-standalone "Measure with a service" card and `steps: {module}` workflow path are gone from New
-workflow (old `?step=service` memos land on Steps in order). Needs LumidOS #211 (the runner) and
-identity #265 (the spec check) live first. A service shows as `serviceRefWords` ("simulate, from
-mlsys-research"), never with the owner's account id.
+**A measurement is set in a workflow's Feedback (2026-12-06).** Operator, after a short-lived
+"Steps in order" card: "can you just let me create a workflow like before? and in the workflow
+creation can specify feedback/measurement". New workflow is Draw the steps · Write the code (· Run
+workflows you have, in order — only once the app has some) · chat. In the Goal tab's "How is a run
+judged?", **Measure with a service** (`ServiceChooser.tsx`: this app's services, shared ones, Make a
+service) adds a feedback step `{step, module, inputs?, metrics, gate?}` (`variant-form
+measurementFor`, pre-filled with the service's defaults — DEFAULTS: a version's input of the same
+name wins, LumidOS #213; a service of another app takes only the names listed). The runtime runs it
+AFTER the workflow's steps in the same run (LumidOS #212 `feedback_measures`: a chain of a hidden
+`<id>__steps` helper, then the measurement); with no steps drawn the measurement is the run
+(`steps: {}`). "Go on only if" writes its `gate`. A `service:` without `module` stays a label. A
+service shows as `serviceRefWords` ("simulate, from mlsys-research"), never with the owner's id.
+Measure stages inside `steps.workflows` (#211) still read and run, but the UI no longer adds them.
+A new Python step (`BLANK_CODE`) defines `def run(**inputs) -> dict` — the runner calls run(); the
+old template only printed JSON, so every workflow written from it failed.
 
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
