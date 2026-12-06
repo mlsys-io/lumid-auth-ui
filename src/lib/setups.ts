@@ -29,11 +29,14 @@ export interface SetupChoice {
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** What a workflow can compare: its services' knobs first, then its own inputs. */
-export function setupChoices(feedback: FeedbackStep[], services: MeasureService[], inputs: string[]): SetupChoice[] {
+/** What a workflow can compare: its services' knobs first — the measurement's,
+ *  then each service step's in order (2026-12-07: Workload, Hardware, …) — then
+ *  its own inputs. A step's input is the workflow's (`{{ args.x }}`), so one
+ *  version's value reaches every step that takes it. */
+export function setupChoices(feedback: FeedbackStep[], services: MeasureService[], inputs: string[], stages: Array<{ module?: string; inputs: Record<string, unknown> }> = []): SetupChoice[] {
 	const out: SetupChoice[] = [];
 	const covered = new Set<string>();
-	for (const f of feedback) {
+	for (const f of [...feedback, ...stages]) {
 		const mod = f.module?.trim();
 		if (!mod) continue;
 		const s = services.find((x) => x.ref === mod || x.name === mod);

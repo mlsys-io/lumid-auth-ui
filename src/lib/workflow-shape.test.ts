@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { parse } from "yaml";
 import { readAppSpec } from "./app-spec";
-import { readShape, setWorkflowShape, setWorkflowTitle, shapeChanged, shapeProblems, shapeSavedWords, stepsFile, type WorkflowShape } from "./workflow-shape";
+import { emptyStepGraph, readShape, setWorkflowShape, setWorkflowTitle, shapeChanged, shapeProblems, shapeSavedWords, stepsFile, type WorkflowShape } from "./workflow-shape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -165,6 +165,15 @@ check("a workflow of steps keeps its measure steps through the shape editor", ()
 	const out = setWorkflowShape(text, "screen", { ...shape, stages: shape.stages.map((s) => (s.use === "simulate" ? { ...s, inputs: { task: "9.1" } } : s)) });
 	eq(readAppSpec(out).workflows.find((x) => x.id === "screen")!.steps.workflows,
 		["prepare", { module: "owner/mlsys-research.simulate", inputs: { task: "9.1" } }, { module: "owner/mlsys-research.simulate", id: "sim_b" }]);
+});
+
+check("an empty step graph takes service steps, and becoming a chain drops it", () => {
+	eq([emptyStepGraph("# The steps of this workflow.\nops: []\n"), emptyStepGraph(""), emptyStepGraph("ops:\n- id: a\n  type: python\n"), emptyStepGraph("apiVersion: flowmesh/v1\nspec: {tasks: [{name: a}]}\n"), emptyStepGraph("ops: [")],
+		[true, true, false, false, false]);
+	const out = setWorkflowShape(SPEC, "graph", { ...readShape(wf("graph")), kind: "chain", stages: [{ use: "workload", inputs: { task: "{{ args.task }}" }, module: "o/mlsys-research.workload" }] });
+	const g = readAppSpec(out).workflows.find((w) => w.id === "graph")!;
+	eq(/steps:\s*\{/.test(out.slice(out.indexOf("id: graph"))), false, "the stages are written as a block, not on one line");
+	eq([g.steps.dag, readShape(g).kind, g.steps.workflows], [undefined, "chain", [{ module: "o/mlsys-research.workload", inputs: { task: "{{ args.task }}" } }]]);
 });
 
 export const caseCount = checks.length;

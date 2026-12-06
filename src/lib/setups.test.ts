@@ -32,6 +32,18 @@ check("the service's knobs come first, in words; an input a knob covers is not o
 	eq(setupChoices([], [], ["city"]).map((x) => x.key), ["city"], "no service: its own inputs");
 });
 
+check("a service step's knobs are offered after the measurement's, once each", () => {
+	const HW = "a3f4/mlsys-research.hardware";
+	const hw: MeasureService = { ...svc, name: HW, ref: HW, title: "Hardware", knobs: [
+		{ name: "profile", title: "GPU", values: ["protocol-v1.21", "protocol-v1.20"] },
+		{ name: "task", title: "Exercise", values: ["9.1"] },
+	] };
+	const c = setupChoices(fb, [svc, hw], ["task", "profile"], [{ module: HW, inputs: { profile: "{{ args.profile }}" } }, { inputs: {} }]);
+	eq(c.map((x) => x.key), ["overrides.serving.max_concurrency", "task", "profile"]);
+	eq(c[2].values, ["protocol-v1.21", "protocol-v1.20"]);
+	eq(c[1].values, ["9.1", "9.2"], "the first service to name a knob says its values");
+});
+
 check("a version of a knob writes the object input as JSON, not path=value text", () => {
 	const [c] = setupChoices(fb, [svc], []);
 	eq(setupArms(c, ["4", " 8 ", "8", ""]), [

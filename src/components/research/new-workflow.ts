@@ -88,3 +88,35 @@ export function useEditWorkflowRequests(app: string, cb: (id: string, tab?: Edit
 		return () => window.removeEventListener(EDIT_WORKFLOW_EVENT, on);
 	}, [app]);
 }
+
+// Service steps from the canvas (2026-12-07): the canvas's Steps tab hands a
+// workflow with an empty step graph to the workflow panel's own editor, opened
+// on "Add a service step" — services chained before the measurement.
+export const SERVICE_STEPS_EVENT = "studio:service-steps";
+// The panel may be unmounted, or remount, as the canvas closes: the request
+// stands for a few seconds, and any panel of that workflow mounting (or already
+// open) in that time takes it.
+let pendingServiceSteps: (EditWorkflowRequest & { at: number }) | null = null;
+
+/** Ask the workflow panel of `app` to edit workflow `id`'s steps as services. */
+export function openServiceSteps(app: string, id: string): void {
+	pendingServiceSteps = { app, id, at: Date.now() };
+	window.dispatchEvent(new CustomEvent<EditWorkflowRequest>(SERVICE_STEPS_EVENT, { detail: { app, id } }));
+}
+
+/** Call `cb()` when something asks for service steps on workflow `id` of `app`
+ *  — now, if it was asked before this panel mounted. */
+export function useServiceStepsRequests(app: string, id: string, cb: () => void): void {
+	const ref = useRef(cb);
+	ref.current = cb;
+	useEffect(() => {
+		const take = () => {
+			const p = pendingServiceSteps;
+			if (p?.app !== app || p.id !== id || Date.now() - p.at > 5000) return;
+			ref.current();
+		};
+		take();
+		window.addEventListener(SERVICE_STEPS_EVENT, take);
+		return () => window.removeEventListener(SERVICE_STEPS_EVENT, take);
+	}, [app, id]);
+}

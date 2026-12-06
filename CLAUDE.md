@@ -192,9 +192,22 @@ AFTER the workflow's steps in the same run (LumidOS #212 `feedback_measures`: a 
 `<id>__steps` helper, then the measurement); with no steps drawn the measurement is the run
 (`steps: {}`). "Go on only if" writes its `gate`. A `service:` without `module` stays a label. A
 service shows as `serviceRefWords` ("simulate, from mlsys-research"), never with the owner's id.
-Measure stages inside `steps.workflows` (#211) still read and run, but the UI no longer adds them.
+Measure stages inside `steps.workflows` (#211) read and run, and since 2026-12-07 the UI adds them again as **service steps** (below).
 A new Python step (`BLANK_CODE`) defines `def run(**inputs) -> dict` — the runner calls run(); the
 old template only printed JSON, so every workflow written from it failed.
+
+**Service steps (2026-12-07**, operator: "how to setup the workflow, how the hardware and workload
+looks like? simulator is at the end of an workflow, and is not the only node" → "Real steps"). A
+workflow's steps can be services chained before its measurement — MLSys's Workload → Hardware →
+Compose, then Simulate as Feedback. Edit → Steps → **Add a service step** (`WorkflowShapeEditor`;
+an empty step graph on the canvas hands over to it via `openServiceSteps`, a request that stands
+~5 s so a remounting panel still takes it). `lib/service-steps.ts addServiceStep` wires each input:
+a number an earlier step reports under the same name → `{{ steps.<id>.<name> }}` (LumidOS #216);
+otherwise a workflow input of that name (`{{ args.<name> }}`; its default from the measurement, else
+the service's; no default → left to the service), also added to the measurement if it takes it —
+a run's value reaches a measurement only through a name it already lists. The Overview draws the
+steps left to right with each step's numbers and `measured_on` from the latest run (`StepStrip`,
+`stepFacts`); New experiment offers every step's knobs (`setupChoices(..., stages)`).
 
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it

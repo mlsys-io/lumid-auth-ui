@@ -11,6 +11,11 @@
 //
 // One save: the spec edit and the steps file go in one PUT with base_sha, so a
 // half-saved workflow can't happen (useAppGraph.save retries a 409 once).
+//
+// Service steps (2026-12-07, "Real steps"): "Add a service step" puts a service
+// (Workload, Hardware, Compose, …) in the chain, its inputs wired by
+// lib/service-steps — an earlier step's number of the same name, else the
+// workflow's input — so the measurement is the LAST step, not the only one.
 
 import { lazy, Suspense, useContext, useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Gauge, Loader2, Plus, X } from "lucide-react";
@@ -22,10 +27,15 @@ import { Button } from "@/components/ui/button";
 import { WorkflowDataPicker } from "@/components/research/DataDialog";
 import StepsCanvas from "@/components/research/StepsCanvas";
 import { ComputePicker } from "@/components/compute/ComputePicker";
-import { setWorkflowGoal, type AppSpec, type SpecWorkflow } from "@/lib/app-spec";
+import { setFeedback, setWorkflowGoal, type AppSpec, type FeedbackStep, type SpecWorkflow } from "@/lib/app-spec";
+import { ServiceChooser } from "@/components/research/ServiceChooser";
+import { serviceMetricWords, type MeasureService } from "@/lib/measure-service";
+import { useMeasureServices } from "@/hooks/useMeasureServices";
+import { addServiceStep, serviceOf, stageInputSource } from "@/lib/service-steps";
+import { inputLabel } from "@/lib/modules";
 import { plainCause } from "@/lib/activity";
 import { loopLabel } from "@/lib/workflow-names";
-import { readShape, setWorkflowShape, shapeChanged, shapeProblems, shapeSavedWords, stepsFile, type WorkflowShape } from "@/lib/workflow-shape";
+import { emptyStepGraph, readShape, setWorkflowShape, shapeChanged, shapeProblems, shapeSavedWords, stepsFile, type WorkflowShape } from "@/lib/workflow-shape";
 import { cn } from "@/lib/utils";
 
 const CodeEditor = lazy(() => import("@/components/ui/code-editor"));
@@ -44,8 +54,10 @@ function move<T>(xs: T[], i: number, by: number): T[] {
 	return out;
 }
 
-export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
+export default function WorkflowShapeEditor({ app, wf, spec, save, onDone, startChoosing = false }: {
 	app: string; wf: SpecWorkflow; spec: AppSpec;
+	/** Open on "Add a service step" (the canvas handed this workflow over for it). */
+	startChoosing?: boolean;
 	save: (edit: (t: string) => string, files?: Array<{ path: string; content: string }>) => Promise<unknown>;
 	onDone: () => void;
 }) {
@@ -58,6 +70,18 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 	// The workflow's own goal (2026-11-30): editable here, saved with the shape.
 	const [goalText, setGoalText] = useState(wf.goal?.statement ?? "");
 	const goalChanged = goalText.trim() !== (wf.goal?.statement ?? "").trim();
+	// Service steps: the services (to name steps and wire inputs), the chooser, and
+	// the measurement, which a new step's workflow input may have to reach.
+	const services = useMeasureServices(app);
+	const [choosing, setChoosing] = useState(startChoosing);
+	const [feedbackDraft, setFeedbackDraft] = useState<FeedbackStep[] | null>(null);
+	const measuredBy = (feedbackDraft ?? wf.feedback).map((f) => serviceOf(f.module, services)?.title || f.module?.split(/[/.]/).pop()).filter(Boolean);
+	const addStep = (svc: MeasureService) => {
+		const a = addServiceStep({ stages: draft.kind === "chain" ? draft.stages : [], inputs: draft.inputs, feedback: feedbackDraft ?? wf.feedback }, svc, services.some((x) => x.name === svc.name) ? services : [...services, svc]);
+		set({ kind: "chain", stages: a.stages, inputs: a.inputs });
+		if (a.feedback) setFeedbackDraft(a.feedback);
+		setChoosing(false);
+	};
 
 	// The steps file, read once; edits to its text are saved with the spec.
 	const startFile = stepsFile(start);
@@ -89,7 +113,7 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 	// Python runs on the machines as written: identity takes it from admins only.
 	const canEditFile = file.state === "ok" && file.editable && (!isPython || isAdmin);
 	const problems = shapeProblems(draft, spec, wf.id);
-	const changed = shapeChanged(start, draft) || fileChanged || goalChanged;
+	const changed = shapeChanged(start, draft) || fileChanged || goalChanged || feedbackDraft !== null;
 	const stageChoices = spec.workflows.filter((w) => w.id !== wf.id && !w.steps.workflows?.length);
 
 	const onSave = async () => {
@@ -99,7 +123,8 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 			const files: Array<{ path: string; content: string; base_sha?: string }> = [];
 			if (fileChanged && path && file.state === "ok") files.push({ path, content: fileText, ...(path === startFile ? { base_sha: file.sha } : {}) });
 			await save((t) => {
-				const x = setWorkflowShape(t, wf.id, draft);
+				const shaped = setWorkflowShape(t, wf.id, draft);
+				const x = feedbackDraft ? setFeedback(shaped, wf.id, feedbackDraft) : shaped;
 				return goalChanged ? setWorkflowGoal(x, wf.id, goalText.trim() ? { ...(wf.goal ?? {}), statement: goalText.trim() } : null) : x;
 			}, files.length ? files : undefined);
 			toast.success(shapeSavedWords(start, draft, files.length > 0));
@@ -133,8 +158,8 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 										{st.module ? (
 											<span className="flex h-7 flex-1 min-w-0 items-center gap-1.5 rounded-md border border-gold-300 bg-gold-50/40 px-2 text-caption text-ink-900" title={st.module}>
 												<Gauge className="h-3.5 w-3.5 shrink-0 text-gold-700" aria-hidden />
-												<span className="truncate">Measure: {st.use}</span>
-												<span className="ml-auto truncate font-mono text-micro text-ink-600">{st.module.split("/").pop()}</span>
+												<span className="truncate">{serviceOf(st.module, services)?.title || inputLabel(st.use)}</span>
+												<span className="ml-auto truncate text-micro text-ink-600">{serviceOf(st.module, services)?.by === "this app" ? "service" : `service from ${serviceOf(st.module, services)?.by ?? st.module.split("/").pop()}`}</span>
 											</span>
 										) : (
 											<select aria-label={`Step ${i + 1}`} value={st.use} onChange={(e) => set({ stages: draft.stages.map((x, j) => (j === i ? { use: e.target.value, inputs: x.use === e.target.value ? x.inputs : {} } : x)) })} className={cn(field, "flex-1")}>
@@ -150,23 +175,47 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 									</div>
 									{st.module && (
 										<div className="ml-12 space-y-1 border-l border-gold-200 pl-2">
-											{Object.entries(st.inputs).map(([k, v]) => (
-												<div key={k} className="flex items-center gap-1.5">
-													<label htmlFor={`shape-st-${i}-${k}`} className="w-28 shrink-0 truncate font-mono text-micro text-ink-700">{k}</label>
-													<input id={`shape-st-${i}-${k}`} defaultValue={typeof v === "string" ? v : JSON.stringify(v)} spellCheck={false}
-														onBlur={(e) => set({ stages: draft.stages.map((x, j) => (j === i ? { ...x, inputs: { ...x.inputs, [k]: inputValue(e.target.value, v) } } : x)) })}
-														className={cn(field, "flex-1 font-mono")} />
+											{Object.entries(st.inputs).map(([k, v]) => {
+												const src = stageInputSource(v);
+												const from = src === "step" ? String(v).replace(/^\{\{\s*steps\.([^.]+)\..*$/, "$1") : "";
+												return (
+												<div key={k} className="flex items-center gap-1.5" data-wire={src}>
+													<label htmlFor={`shape-st-${i}-${k}`} className="w-28 shrink-0 truncate text-micro text-ink-700" title={k}>{inputLabel(k)}</label>
+													{src === "fixed" ? (
+														<input id={`shape-st-${i}-${k}`} defaultValue={typeof v === "string" ? v : JSON.stringify(v)} spellCheck={false}
+															onBlur={(e) => set({ stages: draft.stages.map((x, j) => (j === i ? { ...x, inputs: { ...x.inputs, [k]: inputValue(e.target.value, v) } } : x)) })}
+															className={cn(field, "flex-1 font-mono")} />
+													) : (
+														<span id={`shape-st-${i}-${k}`} className="flex-1 truncate text-micro text-ink-600" title={String(v)}>
+															{src === "step" ? `from ${draft.stages.find((x) => x.use === from) ? (serviceOf(draft.stages.find((x) => x.use === from)!.module, services)?.title || inputLabel(from)) : inputLabel(from)}` : (() => { const arg = String(v).replace(/^\{\{\s*args\.([^\s}]+).*$/, "$1"); const def = draft.inputs.find((x) => x.name.trim() === arg)?.value.trim(); return `the workflow's input${def ? `, now ${def.length > 40 ? `${def.slice(0, 40)}…` : def}` : ""}`; })()}
+														</span>
+													)}
 													<button type="button" aria-label={`Remove ${k}`} onClick={() => set({ stages: draft.stages.map((x, j) => (j === i ? { ...x, inputs: Object.fromEntries(Object.entries(x.inputs).filter(([kk]) => kk !== k)) } : x)) })} className={cn(iconBtn, "hover:text-brick-700")}><X className="h-3 w-3" /></button>
 												</div>
-											))}
+												);
+											})}
+											{serviceOf(st.module, services) && <p className="text-micro text-ink-600">{serviceMetricWords(serviceOf(st.module, services)!.metrics)}</p>}
 											{!Object.keys(st.inputs).length && <p className="text-micro text-ink-600">No inputs: the service uses its defaults.</p>}
 										</div>
 									)}
 								</li>
 							))}
 						</ol>
-						<button type="button" onClick={() => set({ stages: [...draft.stages, { use: "", inputs: {} }] })} className="inline-flex items-center gap-1 text-caption text-ink-700 hover:text-ink-900"><Plus className="h-3.5 w-3.5" />Add a workflow</button>
+						{measuredBy.length > 0 && <p className="text-micro text-ink-600" data-measured-last>Then each run is measured by {measuredBy.join(" and ")} (Feedback, below) — the last step.</p>}
+						<div className="flex flex-wrap items-center gap-3">
+							<button type="button" data-add-service-step onClick={() => setChoosing(true)} className="inline-flex items-center gap-1 text-caption text-ink-700 hover:text-ink-900"><Gauge className="h-3.5 w-3.5" />Add a service step</button>
+							<button type="button" onClick={() => set({ stages: [...draft.stages, { use: "", inputs: {} }] })} className="inline-flex items-center gap-1 text-caption text-ink-700 hover:text-ink-900"><Plus className="h-3.5 w-3.5" />Add a workflow</button>
+						</div>
 					</div>
+				)}
+				{draft.kind === "none" && !choosing && (
+					<div className="space-y-1.5">
+						<p className="text-caption text-ink-600">{measuredBy.length ? `It has no steps of its own: each run is just the measurement (${measuredBy.join(", ")}).` : "It declares no steps."} Add steps before it — what the workload and hardware look like, the design it builds — each a service whose numbers the next step can use.</p>
+						<button type="button" data-add-service-step onClick={() => setChoosing(true)} className="inline-flex items-center gap-1 text-caption text-ink-700 hover:text-ink-900"><Gauge className="h-3.5 w-3.5" />Add a service step</button>
+					</div>
+				)}
+				{choosing && (
+					<ServiceChooser app={app} appName={spec.title || app} save={(edit) => save(edit)} onPick={addStep} onCancel={() => setChoosing(false)} />
 				)}
 				{draft.kind === "skills" && (
 					<div className="space-y-1.5">
@@ -180,6 +229,12 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 							</div>
 						))}
 						<button type="button" onClick={() => set({ skills: [...draft.skills, ""] })} className="inline-flex items-center gap-1 text-caption text-ink-700 hover:text-ink-900"><Plus className="h-3.5 w-3.5" />Add a skill</button>
+					</div>
+				)}
+				{draft.kind === "dag" && file.state === "ok" && emptyStepGraph(fileText) && !choosing && (
+					<div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-gold-300 bg-gold-50/30 px-3 py-2" data-empty-graph>
+						<p className="flex-1 text-caption text-ink-700">Its step graph is empty{measuredBy.length ? `, so each run is just the measurement (${measuredBy.join(", ")})` : ""}. Add steps before it as services — what the workload and hardware look like, the design it builds — or draw them below.</p>
+						<Button type="button" size="sm" variant="secondary" data-add-service-step onClick={() => setChoosing(true)}><Gauge className="h-3.5 w-3.5" />Add a service step</Button>
 					</div>
 				)}
 				{(draft.kind === "python" || draft.kind === "dag") && (
@@ -222,7 +277,6 @@ export default function WorkflowShapeEditor({ app, wf, spec, save, onDone }: {
 						<p className="text-micro text-ink-600">Empty uses the service&apos;s default. A different service is a new workflow (New workflow → Measure with a service).</p>
 					</div>
 				)}
-				{draft.kind === "none" && <p className="text-caption text-ink-600">It declares no steps. Add some with New version, or in Manage → Spec.</p>}
 			</section>
 
 			{/* Data */}

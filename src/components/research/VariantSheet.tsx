@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 import { me } from "@/api/me";
 import { AuthContext } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
+import { openServiceSteps } from "@/components/research/new-workflow";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { WorkflowDataPicker } from "@/components/research/DataDialog";
 import { InputsEditor } from "@/components/research/InputsEditor";
@@ -712,6 +713,12 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 					)}
 						</>) : (
 							<>
+								{edit && change === "steps" && stepCount === 0 && (
+									<div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-gold-300 bg-gold-50/30 px-3 py-2" data-service-steps-offer>
+										<span className="flex-1 text-caption text-ink-700">Make its steps services instead — what the workload and hardware look like, the design it builds — each passing its numbers to the next{edit.feedback.some((f) => f.module) ? ", with the measurement last" : ""}.</span>
+										<Button type="button" size="sm" variant="secondary" data-add-service-step onClick={() => { onClose(); openServiceSteps(app, edit.id); }}><Gauge className="h-3.5 w-3.5" aria-hidden />Add service steps</Button>
+									</div>
+								)}
 								<div className="flex flex-wrap items-center gap-2 rounded-lg border border-plum-200 bg-plum-50 px-3 py-2">
 									<span className="text-caption text-plum-800">Let the chat build the steps from your plan (goal, data, metrics) — they land here; Undo is beside the tabs.</span>
 									<button type="button" onClick={buildFromPlan} data-build-from-plan
