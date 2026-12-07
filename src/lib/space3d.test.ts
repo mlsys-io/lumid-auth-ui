@@ -94,13 +94,13 @@ check("many workflows still grow to the right of the app (no mind map), the app 
 	for (let i = 0; i < 20; i++) ok(pos.get(`exp:${i}`)!.x > pos.get(`wf:${i % 10}`)!.x, `exp:${i} right of its workflow`);
 });
 
-check("links run at right angles in the space: each run on one axis; siblings share the turn", () => {
+check("links run at right angles flat on the table: no run climbs or drops; siblings share the turn", () => {
 	const a = { x: 0, y: -56, z: 0 };
 	const r1 = elbowRoute3D(a, { x: 400, y: -40, z: 120 }, 80), r2 = elbowRoute3D(a, { x: 420, y: -40, z: -90 }, 80);
-	ok(r1.length === 5 && r1[1].x === 80 && r1[2].z === 120 && r1[3].y === -40, `x, then z, then y, then x (${JSON.stringify(r1)})`);
+	ok(r1.length === 4 && r1[1].x === 80 && r1[2].z === 120, `x, then z, then into the child (${JSON.stringify(r1)})`);
 	ok(r2[1].x === r1[1].x && r2[1].z === r1[1].z, "siblings turn at the same place (one trunk)");
-	const axes = (r: typeof r1) => r.slice(1).map((p, i) => [p.x !== r[i].x, p.y !== r[i].y, p.z !== r[i].z].filter(Boolean).length);
-	ok(axes(r1).every((n) => n === 1) && axes(r2).every((n) => n === 1), "every run moves along exactly one axis");
+	ok(r1.slice(1, -1).every((p) => p.y === a.y), "the corners sit at the parent's height");
+	ok(r1.slice(1).every((p, i) => Math.abs(p.y - r1[i].y) < 0.1 * Math.hypot(p.x - r1[i].x, p.z - r1[i].z) || p.y === r1[i].y), "no run is steep (no drop to the child's height)");
 	ok(elbowRoute3D(a, { x: 100, y: -40, z: 50 }, 80)[1].x === 50, "a short run turns halfway, never past it");
 	ok(elbowRoute3D(a, { x: -300, y: -40, z: 50 }, 80)[1].x === -80, "a leftward child turns leftward");
 	ok(elbowRoute3D(a, { x: 300, y: -56, z: 0 }, 80).length === 3, "same row and height: no zero-length runs");
