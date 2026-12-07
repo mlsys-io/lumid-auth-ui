@@ -15,7 +15,8 @@
 import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, ChevronDown, FlaskConical, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, FlaskConical, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, X } from "lucide-react";
+import { useCollapse } from "@/hooks/useCollapse";
 import { openNewWorkflow, useEditWorkflowRequests, useNewWorkflowParam, useNewWorkflowRequests, type EditTab } from "@/components/research/new-workflow";
 import apiClient from "@/api/client";
 import { me, type MeExperiment, type MeExperimentDetail } from "@/api/me";
@@ -500,6 +501,24 @@ function useSeries(app: string, id: string) {
 }
 
 /** In the map panel, what the experiment tests folds away under one line. */
+/** One folded section of the experiment panel (2026-12-07, operator: "the
+ *  experiment panel is too complex, optimize layout"): a one-line header until
+ *  opened; open or shut is remembered per browser. Renders nothing when empty. */
+function Fold({ id, title, hint, children }: { id: string; title: string; hint?: string; children: React.ReactNode }) {
+	const [shut, toggle] = useCollapse(`exp-panel:${id}`, true);
+	return (
+		<section className="rounded-lg border border-ink-100" data-fold={id}>
+			<button type="button" onClick={toggle} aria-expanded={!shut}
+				className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-caption font-medium text-ink-800 hover:bg-ink-50">
+				<ChevronRight className={cn("h-3.5 w-3.5 flex-shrink-0 text-ink-600 transition-transform", !shut && "rotate-90")} aria-hidden />
+				<span>{title}</span>
+				{hint && <span className="ml-auto truncate text-micro font-normal text-ink-600">{hint}</span>}
+			</button>
+			{!shut && <div className="space-y-3 border-t border-ink-100 px-2.5 py-2.5">{children}</div>}
+		</section>
+	);
+}
+
 function Wrap({ panel, children }: { panel: boolean; children: React.ReactNode }) {
 	if (!panel) return <>{children}</>;
 	return (
@@ -617,9 +636,9 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	const note = comparabilityNote(e);
 	const nextWords = e.shared ? "" : nextStepWords(e, steps.map((x) => x.step), seriesData?.tried);
 	const progress = useMemo(() => versionProgress(expRows, steps.map((x) => x.step)), [expRows, steps]);
-	const grid = (
+	const evidence = <EvidenceGrid app={app} e={e} steps={steps} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />;
+	const costs = (
 		<>
-			<EvidenceGrid app={app} e={e} steps={steps} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />
 			{/* Is a version really better than the baseline on the same items? Renders only when a step reports paired_delta (consulting session). */}
 			<PairedDelta steps={steps} rows={expRows} label={labelOf}
 				baseline={typeof e.baseline === "string" ? e.baseline : (e.baseline as { arm?: string } | null)?.arm ?? null}
@@ -630,6 +649,7 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 			<HoldoutLine specText={specText ?? ""} workflow={experimentLoop(e)} steps={steps.map((x) => x.step)} rows={expRows} label={(v) => humanId(v)} />
 		</>
 	);
+	const grid = <>{evidence}{costs}</>;
 
 	const head = (
 		<>
@@ -651,13 +671,13 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 			)}
 			<div>
 				<div className={cn("font-semibold text-ink-900", panel ? "text-title leading-snug" : "text-body")}>{experimentLabel(e)}</div>
-				{q && <div title={q} className={cn("text-ink-700", panel ? "mt-0.5 line-clamp-2 text-caption" : "text-meta")}>{q}</div>}
+				{q && <div title={q} className={cn("text-ink-700", panel ? "mt-0.5 line-clamp-1 text-caption" : "text-meta")}>{q}</div>}
 			</div>
 			<div className={cn("flex items-start gap-1.5 font-medium leading-snug", panel ? "text-caption" : "text-meta", TONE_TEXT[st.tone])}>
 				<span className={cn(dot(st.tone), "mt-[0.4em] flex-shrink-0")} />{st.text}
 			</div>
 			{/* The procedure, one sentence: what the next move is (any gated chain). */}
-			{nextWords && <p className={cn("text-ink-800", panel ? "text-caption" : "text-micro")} data-next-step>{nextWords}</p>}
+			{nextWords && !panel && <p className="text-micro text-ink-800" data-next-step>{nextWords}</p>}
 			{sharedLine(e) && <p className={cn("text-plum-700", panel ? "text-caption" : "text-micro")}>{sharedLine(e)}</p>}
 		</>
 	);
@@ -757,21 +777,28 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 		// next step pinned at the foot — it never scrolls out of reach.
 		return (
 			<div role="dialog" aria-label={`Experiment: ${experimentLabel(e)}`} style={style}
-				className="absolute right-3 top-12 z-[6100] flex w-[22rem] max-w-[48%] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3 map-panel-in 2xl:w-[26rem]">
-				<div className="space-y-1.5 border-b border-ink-100 px-3.5 pb-2.5 pt-3">{head}</div>
-				<div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3.5 py-3">
+				className="absolute right-3 top-12 z-[6100] flex w-[24rem] max-w-[48%] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3 map-panel-in 2xl:w-[28rem]">
+				<div className="space-y-1 border-b border-ink-100 px-3.5 pb-2.5 pt-3">{head}</div>
+				{/* One answer open — each version at each step — and the rest folded
+				    (2026-12-07, "the experiment panel is too complex"). */}
+				<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3.5 py-3">
 					{note && <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{note}</p>}
-					{chart}
-					{grid}
-					{chain}
-					<PickVersions app={app} e={e} />
+					{nextWords && <p className="text-caption text-ink-700" data-next-step>{nextWords}</p>}
+					{evidence}
+					{(chart || chain) && <Fold id="evolved" title="How it evolved" hint={evolution?.chain.length ? `${evolution.chain.length} version${evolution.chain.length === 1 ? "" : "s"} over time` : undefined}>{chart}{chain}</Fold>}
+					<Fold id="cost" title="Cost and evidence" hint="what it cost, what predicts what">{costs}</Fold>
+					<Fold id="compare" title="Compare versions" hint="pick two or more"><PickVersions app={app} e={e} /></Fold>
 					<YourCall app={app} e={e} compact />
 					{about}
 				</div>
-				<div className="flex flex-wrap items-center gap-1.5 border-t border-ink-100 bg-muted/30 px-3 py-2">
-					<RunVersions app={app} e={e} tried={seriesData?.tried} />
-					{addVersions}
-					{onCompare && <div className="ml-auto"><Button size="sm" variant="ghost" onClick={onCompare}>Compare with…</Button></div>}
+				<div className="space-y-1 border-t border-ink-100 bg-muted/30 px-3 py-2">
+					<RunVersions app={app} e={e} tried={seriesData?.tried} compact />
+					{(addVersions || onCompare) && (
+						<div className="flex flex-wrap items-center justify-end gap-1.5">
+							{addVersions}
+							{onCompare && <Button size="sm" variant="ghost" onClick={onCompare}>Compare with…</Button>}
+						</div>
+					)}
 				</div>
 				{addSheet}
 			</div>

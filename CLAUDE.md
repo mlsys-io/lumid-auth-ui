@@ -209,6 +209,18 @@ a run's value reaches a measurement only through a name it already lists. The Ov
 steps left to right with each step's numbers and `measured_on` from the latest run (`StepStrip`,
 `stepFacts`); New experiment offers every step's knobs (`setupChoices(..., stages)`).
 
+**How it's built + a simpler experiment panel (2026-12-07**, operator: "I still don't see workflow
+construction with simulator as feedback/measurement"; "the experiment panel is too complex, optimize
+layout"). Any workflow a service measures (or whose steps are services) shows **How it's built**
+right after its Goal: its steps top to bottom (service steps by name; a step graph / Python step as
+one card; none or an empty graph as a dashed "No steps yet" with **Add service steps**), then the
+measurement, last, with its numbers, `measured_on` and gate. The Overview then drops its own
+"Measured by" / "Measured" lines (`StepStrip`). The experiment **side panel** opens on ONE answer —
+each version, step by step (`EvidenceGrid`) — with the next-step sentence above it; How it evolved
+(chart + who leads), Cost and evidence (spend, paired delta, holdout) and Compare versions are
+`Fold`s, shut by default and remembered per browser (`exp-panel:<id>`). Its foot: the run button
+with "how far" beside it, Add versions / Compare on a row under. The page view is unchanged.
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on
