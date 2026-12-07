@@ -537,20 +537,21 @@ export function declutterLabels(items: LabelItem[], t: number, grid: BoxGrid, re
 
 type P2 = { x: number; y: number };
 /**
- * A link's route at right angles IN THE SCENE, not on the screen (2026-12-07,
- * operator: "can you do 90 degree angles?" → "the 90 degree change makes the
- * graph not look like 3d, need some perspective"). Out of the parent along the
- * tree's columns (x), across the table to the child's row (z), down or up to the
- * child's height (y), then along x into the child — every run on one axis of
- * the space, so once projected the runs follow the table's perspective: rows
- * converge, near runs are longer than far ones, and the step in height shows
- * which end floats higher. The turn sits `reach` from the parent, never past
- * half the run, so siblings share one trunk. Zero-length runs are dropped.
+ * A link's route at right angles, lying FLAT on the table (2026-12-07,
+ * operator: "90 degree angles" → "need some perspective" → "some angles are
+ * going downwards — just do flat"). Out of the parent along the tree's columns
+ * (x), across the table to the child's row (z), then along x into the child —
+ * all at the parent's height, so no run ever drops or climbs (the step down to
+ * the child's height read as links falling, and it changed length as the dots
+ * floated). The last run meets the child wherever it floats; the slope that
+ * leaves is a few units over a column's length, i.e. flat. Projected, the runs
+ * keep the table's perspective. The turn sits `reach` from the parent, never
+ * past half the run, so siblings share one trunk. Zero-length runs dropped.
  */
 export function elbowRoute3D(a: Vec3, b: Vec3, reach: number): Vec3[] {
 	const dx = b.x - a.x;
 	const xe = a.x + Math.sign(dx || 1) * Math.min(Math.abs(dx) / 2, reach);
-	const pts: Vec3[] = [a, v(xe, a.y, a.z), v(xe, a.y, b.z), v(xe, b.y, b.z), b];
+	const pts: Vec3[] = [a, v(xe, a.y, a.z), v(xe, a.y, b.z), b];
 	return pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y, p.z - pts[i - 1].z) > 0.05);
 }
 

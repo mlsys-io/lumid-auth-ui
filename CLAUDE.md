@@ -272,7 +272,7 @@ on. (Simulator vs real GPU, backtest vs forward test are app details, not UI str
   structure"; then "3D, with shadow, like before … leafs and nodes should move, sink and flow").
   The app on the left, workflows / experiments / versions in columns to the right, siblings spread
   into the table; each node floats over its shadow, bobs on its own period (the shadow gathers and
-  spreads), rides a spring (lags a move, settles), and edges are right-angle branches IN THE SPACE (along the columns, across the table, to the child's height, into the child — each run on one axis, then projected, so they keep the table's perspective; siblings share one trunk — 2026-12-07, operator: "can you do 90 degree angles?" → "need some perspective"; were S-curves, then briefly flat screen elbows) carrying a flow of
+  spreads), rides a spring (lags a move, settles), and edges are right-angle branches lying FLAT on the table (along the columns, across the table, into the child, all at the parent's height, projected so they keep the table's perspective; the corners hang rigidly off the parent's dot so a pan or zoom never shears them; siblings share one trunk — 2026-12-07, operator: "can you do 90 degree angles?" → "need some perspective" → "some angles are going downwards — just do flat"; were S-curves, then screen elbows, then elbows with a height step) carrying a flow of
   light parent → child (`.space3d-edge-stream`, delayed by depth). **It never turns on its own.**
   Drag / two fingers move it; wheel or pinch zooms; right- or shift-drag tilts and turns; arrows move,
   shift+arrows tilt. It opens on the app and its workflows (not the whole tree); ⟲ goes back there.

@@ -673,9 +673,6 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			if (!W) return;
 			const proj = new Map<string, ReturnType<typeof project>>();
 			const world = new Map<string, { x: number; y: number; z: number }>();
-			// How far each node's spring lags its true projected spot (a link's corners
-			// ride the same lag as the end they belong to).
-			const springOff = new Map<string, [number, number]>();
 			for (const [id, p] of pos) {
 				// Drift: each dot sinks and floats on its own 5–7 s period (a soft
 				// second harmonic keeps it from reading as a metronome) with a little
@@ -735,7 +732,6 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 					sp.x += sp.vx * sec; sp.y += sp.vy * sec;
 				}
 				proj.set(n.id, { ...p, x: sp.x, y: sp.y });
-				springOff.set(n.id, [sp.x - p.x, sp.y - p.y]);
 			}
 			for (const n of nodes) {
 				const hd = hiddenRef.current.get(n.id);
@@ -801,22 +797,23 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const ln = edgeEls.current.get(e.id);
 				const a = proj.get(e.source), b = proj.get(e.target);
 				if (!ln || !a || !b) continue;
-				// A tree branch at right angles in the space (2026-12-07, operator:
-				// "90 degree angles" → "need some perspective"): each run follows one
-				// axis of the scene, then is projected, so the links lie on the table's
-				// perspective instead of flat on the screen. Siblings turn at the same
-				// place, so they share one trunk. Corners near the parent ride its
-				// spring, the rest ride the child's, so a moving node drags its link.
+				// A tree branch at right angles, flat on the table (2026-12-07, operator:
+				// "90 degree angles" → "need some perspective" → "just do flat"): each run
+				// follows the table's columns or rows at the parent's height, projected,
+				// so the links keep the table's perspective and never drop. Siblings turn
+				// at the same place, so they share one trunk. The corners hang off the
+				// parent's (sprung) dot as one rigid piece, so a pan or zoom can't shear
+				// them; only the last run stretches to meet the child.
 				const wa = world.get(e.source), wb = world.get(e.target);
 				let route: Array<{ x: number; y: number }> = [a, b];
 				if (wa && wb) {
 					const pts = elbowRoute3D(wa, wb, 0.2 * TREE_COL * TREE_X);
-					const oa = springOff.get(e.source) ?? [0, 0], ob = springOff.get(e.target) ?? [0, 0];
+					const pa = project(wa, cam, W, H);
 					route = pts.map((p, i) => {
 						if (i === 0) return a;
 						if (i === pts.length - 1) return b;
-						const q = project(p, cam, W, H), o = i === 1 ? oa : ob;
-						return { x: q.x + o[0], y: q.y + o[1] };
+						const q = project(p, cam, W, H);
+						return { x: a.x + (q.x - pa.x), y: a.y + (q.y - pa.y) };
 					});
 				}
 				const d = polylinePath(route);
