@@ -537,18 +537,21 @@ export function declutterLabels(items: LabelItem[], t: number, grid: BoxGrid, re
 
 type P2 = { x: number; y: number };
 /**
- * A link's route at right angles (2026-12-07, operator: "the curved links don't
- * look good. can you do 90 degree angles?"): out of the parent level, down (or
- * up) to the child's row, then level into the child. The turn sits `reach`
- * px from the parent, never past half the run, so siblings share one upright
- * trunk and split off it like a bracket. Points with no length between them
- * are dropped (a child level with its parent is one straight line).
+ * A link's route at right angles IN THE SCENE, not on the screen (2026-12-07,
+ * operator: "can you do 90 degree angles?" → "the 90 degree change makes the
+ * graph not look like 3d, need some perspective"). Out of the parent along the
+ * tree's columns (x), across the table to the child's row (z), down or up to the
+ * child's height (y), then along x into the child — every run on one axis of
+ * the space, so once projected the runs follow the table's perspective: rows
+ * converge, near runs are longer than far ones, and the step in height shows
+ * which end floats higher. The turn sits `reach` from the parent, never past
+ * half the run, so siblings share one trunk. Zero-length runs are dropped.
  */
-export function elbowPoints(a: P2, b: P2, reach: number): P2[] {
+export function elbowRoute3D(a: Vec3, b: Vec3, reach: number): Vec3[] {
 	const dx = b.x - a.x;
 	const xe = a.x + Math.sign(dx || 1) * Math.min(Math.abs(dx) / 2, reach);
-	const pts: P2[] = [a, { x: xe, y: a.y }, { x: xe, y: b.y }, b];
-	return pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) > 0.05);
+	const pts: Vec3[] = [a, v(xe, a.y, a.z), v(xe, a.y, b.z), v(xe, b.y, b.z), b];
+	return pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y, p.z - pts[i - 1].z) > 0.05);
 }
 
 /** The route as an SVG path (the halo and the flow of light ride it). */

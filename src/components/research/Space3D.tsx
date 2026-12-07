@@ -29,10 +29,10 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import type { MapEdge, MapNode } from "@/lib/research-map";
 import {
-	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, branchWidth, elbowPoints, midpointAlong, polylinePath, taperedRoute, HOME, PITCH_LIMIT, depthCue, dustField, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
+	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, branchWidth, elbowRoute3D, midpointAlong, polylinePath, taperedRoute, TREE_X, HOME, PITCH_LIMIT, depthCue, dustField, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
 	type Camera, BOB_UNITS, SWAY_UNITS, BoxGrid, declutterLabels, driftEnvelope, labelBox, labelRank, type Box, type LabelItem, type LabelMemory, type LabelMetrics,
 } from "@/lib/space3d";
-import { ancestorsOf, childrenOf, defaultCollapsed } from "@/lib/research-tree";
+import { ancestorsOf, childrenOf, defaultCollapsed, TREE_COL } from "@/lib/research-tree";
 import { cn } from "@/lib/utils";
 import { MouseHelp } from "@/components/research/MapHelp";
 
@@ -673,6 +673,9 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			if (!W) return;
 			const proj = new Map<string, ReturnType<typeof project>>();
 			const world = new Map<string, { x: number; y: number; z: number }>();
+			// How far each node's spring lags its true projected spot (a link's corners
+			// ride the same lag as the end they belong to).
+			const springOff = new Map<string, [number, number]>();
 			for (const [id, p] of pos) {
 				// Drift: each dot sinks and floats on its own 5–7 s period (a soft
 				// second harmonic keeps it from reading as a metronome) with a little
@@ -732,6 +735,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 					sp.x += sp.vx * sec; sp.y += sp.vy * sec;
 				}
 				proj.set(n.id, { ...p, x: sp.x, y: sp.y });
+				springOff.set(n.id, [sp.x - p.x, sp.y - p.y]);
 			}
 			for (const n of nodes) {
 				const hd = hiddenRef.current.get(n.id);
@@ -797,11 +801,24 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const ln = edgeEls.current.get(e.id);
 				const a = proj.get(e.source), b = proj.get(e.target);
 				if (!ln || !a || !b) continue;
-				// A tree branch at right angles (2026-12-07, operator: "the curved links
-				// don't look good. can you do 90 degree angles?"): level out of the
-				// parent, upright to the child's row, level into the child. Siblings
-				// turn at the same place, so they share one trunk.
-				const route = elbowPoints(a, b, 34 * ui);
+				// A tree branch at right angles in the space (2026-12-07, operator:
+				// "90 degree angles" → "need some perspective"): each run follows one
+				// axis of the scene, then is projected, so the links lie on the table's
+				// perspective instead of flat on the screen. Siblings turn at the same
+				// place, so they share one trunk. Corners near the parent ride its
+				// spring, the rest ride the child's, so a moving node drags its link.
+				const wa = world.get(e.source), wb = world.get(e.target);
+				let route: Array<{ x: number; y: number }> = [a, b];
+				if (wa && wb) {
+					const pts = elbowRoute3D(wa, wb, 0.2 * TREE_COL * TREE_X);
+					const oa = springOff.get(e.source) ?? [0, 0], ob = springOff.get(e.target) ?? [0, 0];
+					route = pts.map((p, i) => {
+						if (i === 0) return a;
+						if (i === pts.length - 1) return b;
+						const q = project(p, cam, W, H), o = i === 1 ? oa : ob;
+						return { x: q.x + o[0], y: q.y + o[1] };
+					});
+				}
 				const d = polylinePath(route);
 				const mid = midpointAlong(route), mx = mid.x, my = mid.y;
 				const onPath = !!lit && lit.has(e.source) && lit.has(e.target);
