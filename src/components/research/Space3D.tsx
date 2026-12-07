@@ -29,7 +29,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import type { MapEdge, MapNode } from "@/lib/research-map";
 import {
-	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, branchWidth, taperedBranch, HOME, PITCH_LIMIT, depthCue, dustField, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
+	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, branchWidth, elbowPoints, midpointAlong, polylinePath, taperedRoute, HOME, PITCH_LIMIT, depthCue, dustField, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
 	type Camera, BOB_UNITS, SWAY_UNITS, BoxGrid, declutterLabels, driftEnvelope, labelBox, labelRank, type Box, type LabelItem, type LabelMemory, type LabelMetrics,
 } from "@/lib/space3d";
 import { ancestorsOf, childrenOf, defaultCollapsed } from "@/lib/research-tree";
@@ -82,10 +82,6 @@ const HINT_KEY = "space3d_hint_seen_v1";
 /** The old first-view entrance (each node fading in by creation order) — off:
  *  the layer-by-layer unfold replaced it (2026-11-29). */
 const fadeByOrder = false;
-/** A branch's seeded turn: how far (as a share of its run) it bows on leaving
- *  its parent and on reaching its child; stable per edge id. */
-// Gentle (2026-11-29: "links less curve"): a slight bow, not a swing.
-const edgeTurn = (id: string): [number, number] => [(hash01(id, 11) - 0.5) * 0.45, (hash01(id, 12) - 0.5) * 0.28];
 /** How big dots, labels and lines draw for a box this size: 1 at 900×560,
  *  growing with the box's area (square root) between 0.9 and 1.35 — a fixed
  *  pixel size read tiny on a big screen and crowded on a small one. */
@@ -801,23 +797,13 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const ln = edgeEls.current.get(e.id);
 				const a = proj.get(e.source), b = proj.get(e.target);
 				if (!ln || !a || !b) continue;
-				// A tree branch: a soft S, leaving the parent and reaching the child
-				// level (horizontal at both ends, like the map's columns), flexed by the
-				// child's spring velocity so it bends while the tree moves and
-				// straightens as it settles.
-				const v = springs.current.get(e.target);
-				// Signed: a left-hand branch (the mind map's other side) runs leftward.
-				const run = (b.x - a.x) * 0.5;
-				const hx = Math.sign(run || 1) * Math.max(18, Math.abs(run));
-				// Each branch takes its own turn (2026-11-29: "the flow is strictly
-				// towards right which is too stubborn; some routes may take some
-				// turn"): it leaves its parent at a seeded angle and arrives at a
-				// seeded angle, so neighbours bow differently instead of marching.
-				const [tu, tv] = edgeTurn(e.id);
-				const c1x = a.x + hx * 0.9, c1y = a.y + tu * hx;
-				const c2x = b.x - hx * 0.9 - (v ? v.vx * 0.05 : 0), c2y = b.y + tv * hx - (v ? v.vy * 0.05 : 0);
-				const d = `M${a.x.toFixed(1)},${a.y.toFixed(1)} C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`;
-				const mx = (a.x + 3 * c1x + 3 * c2x + b.x) / 8, my = (a.y + 3 * c1y + 3 * c2y + b.y) / 8;
+				// A tree branch at right angles (2026-12-07, operator: "the curved links
+				// don't look good. can you do 90 degree angles?"): level out of the
+				// parent, upright to the child's row, level into the child. Siblings
+				// turn at the same place, so they share one trunk.
+				const route = elbowPoints(a, b, 34 * ui);
+				const d = polylinePath(route);
+				const mid = midpointAlong(route), mx = mid.x, my = mid.y;
 				const onPath = !!lit && lit.has(e.source) && lit.has(e.target);
 				// The branch itself: a tapered, filled shape (thick at the parent, thin
 				// at the child, each layer out thinner) in the branch's colour; dashed
@@ -825,7 +811,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				if (!e.dashed) {
 					const near = depthCue(Math.min(a.scale, b.scale), cam.zoom).near;
 					const w0 = branchWidth(depthOf.get(e.source) ?? 1) * ui * (0.75 + 0.35 * near) * (onPath ? 1.2 : 1);
-					setA(ln, "d", taperedBranch(a, { x: c1x, y: c1y }, { x: c2x, y: c2y }, b, w0, Math.max(1, w0 * 0.3)));
+					setA(ln, "d", taperedRoute(route, w0, Math.max(1, w0 * 0.3)));
 					const cls = ln.getAttribute("class") || "";
 					let fill = fillOf.current.get(cls);
 					// Read with no inline stroke (we set it to "none" below).
@@ -843,7 +829,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const halo = haloEls.current.get(e.id);
 				if (halo) { setA(halo, "d", d); setS(halo, "opacity", String((0.55 * born).toFixed(3))); }
 				const lb = labelEls.current.get(e.id);
-				// The curve's midpoint (t = ½) carries the label.
+				// The route's midpoint (by length) carries the label.
 				if (lb) { setA(lb, "x", mx.toFixed(1)); setA(lb, "y", (my - 6).toFixed(1)); }
 			}
 			particles.forEach((pt, i) => {

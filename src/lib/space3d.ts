@@ -537,37 +537,80 @@ export function declutterLabels(items: LabelItem[], t: number, grid: BoxGrid, re
 
 type P2 = { x: number; y: number };
 /**
- * A branch as a filled shape: the cubic a → c1 → c2 → b, `w0` wide where it
- * leaves its parent and `w1` where it reaches the child (2026-11-30, operator:
- * "the links need to be designed more carefully"). Organic mind maps taper
- * their branches from the centre out, and tapered edges are the clearest way
- * to show which end is the parent (Holten & van Wijk 2009) — no arrowheads.
- * Siblings start at the same point, so their thick roots read as one trunk
- * that splits. Returns an SVG path (closed outline), in screen pixels.
+ * A link's route at right angles (2026-12-07, operator: "the curved links don't
+ * look good. can you do 90 degree angles?"): out of the parent level, down (or
+ * up) to the child's row, then level into the child. The turn sits `reach`
+ * px from the parent, never past half the run, so siblings share one upright
+ * trunk and split off it like a bracket. Points with no length between them
+ * are dropped (a child level with its parent is one straight line).
  */
-export function taperedBranch(a: P2, c1: P2, c2: P2, b: P2, w0: number, w1: number, steps = 18): string {
-	const at = (t: number) => {
-		const u = 1 - t;
-		return {
-			x: u * u * u * a.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * b.x,
-			y: u * u * u * a.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * b.y,
-		};
-	};
-	const tan = (t: number) => {
-		const u = 1 - t;
-		const x = 3 * u * u * (c1.x - a.x) + 6 * u * t * (c2.x - c1.x) + 3 * t * t * (b.x - c2.x);
-		const y = 3 * u * u * (c1.y - a.y) + 6 * u * t * (c2.y - c1.y) + 3 * t * t * (b.y - c2.y);
-		const l = Math.hypot(x, y) || 1;
-		return { x: x / l, y: y / l };
+export function elbowPoints(a: P2, b: P2, reach: number): P2[] {
+	const dx = b.x - a.x;
+	const xe = a.x + Math.sign(dx || 1) * Math.min(Math.abs(dx) / 2, reach);
+	const pts: P2[] = [a, { x: xe, y: a.y }, { x: xe, y: b.y }, b];
+	return pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) > 0.05);
+}
+
+/** The route as an SVG path (the halo and the flow of light ride it). */
+export function polylinePath(pts: P2[]): string {
+	return pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+}
+
+/** The point halfway along the route, by length (where a link's label sits). */
+export function midpointAlong(pts: P2[]): P2 {
+	const seg = pts.slice(1).map((p, i) => Math.hypot(p.x - pts[i].x, p.y - pts[i].y));
+	let left = seg.reduce((x, y) => x + y, 0) / 2;
+	for (let i = 0; i < seg.length; i++) {
+		if (left <= seg[i] && seg[i] > 0) {
+			const t = left / seg[i];
+			return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * t, y: pts[i].y + (pts[i + 1].y - pts[i].y) * t };
+		}
+		left -= seg[i];
+	}
+	return pts[pts.length - 1];
+}
+
+/**
+ * A branch as a filled shape along a route of straight runs, `w0` wide where it
+ * leaves its parent and `w1` where it reaches the child (2026-11-30, operator:
+ * "the links need to be designed more carefully"). Tapered edges are the
+ * clearest way to show which end is the parent (Holten & van Wijk 2009) — no
+ * arrowheads. Siblings start at the same point, so their thick roots read as
+ * one trunk that splits. Corners are mitred, so a right-angle turn stays
+ * square. Returns an SVG path (closed outline), in screen pixels.
+ */
+export function taperedRoute(route: P2[], w0: number, w1: number, perRun = 6): string {
+	// Each run cut into pieces so the eased taper reads along it.
+	const pts: P2[] = [route[0]];
+	for (let i = 1; i < route.length; i++) {
+		for (let k = 1; k <= perRun; k++) {
+			const t = k / perRun;
+			pts.push({ x: route[i - 1].x + (route[i].x - route[i - 1].x) * t, y: route[i - 1].y + (route[i].y - route[i - 1].y) * t });
+		}
+	}
+	if (pts.length < 2) pts.push({ x: pts[0].x + 0.01, y: pts[0].y });
+	const len = [0];
+	for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+	const total = len[len.length - 1] || 1;
+	const normal = (p: P2, q: P2) => {
+		const x = q.x - p.x, y = q.y - p.y, l = Math.hypot(x, y) || 1;
+		return { x: -y / l, y: x / l };
 	};
 	const left: string[] = [], right: string[] = [];
-	for (let i = 0; i <= steps; i++) {
-		const t = i / steps;
-		const p = at(t), d = tan(t);
+	for (let i = 0; i < pts.length; i++) {
+		const nIn = i > 0 ? normal(pts[i - 1], pts[i]) : normal(pts[0], pts[1]);
+		const nOut = i < pts.length - 1 ? normal(pts[i], pts[i + 1]) : nIn;
+		// The mitre: along the two normals' bisector, long enough that each side
+		// keeps its width (√2 × at a right angle).
+		let mx = nIn.x + nOut.x, my = nIn.y + nOut.y;
+		const ml = Math.hypot(mx, my) || 1;
+		mx /= ml; my /= ml;
+		const cos = Math.max(0.5, mx * nIn.x + my * nIn.y);
 		// Ease the taper: most of the narrowing happens early, like a real branch.
-		const hw = (w1 + (w0 - w1) * Math.pow(1 - t, 1.6)) / 2;
-		left.push(`${(p.x - d.y * hw).toFixed(1)},${(p.y + d.x * hw).toFixed(1)}`);
-		right.push(`${(p.x + d.y * hw).toFixed(1)},${(p.y - d.x * hw).toFixed(1)}`);
+		const t = len[i] / total;
+		const hw = (w1 + (w0 - w1) * Math.pow(1 - t, 1.6)) / 2 / cos;
+		left.push(`${(pts[i].x + mx * hw).toFixed(1)},${(pts[i].y + my * hw).toFixed(1)}`);
+		right.push(`${(pts[i].x - mx * hw).toFixed(1)},${(pts[i].y - my * hw).toFixed(1)}`);
 	}
 	return `M${left.join(" L")} L${right.reverse().join(" L")} Z`;
 }
