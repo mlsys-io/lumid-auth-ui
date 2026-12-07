@@ -14,6 +14,9 @@
 
 import { toast } from "sonner";
 import { me, MeApiError } from "@/api/me";
+import { humanId } from "@/lib/research-map";
+import { experimentsBlocking } from "@/lib/workflow-delete-words";
+
 
 export const WORKFLOW_DELETING_EVENT = "studio:workflow-deleting";
 const pending = new Set<string>();
@@ -40,7 +43,20 @@ export async function deleteWorkflow(app: string, appName: string, loop: string,
 	mark(app, loop, true);
 	toast.loading(`Deleting "${label}"…`, { id });
 	try {
-		await me.deleteLoop(app, loop); // waits until the scheduler has applied it
+		try {
+			await me.deleteLoop(app, loop); // waits until the scheduler has applied it
+		} catch (e) {
+			// Experiments run on it (identity's 409): ask once more, then drop them
+			// with it — was a dead end that named "?force=1" (2026-12-07, operator:
+			// "delete simulate didn't succeed, when it has a child node").
+			const exps = experimentsBlocking(e);
+			if (!exps) throw e;
+			toast.dismiss(id);
+			const names = exps.map((x) => `"${humanId(x)}"`).join(", ");
+			if (!window.confirm(`${exps.length === 1 ? "An experiment runs" : `${exps.length} experiments run`} on "${label}": ${names}.\n\nDelete ${exps.length === 1 ? "it" : "them"} with the workflow? ${exps.length === 1 ? "Its" : "Their"} results are archived, not erased.`)) { mark(app, loop, false); return false; }
+			toast.loading(`Deleting "${label}" and ${exps.length === 1 ? "its experiment" : `its ${exps.length} experiments`}…`, { id });
+			await me.deleteLoop(app, loop, true);
+		}
 		toast.success(`Deleted "${label}".`, { id });
 		// Every list of workflows (sidebar, picker, Manage app) re-reads now.
 		window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["workflows", "loops", "apps"] } }));

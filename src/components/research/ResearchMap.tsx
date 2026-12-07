@@ -15,7 +15,8 @@
 import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, FlaskConical, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, FlaskConical, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
 import { useCollapse } from "@/hooks/useCollapse";
 import { openNewWorkflow, useEditWorkflowRequests, useNewWorkflowParam, useNewWorkflowRequests, type EditTab } from "@/components/research/new-workflow";
 import apiClient from "@/api/client";
@@ -50,7 +51,7 @@ import WorkflowPanel, { NodePanel, CompareView, wfLabel, type CompareSide, type 
 import TrySetups from "@/components/research/TrySetups";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import type { SpecNode, SpecWorkflow } from "@/lib/app-spec";
-import { chainStages } from "@/lib/app-spec";
+import { chainStages, removeExperiment } from "@/lib/app-spec";
 import type { MeWorkflowRow } from "@/api/me";
 import { fmtAgo } from "@/lib/activity";
 import {
@@ -532,7 +533,9 @@ function Wrap({ panel, children }: { panel: boolean; children: React.ReactNode }
 	);
 }
 
-function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, onPickVersion, pickedVersion, spec, specText, onForm }: {
+function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, onPickVersion, pickedVersion, spec, specText, onForm, onDelete }: {
+	/** Delete it from the app (asks first); absent when the app can't be changed here. */
+	onDelete?: () => void;
 	/** The app's spec (and its text): the feedback steps of the experiment's workflow. */
 	spec?: import("@/lib/app-spec").AppSpec; specText?: string;
 	/** A version card was clicked: select it (graph + panel). */
@@ -669,6 +672,8 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 						className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900"><MessagesSquare className="h-3.5 w-3.5" /></button>
 					{loop && <Link to={workflowPath(app, loop, { tab: "experiments" })} aria-label={`Open ${loopLabel("", loop)}`} title={`Open ${loopLabel("", loop)}`}
 						className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900"><ArrowRight className="h-3.5 w-3.5" /></Link>}
+					{onDelete && <button type="button" onClick={onDelete} aria-label="Delete this experiment" title="Delete this experiment (asks first)" data-delete-experiment
+						className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-brick-50 hover:text-brick-700"><Trash2 className="h-3.5 w-3.5" /></button>}
 					<button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)"
 						className="ml-auto -mr-1 inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-600 hover:bg-ink-100 hover:text-ink-900">
 						<X className="h-3.5 w-3.5" />
@@ -1138,6 +1143,22 @@ export default function ResearchMap({ app }: { app: string }) {
 	};
 	const close = () => { setSelected(null); setCompareB(null); setPicking(false); };
 	const editable = !!graph?.editable;
+	// Delete an experiment: its definition leaves the spec (one save); its
+	// results stay in the ledger (2026-12-07, operator: "no way to delete an
+	// experiment node on the graph").
+	const deleteExperiment = async (x: MeExperiment) => {
+		const label = experimentLabel(x);
+		if (!window.confirm(`Delete the experiment "${label}"?\n\nIt leaves the app and the map. Its results are kept, not erased.`)) return;
+		const id = `delete-exp:${app}:${x.id}`;
+		toast.loading(`Deleting "${label}"…`, { id });
+		try {
+			await save((t) => removeExperiment(t, x.id));
+			toast.success(`Deleted "${label}".`, { id });
+			setSelected(null);
+		} catch (e) {
+			toast.error(`Couldn't delete "${label}"`, { id, description: String((e as Error)?.message ?? e) });
+		}
+	};
 	// Clicking a workflow, node, experiment or version opens its panel OVER the
 	// map, at the right edge; the camera frames the path in the space left.
 	const selProposalIdx = selKind === "sug" ? pending.findIndex((p) => `sug:${p.id}` === selected) : -1;
@@ -1182,6 +1203,7 @@ export default function ResearchMap({ app }: { app: string }) {
 			onBack={() => onSelect(`exp:${selExp.id}`)} onCompare={() => setPicking(true)} />
 	) : selExp && selKind !== "fam" ? (
 		<ExperimentDetail key={selExp.id} app={app} e={selExp} panel onClose={close} style={panelStyle} spec={graph?.spec} specText={graph?.text} onForm={setFormOpen}
+			onDelete={editable ? () => void deleteExperiment(selExp) : undefined}
 			onCompare={selVersionSide ? () => setPicking(true) : undefined}
 			onPickVersion={(arm) => onSelect(`ver:${selExp.id}:${arm}`)} pickedVersion={selKind === "ver" ? selected!.split(":")[2] : null} />
 	) : selKind === "app" && graph ? (
