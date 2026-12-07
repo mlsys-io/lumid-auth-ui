@@ -525,6 +525,74 @@ export function bestWords(ev: Evidence): string {
 	return `Best so far: ${label} — ${num}${at}`;
 }
 
+// ── One answer (the experiment panel, 2026-12-07, operator: "the experiment
+// panel is still too complex" → "One answer only") ─────────────────────────
+
+export interface AnswerRow { id: string; label: string; value: string; mark: "best" | "failed" | "running" | "not run" | ""; why?: string;
+	/** The value is from an earlier step than the answer's ("Simulate"): not ranked with the rest. */
+	earlier?: string }
+export interface Answer {
+	/** The column of names: the shared setting ("Max concurrency"), else "Version". */
+	header: string;
+	/** The column of numbers ("Goodput"). */
+	metricLabel: string;
+	higherIsBetter: boolean;
+	/** "8 leads — 22.4 tok/s"; "" before any result. */
+	lead: string;
+	/** "tied with 16 and 32; TPOT p99 decides (34.9 ms)". */
+	why: string;
+	rows: AnswerRow[];
+	/** "12 runs · $0.02". */
+	foot: string;
+}
+
+const andList = (xs: string[]): string => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/** The experiment's answer in one line, and one row per version: its number at
+ *  the step that answers, a star on the best, a cross where it stopped. Labels
+ *  New experiment wrote ("Max concurrency = 8") shorten to the value under one
+ *  header. `decided`: its success criteria are met ("wins", not "leads"). */
+export function answerOf(ev: Evidence, decided = false): Answer {
+	const st = ev.steps.find((s) => s.step === ev.best?.step) ?? [...ev.steps].reverse().find((s) => !s.flag) ?? ev.steps[0];
+	const pairs = ev.versions.map((v) => /^(.{1,32}?) = (.+)$/.exec(v.label));
+	const shared = pairs.every((p) => p && p[1] === pairs[0]![1]) && pairs.length > 0;
+	const short = new Map(ev.versions.map((v, i) => [v.id, shared ? pairs[i]![2] : v.label]));
+	const rows: AnswerRow[] = ev.versions.map((v) => {
+		const cells = ev.cells.get(v.id);
+		const at = st ? cells?.get(st.step) : undefined;
+		// Not at the answering step yet: its number at the furthest earlier step, named.
+		const k = st ? ev.steps.indexOf(st) : -1;
+		const prev = at?.value == null && k > 0
+			? ev.steps.slice(0, k).reverse().map((s) => ({ s, c: cells?.get(s.step) })).find((x) => x.c?.value != null && !x.s.flag) : undefined;
+		const value = at && st && at.value != null ? cellValue(at, st) : prev ? cellValue(prev.c!, prev.s) : "—";
+		const failed = ev.steps.map((s) => ({ s, c: cells?.get(s.step) })).find((x) => x.c?.state === "failed");
+		const running = ev.steps.some((s) => cells?.get(s.step)?.state === "running");
+		const mark: AnswerRow["mark"] = failed ? "failed" : running ? "running" : ev.best?.version === v.id ? "best" : value === "—" ? "not run" : "";
+		return { id: v.id, label: short.get(v.id) ?? v.label, value, mark, ...(prev ? { earlier: prev.s.label } : {}),
+			...(failed ? { why: `didn't pass ${failed.s.label}${failed.c?.reason ? ` — ${failed.c.reason}` : ""}` } : {}) };
+	});
+	let lead = "", why = "";
+	const b = ev.best;
+	if (b && st) {
+		const num = fmtMetricValue(b.value, st.unit, st.metric);
+		const others = (b.tied ?? [b.version]).filter((x) => x !== b.version);
+		if (others.length && !b.decidedBy) {
+			lead = `${others.length + 1} versions tie at ${num}`;
+			why = "nothing tells them apart yet";
+		} else {
+			lead = `${short.get(b.version) ?? humanId(b.version)} ${decided ? "wins" : "leads"} — ${num}`;
+			if (others.length && b.decidedBy) {
+				why = `tied with ${andList(others.map((x) => short.get(x) ?? humanId(x)))}; ${b.decidedBy.label} decides (${fmtMetricValue(b.decidedBy.value, b.decidedBy.unit, b.decidedBy.name)})`;
+			}
+		}
+	}
+	const runs = ev.steps.reduce((n, s) => n + s.runs, 0);
+	const cost = ev.steps.reduce((n, s) => n + s.cost_usd, 0);
+	const foot = !runs ? (ev.fromState ? "No results yet" : "No runs yet") : [plural(runs, ev.fromState ? "result" : "run"), ...(cost > 0 ? [usd(cost)] : [])].join(" · ");
+	const metricLabel = (st?.metricLabel || st?.label || "") + (ev.steps.length > 1 && st ? ` at ${st.label}` : "");
+	return { header: shared ? pairs[0]![1] : "Version", metricLabel, higherIsBetter: st?.higherIsBetter ?? true, lead, why, rows, foot };
+}
+
 /**
  * How far each version got, from its ledger rows, for a version that has no
  * result at the experiment's own metric yet (a gated chain records that only at

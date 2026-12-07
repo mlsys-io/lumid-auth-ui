@@ -16,14 +16,14 @@
 // lib/evidence.ts. Nothing runs without the press.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Play, X } from "lucide-react";
+import { Check, Play, Star, X } from "lucide-react";
 import { me, waitForIntent, type MeExperiment, type MeExperimentRow } from "@/api/me";
 import { askOrStash } from "@/components/chat/askBus";
 import { Button } from "@/components/ui/button";
 import { estimateThrough } from "@/lib/run-through";
 import { pressWords } from "@/lib/spend";
 import { useAppUsage } from "@/components/research/SpendLine";
-import { bestWords, cellValue, cellWords, evidenceOf, nextWords, stopReasons, runningVersions, stepFootWords, stepPassWords, type CellState, type Evidence, type EvidenceNext, type EvidenceStepSpec } from "@/lib/evidence";
+import { answerOf, bestWords, cellValue, cellWords, evidenceOf, nextWords, stopReasons, runningVersions, stepFootWords, stepPassWords, type CellState, type Evidence, type EvidenceNext, type EvidenceStepSpec } from "@/lib/evidence";
 import { batchProgress, experimentLoop, humanId, versionsOf, type BatchProgress, experimentLabel} from "@/lib/research-map";
 import type { QueueRow } from "@/lib/compute";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
@@ -38,6 +38,62 @@ function Mark({ state }: { state: CellState }) {
 	if (state === "running") return <span className="h-2 w-2 flex-shrink-0 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-hidden />;
 	if (state === "not run") return <span className="h-2 w-2 flex-shrink-0 rounded-full border border-ink-300" aria-hidden />;
 	return null;
+}
+
+/** One answer (the experiment panel, 2026-12-07, operator: "the experiment
+ *  panel is still too complex" → "One answer only"): the answer in one line,
+ *  then one row per version — its number, a star on the best, a cross where it
+ *  stopped (why in the tooltip). The step-by-step grid lives behind Details. */
+export function AnswerTable({ ev, decided, onPick, picked, action, foot }: {
+	ev: Evidence; decided?: boolean;
+	onPick?: (version: string) => void; picked?: string | null;
+	action?: React.ReactNode;
+	/** Beside the run count, right-aligned ("Details →"). */
+	foot?: React.ReactNode;
+}) {
+	const a = answerOf(ev, decided);
+	return (
+		<section aria-label="The answer so far" className="space-y-2" data-answer="">
+			{a.lead && (
+				<div>
+					<p className="text-body font-semibold text-ink-900" data-answer-lead>{a.lead}</p>
+					{a.why && <p className="text-micro text-ink-600">{a.why}</p>}
+				</div>
+			)}
+			<table className="w-full border-separate border-spacing-0 text-caption">
+				<thead>
+					<tr className="text-micro text-ink-600">
+						<th scope="col" className="pb-1 text-left font-medium">{a.header}</th>
+						<th scope="col" className="pb-1 text-right font-medium">{a.metricLabel}{!a.higherIsBetter && <span className="font-normal"> (lower is better)</span>}</th>
+					</tr>
+				</thead>
+				<tbody>
+					{a.rows.map((r) => (
+						<tr key={r.id} title={r.why} className={cn(onPick && "cursor-pointer hover:[&>*]:bg-ink-50", picked === r.id && "[&>*]:bg-plum-50")}
+							onClick={onPick ? () => onPick(r.id) : undefined} data-version={r.id} data-mark={r.mark}>
+							<td className="border-t border-ink-100 py-1 pr-2">
+								<span className="flex min-w-0 items-center gap-1.5">
+									<span className={cn("truncate", r.mark === "best" ? "font-semibold text-ink-900" : "text-ink-800")}>{r.label}</span>
+									{r.mark === "best" && <Star className="h-3 w-3 flex-shrink-0 fill-gold-500 text-gold-600" aria-label="best" />}
+									{r.mark === "failed" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-brick-700"><X className="h-3 w-3" strokeWidth={3} aria-hidden />didn&apos;t pass</span>}
+									{r.mark === "running" && <span className="inline-flex flex-shrink-0 items-center gap-1 text-micro text-lagoon-700"><span className="h-2 w-2 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-hidden />running</span>}
+								</span>
+							</td>
+							<td className={cn("border-t border-ink-100 py-1 text-right font-mono tabular-nums", r.mark === "failed" || r.mark === "not run" || r.earlier ? "text-ink-500" : "text-ink-900")}
+								title={r.earlier ? `at ${r.earlier}; not run at the last step yet` : undefined}>
+								{r.value}{r.earlier && <span className="ml-1 font-sans text-nano">at {r.earlier}</span>}
+							</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
+			<div className="flex items-center gap-2 text-micro text-ink-600">
+				<span>{a.foot}</span>
+				{foot && <span className="ml-auto">{foot}</span>}
+			</div>
+			{action}
+		</section>
+	);
 }
 
 /** The grid itself, from a computed Evidence (the gallery renders it from fixtures). */
@@ -239,7 +295,11 @@ function RunReady({ app, e, next, rows, steps }: { app: string; e: MeExperiment;
 
 /** The grid for one experiment: reads its results and the app's queue. Renders
  *  nothing until some result lands in a step. */
-export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion, pickedVersion }: {
+export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion, pickedVersion, compact, foot }: {
+	/** One answer instead of the step-by-step grid (the experiment panel). */
+	compact?: boolean;
+	/** Compact only: right of the run count. */
+	foot?: React.ReactNode;
 	app: string; e: MeExperiment;
 	/** The feedback steps of its workflow (lib/evidence experimentSteps). */
 	steps: EvidenceStepSpec[];
@@ -268,6 +328,10 @@ export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion
 	}), [rows, running, steps, metric, hib, e.id, e.arms, e.variants, quietStages?.join(",")]);
 	if (!ev || ev.steps.every((s) => s.runs === 0)) return null;
 	const done = !!e.status && /concluded|done|archived|closed/i.test(e.status);
+	if (compact) {
+		return <AnswerTable ev={ev} decided={!!e.criteria_met && e.comparable !== false} onPick={onPickVersion} picked={pickedVersion} foot={foot}
+			action={done ? null : <RunReady app={app} e={e} next={ev.next[0]} rows={rows} steps={steps} />} />;
+	}
 	return (
 		<EvidenceTable ev={ev} onPick={onPickVersion} picked={pickedVersion}
 			action={done ? null : <RunReady app={app} e={e} next={ev.next[0]} rows={rows} steps={steps} />} />

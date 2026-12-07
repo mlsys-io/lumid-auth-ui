@@ -552,6 +552,9 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	const seriesData = useSeries(app, e.id);
 	// "Add versions" opens a sheet; a shared experiment is the operator's, not the reader's to edit.
 	const [adding, setAdding] = useState(false);
+	// One answer first; the chart, cost, compare, your call and about behind Details
+	// (2026-12-07, operator: "the experiment panel is still too complex" → "One answer only").
+	const [details, setDetails] = useState(false);
 	useEffect(() => { onForm?.(panel && adding); }, [panel, adding, onForm]);
 	useEffect(() => () => onForm?.(false), [onForm]);
 	const addVersions = !e.shared && (
@@ -646,6 +649,13 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	const nextWords = e.shared ? "" : nextStepWords(e, steps.map((x) => x.step), seriesData?.tried);
 	const progress = useMemo(() => versionProgress(expRows, steps.map((x) => x.step)), [expRows, steps]);
 	const evidence = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />;
+	const hasResults = versions.some((v) => v.n > 0) || !!expRows?.length;
+	const detailsLink = (
+		<button type="button" onClick={() => setDetails(true)} data-exp-details className="inline-flex items-center gap-0.5 text-micro font-medium text-ink-700 hover:text-ink-900 hover:underline">
+			Details <ArrowRight className="h-3 w-3" />
+		</button>
+	);
+	const answer = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} compact foot={detailsLink} />;
 	const costs = (
 		<>
 			{/* Is a version really better than the baseline on the same items? Renders only when a step reports paired_delta (consulting session). */}
@@ -680,13 +690,20 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 					</button>
 				</div>
 			)}
-			<div>
-				<div className={cn("font-semibold text-ink-900", panel ? "text-title leading-snug" : "text-body")}>{experimentLabel(e)}</div>
-				{q && <div title={q} className={cn("text-ink-700", panel ? "mt-0.5 line-clamp-1 text-caption" : "text-meta")}>{q}</div>}
-			</div>
-			<div className={cn("flex items-start gap-1.5 font-medium leading-snug", panel ? "text-caption" : "text-meta", TONE_TEXT[st.tone])}>
-				<span className={cn(dot(st.tone), "mt-[0.4em] flex-shrink-0")} />{st.text}
-			</div>
+			{panel ? (
+				// The panel's title IS the question; its id-made name only when it has none.
+				<div className="text-title font-semibold leading-snug text-ink-900" title={experimentLabel(e)}>{q || experimentLabel(e)}</div>
+			) : (
+				<div>
+					<div className="text-body font-semibold text-ink-900">{experimentLabel(e)}</div>
+					{q && <div title={q} className="text-meta text-ink-700">{q}</div>}
+				</div>
+			)}
+			{(!panel || !hasResults) && (
+				<div className={cn("flex items-start gap-1.5 font-medium leading-snug", panel ? "text-caption" : "text-meta", TONE_TEXT[st.tone])}>
+					<span className={cn(dot(st.tone), "mt-[0.4em] flex-shrink-0")} />{st.text}
+				</div>
+			)}
 			{/* The procedure, one sentence: what the next move is (any gated chain). */}
 			{nextWords && !panel && <p className="text-micro text-ink-800" data-next-step>{nextWords}</p>}
 			{sharedLine(e) && <p className={cn("text-plum-700", panel ? "text-caption" : "text-micro")}>{sharedLine(e)}</p>}
@@ -794,6 +811,16 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 				    (2026-12-07, "the experiment panel is too complex"). */}
 				<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3.5 py-3">
 					{note && <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{note}</p>}
+					{/* Kept mounted behind Details, so Back shows it at once. */}
+					<div hidden={details} className="space-y-2.5">
+						{answer}
+						{!hasResults && <div className="flex justify-end">{detailsLink}</div>}
+					</div>
+					{details && (
+					<>
+					<button type="button" onClick={() => setDetails(false)} data-exp-back className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 text-micro font-medium text-ink-700 hover:bg-ink-100 hover:text-ink-900">
+						<ArrowLeft className="h-3 w-3" />Back to the answer
+					</button>
 					{nextWords && <p className="text-caption text-ink-700" data-next-step>{nextWords}</p>}
 					{evidence}
 					{(chart || chain) && <Fold id="evolved" title="How it evolved" hint={evolution?.chain.length ? `${evolution.chain.length} version${evolution.chain.length === 1 ? "" : "s"} over time` : undefined}>{chart}{chain}</Fold>}
@@ -801,6 +828,8 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 					<Fold id="compare" title="Compare versions" hint="pick two or more"><PickVersions app={app} e={e} /></Fold>
 					<YourCall app={app} e={e} compact />
 					{about}
+					</>
+					)}
 				</div>
 				<div className="space-y-1 border-t border-ink-100 bg-muted/30 px-3 py-2">
 					<RunVersions app={app} e={e} tried={seriesData?.tried} compact />
