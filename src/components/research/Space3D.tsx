@@ -30,7 +30,7 @@ import { Minus, Plus, RotateCcw } from "lucide-react";
 import type { MapEdge, MapNode } from "@/lib/research-map";
 import {
 	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, branchWidth, elbowRoute3D, midpointAlong, polylinePath, taperedRoute, TREE_X, HOME, PITCH_LIMIT, depthCue, dustField, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
-	type Camera, BOB_UNITS, SWAY_UNITS, BoxGrid, declutterLabels, driftEnvelope, labelBox, labelRank, type Box, type LabelItem, type LabelMemory, type LabelMetrics,
+	type Camera, BOB_UNITS, SWAY_UNITS, BoxGrid, declutterLabels, placeFallbacks, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem, type LabelMemory, type LabelMetrics,
 } from "@/lib/space3d";
 import { ancestorsOf, childrenOf, defaultCollapsed, TREE_COL } from "@/lib/research-tree";
 import { cn } from "@/lib/utils";
@@ -174,7 +174,9 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	const labelEls = useRef(new Map<string, SVGTextElement>());
 	// Each dot's label element, its offset from the dot's centre and its
 	// unscaled size — measured once per data/selection change, not per frame.
-	const dotLabels = useRef(new Map<string, { el: HTMLElement; m: LabelMetrics }>());
+	// `mc`: a panel's name line alone (its fallback when the panel can't fit).
+	const dotLabels = useRef(new Map<string, { el: HTMLElement; m: LabelMetrics; mc?: LabelMetrics }>());
+	const compactState = useRef(new Map<string, LabelMemory>());
 	// Whether each dot's label is showing, and since when it has wanted the
 	// other state (labels change only after ~0.5 s, so they don't blink).
 	const labelState = useRef(new Map<string, LabelMemory>());
@@ -775,7 +777,10 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const drawn = size * (0.9 + 0.1 * born) * (0.35 + 0.65 * out);
 				sizeOf.set(n.id, drawn);
 				setS(el, "transform", `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -50%) scale(${drawn.toFixed(3)})`);
-				setS(el, "opacity", String(((dim ? 0.42 : lit ? Math.max(0.9, cue.alpha) : cue.alpha) * born * out).toFixed(3)));
+				// A node showing a panel stays solid: the depth fade made the panel
+				// see-through, and links read through its text (2026-12-07).
+				const solid = dotLabels.current.get(n.id)?.el.classList.contains("space3d-panel") && dotLabels.current.get(n.id)?.el.dataset.label === "shown";
+				setS(el, "opacity", String(((dim ? 0.42 : lit ? Math.max(0.9, cue.alpha) : solid ? Math.max(0.97, cue.alpha) : cue.alpha) * born * out).toFixed(3)));
 				// Tucked away under a fold: not a target.
 				setS(el, "pointerEvents", out < 0.5 ? "none" : "auto");
 				// The hovered node sits above every other open card: its card must never
@@ -870,7 +875,11 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		// the rest point only, so two neighbours bobbing out of phase overprinted.
 		// The hovered node is NOT ranked up (hovering must not hide another's
 		// label); its own hidden label peeks over the rest instead.
-		type Item = LabelItem & { id: string; lab: { el: HTMLElement; m: LabelMetrics } | null; off: boolean };
+		type Item = LabelItem & { id: string; lab: { el: HTMLElement; m: LabelMetrics; mc?: LabelMetrics } | null; off: boolean; at: [number, number, number, number, number] };
+		// The name-only fallbacks, one per panel node (see placeFallbacks).
+		const compactItems = new Map<string, LabelItem & { id: string }>();
+		const fallbacks: Array<LabelItem & { id: string }> = [];
+		const compactShown = new Set<string>();
 		const items = new Map<string, Item>();
 		const list: Item[] = [];
 		const grid = new BoxGrid();
@@ -880,22 +889,44 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			if (!le) return null;
 			const host = le.offsetParent as HTMLElement | null;
 			const m: LabelMetrics = { dx: le.offsetLeft - (host?.offsetWidth ?? 0) / 2, dy: le.offsetTop - (host?.offsetHeight ?? 0) / 2, w: le.offsetWidth, h: le.offsetHeight };
-			return { el: le, m };
+			// A panel's fallback is its first line (the name), top-aligned where the
+			// panel starts, so its box is the name's own size.
+			const first = le.classList.contains("space3d-panel") ? le.firstElementChild as HTMLElement | null : null;
+			// With a margin for its soft backing (3 px spread) and the keep-shrink of a
+			// shown label, so a name never tucks under a neighbouring panel.
+			const mc: LabelMetrics | undefined = first ? { dx: m.dx - 4, dy: m.dy - 5, w: first.offsetWidth + 16, h: first.offsetHeight + 12 } : undefined;
+			return { el: le, m, mc };
 		};
+		// Every drawn dot is claimed before any label (2026-12-07, operator: "optimize
+		// the graph visual"): a name or panel that would cover ANOTHER node's dot
+		// gives way exactly as it does for another name — dots sat on panel text
+		// ("Forward test", "14 versions"). Only the dot's core is claimed, so a
+		// node's own label, which starts just right of its dot, is never blocked.
+		const dotPool: Box[] = [];
+		const claims: Box[] = [];
 		const declutter = (proj: Map<string, ReturnType<typeof project>>, t: number) => {
 			const cam0 = st.cam;
 			list.length = 0;
+			claims.length = 0;
+			for (const r of reserved.current) claims.push(r);
+			let nDots = 0;
 			for (const n of nodes) {
 				const pb = proj.get(n.id), el = cardEls.current.get(n.id);
 				if (!pb?.visible || !el || (shown.get(n.id) ?? 1) < 0.5) continue;
 				const o = bobOff.get(n.id);
 				const x = o ? pb.x - o[0] : pb.x, y = o ? pb.y - o[1] : pb.y;
 				const size = sizeOf.get(n.id) ?? 1;
+				if (el.dataset.full === undefined) {
+					const r = (el.offsetWidth / 2) * size * 0.7;
+					const b = dotPool[nDots] ?? (dotPool[nDots] = [0, 0, 0, 0]);
+					b[0] = x - r; b[1] = y - r; b[2] = x + r; b[3] = y + r;
+					claims.push(b); nDots++;
+				}
 				let it = items.get(n.id);
 				if (!it) {
 					let mem = labelState.current.get(n.id);
 					if (!mem) { mem = { shown: false, since: 0 }; labelState.current.set(n.id, mem); }
-					it = { id: n.id, rank: 6, order: 0, box: [0, 0, 0, 0], mem, eligible: true, lab: null, off: false };
+					it = { id: n.id, rank: 6, order: 0, box: [0, 0, 0, 0], mem, eligible: true, lab: null, off: false, at: [0, 0, 1, 0, 0] };
 					items.set(n.id, it);
 				}
 				it.order = nodeIndex.get(n.id) ?? 0;
@@ -928,6 +959,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				// Always RIGHT of the dot — a label never changes side (moving to the
 				// other side when blocked read as constant flipping).
 				labelBox(it.box, x, y, lab.m, size, driftEnvelope(pb.scale, cam0.pitch, !!o, env));
+				it.at[0] = x; it.at[1] = y; it.at[2] = size; it.at[3] = env.x; it.at[4] = env.y;
 				it.eligible = !(quiet || off) && lab.m.w > 0;
 				// Dimmed by a selection: at once. Under reduced motion nothing moves to
 				// blink against, and the loop stops after a still frame — a delayed
@@ -937,18 +969,39 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				it.lab = lab;
 				list.push(it);
 			}
-			declutterLabels(list, t, grid, reserved.current);
+			declutterLabels(list, t, grid, claims);
+			fallbacks.length = 0;
+			for (const it of list) {
+				if (!it.lab?.mc) continue;
+				let mem = compactState.current.get(it.id);
+				if (!mem) { mem = { shown: false, since: 0 }; compactState.current.set(it.id, mem); }
+				let c = compactItems.get(it.id);
+				if (!c) { c = { id: it.id, rank: 6, order: 0, box: [0, 0, 0, 0], mem, eligible: true }; compactItems.set(it.id, c); }
+				// Only while the full panel is out; the moment it fits again, the
+				// name-only form goes at once (never both).
+				if (it.mem.shown) { settleLabel(mem, false, t, true); continue; }
+				c.rank = it.rank; c.order = it.order; c.now = it.now; c.eligible = it.eligible;
+				env.x = it.at[3]; env.y = it.at[4];
+				labelBox(c.box, it.at[0], it.at[1], it.lab.mc, it.at[2], env);
+				fallbacks.push(c);
+			}
+			placeFallbacks(fallbacks, t, grid);
+			compactShown.clear();
+			for (const c of fallbacks) if (c.mem.shown) compactShown.add(c.id);
 			for (const it of list) {
 				if (!it.lab) continue;
 				const shown = it.mem.shown;
 				// A name that lost its place still reads under the pointer: it peeks
-				// on a card-coloured backing (claiming nothing).
+				// on a card-coloured backing (claiming nothing). A panel that lost its
+				// place but whose name fits shows the name alone ("compact"); hovering
+				// it shows the whole panel.
+				const compact = !shown && compactShown.has(it.id);
 				const peek = !shown && !it.off && it.id === hoveredRef.current;
-				setS(it.lab.el, "opacity", shown || peek ? "" : "0");
-				setA(it.lab.el, "data-label", shown ? "shown" : peek ? "peek" : "hidden");
+				setS(it.lab.el, "opacity", shown || compact || peek ? "" : "0");
+				setA(it.lab.el, "data-label", shown ? "shown" : peek ? "peek" : compact ? "compact" : "hidden");
 				// A shown label or panel is part of its node (hover/click); a hidden
 				// one must not catch the pointer meant for what lies under it.
-				setS(it.lab.el, "pointerEvents", shown && !it.off ? "auto" : "none");
+				setS(it.lab.el, "pointerEvents", (shown || compact) && !it.off ? "auto" : "none");
 			}
 		};
 		kick.current = () => { if (!st.raf) st.raf = requestAnimationFrame(frame); };
