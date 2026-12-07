@@ -1,4 +1,4 @@
-import { addServiceStep, stepFacts, wireWords, stageInputSource } from "./service-steps";
+import { addServiceStep, addServiceSteps, andWords, suggestedSteps, stepFacts, wireWords, stageInputSource } from "./service-steps";
 import type { MeasureService } from "./measure-service";
 import type { FeedbackStep } from "./app-spec";
 
@@ -10,7 +10,7 @@ function eq(actual: unknown, expected: unknown, what = "") {
 }
 
 const svc = (id: string, inputs: Array<[string, unknown]>, metrics: string[], title = id): MeasureService => ({
-	name: `a3f4/mlsys-research.${id}`, ref: `a3f4/mlsys-research.${id}`, title, about: "", by: "MLSys Research", reuse: "", knobs: [],
+	name: `a3f4/mlsys-research.${id}`, ref: `a3f4/mlsys-research.${id}`, title, about: "", by: "MLSys Research", reuse: "", knobs: [], stepsBefore: [],
 	inputs: inputs.map(([name, start]) => ({ name, label: name, words: "", start })),
 	metrics: metrics.map((name) => ({ name, better: "higher" as const })),
 });
@@ -61,6 +61,32 @@ check("a run's step strip: the service's first numbers, its own sentence, and st
 	eq(f[0].measuredOn, "development trace of task 9.2");
 	eq(f[1].numbers.map((n) => n.name), ["gpu_memory_gib", "gpus"]);
 	eq(stepFacts(stages, null, ALL).every((x) => x.status === "waiting"), true);
+});
+
+// "Step 3 too complex" (operator 2026-12-07): the measurement names its steps, one click adds them.
+const SIM_SUGGESTS = { ...SIMULATE, stepsBefore: [WORKLOAD.name, HARDWARE.name, COMPOSE.name, "a3f4/mlsys-research.gone"] };
+const WITH = [WORKLOAD, HARDWARE, COMPOSE, SIM_SUGGESTS];
+
+check("a measurement's suggested steps: all of them on a bare workflow, only the missing ones after", () => {
+	const none = suggestedSteps(fb, [], WITH);
+	eq(none?.steps.map((s) => s.title), ["Workload", "Hardware", "Compose"], "an unknown name is skipped");
+	eq(none?.missing.map((s) => s.title), ["Workload", "Hardware", "Compose"]);
+	const one = suggestedSteps(fb, [{ use: "workload", inputs: {}, module: WORKLOAD.ref }], WITH);
+	eq(one?.missing.map((s) => s.title), ["Hardware", "Compose"]);
+	eq(suggestedSteps(fb, [{ use: "w", inputs: {}, module: WORKLOAD.ref }, { use: "h", inputs: {}, module: HARDWARE.ref }, { use: "c", inputs: {}, module: COMPOSE.ref }], WITH), null, "all there");
+	eq(suggestedSteps(fb, [], ALL), null, "a service that suggests none");
+	eq(andWords(["Hardware", "Compose"]), "Hardware and Compose");
+	eq(andWords(["A", "B", "C"]), "A, B and C");
+});
+
+check("adding the suggested steps at once wires them as one by one would", () => {
+	const all = addServiceSteps({ stages: [], inputs: [], feedback: fb }, [WORKLOAD, HARDWARE, COMPOSE], WITH);
+	let cur = { stages: [] as ReturnType<typeof addServiceStep>["stages"], inputs: [] as Array<{ name: string; value: string }>, feedback: fb };
+	for (const s of [WORKLOAD, HARDWARE, COMPOSE]) { const a = addServiceStep(cur, s, WITH); cur = { ...cur, stages: a.stages, inputs: a.inputs, feedback: a.feedback ?? cur.feedback }; }
+	eq(all.stages, cur.stages);
+	eq(all.inputs, cur.inputs);
+	eq(all.feedback, cur.feedback, "the measurement takes the profile, so a GPU version reaches it");
+	eq(all.stages[2].inputs.input_tokens_p99, "{{ steps.workload.input_tokens_p99 }}");
 });
 
 export const caseCount = checks.length;

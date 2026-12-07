@@ -11,7 +11,7 @@ function eq(actual: unknown, expected: unknown, what = "") {
 
 const SIM = "a3f4/mlsys-research.simulate";
 const svc: MeasureService = {
-	name: SIM, ref: SIM, title: "Simulate a design", about: "", by: "MLSys Research", inputs: [], metrics: [], reuse: "",
+	name: SIM, ref: SIM, title: "Simulate a design", about: "", by: "MLSys Research", inputs: [], metrics: [], reuse: "", stepsBefore: [],
 	knobs: [
 		{ name: "serving.max_concurrency", title: "Max concurrency", in: "overrides", values: [4, 8, 16, 32], about: "requests served at once" },
 		{ name: "task", title: "Exercise", values: ["9.1", "9.2"] },
