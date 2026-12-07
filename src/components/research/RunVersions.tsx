@@ -73,7 +73,9 @@ const DOT: Record<string, string> = {
 	failed: "bg-brick-500",
 };
 
-export default function RunVersions({ app, e, onQueued, only, tried }: { app: string; e: MeExperiment; onQueued?: () => void;
+export default function RunVersions({ app, e, onQueued, only, tried, compact = false }: { app: string; e: MeExperiment; onQueued?: () => void;
+	/** One row: the button with "how far" beside it, the cost line under (the experiment panel's foot). */
+	compact?: boolean;
 	/** Just this version (a version's own panel). */
 	only?: string;
 	/** Versions with a row at any step (see triedVersions). */
@@ -159,9 +161,23 @@ export default function RunVersions({ app, e, onQueued, only, tried }: { app: st
 	};
 
 	const running = !!sent && "intents" in sent && !over;
+	// How far a run goes, for a chain with gated steps ("Through Simulate (holds Sandbox)").
+	const howFar = choice ? (
+		<label className="flex min-w-0 flex-wrap items-center gap-1.5 text-micro text-ink-700">
+			<span>Through</span>
+			<select
+				aria-label="How far to run"
+				value={choices.indexOf(choice)}
+				onChange={(ev) => setPick(Number(ev.target.value))}
+				className="min-w-0 max-w-full rounded-md border border-ink-200 bg-card px-1 py-0.5 text-micro text-ink-800"
+			>
+				{choices.map((c, i) => <option key={i} value={i}>{c.until ? `${c.through} (${c.holds})` : `all the way (${c.through})`}</option>)}
+			</select>
+		</label>
+	) : null;
 	return (
 		<div className="min-w-0 space-y-1">
-			<div className="flex items-center gap-2">
+			<div className={cn("flex items-center gap-2", compact && "flex-wrap")}>
 				<Button size="sm" variant={untried || only ? "accent" : "secondary"} onClick={go} disabled={busy || running || (!!sent && "chat" in sent) || !!press?.blocked}>
 					<Play className="w-3.5 h-3.5" /> {busy ? "Queuing…" : running ? "Running…" : over ? "Run again" : label}
 				</Button>
@@ -171,22 +187,11 @@ export default function RunVersions({ app, e, onQueued, only, tried }: { app: st
 						{prog.runs.map((r, i) => <span key={i} title={`${r.label}: ${r.state}`} className={cn("h-2 w-2 rounded-full", DOT[r.state])} />)}
 					</span>
 				)}
+				{compact && choice && !running && howFar}
 			</div>
-			{choice && !running && (
-				<label className="flex min-w-0 flex-wrap items-center gap-1.5 text-micro text-ink-700">
-					<span>Through</span>
-					<select
-						aria-label="How far to run"
-						value={choices.indexOf(choice)}
-						onChange={(ev) => setPick(Number(ev.target.value))}
-						className="min-w-0 max-w-full rounded-md border border-ink-200 bg-card px-1 py-0.5 text-micro text-ink-800"
-					>
-						{choices.map((c, i) => <option key={i} value={i}>{c.until ? `${c.through} (${c.holds})` : `all the way (${c.through})`}</option>)}
-					</select>
-				</label>
-			)}
+			{!compact && choice && !running && howFar}
 			{press && !running && /about|left/.test(press.text) && (
-				<p className={cn("text-micro", press.blocked ? "text-brick-700" : "text-ink-700")}>{press.text}</p>
+				<p className={cn("text-micro", press.blocked ? "text-brick-700" : "text-ink-700", compact && "truncate")} title={press.text}>{press.text}</p>
 			)}
 			{prog && (
 				<p className={cn("text-micro", prog.finished && prog.failed ? "text-brick-700" : prog.finished ? "text-gold-700" : "text-ink-700")} role="status">{prog.text}</p>

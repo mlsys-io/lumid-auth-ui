@@ -51,7 +51,7 @@ const VariantSheetBody = lazy(() => import("@/components/research/VariantSheet")
 const TrySetupsBody = lazy(() => import("@/components/research/TrySetups").then((m) => ({ default: m.TrySetupsBody })));
 const WorkflowShapeEditor = lazy(() => import("@/components/research/WorkflowShapeEditor"));
 import { Segmented } from "@/components/ui/segmented";
-import { readShape } from "@/lib/workflow-shape";
+import { emptyStepGraph, readShape, stepsFile } from "@/lib/workflow-shape";
 import { liveRunLine, type LiveJob } from "@/lib/run-live";
 import { fleet } from "@/api/fleet";
 import { openEditWorkflow, useServiceStepsRequests, type EditTab } from "@/components/research/new-workflow";
@@ -434,7 +434,8 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				{shown === "overview" && (
 					<div className="space-y-4">
 						<OverviewView app={app} wf={wf} spec={spec} row={row} cycles={cycles} variants={variants} exps={ownExps} onSelect={onSelect}
-							onEditGoal={editable && !wf.legacy ? () => onEdit("feedback") : undefined} />
+							onEditGoal={editable && !wf.legacy ? () => onEdit("feedback") : undefined}
+							onAddSteps={editable && !wf.legacy ? () => { setChooseFirst(true); setForm("edit"); } : undefined} />
 						<section aria-label="Runs" className="space-y-1.5 border-t border-ink-100 pt-3">
 							<h3 className="eyebrow">Runs</h3>
 							<RunsView app={app} wf={wf} cycles={cycles} canMore={(cycles?.length ?? 0) >= limit} onMore={() => setLimit((l) => l + 40)} onChanged={() => void reload()} />
@@ -481,11 +482,13 @@ function feedbackSteps(wf: SpecWorkflow): FeedbackStep[] {
 }
 
 
-function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, onEditGoal }: {
+function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, onEditGoal, onAddSteps }: {
 	app: string; wf: SpecWorkflow; spec: AppSpec; row?: MeWorkflowRow; cycles: MeCycleListItem[] | null;
 	variants: SpecWorkflow[]; exps: MeExperiment[]; onSelect: (id: string) => void;
 	/** Open Edit on the goal (absent when the workflow can't be changed here). */
 	onEditGoal?: () => void;
+	/** Open the steps editor on "Add a service step" (absent when it can't be changed here). */
+	onAddSteps?: () => void;
 }) {
 	const latestDetail = useLatestDetail(app, wf.id, cycles);
 	const latest = (latestDetail?.summary?.metrics as Record<string, unknown> | undefined) ?? null;
@@ -500,6 +503,8 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 	const cost = row?.cost_cents_mtd ? `$${(row.cost_cents_mtd / 100).toFixed(2)} this month` : null;
 	// Sakana-style five lines; a line with nothing to say is left out.
 	const lines: Array<[string, React.ReactNode]> = [];
+	// A workflow a service measures (or whose steps are services) shows how it's built.
+	const strip = wf.feedback.some((f) => f.module?.trim()) || chainStages(wf.steps).some((x) => x.module);
 	// The workflow's goal leads, as on New workflow / Edit.
 	lines.push(["Goal", wf.goal?.statement
 		? <span className="line-clamp-3" title={wf.goal.statement}>{wf.goal.statement}</span>
@@ -540,10 +545,14 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 	if (parent) lines.push(["Built from", <button type="button" onClick={() => onSelect(`wf:${parent.id}`)} className="text-left text-ink-900 hover:underline">A version of {wfLabel(parent)}</button>]);
 	return (
 		<div className="space-y-3.5">
-			<dl className="grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-1.5 text-caption">
-				{lines.map(([k, v]) => (<Fragment key={k}><dt className="text-ink-600">{k}</dt><dd className="min-w-0 text-ink-900">{v}</dd></Fragment>))}
-			</dl>
-			<StepStrip app={app} wf={wf} detail={latestDetail} />
+			{/* What it's for, then how it's built (its steps, the measurement last), then what it found. */}
+			{[lines.filter(([k]) => k === "Goal" || k === "Asks"), "strip", lines.filter(([k]) => k !== "Goal" && k !== "Asks" && !(strip && (k === "Measured by" || k === "Measured")))].map((part, i) => (
+				part === "strip" ? (strip ? <StepStrip key="strip" app={app} wf={wf} detail={latestDetail} onAddSteps={onAddSteps} /> : null) : (part as typeof lines).length ? (
+					<dl key={i} className="grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-1.5 text-caption">
+						{(part as typeof lines).map(([k, v]) => (<Fragment key={k}><dt className="text-ink-600">{k}</dt><dd className="min-w-0 text-ink-900">{v}</dd></Fragment>))}
+					</dl>
+				) : null
+			))}
 			{(exps.length > 0 || variants.length > 0) && (
 				<section aria-label="Under it" className="space-y-1">
 					<h3 className="eyebrow">Under it</h3>
@@ -578,38 +587,96 @@ const STEP_TONE: Record<StepFacts["status"], { words: string; cls: string }> = {
 	waiting: { words: "not run yet", cls: "text-ink-600" },
 };
 
-/** A workflow made of service steps, left to right, each with what it said on
- *  the latest run (2026-12-07, "how the hardware and workload looks like?"):
- *  Workload → Hardware → Compose → Simulate. Only for chains with a service step;
- *  the measurement (Feedback) is drawn last, as the run ends with it. */
-function StepStrip({ app, wf, detail }: { app: string; wf: SpecWorkflow; detail: MeCycleDetail | null }) {
+/** How the workflow is built, left to right, each with what it said on the
+ *  latest run (2026-12-07: "how the hardware and workload looks like?" → "I
+ *  still don't see workflow construction with simulator as feedback/
+ *  measurement"). Its steps — service steps by name; a step graph or Python
+ *  step as one card; none yet as a dashed card offering service steps — then
+ *  the measurement, last, as every run ends with it. Drawn for any workflow a
+ *  service measures, or whose steps are services. */
+function StepStrip({ app, wf, detail, onAddSteps }: { app: string; wf: SpecWorkflow; detail: MeCycleDetail | null; onAddSteps?: () => void }) {
 	const stages = chainStages(wf.steps);
 	const measures = wf.feedback.filter((f) => f.module?.trim()).map((f) => ({ use: f.step, inputs: f.inputs ?? {}, module: f.module }));
-	const drawn = stages.some((s) => s.module) ? [...stages, ...measures] : [];
-	const services = useMeasureServices(app, drawn.length > 0);
-	if (!drawn.length) return null;
-	const facts = stepFacts(drawn, (detail?.summary as Record<string, unknown> | undefined)?.stages, services);
+	const serviceSteps = stages.some((s) => s.module);
+	const shown = serviceSteps || measures.length > 0;
+	const services = useMeasureServices(app, shown);
+	// A step graph's file, read once, to tell an empty one ("no steps yet") from a drawn one.
+	const kind = readShape(wf).kind;
+	const dagPath = kind === "dag" && !serviceSteps ? stepsFile({ kind, python: "", dag: wf.steps.dag ?? "" }) : null;
+	const [graph, setGraph] = useState<"empty" | "drawn" | null>(null);
+	useEffect(() => {
+		if (!dagPath || !shown) return;
+		let live = true;
+		me.appFile(app, dagPath).then((r) => { if (live) setGraph(emptyStepGraph(r.content) ? "empty" : "drawn"); }).catch(() => { if (live) setGraph("empty"); });
+		return () => { live = false; };
+	}, [app, dagPath, shown]);
+	if (!shown) return null;
+	const rows = (detail?.summary as Record<string, unknown> | undefined)?.stages;
+	const stepCards = serviceSteps ? stepFacts(stages, rows, services) : [];
+	const measureCards = stepFacts(measures, rows, services).map((f) => {
+		// A run that is only the measurement may record its numbers on the run, not as a stage.
+		if (f.status !== "waiting" || !detail) return f;
+		const svc = measures.find((m) => m.use === f.id);
+		const one = stepFacts([{ use: f.id, inputs: {}, module: svc?.module }], [{ loop: f.id, status: detail.ok === false ? "failed" : "done", metrics: detail.summary?.metrics ?? {} }], services)[0];
+		const on = stageMeasuredOn(detail.summary) ?? measuredLine(detail.summary?.metrics as Record<string, unknown> | undefined)?.text;
+		return { ...one, ...(on ? { measuredOn: on.replace(/^Measured on:?\s*/i, "") } : {}) };
+	});
+	const own = !serviceSteps
+		? kind === "python" ? { title: "Python step", words: `commands/${wf.steps.python}.py` }
+		: kind === "dag" && graph === "drawn" ? { title: "Step graph", words: "its own steps, drawn on the canvas" }
+		: kind === "chain" ? { title: `${stages.length} workflow${stages.length === 1 ? "" : "s"}`, words: stages.map((x) => loopLabel("", x.use)).join(" → ") }
+		: kind === "skills" ? { title: "Skills", words: (wf.steps.skills ?? []).join(", ") }
+		: kind === "module" ? { title: "A service", words: wf.steps.module ?? "" }
+		: kind === "dag" && graph === null ? null
+		: { title: "", words: "" } // none, or an empty step graph
+		: null;
+	// Top to bottom: the panel is narrow, and a run goes down the list.
+	const card = "min-w-0 flex-1 space-y-0.5 rounded-lg border bg-card px-2.5 py-1.5";
+	const gateOf = (id: string) => wf.feedback.find((x) => x.step === id)?.gate;
+	const factCard = (f: StepFacts, measure: boolean) => (
+		<div className={cn(card, measure ? "border-gold-300" : "border-ink-200")}>
+			<div className="flex items-baseline gap-1.5">
+				<span className="truncate text-caption font-medium text-ink-900" title={f.id}>{f.title}</span>
+				{measure && <span className="shrink-0 text-nano text-gold-700">measures each run</span>}
+				<span className={cn("ml-auto shrink-0 text-nano", STEP_TONE[f.status].cls)}>{STEP_TONE[f.status].words}</span>
+			</div>
+			{f.numbers.length > 0 && (
+				<p className="flex flex-wrap gap-x-2.5 text-micro">
+					{f.numbers.map((n) => <span key={n.name} className="whitespace-nowrap"><span className="text-ink-600">{mLabel(n.name)}</span> <span className="font-mono tabular-nums text-ink-900">{mVal(n.name, n.value)}</span></span>)}
+				</p>
+			)}
+			{f.measuredOn && <p className="line-clamp-2 text-nano text-ink-600" title={f.measuredOn}>{f.measuredOn}</p>}
+			{measure && gateOf(f.id) && <p className="text-nano text-ink-600">Go on only if <span className="font-mono">{gateOf(f.id)}</span></p>}
+		</div>
+	);
 	return (
-		<section aria-label="Steps" className="space-y-1.5" data-step-strip>
-			<h3 className="eyebrow">Steps{detail ? ", on the latest run" : ""}</h3>
-			<ol className="flex gap-1.5 overflow-x-auto pb-1">
-				{facts.map((f, i) => (
-					<li key={f.id} className="flex shrink-0 items-stretch gap-1.5" data-step={f.id} data-status={f.status}>
-						{i > 0 && <ArrowRight className="h-3.5 w-3.5 self-center text-ink-400" aria-hidden />}
-						<div className={cn("w-40 space-y-1 rounded-lg border bg-card px-2.5 py-2", i >= stages.length ? "border-gold-300" : "border-ink-200")}>
-							<div className="flex items-baseline gap-1.5">
-								<span className="truncate text-caption font-medium text-ink-900" title={f.id}>{f.title}</span>
-								<span className={cn("ml-auto shrink-0 text-nano", STEP_TONE[f.status].cls)}>{STEP_TONE[f.status].words}</span>
-							</div>
-							{i >= stages.length && <p className="text-nano text-ink-600">measures the run</p>}
-							{f.numbers.map((n) => (
-								<p key={n.name} className="flex items-baseline justify-between gap-1 text-micro">
-									<span className="truncate text-ink-600">{mLabel(n.name)}</span>
-									<span className="font-mono tabular-nums text-ink-900">{mVal(n.name, n.value)}</span>
-								</p>
-							))}
-							{f.measuredOn && <p className="line-clamp-3 text-nano text-ink-600" title={f.measuredOn}>{f.measuredOn}</p>}
+		<section aria-label="How it's built" className="space-y-1.5" data-step-strip>
+			<h3 className="eyebrow">How it&apos;s built{detail ? ", on the latest run" : ""}</h3>
+			<ol className="space-y-1 border-l-2 border-ink-100 pl-2">
+				{stepCards.map((f, i) => (
+					<li key={f.id} className="flex items-stretch" data-step={f.id} data-status={f.status}>
+						{factCard(f, false)}
+					</li>
+				))}
+				{own && (own.title ? (
+					<li className="flex items-stretch" data-step="own">
+						<div className={cn(card, "border-ink-200")}>
+							<span className="block truncate text-caption font-medium text-ink-900">{own.title}</span>
+							<p className="line-clamp-3 text-micro text-ink-600" title={own.words}>{own.words}</p>
 						</div>
+					</li>
+				) : (
+					<li className="flex items-stretch" data-step="none">
+						<div className={cn(card, "border-dashed border-ink-300 bg-transparent")}>
+							<span className="block text-caption font-medium text-ink-800">No steps yet</span>
+							<p className="text-micro text-ink-600">Each run is just the measurement. Steps before it can show what the workload and hardware look like.</p>
+							{onAddSteps && <button type="button" onClick={onAddSteps} data-add-service-step className="inline-flex items-center gap-1 text-micro font-medium text-gold-700 hover:underline"><Plus className="h-3 w-3" />Add service steps</button>}
+						</div>
+					</li>
+				))}
+				{measureCards.map((f, i) => (
+					<li key={`m:${f.id}`} className="flex items-stretch" data-step={f.id} data-measure data-status={f.status}>
+						{factCard(f, true)}
 					</li>
 				))}
 			</ol>
