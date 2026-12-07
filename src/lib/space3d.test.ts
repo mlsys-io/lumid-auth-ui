@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { TREE_X, branchWidth, elbowPoints, midpointAlong, polylinePath, taperedRoute, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
+import { TREE_X, branchWidth, elbowRoute3D, midpointAlong, polylinePath, taperedRoute, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
 	BOB_UNITS, BoxGrid, LABEL_HIDE_MS, LABEL_KEEP, LABEL_SHOW_MS, boxesOverlap, declutterLabels, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem } from "./space3d";
 import type { MapNode } from "./research-map";
 import { TREE_COL } from "./research-tree";
@@ -94,17 +94,23 @@ check("many workflows still grow to the right of the app (no mind map), the app 
 	for (let i = 0; i < 20; i++) ok(pos.get(`exp:${i}`)!.x > pos.get(`wf:${i % 10}`)!.x, `exp:${i} right of its workflow`);
 });
 
-check("links run at right angles: level, upright, level; siblings share the turn", () => {
-	const a = { x: 0, y: 0 };
-	const r1 = elbowPoints(a, { x: 200, y: 100 }, 34), r2 = elbowPoints(a, { x: 220, y: -60 }, 34);
-	ok(r1.length === 4 && r1[1].x === 34 && r1[1].y === 0 && r1[2].x === 34 && r1[2].y === 100, `elbow at the reach (${JSON.stringify(r1)})`);
-	ok(r2[1].x === r1[1].x, "siblings turn at the same x (one trunk)");
-	for (const r of [r1, r2]) for (let i = 1; i < r.length; i++) ok(r[i].x === r[i - 1].x || r[i].y === r[i - 1].y, "every run is level or upright");
-	ok(elbowPoints(a, { x: 40, y: 50 }, 34)[1].x === 20, "a short run turns halfway, never past it");
-	ok(elbowPoints(a, { x: -200, y: 50 }, 34)[1].x === -34, "a leftward child turns leftward");
-	ok(elbowPoints(a, { x: 200, y: 0 }, 34).length === 3 && polylinePath(elbowPoints(a, { x: 200, y: 0 }, 34)).split("L").length === 3, "a level child: no zero-length upright");
-	const m = midpointAlong(r1);
+check("links run at right angles in the space: each run on one axis; siblings share the turn", () => {
+	const a = { x: 0, y: -56, z: 0 };
+	const r1 = elbowRoute3D(a, { x: 400, y: -40, z: 120 }, 80), r2 = elbowRoute3D(a, { x: 420, y: -40, z: -90 }, 80);
+	ok(r1.length === 5 && r1[1].x === 80 && r1[2].z === 120 && r1[3].y === -40, `x, then z, then y, then x (${JSON.stringify(r1)})`);
+	ok(r2[1].x === r1[1].x && r2[1].z === r1[1].z, "siblings turn at the same place (one trunk)");
+	const axes = (r: typeof r1) => r.slice(1).map((p, i) => [p.x !== r[i].x, p.y !== r[i].y, p.z !== r[i].z].filter(Boolean).length);
+	ok(axes(r1).every((n) => n === 1) && axes(r2).every((n) => n === 1), "every run moves along exactly one axis");
+	ok(elbowRoute3D(a, { x: 100, y: -40, z: 50 }, 80)[1].x === 50, "a short run turns halfway, never past it");
+	ok(elbowRoute3D(a, { x: -300, y: -40, z: 50 }, 80)[1].x === -80, "a leftward child turns leftward");
+	ok(elbowRoute3D(a, { x: 300, y: -56, z: 0 }, 80).length === 3, "same row and height: no zero-length runs");
+	// Projected, the runs are not all level/upright on screen: perspective shows.
+	const cam = { ...HOME };
+	const scr = r1.map((p) => project(p, cam, 1000, 700));
+	ok(scr.slice(1).some((q, i) => Math.abs(q.x - scr[i].x) > 0.5 && Math.abs(q.y - scr[i].y) > 0.5), "seen from the home camera, a run slants with the table");
+	const m = midpointAlong([{ x: 0, y: 0 }, { x: 34, y: 0 }, { x: 34, y: 100 }, { x: 200, y: 100 }]);
 	ok(Math.abs(m.x - 50) < 0.01 && Math.abs(m.y - 100) < 0.01, `label halfway along by length (${m.x}, ${m.y})`);
+	ok(polylinePath([{ x: 0, y: 0 }, { x: 1, y: 2 }]) === "M0.0,0.0 L1.0,2.0", "path text");
 });
 
 check("tapered route: a closed outline, wide at the parent, narrow at the child, square at the turns", () => {
