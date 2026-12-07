@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { TREE_X, branchWidth, taperedBranch, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
+import { TREE_X, branchWidth, elbowPoints, midpointAlong, polylinePath, taperedRoute, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
 	BOB_UNITS, BoxGrid, LABEL_HIDE_MS, LABEL_KEEP, LABEL_SHOW_MS, boxesOverlap, declutterLabels, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem } from "./space3d";
 import type { MapNode } from "./research-map";
 import { TREE_COL } from "./research-tree";
@@ -94,13 +94,28 @@ check("many workflows still grow to the right of the app (no mind map), the app 
 	for (let i = 0; i < 20; i++) ok(pos.get(`exp:${i}`)!.x > pos.get(`wf:${i % 10}`)!.x, `exp:${i} right of its workflow`);
 });
 
-check("tapered branch: a closed outline, wide at the parent, narrow at the child", () => {
-	const d = taperedBranch({ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 100 }, { x: 100, y: 100 }, 8, 2, 10);
+check("links run at right angles: level, upright, level; siblings share the turn", () => {
+	const a = { x: 0, y: 0 };
+	const r1 = elbowPoints(a, { x: 200, y: 100 }, 34), r2 = elbowPoints(a, { x: 220, y: -60 }, 34);
+	ok(r1.length === 4 && r1[1].x === 34 && r1[1].y === 0 && r1[2].x === 34 && r1[2].y === 100, `elbow at the reach (${JSON.stringify(r1)})`);
+	ok(r2[1].x === r1[1].x, "siblings turn at the same x (one trunk)");
+	for (const r of [r1, r2]) for (let i = 1; i < r.length; i++) ok(r[i].x === r[i - 1].x || r[i].y === r[i - 1].y, "every run is level or upright");
+	ok(elbowPoints(a, { x: 40, y: 50 }, 34)[1].x === 20, "a short run turns halfway, never past it");
+	ok(elbowPoints(a, { x: -200, y: 50 }, 34)[1].x === -34, "a leftward child turns leftward");
+	ok(elbowPoints(a, { x: 200, y: 0 }, 34).length === 3 && polylinePath(elbowPoints(a, { x: 200, y: 0 }, 34)).split("L").length === 3, "a level child: no zero-length upright");
+	const m = midpointAlong(r1);
+	ok(Math.abs(m.x - 50) < 0.01 && Math.abs(m.y - 100) < 0.01, `label halfway along by length (${m.x}, ${m.y})`);
+});
+
+check("tapered route: a closed outline, wide at the parent, narrow at the child, square at the turns", () => {
+	const d = taperedRoute([{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 100 }, { x: 150, y: 100 }], 8, 2, 4);
 	ok(d.startsWith("M") && d.endsWith("Z"), "closed path");
 	const pts = d.replace(/[MZ]/g, "").split(" L").map((q) => q.trim().split(",").map(Number));
-	ok(pts.length === 22, `two sides of 11 points (${pts.length})`);
+	ok(pts.length === 26, `two sides of 13 points (${pts.length})`);
 	const widthAt = (i: number) => Math.hypot(pts[i][0] - pts[pts.length - 1 - i][0], pts[i][1] - pts[pts.length - 1 - i][1]);
-	ok(Math.abs(widthAt(0) - 8) < 0.2 && Math.abs(widthAt(10) - 2) < 0.2, `8 at the parent, 2 at the child (${widthAt(0).toFixed(2)}, ${widthAt(10).toFixed(2)})`);
+	ok(Math.abs(widthAt(0) - 8) < 0.2 && Math.abs(widthAt(12) - 2) < 0.2, `8 at the parent, 2 at the child (${widthAt(0).toFixed(2)}, ${widthAt(12).toFixed(2)})`);
+	// The first corner (index 4) is mitred: its two sides sit diagonally off the corner point.
+	ok(Math.abs(Math.abs(pts[4][0] - 50) - Math.abs(pts[4][1])) < 0.2 && Math.abs(pts[4][0] - 50) > 0.5, `mitred corner (${pts[4]})`);
 	ok(branchWidth(0) > branchWidth(1) && branchWidth(1) > branchWidth(2) && branchWidth(9) === branchWidth(3), "thinner each layer out");
 });
 
