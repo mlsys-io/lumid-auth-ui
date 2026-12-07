@@ -1,6 +1,8 @@
+import { parse as parseYaml } from "yaml";
 import { readShape } from "./workflow-shape";
+import { experimentsBlocking } from "./workflow-delete-words";
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { readAppSpec, setGoal, setWorkflowGoal, setDashboard, DEFAULT_TILES, addData, dataIdFrom, updateData, removeData, addWorkflows, setWorkflowNode, addNode, renameNode, moveNode, removeNode, setFeedback, nodeIdFrom, chainStages, addVersions, parseNewVersions, versionInputs, versionIds, versionTemplate, specEntryLine } from "./app-spec";
+import { readAppSpec, setGoal, setWorkflowGoal, setDashboard, DEFAULT_TILES, addData, dataIdFrom, updateData, removeData, addWorkflows, setWorkflowNode, addNode, renameNode, moveNode, removeNode, setFeedback, removeExperiment, nodeIdFrom, chainStages, addVersions, parseNewVersions, versionInputs, versionIds, versionTemplate, specEntryLine } from "./app-spec";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -351,6 +353,21 @@ check("setFeedback writes and edits a measurement (module + inputs) in place", (
 	// No `step:` written: named after the service.
 	const bare = readAppSpec("name: x\nworkflows:\n- id: w\n  steps: {}\n  feedback:\n  - module: o/a.trace_stats\n    metrics: []\n").workflows[0].feedback[0];
 	if (bare.step !== "trace_stats" || bare.module !== "o/a.trace_stats") throw new Error(JSON.stringify(bare));
+});
+
+check("removeExperiment takes one experiment out of the spec, by id (2026-12-07)", () => {
+	const text = "workflows:\n- id: sim\n  steps: {}\nexperiments:\n# the GPU question\n- id: gpu\n  workflow: sim\n- id: batch\n  workflow: sim\n";
+	const out = removeExperiment(text, "gpu");
+	eq((parseYaml(out).experiments as Array<{ id: string }>).map((e) => e.id), ["batch"]);
+	eq(readAppSpec(out).workflows.map((w) => w.id), ["sim"], "the workflow stays");
+	let threw = false; try { removeExperiment(text, "nope"); } catch { threw = true; }
+	eq(threw, true, "an unknown id is an error, not a silent no-op");
+});
+
+check("a workflow delete refused for its experiments names them, so Studio can ask once more", () => {
+	eq(experimentsBlocking(new Error("Experiment 'new_workflow_profile_kk8y' runs on this workflow; archive or move it first (or delete with ?force=1 to drop it too)")), ["new_workflow_profile_kk8y"]);
+	eq(experimentsBlocking(new Error("Experiments 'a', 'b' run on this workflow; archive or move it first")), ["a", "b"]);
+	eq(experimentsBlocking(new Error("Chain 'x' runs this workflow as a stage")), null);
 });
 
 export const caseCount = checks.length;

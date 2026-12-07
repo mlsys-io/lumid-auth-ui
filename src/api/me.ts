@@ -503,10 +503,11 @@ export const me = {
       `/cycles/${encodeURIComponent(app)}/${encodeURIComponent(loop)}/${encodeURIComponent(ts)}/search` +
         `?q=${encodeURIComponent(q)}${type ? `&type=${encodeURIComponent(type)}` : ""}`,
     ),
-  deleteLoop: (app: string, loop: string) =>
+  /** `force` also drops the experiments that run on it (identity refuses otherwise). */
+  deleteLoop: (app: string, loop: string, force = false) =>
     ownerWriteApplied(
       call<{ app: string; removed_loop: string; remaining: number; note: string } & QueuedWrite>(
-        "DELETE", `/agents/${encodeURIComponent(app)}/workflows/${encodeURIComponent(loop)}`),
+        "DELETE", `/agents/${encodeURIComponent(app)}/workflows/${encodeURIComponent(loop)}${force ? "?force=1" : ""}`),
     ),
   getIntent: (id: string) =>
     call<MeIntentResult>("GET", `/intents/${encodeURIComponent(id)}`),

@@ -15,7 +15,8 @@
 import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, FlaskConical, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, FlaskConical, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
 import { useCollapse } from "@/hooks/useCollapse";
 import { openNewWorkflow, useEditWorkflowRequests, useNewWorkflowParam, useNewWorkflowRequests, type EditTab } from "@/components/research/new-workflow";
 import apiClient from "@/api/client";
@@ -50,7 +51,7 @@ import WorkflowPanel, { NodePanel, CompareView, wfLabel, type CompareSide, type 
 import TrySetups from "@/components/research/TrySetups";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import type { SpecNode, SpecWorkflow } from "@/lib/app-spec";
-import { chainStages } from "@/lib/app-spec";
+import { chainStages, removeExperiment } from "@/lib/app-spec";
 import type { MeWorkflowRow } from "@/api/me";
 import { fmtAgo } from "@/lib/activity";
 import {
@@ -532,7 +533,9 @@ function Wrap({ panel, children }: { panel: boolean; children: React.ReactNode }
 	);
 }
 
-function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, onPickVersion, pickedVersion, spec, specText, onForm }: {
+function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, onPickVersion, pickedVersion, spec, specText, onForm, onDelete }: {
+	/** Delete it from the app (asks first); absent when the app can't be changed here. */
+	onDelete?: () => void;
 	/** The app's spec (and its text): the feedback steps of the experiment's workflow. */
 	spec?: import("@/lib/app-spec").AppSpec; specText?: string;
 	/** A version card was clicked: select it (graph + panel). */
@@ -549,6 +552,9 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	const seriesData = useSeries(app, e.id);
 	// "Add versions" opens a sheet; a shared experiment is the operator's, not the reader's to edit.
 	const [adding, setAdding] = useState(false);
+	// One answer first; the chart, cost, compare, your call and about behind Details
+	// (2026-12-07, operator: "the experiment panel is still too complex" → "One answer only").
+	const [details, setDetails] = useState(false);
 	useEffect(() => { onForm?.(panel && adding); }, [panel, adding, onForm]);
 	useEffect(() => () => onForm?.(false), [onForm]);
 	const addVersions = !e.shared && (
@@ -643,6 +649,13 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	const nextWords = e.shared ? "" : nextStepWords(e, steps.map((x) => x.step), seriesData?.tried);
 	const progress = useMemo(() => versionProgress(expRows, steps.map((x) => x.step)), [expRows, steps]);
 	const evidence = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />;
+	const hasResults = versions.some((v) => v.n > 0) || !!expRows?.length;
+	const detailsLink = (
+		<button type="button" onClick={() => setDetails(true)} data-exp-details className="inline-flex items-center gap-0.5 text-micro font-medium text-ink-700 hover:text-ink-900 hover:underline">
+			Details <ArrowRight className="h-3 w-3" />
+		</button>
+	);
+	const answer = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} compact foot={detailsLink} />;
 	const costs = (
 		<>
 			{/* Is a version really better than the baseline on the same items? Renders only when a step reports paired_delta (consulting session). */}
@@ -669,19 +682,28 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 						className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900"><MessagesSquare className="h-3.5 w-3.5" /></button>
 					{loop && <Link to={workflowPath(app, loop, { tab: "experiments" })} aria-label={`Open ${loopLabel("", loop)}`} title={`Open ${loopLabel("", loop)}`}
 						className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900"><ArrowRight className="h-3.5 w-3.5" /></Link>}
+					{onDelete && <button type="button" onClick={onDelete} aria-label="Delete this experiment" title="Delete this experiment (asks first)" data-delete-experiment
+						className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-brick-50 hover:text-brick-700"><Trash2 className="h-3.5 w-3.5" /></button>}
 					<button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)"
 						className="ml-auto -mr-1 inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-600 hover:bg-ink-100 hover:text-ink-900">
 						<X className="h-3.5 w-3.5" />
 					</button>
 				</div>
 			)}
-			<div>
-				<div className={cn("font-semibold text-ink-900", panel ? "text-title leading-snug" : "text-body")}>{experimentLabel(e)}</div>
-				{q && <div title={q} className={cn("text-ink-700", panel ? "mt-0.5 line-clamp-1 text-caption" : "text-meta")}>{q}</div>}
-			</div>
-			<div className={cn("flex items-start gap-1.5 font-medium leading-snug", panel ? "text-caption" : "text-meta", TONE_TEXT[st.tone])}>
-				<span className={cn(dot(st.tone), "mt-[0.4em] flex-shrink-0")} />{st.text}
-			</div>
+			{panel ? (
+				// The panel's title IS the question; its id-made name only when it has none.
+				<div className="text-title font-semibold leading-snug text-ink-900" title={experimentLabel(e)}>{q || experimentLabel(e)}</div>
+			) : (
+				<div>
+					<div className="text-body font-semibold text-ink-900">{experimentLabel(e)}</div>
+					{q && <div title={q} className="text-meta text-ink-700">{q}</div>}
+				</div>
+			)}
+			{(!panel || !hasResults) && (
+				<div className={cn("flex items-start gap-1.5 font-medium leading-snug", panel ? "text-caption" : "text-meta", TONE_TEXT[st.tone])}>
+					<span className={cn(dot(st.tone), "mt-[0.4em] flex-shrink-0")} />{st.text}
+				</div>
+			)}
 			{/* The procedure, one sentence: what the next move is (any gated chain). */}
 			{nextWords && !panel && <p className="text-micro text-ink-800" data-next-step>{nextWords}</p>}
 			{sharedLine(e) && <p className={cn("text-plum-700", panel ? "text-caption" : "text-micro")}>{sharedLine(e)}</p>}
@@ -789,6 +811,16 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 				    (2026-12-07, "the experiment panel is too complex"). */}
 				<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3.5 py-3">
 					{note && <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{note}</p>}
+					{/* Kept mounted behind Details, so Back shows it at once. */}
+					<div hidden={details} className="space-y-2.5">
+						{answer}
+						{!hasResults && <div className="flex justify-end">{detailsLink}</div>}
+					</div>
+					{details && (
+					<>
+					<button type="button" onClick={() => setDetails(false)} data-exp-back className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 text-micro font-medium text-ink-700 hover:bg-ink-100 hover:text-ink-900">
+						<ArrowLeft className="h-3 w-3" />Back to the answer
+					</button>
 					{nextWords && <p className="text-caption text-ink-700" data-next-step>{nextWords}</p>}
 					{evidence}
 					{(chart || chain) && <Fold id="evolved" title="How it evolved" hint={evolution?.chain.length ? `${evolution.chain.length} version${evolution.chain.length === 1 ? "" : "s"} over time` : undefined}>{chart}{chain}</Fold>}
@@ -796,6 +828,8 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 					<Fold id="compare" title="Compare versions" hint="pick two or more"><PickVersions app={app} e={e} /></Fold>
 					<YourCall app={app} e={e} compact />
 					{about}
+					</>
+					)}
 				</div>
 				<div className="space-y-1 border-t border-ink-100 bg-muted/30 px-3 py-2">
 					<RunVersions app={app} e={e} tried={seriesData?.tried} compact />
@@ -1138,6 +1172,22 @@ export default function ResearchMap({ app }: { app: string }) {
 	};
 	const close = () => { setSelected(null); setCompareB(null); setPicking(false); };
 	const editable = !!graph?.editable;
+	// Delete an experiment: its definition leaves the spec (one save); its
+	// results stay in the ledger (2026-12-07, operator: "no way to delete an
+	// experiment node on the graph").
+	const deleteExperiment = async (x: MeExperiment) => {
+		const label = experimentLabel(x);
+		if (!window.confirm(`Delete the experiment "${label}"?\n\nIt leaves the app and the map. Its results are kept, not erased.`)) return;
+		const id = `delete-exp:${app}:${x.id}`;
+		toast.loading(`Deleting "${label}"…`, { id });
+		try {
+			await save((t) => removeExperiment(t, x.id));
+			toast.success(`Deleted "${label}".`, { id });
+			setSelected(null);
+		} catch (e) {
+			toast.error(`Couldn't delete "${label}"`, { id, description: String((e as Error)?.message ?? e) });
+		}
+	};
 	// Clicking a workflow, node, experiment or version opens its panel OVER the
 	// map, at the right edge; the camera frames the path in the space left.
 	const selProposalIdx = selKind === "sug" ? pending.findIndex((p) => `sug:${p.id}` === selected) : -1;
@@ -1182,6 +1232,7 @@ export default function ResearchMap({ app }: { app: string }) {
 			onBack={() => onSelect(`exp:${selExp.id}`)} onCompare={() => setPicking(true)} />
 	) : selExp && selKind !== "fam" ? (
 		<ExperimentDetail key={selExp.id} app={app} e={selExp} panel onClose={close} style={panelStyle} spec={graph?.spec} specText={graph?.text} onForm={setFormOpen}
+			onDelete={editable ? () => void deleteExperiment(selExp) : undefined}
 			onCompare={selVersionSide ? () => setPicking(true) : undefined}
 			onPickVersion={(arm) => onSelect(`ver:${selExp.id}:${arm}`)} pickedVersion={selKind === "ver" ? selected!.split(":")[2] : null} />
 	) : selKind === "app" && graph ? (

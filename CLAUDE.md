@@ -221,6 +221,15 @@ each version, step by step (`EvidenceGrid`) — with the next-step sentence abov
 `Fold`s, shut by default and remembered per browser (`exp-panel:<id>`). Its foot: the run button
 with "how far" beside it, Add versions / Compare on a row under. The page view is unchanged.
 
+**The experiment panel is ONE answer (2026-12-07**, operator: "still too complex" → picked "One answer
+only"). Title = the question; one line answers it ("8 leads — 22.4 tok/s", "tied with 16 and 32; TPOT p99
+decides"); one row per version (labels New experiment wrote shorten to the value under the setting's
+name; a star on the best, a cross + "didn't pass" with the reason in the tooltip; a version not at the
+answering step yet shows its earlier number, named); runs + cost and **Details →** under it
+(`answerOf`, `AnswerTable`, `EvidenceGrid compact`). Details swaps in the old body (step-by-step grid,
+How it evolved, Cost and evidence, Compare, Your call, about) with **Back to the answer**; the answer
+stays mounted. The trash button deletes the experiment (`removeExperiment`, one save).
+
 **Suggested steps in one click (2026-12-07**, operator: "step 3 too complex"; "step 4 under compare,
 there is no GPU"). A module may declare `steps_before: [ids]` (identity v0.5.584 lists it). When a
 workflow's measurement names some, How it's built shows them as ONE dashed card, "<App> runs

@@ -576,6 +576,21 @@ export function removeNode(text: string, id: string): string {
 }
 
 /**
+ * Remove one experiment from `experiments:` (by `id`, or legacy `name`).
+ * Its results stay in the app's ledger; only the definition leaves the spec
+ * (2026-12-07, operator: "no way to delete an experiment node on the graph").
+ */
+export function removeExperiment(text: string, id: string): string {
+	const d = doc(text);
+	const seq = d.get("experiments", true);
+	const items = isSeq(seq) ? seq.items : [];
+	const keep = items.filter((it) => !(isMap(it) && (s(it.get("id")) || s(it.get("name"))) === id));
+	if (keep.length === items.length) throw new Error(`No experiment "${id}" in this app's spec`);
+	(seq as YAMLSeq).items = keep;
+	return String(d);
+}
+
+/**
  * Replace a workflow's feedback steps (metrics, service, gate). A step that was
  * already there is edited in place, so its comments and style survive; new
  * steps are appended in the order given; steps left out are removed.

@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
 import { readAppSpec } from "./app-spec";
-import { versionProgress, middleEllipsis, stopReasons, bestWords, cellValue, cellWords, reasonInWords, evidenceOf, experimentSteps, gatesFromText, nextWords, ruleInWords, runningVersions, stepFootWords, stepPassWords, usd, type EvidenceStepSpec } from "./evidence";
+import { versionProgress, middleEllipsis, stopReasons, bestWords, cellValue, cellWords, reasonInWords, evidenceOf, experimentSteps, gatesFromText, nextWords, ruleInWords, runningVersions, stepFootWords, answerOf, stepPassWords, usd, type EvidenceStepSpec } from "./evidence";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -251,6 +251,42 @@ check("a workflow's service steps aren't reported as results that name no step (
 	const quiet = evidenceOf({ steps: THREE, versions: [{ id: "a" }, { id: "b" }], rows, quietStages: new Set(["workload", "hardware"]) });
 	eq(quiet.unplaced, 0);
 	eq(quiet.cells.get("a")!.get("full_run")!.state, "passed", "the columns are unchanged");
+});
+
+check("one answer: the leader in one line, ties named with what decides, short labels under one header (2026-12-07)", () => {
+	const SIM: EvidenceStepSpec[] = [{ step: "simulate", gate: "meets_constraints >= 1", metrics: [{ name: "goodput_tok_s", better: "higher" }, { name: "tpot_ms_p99", better: "lower" }, { name: "meets_constraints", better: "higher" }] }];
+	const rows = [
+		row("c8", "simulate", 1, true, { goodput_tok_s: 22.4, tpot_ms_p99: 34.9, meets_constraints: 1, cost_usd: 0.001 }),
+		row("c16", "simulate", 1, true, { goodput_tok_s: 22.4, tpot_ms_p99: 41.2, meets_constraints: 1, cost_usd: 0.001 }),
+		row("c32", "simulate", 1, true, { goodput_tok_s: 22.4, tpot_ms_p99: 52.0, meets_constraints: 1, cost_usd: 0.001 }),
+		row("c4", "simulate", 1, false, { goodput_tok_s: 19.2, tpot_ms_p99: 30.1, meets_constraints: 0, cost_usd: 0.001 }, "meets_constraints 0 < 1"),
+	];
+	const versions = [["c16", "16"], ["c32", "32"], ["c8", "8"], ["c4", "4"]].map(([id, v]) => ({ id, label: `Max concurrency = ${v}` }));
+	const a = answerOf(evidenceOf({ steps: SIM, versions, rows, metric: "goodput_tok_s" }));
+	eq(a.header, "Max concurrency");
+	eq(a.rows.map((r) => [r.label, r.mark]), [["16", ""], ["32", ""], ["8", "best"], ["4", "failed"]]);
+	eq(a.lead.startsWith("8 leads — 22.4"), true, a.lead);
+	eq(/^tied with 16 and 32; TPOT p99 decides/.test(a.why), true, a.why);
+	eq(answerOf(evidenceOf({ steps: SIM, versions, rows, metric: "goodput_tok_s" }), true).lead.startsWith("8 wins"), true);
+	eq(a.rows[3].why?.startsWith("didn't pass"), true);
+	const mixed = answerOf(evidenceOf({ steps: SIM, versions: [{ id: "c8", label: "Fast" }, { id: "c4", label: "Max concurrency = 4" }], rows, metric: "goodput_tok_s" }));
+	eq([mixed.header, mixed.rows[0].label], ["Version", "Fast"], "labels that don't share a setting stay whole");
+	eq(answerOf(evidenceOf({ steps: SIM, versions, rows: [], metric: "goodput_tok_s" })).lead, "", "no results: no answer yet");
+});
+
+check("one answer on a two-step chain: a version not at the last step yet shows its earlier number, named; runs count every step", () => {
+	const TWO: EvidenceStepSpec[] = [
+		{ step: "simulate", gate: "meets_constraints >= 1", metrics: [{ name: "goodput_tok_s", better: "higher" }, { name: "meets_constraints", better: "higher" }] },
+		{ step: "sandbox", metrics: [{ name: "goodput_tok_s", better: "higher" }] },
+	];
+	const rows = [
+		row("a", "simulate", 1, true, { goodput_tok_s: 22.4, meets_constraints: 1 }), row("b", "simulate", 1, true, { goodput_tok_s: 21.0, meets_constraints: 1 }),
+		row("a", "sandbox", 2, true, { goodput_tok_s: 20.1, cost_usd: 0.02 }),
+	];
+	const a = answerOf(evidenceOf({ steps: TWO, versions: [{ id: "a", label: "A" }, { id: "b", label: "B" }], rows, metric: "goodput_tok_s" }));
+	eq(a.metricLabel.endsWith("at Sandbox"), true, a.metricLabel);
+	eq(a.rows.map((r) => [r.label, r.earlier ?? null]), [["A", null], ["B", "Simulate"]]);
+	eq(a.foot, "3 runs · $0.02");
 });
 
 export const caseCount = checks.length;
