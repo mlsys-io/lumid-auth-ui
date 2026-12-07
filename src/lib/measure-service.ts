@@ -32,6 +32,8 @@ export interface MeasureService {
 	knobs: ServiceKnob[];
 	/** "Everyone's results are shared" vs only yours, in words. */
 	reuse: string;
+	/** The services (full instrument names) its app runs, in order, before it measures. */
+	stepsBefore: string[];
 }
 
 /** The services this app can measure with: its own modules first, then other
@@ -55,6 +57,7 @@ export function measureServices(app: string, listing?: ModuleListItem[] | null):
 				name: k.name.trim(), title: k.title?.trim() || inputLabel(k.name), ...(k.in?.trim() ? { in: k.in.trim() } : {}),
 				values: Array.isArray(k.values) ? k.values.filter((v) => ["string", "number", "boolean"].includes(typeof v)) : [], ...(k.about ? { about: k.about } : {}),
 			})),
+			stepsBefore: (it.steps_before ?? []).filter((x) => typeof x === "string" && /^[a-z][a-z0-9_-]*$/.test(x)).map((x) => `${it.name.slice(0, it.name.lastIndexOf("."))}.${x}`),
 			reuse: it.share === "global" ? "Results are shared with everyone who asks the same question" : "Results are kept for you",
 		});
 	}

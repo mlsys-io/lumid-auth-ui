@@ -96,6 +96,47 @@ export function addServiceStep(
 	return { stages: [...current.stages, { use: id, inputs: stageInputs, module: service.ref }], inputs, feedback, wires };
 }
 
+/** Add several services as the chain's next steps, in order (one save). */
+export function addServiceSteps(
+	current: { stages: Stage[]; inputs: NamedValue[]; feedback: FeedbackStep[] },
+	list: MeasureService[],
+	services: MeasureService[],
+): AddedStep {
+	let at = { ...current };
+	let feedback: FeedbackStep[] | null = null;
+	const wires: Wire[] = [];
+	for (const svc of list) {
+		const a = addServiceStep(at, svc, services);
+		if (a.feedback) feedback = a.feedback;
+		wires.push(...a.wires);
+		at = { stages: a.stages, inputs: a.inputs, feedback: a.feedback ?? at.feedback };
+	}
+	return { stages: at.stages, inputs: at.inputs, feedback, wires };
+}
+
+/** The steps the measurement's app runs before it (its `steps_before`), and the
+ *  ones this workflow doesn't have yet — so "How it's built" can offer them in
+ *  one click (operator 2026-12-07: "step 3 too complex"). Null when the
+ *  measurement suggests none, or the workflow already has them all. */
+export interface SuggestedSteps { measure: MeasureService; steps: MeasureService[]; missing: MeasureService[] }
+export function suggestedSteps(feedback: FeedbackStep[], stages: Stage[], services: MeasureService[]): SuggestedSteps | null {
+	for (const f of feedback) {
+		const measure = serviceOf(f.module, services);
+		if (!measure?.stepsBefore.length) continue;
+		const steps = measure.stepsBefore.map((n) => services.find((s) => s.name === n)).filter((s): s is MeasureService => !!s);
+		if (!steps.length) continue;
+		const have = new Set(stages.map((st) => serviceOf(st.module, services)?.name).filter(Boolean));
+		const missing = steps.filter((s) => !have.has(s.name));
+		return missing.length ? { measure, steps, missing } : null;
+	}
+	return null;
+}
+
+/** "Hardware and Compose a design" / "Workload, Hardware and Compose". */
+export function andWords(xs: string[]): string {
+	return xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+}
+
 /** "Input tokens p99 ← Workload" / "Task ← the workflow's input". */
 export function wireWords(w: Wire): string {
 	return w.from === "step" ? `${inputLabel(w.input)} ← ${inputLabel(w.step ?? "")}` : `${inputLabel(w.input)} ← the workflow's input`;

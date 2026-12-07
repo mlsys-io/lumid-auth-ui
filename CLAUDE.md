@@ -221,6 +221,15 @@ each version, step by step (`EvidenceGrid`) — with the next-step sentence abov
 `Fold`s, shut by default and remembered per browser (`exp-panel:<id>`). Its foot: the run button
 with "how far" beside it, Add versions / Compare on a row under. The page view is unchanged.
 
+**Suggested steps in one click (2026-12-07**, operator: "step 3 too complex"; "step 4 under compare,
+there is no GPU"). A module may declare `steps_before: [ids]` (identity v0.5.584 lists it). When a
+workflow's measurement names some, How it's built shows them as ONE dashed card, "<App> runs
+<measurement> after A → B → C", with **Add these steps** (or **Add them** for the missing ones when
+some are there) that wires and saves in one go (`suggestedSteps` + `addServiceSteps`, same wiring as
+the editor), and **Choose steps yourself** for the chooser. It is offered only where steps can go:
+none, an empty step graph, or service steps. Compare's choices come from the services in the chain,
+so GPU appears once Hardware is a step.
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on

@@ -343,6 +343,8 @@ export interface ModuleListItem {
 	estimate?: { from_runs?: number; cpu_s?: number; cost_usd?: number };
 	/** What the module reports (its top-level numbers), when it declares them. */
 	metrics?: Array<{ name: string; better: "higher" | "lower"; about?: string }>;
+	/** Module ids of the same app a workflow usually runs, in order, before this one (identity v0.5.584). */
+	steps_before?: string[];
 }
 
 export interface PublicModulesStatus {
