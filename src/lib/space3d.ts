@@ -533,6 +533,23 @@ export function declutterLabels(items: LabelItem[], t: number, grid: BoxGrid, re
 	}
 }
 
+/**
+ * A second, smaller chance for labels that lost their place (2026-12-07,
+ * operator: "optimize the graph visual"): an overview panel that would cover a
+ * dot or a name falls back to its NAME alone (its first line, unboxed), placed
+ * in what the first pass left free — only if even that collides does the node
+ * draw as a bare dot. Same order, hysteresis and claiming as the first pass.
+ */
+export function placeFallbacks(items: LabelItem[], t: number, grid: BoxGrid): void {
+	items.sort(labelOrder);
+	for (const it of items) {
+		const core = labelCore(it.core ?? (it.core = [0, 0, 0, 0]), it.box, it.mem.shown);
+		const want = it.eligible && !grid.hits(core);
+		settleLabel(it.mem, want, t, !!it.now);
+		if (it.mem.shown) grid.add(core);
+	}
+}
+
 // ── tapered branches ──────────────────────────────────────────────────────
 
 type P2 = { x: number; y: number };

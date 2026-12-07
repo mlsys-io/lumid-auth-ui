@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { TREE_X, branchWidth, elbowRoute3D, midpointAlong, polylinePath, taperedRoute, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
-	BOB_UNITS, BoxGrid, LABEL_HIDE_MS, LABEL_KEEP, LABEL_SHOW_MS, boxesOverlap, declutterLabels, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem } from "./space3d";
+	BOB_UNITS, BoxGrid, LABEL_HIDE_MS, LABEL_KEEP, LABEL_SHOW_MS, boxesOverlap, declutterLabels, driftEnvelope, labelBox, labelRank, placeFallbacks, settleLabel, type Box, type LabelItem } from "./space3d";
 import type { MapNode } from "./research-map";
 import { TREE_COL } from "./research-tree";
 
@@ -281,6 +281,25 @@ check("declutter: reserved corners, open cards and dimmed labels", () => {
 	const dim2 = item(4, 3, [700, 300, 760, 314], true, { eligible: false, now: true });
 	declutterLabels([dim2], 1, g);
 	ok(!dim2.mem.shown, "dimming applies at once");
+});
+
+check("a dot claimed first blocks another's panel; the panel falls back to its name where that fits", () => {
+	const g = new BoxGrid();
+	const mk = (box: Box, rank = 3): LabelItem => ({ rank, order: 0, box, mem: { shown: false, since: 0 }, eligible: true, now: true });
+	// A dot of ANOTHER node at (130, 40), claimed before any label.
+	const dot: Box = [126, 36, 134, 44];
+	const panel = mk([100, 20, 260, 70]);
+	declutterLabels([panel], 1, g, [dot]);
+	ok(!panel.mem.shown, "the full panel would cover the dot: it gives way");
+	const name = mk([100, 20, 200, 34]);
+	placeFallbacks([name], 1, g);
+	ok(name.mem.shown, "its name line alone clears the dot: shown");
+	const g2 = new BoxGrid();
+	const p2 = mk([100, 20, 260, 70]);
+	declutterLabels([p2], 1, g2, [[110, 24, 118, 32]]);
+	const n2 = mk([100, 20, 200, 34]);
+	placeFallbacks([n2], 1, g2);
+	ok(!p2.mem.shown && !n2.mem.shown, "a dot under the name too: a bare dot");
 });
 
 check("settleLabel: slower to hide than to show; a wish that lapses resets", () => {

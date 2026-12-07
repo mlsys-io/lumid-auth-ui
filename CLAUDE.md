@@ -165,6 +165,12 @@ on* (casebook), with memory banks and prompts folded at the bottom.
 
 **Map help is a centred pop-up (2026-12-06**, operator: "what's on the graph, and mouse instruction use pop up panel on the center. use SF, LA as example"). The tree and mouse buttons in the map's corner open `MapHelp.tsx` dialogs (`TaxonomyHelp`, `MouseHelp`; the one form format, no footer) instead of hover tooltips; the dialog stops its events so a click inside never selects a node. The worked example is Umbrella check → city = San Francisco / Los Angeles, with a run under each.
 
+**Map legibility (2026-12-07**, operator: "optimize the graph visual"). Measured, not eyeballed (qlab `r59.mjs`: shown labels, and other dots inside a shown label):
+- **Dots are claimed before labels:** every drawn dot's core goes into the declutter's claims first, so a name or panel never covers another node's dot. Before, dots sat on panel text, for example "Forward test" and "14 versions".
+- **Name-only fallback:** a panel that can't fit falls back to its NAME alone (`placeFallbacks`, `data-label="compact"`: its first line, unboxed). Only if even that collides is it a bare dot; hovering shows the whole panel. Quant: 11 named before, 12 after, with 0 dots covered (was 3).
+- **Solid panels:** panels are opaque and ignore the depth fade, so links no longer show through their text.
+- **Name backing:** plain names sit on a soft, edgeless backing in the page colour, because the glyph halo alone let a trunk cross "MLSys Research".
+
 **Three words (2026-12-06, operator: "different versions … are actually the same
 experiment with different parameters … doesn't need to spawn many leafs" → "can you
 absorb 'version'? that should be within experiment already"; was four words from
