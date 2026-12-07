@@ -107,6 +107,10 @@ check("versions: tags and lines", () => {
 	eq(w.find((x) => x.id === "plain_style")?.tag, "winning");
 	eq(versionsOf(fresh).map((x) => x.tag), ["not run yet", "not run yet"]);
 });
+check("a version New experiment set up reads as its setting, not its id (2026-12-07)", () => {
+	const gpu = { ...fresh, arms: [{ id: "profile_protocol_v1_21", description: "GPU = protocol-v1.21" }, { id: "plain", description: "a longer sentence about what this version changes, not a setting" }] } as MeExperiment;
+	eq(versionsOf(gpu).map((x) => x.label), ["GPU = protocol-v1.21", "Plain"]);
+});
 check("not comparable: nobody is 'leading'", () => {
 	const v = versionsOf({ ...kol, best_variant: "current" } as MeExperiment);
 	if (v.some((x) => x.tag === "leading" || x.tag === "winning")) throw new Error(JSON.stringify(v.map((x) => x.tag)));

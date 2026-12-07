@@ -645,9 +645,13 @@ export function syncDataSteps(dagText: string, picked: DataStepSource[], added: 
  * COMPUTE_GRAPH_ENGINES); the form demanded one anyway and blocked every
  * experiment on a workflow that fetches its own data (2026-12-03).
  */
-export function experimentNeedsData(kind: string): boolean {
+export function experimentNeedsData(kind: string, stages: Array<{ module?: string }> = []): boolean {
 	// A step graph names its own inputs; a service step is called with its own
-	// inputs (its versions vary those), so neither needs a dataset.
+	// inputs (its versions vary those), so neither needs a dataset. Nor does a
+	// chain made only of service steps (Workload → Hardware → Compose, 2026-12-07:
+	// a fresh one was refused "names no data", an older app got its unrelated
+	// first dataset).
+	if (kind === "chain" && stages.length > 0 && stages.every((s) => !!s.module?.trim())) return false;
 	return kind !== "dag" && kind !== "module";
 }
 

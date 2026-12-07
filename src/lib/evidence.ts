@@ -252,6 +252,10 @@ export function evidenceOf(input: {
 	/** The experiment's own metric: what an unnamed-step result is measured by. */
 	metric?: string;
 	higherIsBetter?: boolean;
+	/** The workflow's own steps that aren't columns here (service steps before
+	 *  its measurement): their results are shown on each run, not reported as
+	 *  "naming no step this workflow has". */
+	quietStages?: Set<string>;
 	/** Per-version means the experiment state already holds (`e.variants`):
 	 *  used, at the step that reports the metric, only when no result row is
 	 *  served (identity returns rows only for the ledger it can read). */
@@ -302,6 +306,7 @@ export function evidenceOf(input: {
 		if (!r.variant_id) continue;
 		const k = stepOf(r);
 		if (k < 0) {
+			if (r.dims?.stage && input.quietStages?.has(String(r.dims.stage))) continue;
 			unplaced++;
 			const where = r.dims?.stage ? `at "${humanId(String(r.dims.stage))}"` : "with no step";
 			const name = `${humanId(r.variant_id)} ${where}`;

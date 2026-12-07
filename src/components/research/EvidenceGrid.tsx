@@ -239,10 +239,12 @@ function RunReady({ app, e, next, rows, steps }: { app: string; e: MeExperiment;
 
 /** The grid for one experiment: reads its results and the app's queue. Renders
  *  nothing until some result lands in a step. */
-export default function EvidenceGrid({ app, e, steps, onPickVersion, pickedVersion }: {
+export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion, pickedVersion }: {
 	app: string; e: MeExperiment;
 	/** The feedback steps of its workflow (lib/evidence experimentSteps). */
 	steps: EvidenceStepSpec[];
+	/** Its service steps before the measurement: shown on each run, not columns here. */
+	quietStages?: string[];
 	onPickVersion?: (version: string) => void; pickedVersion?: string | null;
 }) {
 	const [rows, setRows] = useState<MeExperimentRow[] | null>(null);
@@ -259,10 +261,11 @@ export default function EvidenceGrid({ app, e, steps, onPickVersion, pickedVersi
 	const hib = !(e.higher_is_better === false || e.metric?.higher_is_better === false);
 	const ev = useMemo(() => rows && evidenceOf({
 		steps, rows, running, metric, higherIsBetter: hib,
+		...(quietStages?.length ? { quietStages: new Set(quietStages) } : {}),
 		versions: versionsOf(e).map((v) => ({ id: v.id, label: v.label })),
 		aggregates: e.comparable === false ? undefined : e.variants ?? undefined,
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	}), [rows, running, steps, metric, hib, e.id, e.arms, e.variants]);
+	}), [rows, running, steps, metric, hib, e.id, e.arms, e.variants, quietStages?.join(",")]);
 	if (!ev || ev.steps.every((s) => s.runs === 0)) return null;
 	const done = !!e.status && /concluded|done|archived|closed/i.test(e.status);
 	return (
