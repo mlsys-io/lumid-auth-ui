@@ -57,6 +57,8 @@ check("a version of a knob writes the object input as JSON, not path=value text"
 check("the question and what it's judged on are written for the reader", () => {
 	eq(setupQuestion("Max concurrency", "goodput_tok_s", "higher").startsWith("Which max concurrency gives the most "), true);
 	eq(setupQuestion("Model", "ttft_ms_p99", "lower").startsWith("Which model gives the lowest "), true);
+	eq(setupQuestion("GPU", "goodput_tok_s", "higher").startsWith("Which GPU gives the most "), true, "an acronym stays");
+	eq(setupQuestion("GPU memory share", "goodput_tok_s", "higher").startsWith("Which GPU memory share gives "), true);
 	eq([defaultJudgedOn("goodput_tok_s", fb), defaultJudgedOn(undefined, fb), defaultJudgedOn("", [])], ["goodput_tok_s", "goodput_tok_s", ""]);
 });
 

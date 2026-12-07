@@ -80,7 +80,7 @@ export function setupArms(choice: SetupChoice, values: string[]): Array<Record<s
 
 /** The question, written for the reader: "Which max concurrency gives the most goodput?" */
 export function setupQuestion(title: string, metric: string, better: "higher" | "lower"): string {
-	return `Which ${title.toLowerCase()} gives the ${better === "lower" ? "lowest" : "most"} ${humanMetric(metric).label.replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase())}?`;
+	return `Which ${title.split(" ").map((w) => (/[A-Z].*[A-Z]/.test(w) ? w : w.toLowerCase())).join(" ")} gives the ${better === "lower" ? "lowest" : "most"} ${humanMetric(metric).label.replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase())}?`;
 }
 
 /** What a run is judged on unless the reader changes it: the workflow goal's

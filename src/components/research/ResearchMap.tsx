@@ -50,6 +50,7 @@ import WorkflowPanel, { NodePanel, CompareView, wfLabel, type CompareSide, type 
 import TrySetups from "@/components/research/TrySetups";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import type { SpecNode, SpecWorkflow } from "@/lib/app-spec";
+import { chainStages } from "@/lib/app-spec";
 import type { MeWorkflowRow } from "@/api/me";
 import { fmtAgo } from "@/lib/activity";
 import {
@@ -585,6 +586,11 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	const colorOf = (arm: string) => Math.max(0, versions.findIndex((v) => v.id === arm));
 	// Each version at each feedback step of its workflow (renders once a result lands).
 	const steps = useMemo(() => experimentSteps(spec, e, specText), [spec, e, specText]);
+	// Its workflow's service steps (Workload → Hardware → Compose): each run shows them.
+	const quietStages = useMemo(() => {
+		const wf = spec?.workflows.find((w) => w.id === experimentLoop(e));
+		return wf ? chainStages(wf.steps).filter((s) => s.module).map((s) => s.use) : [];
+	}, [spec, e]);
 	// One read of the ledger rows for the spend and holdout lines — and for the
 	// evolution: ONE number per version per step (2026-11-28). The served series
 	// averages a version's simulator and GPU results (0.6B "80.9" = 86.49 and
@@ -636,7 +642,7 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	const note = comparabilityNote(e);
 	const nextWords = e.shared ? "" : nextStepWords(e, steps.map((x) => x.step), seriesData?.tried);
 	const progress = useMemo(() => versionProgress(expRows, steps.map((x) => x.step)), [expRows, steps]);
-	const evidence = <EvidenceGrid app={app} e={e} steps={steps} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />;
+	const evidence = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />;
 	const costs = (
 		<>
 			{/* Is a version really better than the baseline on the same items? Renders only when a step reports paired_delta (consulting session). */}

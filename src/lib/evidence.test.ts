@@ -245,4 +245,12 @@ export function run(): number {
 	}
 	return failed;
 }
+check("a workflow's service steps aren't reported as results that name no step (2026-12-07)", () => {
+	const rows = [...threeRows(), row("a", "workload", 1, true, { requests: 12 }), row("b", "hardware", 2, true, { gpu_memory_gib: 16 })];
+	eq(evidenceOf({ steps: THREE, versions: [{ id: "a" }, { id: "b" }], rows }).unplaced, 2, "unknown stages are still reported");
+	const quiet = evidenceOf({ steps: THREE, versions: [{ id: "a" }, { id: "b" }], rows, quietStages: new Set(["workload", "hardware"]) });
+	eq(quiet.unplaced, 0);
+	eq(quiet.cells.get("a")!.get("full_run")!.state, "passed", "the columns are unchanged");
+});
+
 export const caseCount = checks.length;

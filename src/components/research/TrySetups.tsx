@@ -102,7 +102,8 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 		if (m) setMetric(m.name); else if (want) setMetric(want);
 	}, [metrics]); // eslint-disable-line react-hooks/exhaustive-deps
 	const [busy, setBusy] = useState(false);
-	const needsData = experimentNeedsData(readShape(wf).kind);
+	const shape = readShape(wf);
+	const needsData = experimentNeedsData(shape.kind, shape.kind === "chain" ? shape.stages : []);
 	const data = wf.data[0] || (needsData ? spec.data[0] : "") || "";
 	const better = metrics.find((m) => m.name === metric)?.better ?? (wf.goal?.metric === metric ? wf.goal?.better : undefined) ?? "higher";
 	const noInputs = choices !== null && choices.length === 0;

@@ -394,7 +394,14 @@ export function experimentLabel(e: Pick<MeExperiment, "id"> & { title?: string |
  *  humanised id. */
 export function versionLabel(e: MeExperiment, id: string): string {
 	const base = baselineArm(e);
-	return titleOf(e, id) || (id === base && /^(current|baseline)$/i.test(id) ? "Current version" : humanId(id));
+	return titleOf(e, id) || setupWords(e, id) || (id === base && /^(current|baseline)$/i.test(id) ? "Current version" : humanId(id));
+}
+
+/** The words New experiment wrote for a version, "GPU = protocol-v1.21" — not
+ *  "Profile protocol v1 21" from its id (2026-12-07). Only that short form. */
+function setupWords(e: MeExperiment, id: string): string {
+	const d = (e.arms || []).find((x) => x.id === id)?.description;
+	return typeof d === "string" && d.length <= 48 && /^[^=\n]{1,32} = [^\n]+$/.test(d.trim()) ? d.trim() : "";
 }
 
 function titleOf(e: MeExperiment, id: string): string {
