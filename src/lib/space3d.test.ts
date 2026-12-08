@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { TREE_X, branchRoute3D, branchWidth, elbowRoute3D, planRoutes, roundCorners, midpointAlong, polylinePath, taperedRoute, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
+import { TREE_X, TURN_LANES, branchRoute3D, branchWidth, elbowRoute3D, planRoutes, roundCorners, midpointAlong, polylinePath, taperedRoute, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
 	BOB_UNITS, BoxGrid, LABEL_HIDE_MS, LABEL_KEEP, LABEL_SHOW_MS, boxesOverlap, declutterLabels, driftEnvelope, labelBox, labelRank, placeFallbacks, settleLabel, type Box, type LabelItem, type Vec3 } from "./space3d";
 import type { MapNode } from "./research-map";
 import { TREE_COL } from "./research-tree";
@@ -145,7 +145,14 @@ check("links vary but never cross: staggered turns, outermost may go sideways or
 			for (const s1 of segs[i]) for (const s2 of segs[j]) ok(!crosses(s1, s2), `${withAdd[i].id} crosses ${withAdd[j].id}`);
 		// One side's elbows turn earlier the farther out they go.
 		const lower = edges.filter((e) => pos.get(e.target)!.z > 1).map((e) => plans.get(e.id)!).filter((pl) => pl.kind === "elbow");
-		for (let i = 1; i < lower.length; i++) ok(lower[i].turn < lower[i - 1].turn, `farther turns earlier (seed ${seed})`);
+		for (let i = 1; i < lower.length; i++) ok(lower[i].turn <= lower[i - 1].turn, `farther never turns later (seed ${seed})`);
+		// Lanes: at most TURN_LANES turn places per side, well apart, and one corner
+		// radius per place — no bundle of near-parallel curves.
+		const span = Math.min(TREE_COL * TREE_X / 2, reach);
+		const turns = [...new Set(lower.map((pl) => pl.turn))].sort((p, q) => p - q);
+		ok(turns.length <= TURN_LANES, `at most ${TURN_LANES} lanes (${turns.length})`);
+		for (let i = 1; i < turns.length; i++) ok(turns[i] - turns[i - 1] >= 0.18 * span, `lanes well apart (seed ${seed}: ${(turns[i] - turns[i - 1]).toFixed(1)})`);
+		for (const t of turns) ok(new Set(lower.filter((pl) => pl.turn === t).map((pl) => `${pl.radius}|${pl.shareDz}`)).size === 1, "one lane, one corner");
 	}
 	ok(kinds.has("elbow") && kinds.has("side") && kinds.has("hook"), `all three shapes appear (${[...kinds]})`);
 	// A child a few units off its parent's row (row heights differ by kind) is the
@@ -153,9 +160,9 @@ check("links vary but never cross: staggered turns, outermost may go sideways or
 	for (let k = 0; k < 40; k++) {
 		const pos = new Map<string, Vec3>([[`f:${k}`, { x: 0, y: -48, z: 0 }], [`c:${k}`, { x: TREE_COL * TREE_X, y: -48, z: (k % 2 ? 1 : -1) * (4 + k) }]]);
 		const pl = planRoutes([{ id: `e:${k}`, source: `f:${k}`, target: `c:${k}` }], pos, reach).get(`e:${k}`)!;
-		ok(pl.kind === "elbow", `near-row child is a plain elbow (dz ${4 + k}: ${pl.kind})`);
+		ok(pl.kind === "straight", `near-row child runs along the trunk (dz ${4 + k}: ${pl.kind})`);
 	}
-	const hook = branchRoute3D({ x: 0, y: 0, z: 0 }, { x: 300, y: 0, z: 200 }, { kind: "hook", turn: 0, lift: 60, back: 40, radius: 0.5 });
+	const hook = branchRoute3D({ x: 0, y: 0, z: 0 }, { x: 300, y: 0, z: 200 }, { kind: "hook", turn: 0, lift: 60, back: 40, radius: 0.5, shareDz: 0 });
 	ok(hook.some((p, i) => i > 0 && p.x < hook[i - 1].x), "a hook runs back behind its parent (heading 180°)");
 	ok(hook[1].x === 0 && hook[1].z === 60, "a hook leaves sideways first (heading 90°)");
 });

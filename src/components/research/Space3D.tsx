@@ -828,7 +828,15 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 						const q = project(p, cam, W, H);
 						return { x: a.x + (q.x - pa.x), y: a.y + (q.y - pa.y) };
 					});
-					route = roundCorners(route, (12 + 18 * (plan?.radius ?? 0.5)) * ui);
+					// Children of one lane share their first corner: its radius is capped
+					// by the lane's shortest sideways run (the same for each of them), so
+					// their arcs coincide instead of fanning into near-misses.
+					let r = (12 + 18 * (plan?.radius ?? 0.5)) * ui;
+					if (plan?.kind === "elbow" && plan.shareDz > 0 && pts.length > 2) {
+						const c = pts[1], q0 = project(c, cam, W, H), q1 = project({ ...c, z: c.z + Math.sign(wb.z - wa.z) * plan.shareDz }, cam, W, H);
+						r = Math.min(r, 0.45 * Math.hypot(q1.x - q0.x, q1.y - q0.y));
+					}
+					route = roundCorners(route, r);
 				}
 				const d = polylinePath(route);
 				const mid = midpointAlong(route), mx = mid.x, my = mid.y;
@@ -1241,6 +1249,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 							{!e.dashed && (
 								<path ref={(el) => { if (el) streamEls.current.set(e.id, el); else streamEls.current.delete(e.id); }}
 									className={cn("space3d-edge-stream", edgeClass?.(e) ?? "stroke-plum-300")} fill="none" strokeLinecap="round"
+									data-edge={e.id} data-source={e.source} data-route={routePlans.get(e.id)?.kind}
 									style={{ opacity: 0, animationDelay: `${-((depthOf.get(e.target) ?? 1) * 0.45).toFixed(2)}s` }} />
 							)}
 							{onPath && e.label && (
