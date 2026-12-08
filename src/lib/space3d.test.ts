@@ -45,12 +45,11 @@ check("layout: a tree on the table — app on the left, each depth a column furt
 	}
 });
 
-check("the layout is organic but stable: same ids, same places; nodes float at different heights", () => {
+check("the layout is organic but stable: same ids, same places; every node floats at one height (links lie flat)", () => {
 	const a = layoutSpace(tree), b = layoutSpace(tree);
 	for (const [id, p] of a) { const q = b.get(id)!; ok(p.x === q.x && p.y === q.y && p.z === q.z, `${id} stable`); }
-	const ys = ["e1", "e2", "e3"].map((e) => a.get(`exp:${e}`)!.y);
-	ok(new Set(ys.map((y) => y.toFixed(3))).size === 3, "experiments are not all on one plane");
-	ok(a.get("app:a")!.y < a.get("ver:e1:v1")!.y, "the app floats higher than its versions");
+	const ys = new Set([...a.values()].map((p) => p.y.toFixed(3)));
+	ok(ys.size === 1, `one height for every node (${[...ys].join(", ")})`);
 });
 
 check("the floor is a table under every node, with a lane under each column", () => {

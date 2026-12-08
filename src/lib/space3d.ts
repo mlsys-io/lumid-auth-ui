@@ -100,9 +100,13 @@ const jit = (id: string, salt: number) => hash01(id, salt) - 0.5;
  *  pitch foreshortens depth, so rows are spread further than columns). */
 export const TREE_X = 1.45;
 export const TREE_Z = 1.6;
-/** How high each kind floats above its row (negative y is up): the app and
- *  workflows ride highest, versions lowest — height you can read on the floor. */
-const LIFT: Record<MapNode["kind"], number> = { app: -78, workflow: -56, node: -48, experiment: -40, family: -26, suggested: -22, version: -18, add: -22 };
+/** How high each kind floats above its row (negative y is up). ONE height for
+ *  every node (2026-12-08, operator: "some links still sink lower"): kinds used
+ *  to float at -78 (app) … -18 (versions) plus a seeded ±8, so every link into
+ *  a lower child sloped down even though its corners lay flat. Only the bob
+ *  (a few units, in Space3D) moves a dot off this plane now. */
+const FLOAT = -48;
+const LIFT: Record<MapNode["kind"], number> = { app: FLOAT, workflow: FLOAT, node: FLOAT, experiment: FLOAT, family: FLOAT, suggested: FLOAT, version: FLOAT, add: FLOAT };
 
 /** Folded nodes (`collapsed`) keep their place; what is under them is laid out
  *  AT them (the nearest drawn ancestor), so a fold animates by springing the
@@ -214,7 +218,7 @@ function layoutTreeSpace(nodes: MapNode[], collapsed: Set<string>): Map<string, 
 			// to 35%, seeded by the branch so it never moves between visits.
 			const br = branchOf(n);
 			const stretch = br ? 1 + Math.max(0, hash01(br, 13) - 0.5) * 0.7 : 1;
-			pos.set(n.id, v(dir * (p.x - ox) * TREE_X * stretch + wx, (LIFT[n.kind] ?? -20) + jit(n.id, 7) * 16, (p.y - oz) * TREE_Z + (n.depth === 0 ? 0 : jit(n.id, 9) * 10)));
+			pos.set(n.id, v(dir * (p.x - ox) * TREE_X * stretch + wx, LIFT[n.kind] ?? FLOAT, (p.y - oz) * TREE_Z + (n.depth === 0 ? 0 : jit(n.id, 9) * 10)));
 		}
 	}
 	// Hidden under a fold: at the nearest drawn ancestor (a little lower, so it
