@@ -45,9 +45,13 @@ import { readShape, setWorkflowShape, setWorkflowTitle, stepsFile } from "@/lib/
 import { plainCause } from "@/lib/activity";
 import { calledWithWords, reportsChips, serviceRefWords, type MeasureService } from "@/lib/measure-service";
 import { ServiceChooser } from "@/components/research/ServiceChooser";
-import { InputsNodeCard } from "@/components/research/InputsNode";
 import { useMeasureServices } from "@/hooks/useMeasureServices";
 import { inputsNode, setMeasureInput } from "@/lib/workflow-graph";
+import { dagPick, dagServiceId, workflowDag, DAG_MEASURE_NEW, dagMeasureId } from "@/lib/workflow-dag";
+import { parseLumilake } from "@/workflow/adapters/lumilake";
+import type { WfInput } from "@/lib/workflow-inputs";
+import type { Stage } from "@/lib/service-steps";
+const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
 import { addServiceSteps, andWords, serviceOf, suggestedSteps } from "@/lib/service-steps";
 import {
 	BLANK_CODE, BLANK_DAG, EMPTY_STEPS_WORDS, buildVariants, dagIsEmpty, codePath, createdToast, createsSentence, dagPath, describePrompt, draftChatPrompt, draftSnapshotText, syncDataSteps, type DataStepSource, idProblem, inputRowsFrom,
@@ -235,7 +239,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		let built;
 		try {
 			built = buildVariants({
-				change, dagText, codeText, rows, data, compute, feedback, placement,
+				change, dagText, codeText, rows, data, compute, feedback, placement, ...(dagMode ? { stages } : {}),
 			}, spec, parent ?? draftParentWf);
 		} catch (e) {
 			setError((e as Error).message);
@@ -274,10 +278,10 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			// An empty step graph is never saved as the steps (2026-12-06): with a
 			// measurement the workflow has no steps; without one, say what's missing.
 			const empty = change !== "code" && dagIsEmpty(dagText);
-			if (empty && !measured) { setError(`${EMPTY_STEPS_WORDS}.`); return; }
-			const kind = change === "code" ? "python" as const : empty ? "none" as const : "dag" as const;
+			if (empty && !measured && !stages.length) { setError(`${EMPTY_STEPS_WORDS}.`); return; }
+			const kind = stages.length && change !== "code" && empty ? "chain" as const : change === "code" ? "python" as const : empty ? "none" as const : "dag" as const;
 			const shape = {
-				...before, kind,
+				...before, kind, stages: kind === "chain" ? stages : before.stages,
 				dag: kind === "dag" ? before.dag || edit.id : before.dag,
 				python: kind === "python" ? before.python || edit.id : before.python,
 				data, site: compute.site ?? "", gpu: compute.gpu ?? "",
@@ -285,7 +289,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			};
 			const base = JSON.parse(editBase ?? "[]") as unknown[];
 			const stepsText = change === "code" ? codeText : dagText;
-			const path = empty ? null : stepsFile(shape);
+			const path = empty || kind === "chain" ? null : stepsFile(shape);
 			const files = path && (change === "code" ? stepsText : stepsMeaning(stepsText)) !== base[0] ? [{ path, content: stepsText, base_sha: fileSha.current }] : [];
 			if (kind === "python" && files.length && !isAdmin) {
 				setError("Only admins can change Python code, because it runs on the machines as written. Ask in the chat to have it changed.");
@@ -338,7 +342,13 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// Steps tab with a measurement and no steps: the workflow drawn as Inputs →
 	// measurement; "Draw steps" opens the canvas (2026-12-08, operator: "Force
 	// everything into a workflow, even with only measurement").
-	const [drawing, setDrawing] = useState(false);
+	// The workflow as ONE DAG (2026-12-08, operator: Data, Inputs, steps and "how is
+	// a run judged" are nodes; "a side panel for node selection/goal/compute
+	// selection and name"). A new workflow or Edit — a version keeps its tabs.
+	const dagMode = !parent && change !== "describe";
+	const [stages, setStages] = useState<Stage[]>(() => (edit ? readShape(edit).stages.filter((st) => st.module) : []));
+	const [sel, setSel] = useState<string | null>(null);
+	const [stepsOpen, setStepsOpen] = useState(false);
 	const [tab, setTab] = useState<Tab>(firstTab);
 	const [seen, setSeen] = useState<Set<Tab>>(() => new Set<Tab>([firstTab]));
 	const pick = (t: Tab) => { setTab(t); setSeen((v) => new Set(v).add(t)); };
@@ -407,14 +417,14 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const unsettled: string | null = parent || change === "describe" ? null : (() => {
 		const todo = [
 			!edit && !goalText.trim() && "the goal (Goal tab)",
-			stepCount === 0 && !(measured && change === "steps") && (change === "code" ? "the code (Steps tab)" : "at least one step (Steps tab), or a measurement by a service (Goal tab)"),
+			stepCount === 0 && !stages.length && !(measured && change === "steps") && (change === "code" ? "the code (Steps tab)" : dagMode ? "a step, or a measurement (the Measure each run node)" : "at least one step (Steps tab), or a measurement by a service (Goal tab)"),
 		].filter(Boolean) as string[];
 		return todo.length ? `Still to settle: ${todo.join(" and ")}.` : null;
 	})();
 	// Edit: Save stays grey until something differs from the saved workflow.
 	// The steps compare by meaning, not text: the canvas re-writes the YAML as it mounts.
 	const stepsMeaning = (t: string) => { try { return JSON.stringify(parseYaml(t || "") ?? null); } catch { return t; } };
-	const editKey = JSON.stringify([change === "code" ? codeText : stepsMeaning(dagText), data, compute, feedback, rows[0]?.title ?? "", rows[0]?.inputs ?? [], goalText.trim(), goalMetric, goalLimit]);
+	const editKey = JSON.stringify([change === "code" ? codeText : stepsMeaning(dagText), data, compute, feedback, rows[0]?.title ?? "", rows[0]?.inputs ?? [], goalText.trim(), goalMetric, goalLimit, stages]);
 	const [editBase, setEditBase] = useState<string | null>(null);
 	const stepsLoaded = (change === "code" ? code.state : dag.state) === "ok";
 	useEffect(() => { if (edit && stepsLoaded && editBase === null) setEditBase(editKey); }, [edit, stepsLoaded, editBase, editKey]);
@@ -637,37 +647,8 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		toast.success("It's in the chat beside — press send. The draft stays here.");
 	};
 
-	return (
-		<>
-			{!describing && <FormTabs tabs={tabs} active={tab} onPick={pick} aside={!parent && (
-				<div className="flex items-center gap-3">
-					{(past.length > 0 || future.length > 0) && (
-						<span className="flex items-center gap-1" role="group" aria-label="The chat's changes">
-							<Button type="button" variant="ghost" size="sm" onClick={undoChat} disabled={!past.length || busy} data-undo-chat
-								title={past.length ? "Put the form back as it was before the chat's last change" : "Nothing to undo"}>
-								<Undo2 className="h-3.5 w-3.5" />Undo
-							</Button>
-							<Button type="button" variant="ghost" size="sm" onClick={redoChat} disabled={!future.length || busy} data-redo-chat
-								title={future.length ? "Bring the chat's change back" : "Nothing to redo"}>
-								<Redo2 className="h-3.5 w-3.5" />Redo
-							</Button>
-						</span>
-					)}
-					<AskChatLink onClick={askAboutDraft}>Ask the chat about this draft</AskChatLink>
-				</div>
-			)} />}
-			<div className={cn("min-h-0 flex-1 overflow-y-auto px-5 py-4", fillSteps ? "flex flex-col gap-3" : "space-y-4")}>
-				{chatNotes && (
-					<div className="flex items-start gap-2 rounded-lg border border-plum-200 bg-plum-50 px-3 py-2 text-caption" data-chat-notes>
-						<div className="min-w-0 flex-1">
-							<p className="font-medium text-plum-800">Drafted in the chat: {chatNotes.title}. Check each tab, then Create.</p>
-							{chatNotes.problems.length > 0 && (
-								<ul className="mt-1 list-disc pl-4 text-ember-800">{chatNotes.problems.slice(0, 5).map((p) => <li key={p}>{p}</li>)}</ul>
-							)}
-						</div>
-						<button type="button" onClick={() => setChatNotes(null)} className="text-micro text-ink-600 hover:text-ink-900 hover:underline">Hide</button>
-					</div>
-				)}
+	// One tab's body (the tabbed form), or one part of the workflow (the DAG's side panel).
+	const tabBody = (tab: Tab) => (<>
 				{tab === "how" && (
 					<>
 						{chooseHere ? (<>
@@ -722,10 +703,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 						<CodePane parent={parent} loaded={code} value={codeText} onChange={setCodeText} canSave={isAdmin} newPath={codePath(rows[0]?.id || "new")} />
 					)}
 						</>) : (
-							change === "steps" && measured && stepCount === 0 && !drawing ? (
-								<MeasureFlow app={app} feedback={feedback} services={services} edit={edit} save={save} onClose={onClose}
-									onInputs={() => pick("inputs")} onMeasure={() => pick("feedback")} onDraw={() => setDrawing(true)} onChat={buildFromPlan} />
-							) : <>
+							<>
 								{change === "steps" && measured && stepCount > 0 && (
 									<p className="text-caption text-ink-600" data-measure-after>After these steps, {andWords(feedback.filter((f) => f.module).map((f) => serviceOf(f.module, services)?.title ?? f.step))} measures each run — <button type="button" onClick={() => pick("feedback")} className="font-medium text-gold-700 hover:underline">Goal tab</button>.</p>
 								)}
@@ -786,10 +764,10 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 							<textarea id="wf-goal" rows={2} value={goalText} onChange={(e) => setGoalText(e.target.value)} maxLength={300} className={cn(fieldCls, "resize-y")}
 								placeholder="e.g. Tell me each morning whether I need an umbrella in Singapore" />
 						</Field>
-						<Field label="How is a run judged?" optional
+						{!dagMode && <Field label="How is a run judged?" optional
 							hint={<>The numbers its steps report, by name — a step that returns <span className="font-mono">{"{\"rain_prob\": 0.7}"}</span> reports <span className="font-mono">rain_prob</span> — and which way is better. Or <span className="font-medium text-ink-800">Measure with a service</span>: a service (like the MLSys simulator) measures each run after its steps and reports its own numbers. Not sure yet? Leave it; the chat can propose them with the steps.</>}>
 							<FeedbackEditor value={feedback} onChange={setFeedbackForm} measure={measureFrom} />
-						</Field>
+						</Field>}
 						{allMetrics.some((m) => m.name.trim()) && (
 							<div className="grid gap-3 sm:grid-cols-2">
 								<Field label="Which of them shows progress toward the goal?" optional htmlFor="wf-goal-metric">
@@ -902,19 +880,235 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 							</fieldset>
 					</section>
 				)}
+	</>);
+
+	// ── The workflow DAG (dagMode) ──
+	const chainInputs = Object.fromEntries((rows[0]?.inputs ?? []).filter((r) => r.key.trim()).map((r) => [r.key.trim(), r.value]));
+	const dagGraph = useMemo(() => {
+		if (!dagMode) return null;
+		const own: WfInput[] = change === "code" ? Object.entries(chainInputs).map(([name, v]) => ({ name, kind: "text" as const, value: String(v) })) : stages.length ? [] : graphInputs;
+		const ins = inputsNode({ inputs: stages.length ? chainInputs : {}, feedback }, stages, own, services, change === "code" ? "the Python step" : "the step graph");
+		let drawn = null;
+		if (!stages.length && change === "steps" && stepCount > 0) { try { drawn = parseLumilake(dagText); } catch { drawn = null; } }
+		return workflowDag({
+			data: data.map((id) => spec.dataEntries.find((e) => e.id === id)?.description?.split(/[.\n]/)[0]?.slice(0, 40) || id),
+			inputs: ins,
+			services: stages.map((st) => ({ use: st.use, title: serviceOf(st.module, services)?.title ?? st.use, said: Object.keys(st.inputs).length ? `reads ${Object.keys(st.inputs).slice(0, 3).join(", ")}${Object.keys(st.inputs).length > 3 ? "…" : ""}` : undefined })),
+			drawn,
+			own: change === "code" ? { title: "Python step", words: codePath(rows[0]?.id || "new") } : null,
+			measures: feedback.map((f) => ({ step: f.step, title: f.module ? serviceOf(f.module, services)?.title ?? serviceRefWords(f.module) : "Its own numbers",
+				said: f.metrics.length ? `${f.module ? "measures each run · " : ""}${f.metrics.length} number${f.metrics.length === 1 ? "" : "s"}` : "no numbers yet" })),
+			placeholders: true,
+		}, "TB");
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [dagMode, change, stages, JSON.stringify(chainInputs), feedback, services, graphInputs.length, stepCount, dagText, data, spec.dataEntries, rows[0]?.id]);
+	const picked = dagPick(sel);
+	const suggestion = dagMode ? suggestedSteps(feedback, stages, services) : null;
+	const addServicesHere = (list: MeasureService[]) => {
+		if (change === "steps" && stepCount > 0) { toast.error("These steps are a drawn graph", { description: "Service steps go in a workflow of their own — or remove the drawn steps first." }); return; }
+		const a = addServiceSteps({ stages, inputs: (rows[0]?.inputs ?? []).filter((r) => r.key.trim()).map((r) => ({ name: r.key.trim(), value: r.value })), feedback }, list, services);
+		setStages(a.stages);
+		setRows((rs) => rs.map((r, i) => (i ? r : { ...r, inputs: a.inputs.map((x) => ({ key: x.name, value: x.value })) })));
+		if (a.feedback) setFeedbackForm(a.feedback);
+		if (change !== "steps") setChange("steps");
+		setSel(dagServiceId(a.stages[a.stages.length - 1].use));
+	};
+	const sideLink = "inline-flex items-center gap-1 text-caption font-medium text-gold-700 hover:underline";
+	const panelHead = (title: string, words?: ReactNode) => (
+		<div className="space-y-0.5">
+			<button type="button" onClick={() => setSel(null)} className="inline-flex items-center gap-1 text-micro text-ink-600 hover:text-ink-900"><ArrowLeft className="h-3 w-3" />The workflow</button>
+			<h3 className="text-title font-medium text-ink-900">{title}</h3>
+			{words && <p className="text-caption text-ink-600">{words}</p>}
+		</div>
+	);
+	const addStepOptions = (
+		<div className="space-y-3" data-add-step-options>
+			{suggestion && suggestion.missing.length > 0 && !(change === "steps" && stepCount > 0) && (
+				<div className="space-y-1.5 rounded-lg border border-dashed border-gold-300 p-2.5">
+					<p className="text-caption text-ink-700">{suggestion.measure.by} runs {suggestion.measure.title} after <span className="font-medium">{suggestion.steps.map((x) => x.title).join(" → ")}</span>.</p>
+					<Button type="button" size="sm" onClick={() => addServicesHere(suggestion.missing)} data-add-suggested-steps><Plus className="h-3.5 w-3.5" />Add {suggestion.missing.map((x) => x.title).join(" → ")}</Button>
+				</div>
+			)}
+			{services.length > 0 && !(change === "steps" && stepCount > 0) && (
+				<div className="space-y-1">
+					<div className="eyebrow">A service</div>
+					{services.filter((x) => !feedback.some((f) => serviceOf(f.module, [x])) && !stages.some((st) => serviceOf(st.module, [x]))).map((x) => (
+						<button key={x.name} type="button" onClick={() => addServicesHere([x])} data-add-service={x.name}
+							className="flex w-full items-start gap-2 rounded-md px-1.5 py-1 text-left hover:bg-ink-50">
+							<Plus className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold-700" />
+							<span className="min-w-0"><span className="block text-caption font-medium text-ink-900">{x.title}</span><span className="block line-clamp-2 text-micro text-ink-600">{x.about || `from ${x.by}`}</span></span>
+						</button>
+					))}
+				</div>
+			)}
+			{!stages.length && (
+				<div className="space-y-1">
+					<div className="eyebrow">Your own</div>
+					<button type="button" className={sideLink} onClick={() => { setChange("steps"); setStepsOpen(true); }} data-draw-steps><WorkflowIcon className="h-3.5 w-3.5" />{change === "steps" && stepCount > 0 ? "Open the step graph" : "Draw a step graph"}</button>
+					{isAdmin && change !== "code" && !edit && <button type="button" className={cn(sideLink, "block")} onClick={() => { setChange("code"); setStepsOpen(true); }}><Code2 className="h-3.5 w-3.5" />Write a Python step</button>}
+				</div>
+			)}
+			<button type="button" className={sideLink} onClick={buildFromPlan} data-build-from-plan><Sparkles className="h-3.5 w-3.5" />Let the chat build them</button>
+		</div>
+	);
+	const sidePanel = (() => {
+		if (!picked) return (
+			<div className="space-y-5" data-dag-panel="workflow">
+				<p className="text-caption text-ink-600">Click a node to set it. Here: the workflow&apos;s goal, where it runs, and its name.</p>
+				<section className="space-y-3"><h3 className="eyebrow">Goal</h3>{tabBody("feedback")}</section>
+				<section className="space-y-3 border-t border-ink-100 pt-4"><h3 className="eyebrow">Compute</h3>{tabBody("compute")}</section>
+				<section className="space-y-3 border-t border-ink-100 pt-4"><h3 className="eyebrow">Name</h3>{tabBody("name")}</section>
 			</div>
+		);
+		if (picked.k === "data") return <div className="space-y-3" data-dag-panel="data">{panelHead("Data", "What each run reads. None is fine — a step can fetch its own.")}{tabBody("data")}</div>;
+		if (picked.k === "inputs") return (
+			<div className="space-y-3" data-dag-panel="inputs">
+				{panelHead("Inputs", "What every run starts from. Run uses these values; a version of an experiment can set its own.")}
+				{stages.length > 0 && (
+					<section className="space-y-2" aria-label="The steps' inputs">
+						{(rows[0]?.inputs ?? []).map((r, k) => {
+							const about = [...stages.map((st) => serviceOf(st.module, services)), ...feedback.map((f) => serviceOf(f.module, services))].flatMap((x) => x?.inputs ?? []).find((x) => x.name === r.key)?.words;
+							const readers = stages.filter((st) => Object.values(st.inputs).some((v) => typeof v === "string" && new RegExp(`args\\.${r.key}\\b`).test(v))).map((st) => serviceOf(st.module, services)?.title ?? st.use);
+							return (
+								<div key={k} className="grid gap-1 sm:grid-cols-[8rem_1fr] sm:items-start" data-chain-input={r.key}>
+									<label htmlFor={`ci-${k}`} className="pt-1.5 font-mono text-caption text-ink-800">{r.key}</label>
+									<div className="min-w-0 space-y-0.5">
+										<input id={`ci-${k}`} value={r.value} onChange={(e) => setRows((rs) => rs.map((x, i) => (i ? x : { ...x, inputs: x.inputs.map((y, j) => (j === k ? { ...y, value: e.target.value } : y)) })))} className={cn(fieldCls, "py-1 font-mono")} />
+										{about && <p className="text-micro text-ink-600">{about}</p>}
+										{readers.length > 0 && <p className="text-nano text-ink-700">→ {readers.join(" · ")}</p>}
+									</div>
+								</div>
+							);
+						})}
+					</section>
+				)}
+				{!stages.length && tabBody("inputs")}
+				{stages.length > 0 && measured && <MeasureInputsEditor feedback={feedback} services={services} onChange={setFeedbackForm} skip={Object.keys(chainInputs)} />}
+			</div>
+		);
+		if (picked.k === "add") return <div className="space-y-3" data-dag-panel="add">{panelHead("Add a step", "Optional. Steps run before the measurement, each passing its numbers on.")}{addStepOptions}</div>;
+		if (picked.k === "service") {
+			const st = stages.find((x) => x.use === picked.use);
+			const svc = serviceOf(st?.module, services);
+			const last = stages[stages.length - 1]?.use === picked.use;
+			return (
+				<div className="space-y-3" data-dag-panel="service">
+					{panelHead(svc?.title ?? picked.use, svc?.about || (svc ? `A service from ${svc.by}.` : undefined))}
+					{st && Object.keys(st.inputs).length > 0 && (
+						<dl className="space-y-1 text-caption">
+							{Object.entries(st.inputs).map(([k, v]) => (
+								<div key={k} className="flex min-w-0 gap-2"><dt className="shrink-0 font-mono text-ink-700">{k}</dt><dd className="min-w-0 truncate font-mono text-ink-900">{typeof v === "string" ? v.replace(/\{\{\s*args\.(\w+)\s*\}\}/, "Inputs → $1").replace(/\{\{\s*steps\.(\w+)\.(\w+)\s*\}\}/, "$1 → $2") : JSON.stringify(v)}</dd></div>
+							))}
+						</dl>
+					)}
+					{last && <button type="button" onClick={() => { setStages(stages.slice(0, -1)); setSel(null); }} className="inline-flex items-center gap-1 text-caption text-ink-600 hover:text-brick-700" data-remove-step><Trash2 className="h-3.5 w-3.5" />Remove this step</button>}
+					<div className="border-t border-ink-100 pt-3"><div className="mb-1.5 text-caption font-medium text-ink-800">Add a step after it</div>{addStepOptions}</div>
+				</div>
+			);
+		}
+		if (picked.k === "own" || picked.k === "op") return (
+			<div className="space-y-3" data-dag-panel="steps">
+				{panelHead(change === "code" ? "Python step" : "The step graph", change === "code" ? "One Python step that does the whole run." : "Its own steps, drawn and connected on the step graph.")}
+				<Button type="button" size="sm" variant="secondary" onClick={() => setStepsOpen(true)} data-open-steps>{change === "code" ? <Code2 className="h-3.5 w-3.5" /> : <WorkflowIcon className="h-3.5 w-3.5" />}{change === "code" ? "Open the code" : "Open the step graph"}</Button>
+			</div>
+		);
+		// The measurement: how each run is judged (was the Goal tab's "How is a run judged?").
+		return (
+			<div className="space-y-3" data-dag-panel="measure">
+				{panelHead(picked.k === "measure-new" ? "Measure each run" : "How a run is judged", "The numbers each run reports, and which way is better — or a service (like the MLSys simulator) that measures each run after its steps.")}
+				<FeedbackEditor value={feedback} onChange={(f) => { setFeedbackForm(f); if (picked.k === "measure-new" && f.length) setSel(dagMeasureId(f[0].step)); }} measure={measureFrom} />
+			</div>
+		);
+	})();
+
+
+	return (
+		<>
+			{dagMode && dagGraph ? (
+				<div className="flex min-h-0 flex-1 flex-col md:flex-row" data-workflow-dag>
+					<div className="relative min-h-[20rem] min-w-0 flex-1 border-b border-ink-100 md:border-b-0 md:border-r">
+						<Suspense fallback={<p className="p-3 text-caption text-ink-600">Drawing the workflow…</p>}>
+							<WorkflowDagCanvas graph={dagGraph} selection={sel} onSelect={setSel} compact />
+						</Suspense>
+						<div className="pointer-events-none absolute left-3 top-2 flex flex-wrap items-center gap-2">
+							<span className="pointer-events-auto"><AskChatLink onClick={askAboutDraft}>Ask the chat about this draft</AskChatLink></span>
+							{(past.length > 0 || future.length > 0) && (
+								<span className="pointer-events-auto flex items-center gap-1" role="group" aria-label="The chat's changes">
+									<Button type="button" variant="ghost" size="sm" onClick={undoChat} disabled={!past.length || busy} data-undo-chat><Undo2 className="h-3.5 w-3.5" />Undo</Button>
+									<Button type="button" variant="ghost" size="sm" onClick={redoChat} disabled={!future.length || busy} data-redo-chat><Redo2 className="h-3.5 w-3.5" />Redo</Button>
+								</span>
+							)}
+						</div>
+					</div>
+					<aside aria-label={picked ? "The selected node" : "The workflow"} className="min-h-0 w-full shrink-0 overflow-y-auto px-4 py-3 md:w-[21rem]" data-dag-side>
+						{chatNotes && <p className="mb-3 rounded-lg border border-plum-200 bg-plum-50 px-3 py-2 text-caption text-plum-800" data-chat-notes>Drafted in the chat: {chatNotes.title}. Check each node, then Create.</p>}
+						{sidePanel}
+					</aside>
+					{stepsOpen && (
+						<Dialog open onOpenChange={(o) => { if (!o) setStepsOpen(false); }}>
+							<DialogContent aria-label="The steps" data-steps-dialog
+								className="left-3 top-3 flex h-[calc(100vh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden p-0">
+								<header className="flex items-center gap-3 border-b border-ink-200 px-5 py-3 pr-12">
+									<div className="min-w-0">
+										<DialogTitle className="font-display text-title font-normal text-ink-900">{change === "code" ? "The Python step" : "The step graph"}</DialogTitle>
+										<DialogDescription className="text-caption text-ink-600">{change === "code" ? "def run(**inputs) -> dict — what it returns is what the run reports." : "Add steps with + Add, connect them, and set each one in the panel. Done puts them back in the workflow."}</DialogDescription>
+									</div>
+									<Button type="button" variant="accent" size="sm" className="ml-auto" onClick={() => setStepsOpen(false)}>Done</Button>
+								</header>
+								<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
+									{change === "code"
+										? <CodePane parent={parent} loaded={code} value={codeText} onChange={setCodeText} canSave={isAdmin} newPath={codePath(rows[0]?.id || "new")} />
+										: <StepsPane parent={parent} loaded={dag} value={dagText} onChange={setDagText} onUseCode={() => setChange("code")} fill bare version={stepsVersion} trySite={trySite} />}
+								</div>
+							</DialogContent>
+						</Dialog>
+					)}
+				</div>
+			) : <>
+			{!describing && <FormTabs tabs={tabs} active={tab} onPick={pick} aside={!parent && (
+				<div className="flex items-center gap-3">
+					{(past.length > 0 || future.length > 0) && (
+						<span className="flex items-center gap-1" role="group" aria-label="The chat's changes">
+							<Button type="button" variant="ghost" size="sm" onClick={undoChat} disabled={!past.length || busy} data-undo-chat
+								title={past.length ? "Put the form back as it was before the chat's last change" : "Nothing to undo"}>
+								<Undo2 className="h-3.5 w-3.5" />Undo
+							</Button>
+							<Button type="button" variant="ghost" size="sm" onClick={redoChat} disabled={!future.length || busy} data-redo-chat
+								title={future.length ? "Bring the chat's change back" : "Nothing to redo"}>
+								<Redo2 className="h-3.5 w-3.5" />Redo
+							</Button>
+						</span>
+					)}
+					<AskChatLink onClick={askAboutDraft}>Ask the chat about this draft</AskChatLink>
+				</div>
+			)} />}
+			<div className={cn("min-h-0 flex-1 overflow-y-auto px-5 py-4", fillSteps ? "flex flex-col gap-3" : "space-y-4")}>
+				{chatNotes && (
+					<div className="flex items-start gap-2 rounded-lg border border-plum-200 bg-plum-50 px-3 py-2 text-caption" data-chat-notes>
+						<div className="min-w-0 flex-1">
+							<p className="font-medium text-plum-800">Drafted in the chat: {chatNotes.title}. Check each tab, then Create.</p>
+							{chatNotes.problems.length > 0 && (
+								<ul className="mt-1 list-disc pl-4 text-ember-800">{chatNotes.problems.slice(0, 5).map((p) => <li key={p}>{p}</li>)}</ul>
+							)}
+						</div>
+						<button type="button" onClick={() => setChatNotes(null)} className="text-micro text-ink-600 hover:text-ink-900 hover:underline">Hide</button>
+					</div>
+				)}
+				{tabBody(tab)}
+			</div>
+			</>}
 
 			<FormFooter
 				error={error}
 				note={!describing && blockedAll ? blockedAll : edit ? <span className="text-ink-800">Saves your changes to {rows[0]?.title.trim() || edit.id}.</span> : !describing && !parent ? <span data-creates className="text-ink-800">{createsSentence(newName, appName || spec.title || app)}</span> : undefined}
 				busy={busy}
-				left={(at > 0 || onBack) && (
-					<Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => (at > 0 && !describing ? pick(tabs[at - 1].k) : onBack?.())}>
+				left={((at > 0 && !dagMode) || onBack) && (
+					<Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => (at > 0 && !describing && !dagMode ? pick(tabs[at - 1].k) : onBack?.())}>
 						<ArrowLeft className="h-3.5 w-3.5" />Back
 					</Button>
 				)}
 				onCancel={() => { clearFormMemo(memoKey); onClose(); }}
-				next={!describing && at < tabs.length - 1 && (
+				next={!describing && !dagMode && at < tabs.length - 1 && (
 					<Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => pick(tabs[at + 1].k)}>Next: {tabs[at + 1].title}</Button>
 				)}
 				action={describing ? "Send to the chat" : edit ? "Save changes" : parent ? (rows.length > 1 ? `Create ${rows.length} versions` : "Create version") : "Create workflow"}
@@ -1260,14 +1454,16 @@ export function InputRowsEditor({ rows, own, onChange, extra }: {
 /** The measurement's own inputs, set on the Inputs tab: what each is (the
  *  service's words) and the value every run starts from; empty = the service's
  *  default. A version of an experiment can still set its own. */
-function MeasureInputsEditor({ feedback, services, onChange }: { feedback: FeedbackStep[]; services: MeasureService[]; onChange: (f: FeedbackStep[]) => void }) {
+function MeasureInputsEditor({ feedback, services, onChange, skip = [] }: { feedback: FeedbackStep[]; services: MeasureService[]; onChange: (f: FeedbackStep[]) => void;
+	/** Names the workflow's own inputs already set (a run's value wins over the measurement's). */ skip?: string[] }) {
 	const text = (v: unknown) => (v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
 	return (
 		<>
 			{feedback.map((f, k) => {
 				if (!f.module) return null;
 				const svc = serviceOf(f.module, services);
-				const names = [...new Set([...(svc?.inputs.map((i) => i.name) ?? []), ...Object.keys(f.inputs ?? {})])];
+				const names = [...new Set([...(svc?.inputs.map((i) => i.name) ?? []), ...Object.keys(f.inputs ?? {})])].filter((n) => !skip.includes(n));
+				if (!names.length) return null;
 				return (
 					<section key={`${f.step}:${k}`} aria-label={`What ${svc?.title ?? f.step} reads`} className="space-y-2" data-measure-inputs={f.step}>
 						<p className="text-caption text-ink-600">
@@ -1295,81 +1491,6 @@ function MeasureInputsEditor({ feedback, services, onChange }: { feedback: Feedb
 				);
 			})}
 		</>
-	);
-}
-
-/** Steps tab of a workflow a service measures and that has no steps yet: the
- *  workflow drawn as Inputs → (steps, optional) → the measurement. */
-function MeasureFlow({ app, feedback, services, edit, save, onClose, onInputs, onMeasure, onDraw, onChat }: {
-	app: string; feedback: FeedbackStep[]; services: MeasureService[]; edit?: SpecWorkflow;
-	save: VariantSheetProps["save"]; onClose: () => void;
-	onInputs: () => void; onMeasure: () => void; onDraw: () => void; onChat: () => void;
-}) {
-	const [adding, setAdding] = useState(false);
-	const measures = feedback.filter((f) => f.module);
-	const node = inputsNode({ feedback }, [], [], services);
-	const suggestion = suggestedSteps(feedback, [], services);
-	// The measurement's own steps in one click and one save, wired exactly as the
-	// service-step editor would (was "Add these steps" on the panel until 2026-12-08).
-	const addSuggested = async () => {
-		if (!edit || !suggestion) return;
-		setAdding(true);
-		try {
-			const sh = readShape(edit);
-			const a = addServiceSteps({ stages: [], inputs: sh.inputs, feedback: edit.feedback }, suggestion.missing, services);
-			await save((t) => {
-				const x = setWorkflowShape(t, edit.id, { ...sh, kind: "chain", stages: a.stages, inputs: a.inputs });
-				return a.feedback ? setFeedback(x, edit.id, a.feedback) : x;
-			});
-			toast.success(`Added ${andWords(suggestion.missing.map((x) => x.title))}`, { description: "Run it to see what each step reports." });
-			onClose();
-		} catch (e) {
-			toast.error("Couldn't add the steps", { description: plainCause(String((e as Error)?.message ?? e)) });
-		} finally { setAdding(false); }
-	};
-	const card = "min-w-0 flex-1 space-y-0.5 rounded-lg border bg-card px-2.5 py-1.5";
-	const link = "inline-flex items-center gap-1 text-micro font-medium text-gold-700 hover:underline";
-	return (
-		<section aria-label="The workflow" className="space-y-2" data-measure-flow>
-			<p className="text-caption text-ink-600">Each run takes the Inputs to the measurement. Steps before it are optional.</p>
-			<ol className="max-w-xl space-y-1 border-l-2 border-ink-100 pl-2">
-				<li className="flex items-stretch" data-step="inputs">
-					<InputsNodeCard inputs={node} action={<button type="button" onClick={onInputs} className={link} data-set-inputs>Set</button>} />
-				</li>
-				<li className="flex items-stretch" data-step="before">
-					<div className={cn(card, "space-y-1 border-dashed border-ink-300 bg-transparent")}>
-						<span className="block text-caption font-medium text-ink-800">Steps before it <span className="font-normal text-ink-600">· optional</span></span>
-						{suggestion && <p className="text-micro text-ink-600">{suggestion.measure.by} runs {suggestion.measure.title} after <span className="text-ink-800">{suggestion.steps.map((x) => x.title).join(" → ")}</span>{edit ? "." : " — Create it first, then Edit → Steps adds them in one click."}</p>}
-						<div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5">
-							{edit && suggestion && (
-								<Button type="button" size="sm" onClick={addSuggested} disabled={adding} data-add-suggested-steps>
-									<Plus className="h-3.5 w-3.5" />{adding ? "Adding…" : `Add ${suggestion.missing.map((x) => x.title).join(" → ")}`}
-								</Button>
-							)}
-							{edit && <button type="button" onClick={() => { onClose(); openServiceSteps(app, edit.id); }} className={link} data-add-service-step><Gauge className="h-3 w-3" aria-hidden />Choose service steps</button>}
-							<button type="button" onClick={onDraw} className={link} data-draw-steps><WorkflowIcon className="h-3 w-3" aria-hidden />Draw steps</button>
-							<button type="button" onClick={onChat} className={link} data-build-from-plan><Sparkles className="h-3 w-3" aria-hidden />Let the chat build them</button>
-						</div>
-					</div>
-				</li>
-				{measures.map((f) => {
-					const svc = serviceOf(f.module, services);
-					return (
-						<li key={f.step} className="flex items-stretch" data-step={f.step} data-measure>
-							<div className={cn(card, "border-gold-300")}>
-								<div className="flex items-baseline gap-1.5">
-									<span className="truncate text-caption font-medium text-ink-900">{svc?.title ?? serviceRefWords(f.module ?? "")}</span>
-									<span className="shrink-0 text-nano text-gold-700">measures each run</span>
-									<button type="button" onClick={onMeasure} className={cn(link, "ml-auto shrink-0")}>Change</button>
-								</div>
-								<p className="text-micro text-ink-600">{svc ? `From ${svc.by}. ` : ""}Reports {f.metrics.length ? andWords(f.metrics.slice(0, 4).map((m) => m.name)) + (f.metrics.length > 4 ? ` and ${f.metrics.length - 4} more` : "") : "its numbers"}.</p>
-								{f.gate && <p className="text-nano text-ink-600">Go on only if <span className="font-mono">{f.gate}</span></p>}
-							</div>
-						</li>
-					);
-				})}
-			</ol>
-		</section>
 	);
 }
 

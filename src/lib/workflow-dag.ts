@@ -1,0 +1,141 @@
+// workflow-dag — a Studio workflow drawn whole, as ONE DAG (2026-12-08,
+// operator: "Inputs in steps not a DAG node? When I click draw it, I don't see
+// any node" → "move 'how is a run judged' totally to steps, as a DAG node" →
+// "same for Data and Inputs tab - they should also be two nodes in the DAG" →
+// "a side panel for node selection/goal/compute selection and name").
+//
+//   Data ─┐
+//         ├─▶ step ─▶ step ─▶ … ─▶ Measure
+//   Inputs┘
+//
+// Steps are service steps (one node each), a drawn step graph (its ops, as
+// drawn — its own input nodes fold into the one Inputs node), a Python step, or
+// none: then a dashed "Add a step" sits where they go. No measurement yet → a
+// dashed "Measure each run". The graph is a projection for the canvas; every
+// node's settings are edited in the side panel, never on the canvas.
+
+import type { WfEdge, WfNode, WorkflowGraph } from "@/workflow/model";
+import { emptyGraph } from "@/workflow/model";
+import type { NodeInput } from "@/lib/workflow-graph";
+
+export const DAG_DATA = "lumid:data";
+export const DAG_INPUTS = "lumid:inputs";
+export const DAG_ADD = "lumid:add";
+export const DAG_MEASURE_NEW = "lumid:measure-new";
+export const dagMeasureId = (step: string) => `lumid:measure:${step}`;
+export const dagServiceId = (use: string) => `lumid:service:${use}`;
+export const DAG_OWN = "lumid:own";
+
+export interface DagParts {
+	/** What it reads, by name ("MLSys exercises"); none → the node says "no data". */
+	data: string[];
+	inputs: NodeInput[];
+	/** Service steps in order, with what each said on the latest run. */
+	services?: Array<{ use: string; title: string; said?: string; status?: WfNode["status"] }>;
+	/** A drawn step graph (lumilake/flowmesh projection): its op nodes and edges are drawn as they are. */
+	drawn?: WorkflowGraph | null;
+	/** A Python step, or any other steps shown as one node. */
+	own?: { title: string; words: string } | null;
+	measures: Array<{ step: string; title: string; said?: string; status?: WfNode["status"] }>;
+	/** Offer the dashed "Add a step" / "Measure each run" nodes (the editor, not the panel). */
+	placeholders?: boolean;
+}
+
+const node = (id: string, role: Extract<WfNode["kind"], { family: "lumid" }>["role"], label: string, subtitle?: string, extra: Partial<WfNode> = {}): WfNode => ({
+	id, kind: { family: "lumid", role }, label, ...(subtitle ? { subtitle } : {}), params: {}, path: [], inputs: [], outputs: [], ...extra,
+});
+const edge = (source: string, target: string): WfEdge => ({ id: `${source}->${target}`, source, target, rel: "data" });
+
+/** The few values that matter, on the node itself: "task 9.2 · profile protocol-v1.21 · +3". */
+export function inputsSubtitle(inputs: NodeInput[], show = 2): string {
+	if (!inputs.length) return "none — every run is the same";
+	const head = inputs.slice(0, show).map((i) => `${i.name} ${i.value.trim() ? i.value.split("\n")[0] : "default"}`);
+	return [...head, ...(inputs.length > show ? [`+${inputs.length - show}`] : [])].join(" · ");
+}
+
+/** Rows the DAG takes top to bottom: Data/Inputs, each step, each measurement. */
+export function dagRanks(g: WorkflowGraph): number {
+	const depth = new Map<string, number>();
+	const at = (id: string, seen = new Set<string>()): number => {
+		if (depth.has(id)) return depth.get(id)!;
+		if (seen.has(id)) return 0;
+		seen.add(id);
+		const ins = g.edges.filter((e) => e.target === id);
+		const d = ins.length ? 1 + Math.max(...ins.map((e) => at(e.source, seen))) : 0;
+		depth.set(id, d);
+		return d;
+	};
+	return g.nodes.length ? 1 + Math.max(...g.nodes.map((n) => at(n.id))) : 0;
+}
+
+export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): WorkflowGraph {
+	const g = emptyGraph("xpio", "workflow");
+	g.direction = direction;
+	g.layout = "dagre";
+	g.meta = { tight: true };
+	const nodes: WfNode[] = [];
+	const edges: WfEdge[] = [];
+	// Data and Inputs are where a run starts, never "not reached" by it: "declared" keeps them undimmed.
+	const ran = [...(p.services ?? []), ...p.measures].some((x) => x.status);
+	const start = ran ? { status: "declared" as const } : {};
+	nodes.push(node(DAG_DATA, "data", "Data", p.data.length ? p.data.join(", ") : "no data", start));
+	nodes.push(node(DAG_INPUTS, "inputs", "Inputs", inputsSubtitle(p.inputs), start));
+	const sources = [DAG_DATA, DAG_INPUTS];
+	// The steps: entries (fed by Data + Inputs) and exits (feed the measurement).
+	let entries: string[] = [], exits: string[] = [];
+	const drawnOps = (p.drawn?.nodes ?? []).filter((n) => n.kind.family !== "io" && !n.synthetic);
+	if (p.services?.length) {
+		p.services.forEach((s, i) => {
+			const id = dagServiceId(s.use);
+			nodes.push(node(id, "service", s.title, s.said, s.status ? { status: s.status } : {}));
+			if (i > 0) edges.push(edge(dagServiceId(p.services![i - 1].use), id));
+		});
+		entries = [dagServiceId(p.services[0].use)];
+		exits = [dagServiceId(p.services[p.services.length - 1].use)];
+	} else if (drawnOps.length) {
+		const ids = new Set(drawnOps.map((n) => n.id));
+		nodes.push(...drawnOps.map((n) => ({ ...n, inputs: [], outputs: [] })));
+		const inner = (p.drawn?.edges ?? []).filter((e) => ids.has(e.source) && ids.has(e.target));
+		edges.push(...inner.map((e) => ({ ...e, sourcePort: undefined, targetPort: undefined })));
+		entries = drawnOps.filter((n) => !inner.some((e) => e.target === n.id)).map((n) => n.id);
+		exits = drawnOps.filter((n) => !inner.some((e) => e.source === n.id)).map((n) => n.id);
+	} else if (p.own) {
+		nodes.push(node(DAG_OWN, "steps", p.own.title, p.own.words));
+		entries = exits = [DAG_OWN];
+	} else if (p.placeholders) {
+		nodes.push(node(DAG_ADD, "add", "Add a step", "optional — a service, a graph or code"));
+		entries = exits = [DAG_ADD];
+	}
+	for (const s of sources) for (const t of entries) edges.push(edge(s, t));
+	const measureIds = p.measures.map((m) => dagMeasureId(m.step));
+	p.measures.forEach((m) => nodes.push(node(dagMeasureId(m.step), "measure", m.title, m.said ?? "measures each run", m.status ? { status: m.status } : {})));
+	if (!p.measures.length && p.placeholders) {
+		nodes.push(node(DAG_MEASURE_NEW, "measure", "Measure each run", "how a run is judged — choose"));
+		measureIds.push(DAG_MEASURE_NEW);
+	}
+	// Measurements run one after another, after the steps.
+	const from = exits.length ? exits : sources;
+	measureIds.forEach((id, i) => {
+		if (i === 0) for (const s of from) edges.push(edge(s, id));
+		else edges.push(edge(measureIds[i - 1], id));
+	});
+	g.nodes = nodes;
+	g.edges = edges;
+	return g;
+}
+
+/** What a DAG node is, for the side panel. */
+export type DagPick =
+	| { k: "data" } | { k: "inputs" } | { k: "add" } | { k: "measure-new" }
+	| { k: "measure"; step: string } | { k: "service"; use: string } | { k: "own" } | { k: "op"; id: string };
+export function dagPick(id: string | null): DagPick | null {
+	if (!id) return null;
+	if (id === DAG_DATA) return { k: "data" };
+	if (id === DAG_INPUTS) return { k: "inputs" };
+	if (id === DAG_ADD) return { k: "add" };
+	if (id === DAG_MEASURE_NEW) return { k: "measure-new" };
+	if (id === DAG_OWN) return { k: "own" };
+	if (id.startsWith("lumid:measure:")) return { k: "measure", step: id.slice("lumid:measure:".length) };
+	if (id.startsWith("lumid:service:")) return { k: "service", use: id.slice("lumid:service:".length) };
+	return { k: "op", id };
+}

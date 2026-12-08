@@ -34,6 +34,9 @@ export type WfNodeKind =
 	| { family: "xpio-engine" }
 	| { family: "io"; role: "input" | "output" | "trigger" | "sink" }
 	| { family: "note" }
+	// A Studio workflow drawn whole (lib/workflow-dag): its data, its inputs, its
+	// steps (services, or its own graph/code as one), the measurement, and "+".
+	| { family: "lumid"; role: "data" | "inputs" | "service" | "steps" | "measure" | "add" }
 	| { family: "unknown"; raw: string };               // imported kind with no mapping
 
 /** Runtime state, from a run overlay. NEVER read from the document. */

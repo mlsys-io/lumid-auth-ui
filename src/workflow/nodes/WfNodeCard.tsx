@@ -203,8 +203,9 @@ function WfNodeCardImpl({ data, selected, isConnectable }: NodeProps<Node<WfCard
 				)}
 			</div>
 
-			{!compact && node.subtitle && (
-				<div className="px-3 pb-2 pl-[3.25rem] -mt-0.5">
+			{/* A Studio workflow DAG's nodes keep their one line when compact: it is what they are set to. */}
+			{(!compact || node.kind.family === "lumid") && node.subtitle && (
+				<div className={compact ? "-mt-1 px-2.5 pb-1.5 pl-[2.6rem]" : "px-3 pb-2 pl-[3.25rem] -mt-0.5"}>
 					<span
 						className={`block truncate text-micro text-ink-600 ${isIdentifier(node.subtitle) ? "font-mono" : ""}`}
 						title={node.subtitle}

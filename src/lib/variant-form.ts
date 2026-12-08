@@ -38,6 +38,8 @@ export interface VariantForm {
 	compute: { site?: string; gpu?: string };
 	feedback: FeedbackStep[];
 	placement: Placement;
+	/** Service steps (the workflow DAG's), run in order before the measurement. Wins over an empty step graph. */
+	stages?: Array<{ use: string; inputs: Record<string, unknown>; module?: string }>;
 }
 
 export interface BuiltVariants {
@@ -213,7 +215,12 @@ export function buildVariants(form: VariantForm, spec: AppSpec, parent?: SpecWor
 	// A workflow whose feedback measures with a service may have no steps of its
 	// own: the measurement is the run (LumidOS spec_v2.feedback_measures).
 	const measured = form.feedback.some((f) => f.module?.trim());
-	if (form.change === "steps" && dagIsEmpty(form.dagText)) {
+	if (form.stages?.length && form.change === "steps" && dagIsEmpty(form.dagText)) {
+		// Service steps: a chain of services, written as setWorkflowShape writes them.
+		steps = { workflows: form.stages.map((st) => (st.module
+			? { module: st.module, ...(st.use && st.use !== measureStepId(st.module) ? { id: st.use } : {}), ...(Object.keys(st.inputs).length ? { inputs: st.inputs } : {}) }
+			: Object.keys(st.inputs).length ? { use: st.use, inputs: st.inputs } : st.use)) };
+	} else if (form.change === "steps" && dagIsEmpty(form.dagText)) {
 		// Nothing drawn is no steps, never an empty graph saved as steps.
 		if (!measured) throw new Error(EMPTY_STEPS_WORDS);
 		steps = {};

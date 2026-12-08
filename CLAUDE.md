@@ -258,6 +258,19 @@ number a number). **Run no longer asks** — it runs with the Inputs node's valu
 A new workflow's Name tab is id + title only (its inputs are the Inputs tab's). On the map, a lone near-row child with
 no sibling turning off the trunk is one straight line (`RoutePlan` kind `direct`), not a late step.
 
+**New workflow / Edit is ONE DAG + a side panel (2026-12-08**, operator: "Inputs in steps not a DAG node? When I click
+draw it, I don't see any node" → "move 'how is a run judged' totally to steps, as a DAG node" → "same for Data and
+Inputs" → "a side panel for node selection/goal/compute selection and name"; picked one Inputs node, and the same DAG
+small and read-only on the panel). `lib/workflow-dag.ts workflowDag` draws **Data + Inputs → steps → Measure**: service
+steps one node each, a drawn step graph as its own ops (its input nodes fold into Inputs), a Python step as one node,
+none → dashed "Add a step"; no measurement → dashed "Measure each run". `WorkflowDagCanvas` (lazy) renders it; in
+`VariantSheet` `dagMode` (no parent, not describe) the tabs go: nothing selected = Goal + Compute + Name; a node = its
+settings (`tabBody(t)` reuses each old tab's body; the Measure node holds the FeedbackEditor, so the Goal tab's "How is
+a run judged?" is hidden there). Adding service steps is local (`addServiceSteps` into `stages`, saved as a chain on
+Create/Save — `buildVariants` `stages`); the step graph and the code open full screen from their node. A version
+(parent) keeps its tabs. On the panel, How it's built is the same DAG in `showcase` mode with each step's latest numbers.
+Compact `lumid` nodes keep their subtitle; `meta.tight` closes dagre's ranksep.
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on
