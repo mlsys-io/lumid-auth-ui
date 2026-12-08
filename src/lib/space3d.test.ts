@@ -1,8 +1,8 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { TREE_X, TURN_LANES, branchRoute3D, branchWidth, elbowRoute3D, planRoutes, roundCorners, midpointAlong, polylinePath, taperedRoute, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
+import { TREE_X, TREE_Z, TURN_LANES, branchRoute3D, branchWidth, elbowRoute3D, planRoutes, roundCorners, midpointAlong, polylinePath, taperedRoute, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
 	BOB_UNITS, BoxGrid, LABEL_HIDE_MS, LABEL_KEEP, LABEL_SHOW_MS, boxesOverlap, declutterLabels, driftEnvelope, labelBox, labelRank, placeFallbacks, settleLabel, type Box, type LabelItem, type Vec3 } from "./space3d";
 import type { MapNode } from "./research-map";
-import { TREE_COL } from "./research-tree";
+import { TREE_COL, rowHeight } from "./research-tree";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -160,7 +160,14 @@ check("links vary but never cross: staggered turns, outermost may go sideways or
 	for (let k = 0; k < 40; k++) {
 		const pos = new Map<string, Vec3>([[`f:${k}`, { x: 0, y: -48, z: 0 }], [`c:${k}`, { x: TREE_COL * TREE_X, y: -48, z: (k % 2 ? 1 : -1) * (4 + k) }]]);
 		const pl = planRoutes([{ id: `e:${k}`, source: `f:${k}`, target: `c:${k}` }], pos, reach).get(`e:${k}`)!;
-		ok(pl.kind === "straight", `near-row child runs along the trunk (dz ${4 + k}: ${pl.kind})`);
+		ok(pl.kind === "direct", `a lone near-row child is one straight line (dz ${4 + k}: ${pl.kind})`);
+		ok(branchRoute3D(pos.get(`f:${k}`)!, pos.get(`c:${k}`)!, pl).length === 2, "no hiccup: two points");
+	}
+	// Beside a sibling that turns off the trunk, it steps just before the child (passing the turn).
+	{
+		const pos = new Map<string, Vec3>([["f", { x: 0, y: -48, z: 0 }], ["near", { x: TREE_COL * TREE_X, y: -48, z: 6 }], ["far", { x: TREE_COL * TREE_X, y: -48, z: 2 * rowHeight("experiment") * TREE_Z }]]);
+		const pl = planRoutes([{ id: "e1", source: "f", target: "near" }, { id: "e2", source: "f", target: "far" }], pos, reach);
+		ok(pl.get("e1")!.kind === "straight", `near-row child beside a turning sibling steps late (${pl.get("e1")!.kind})`);
 	}
 	const hook = branchRoute3D({ x: 0, y: 0, z: 0 }, { x: 300, y: 0, z: 200 }, { kind: "hook", turn: 0, lift: 60, back: 40, radius: 0.5, shareDz: 0 });
 	ok(hook.some((p, i) => i > 0 && p.x < hook[i - 1].x), "a hook runs back behind its parent (heading 180°)");

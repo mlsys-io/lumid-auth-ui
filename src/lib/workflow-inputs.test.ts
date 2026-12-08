@@ -1,4 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
+import { inputsNode, setMeasureInput } from "./workflow-graph";
+import type { MeasureService } from "./measure-service";
 import { inputNameProblem, inputsWords, kindOf, measurementInputs, readGraphInputs, runArgs, undeclaredReads, writeGraphInputs } from "./workflow-inputs";
 
 type Check = { name: string; run: () => void };
@@ -84,7 +86,35 @@ check("a measurement's inputs are what a run or a setup can vary", () => {
 	eq(measurementInputs([]), []);
 });
 
-export const caseCount = checks.length;
+// The Inputs node (2026-12-08, operator: "would rather show/set the input parameters of the input node").
+const SIM: MeasureService = { name: "o/mlsys-research.simulate", ref: "o/mlsys-research.simulate", title: "Simulate a design", about: "", by: "MLSys Research",
+	inputs: [{ name: "task", label: "Task", words: "the exercise: 9.1, 9.2 or 9.3", start: 9.2 }, { name: "profile", label: "Profile", words: "the simulated GPU", start: "protocol-v1.21" }],
+	metrics: [], knobs: [], reuse: "", stepsBefore: [] };
+const HW: MeasureService = { ...SIM, name: "o/mlsys-research.hardware", ref: "o/mlsys-research.hardware", title: "Hardware", inputs: [{ name: "profile", label: "Profile", words: "the simulated GPU (hardware)", start: "protocol-v1.21" }] };
+check("Inputs node of a measurement-only workflow: its values, what each is, who reads it", () => {
+	const n = inputsNode({ feedback: [{ step: "simulate", module: "o/mlsys-research.simulate", inputs: { task: 9.2, profile: "protocol-v1.21", overrides: {} } }] }, [], [], [SIM]);
+	eq(n.map((i) => i.name), ["task", "profile", "overrides"], "names");
+	eq(n[0].value, "9.2", "value"); eq(n[0].about, "the exercise: 9.1, 9.2 or 9.3", "about");
+	eq(n[0].readBy, ["Simulate a design"], "read by"); eq(n[2].value, "", "an empty object shows as its default");
+});
+check("Inputs node of service steps: the chain's inputs, read by the steps that wire them", () => {
+	const n = inputsNode({ inputs: { profile: "protocol-v1.20" }, feedback: [{ step: "simulate", module: "o/mlsys-research.simulate", inputs: { task: 9.1 } }] },
+		[{ use: "hardware", module: "o/mlsys-research.hardware", inputs: { profile: "{{ args.profile }}" } }], [], [SIM, HW]);
+	eq(n.map((i) => [i.name, i.value]), [["profile", "protocol-v1.20"], ["task", "9.1"]], "names + values");
+	eq(n[0].readBy, ["Hardware"], "profile read by"); eq(n[0].about, "the simulated GPU (hardware)", "about from the step");
+});
+check("Inputs node: a step graph's own inputs come first, web data is left out", () => {
+	const n = inputsNode({ feedback: [] }, [], [{ name: "city", kind: "list", value: "SF\nLA" }, { name: "page", kind: "web", value: "https://x" }], [], "the step graph");
+	eq(n.map((i) => [i.name, i.readBy]), [["city", ["the step graph"]]], "own only");
+});
+check("Setting a measurement input keeps its type; empty leaves it to the service", () => {
+	eq(setMeasureInput({ task: 9.2 }, "task", "9.1", 9.2), { task: 9.1 }, "number stays a number");
+	eq(setMeasureInput({ task: 9.2 }, "task", "9.", 9.2), { task: "9." }, "mid-typing is text");
+	eq(setMeasureInput({ overrides: {} }, "overrides", '{"a": 1}'), { overrides: { a: 1 } }, "an object parses");
+	eq(setMeasureInput({ task: 9.2, profile: "x" }, "task", "  "), { profile: "x" }, "empty removes it");
+	eq(setMeasureInput({}, "task", "9.3", 9.2), { task: 9.3 }, "an unlisted input takes the service default's type");
+});
+
 export function run(): number {
 	let failed = 0;
 	for (const c of checks) {
@@ -92,3 +122,4 @@ export function run(): number {
 	}
 	return failed;
 }
+export const caseCount = checks.length;

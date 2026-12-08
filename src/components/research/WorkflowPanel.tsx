@@ -22,7 +22,7 @@ import { ArrowLeft, ArrowRight, GitBranch, MessagesSquare, Pencil, Play, Plus, S
 import { toast } from "sonner";
 import { me, type MeCycleDetail, type MeCycleListItem, type MeExperiment, type MeWorkflowRow } from "@/api/me";
 import type { AppSpec, FeedbackStep, SpecNode, SpecWorkflow } from "@/lib/app-spec";
-import { addNode, removeNode, renameNode, setWorkflowNode, addWorkflows, setFeedback } from "@/lib/app-spec";
+import { addNode, removeNode, renameNode, setWorkflowNode, addWorkflows } from "@/lib/app-spec";
 import { compareVerdict, runMetricValues, sideStats, type SideStats } from "@/lib/compare";
 import { workflowStatusLine, fmtAgo, fmtDuration, dirIdToSec } from "@/lib/activity";
 import { versionsOf, experimentLabel, shortStatus, workflowPress } from "@/lib/research-map";
@@ -30,9 +30,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { humanMetric, fmtMetricValue, measuredLine, runSaid } from "@/lib/run-answer";
 import { instrumentName } from "@/lib/measure";
 import { measurementSummaries, stageMeasuredOn } from "@/lib/measure-service";
-import { addServiceSteps, andWords, stepFacts, suggestedSteps, type StepFacts } from "@/lib/service-steps";
-import type { MeasureService } from "@/lib/measure-service";
-import { setWorkflowShape } from "@/lib/workflow-shape";
+import { stepFacts, type StepFacts } from "@/lib/service-steps";
 import { useMeasureServices } from "@/hooks/useMeasureServices";
 import { chainStages } from "@/lib/app-spec";
 
@@ -58,10 +56,12 @@ import { liveRunLine, type LiveJob } from "@/lib/run-live";
 import { fleet } from "@/api/fleet";
 import { openEditWorkflow, useServiceStepsRequests, type EditTab } from "@/components/research/new-workflow";
 import { Button } from "@/components/ui/button";
-import { plainCause } from "@/lib/activity";
 import { AskChatLink } from "@/components/ui/form-dialog";
 import { legacyEditWords, legacyEditChatPrompt } from "@/lib/variant-form";
 import { useRunWithInputs } from "@/components/research/RunWithInputs";
+import { inputsNode } from "@/lib/workflow-graph";
+import { InputsNodeCard } from "@/components/research/InputsNode";
+import { readGraphInputs, type WfInput } from "@/lib/workflow-inputs";
 import { inputsWords } from "@/lib/workflow-inputs";
 import { cn } from "@/lib/utils";
 
@@ -438,22 +438,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 					<div className="space-y-4">
 						<OverviewView app={app} wf={wf} spec={spec} row={row} cycles={cycles} variants={variants} exps={ownExps} onSelect={onSelect}
 							onEditGoal={editable && !wf.legacy ? () => onEdit("feedback") : undefined}
-							onAddSteps={editable && !wf.legacy ? () => { setChooseFirst(true); setForm("edit"); } : undefined}
-							onAddSuggested={editable && !wf.legacy ? async (list, services) => {
-								// The measurement's own steps, in one click and one save (operator
-								// 2026-12-07: "step 3 too complex") — wired exactly as the editor would.
-								const sh = readShape(wf);
-								const a = addServiceSteps({ stages: sh.kind === "chain" ? sh.stages : [], inputs: sh.inputs, feedback: wf.feedback }, list, services);
-								try {
-									await save((t) => {
-										const x = setWorkflowShape(t, wf.id, { ...sh, kind: "chain", stages: a.stages, inputs: a.inputs });
-										return a.feedback ? setFeedback(x, wf.id, a.feedback) : x;
-									});
-									toast.success(`Added ${andWords(list.map((x) => x.title))}`, { description: "Run it to see what each step reports." });
-								} catch (e) {
-									toast.error("Couldn't add the steps", { description: plainCause(String((e as Error)?.message ?? e)) });
-								}
-							} : undefined} />
+							onEditSteps={editable && !wf.legacy ? () => onEdit("how") : undefined} />
 						<section aria-label="Runs" className="space-y-1.5 border-t border-ink-100 pt-3">
 							<h3 className="eyebrow">Runs</h3>
 							<RunsView app={app} wf={wf} cycles={cycles} canMore={(cycles?.length ?? 0) >= limit} onMore={() => setLimit((l) => l + 40)} onChanged={() => void reload()} />
@@ -500,15 +485,13 @@ function feedbackSteps(wf: SpecWorkflow): FeedbackStep[] {
 }
 
 
-function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, onEditGoal, onAddSteps, onAddSuggested }: {
+function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, onEditGoal, onEditSteps }: {
 	app: string; wf: SpecWorkflow; spec: AppSpec; row?: MeWorkflowRow; cycles: MeCycleListItem[] | null;
 	variants: SpecWorkflow[]; exps: MeExperiment[]; onSelect: (id: string) => void;
 	/** Open Edit on the goal (absent when the workflow can't be changed here). */
 	onEditGoal?: () => void;
-	/** Open the steps editor on "Add a service step" (absent when it can't be changed here). */
-	onAddSteps?: () => void;
-	/** Add these services as steps and save (absent when it can't be changed here). */
-	onAddSuggested?: AddSuggested;
+	/** Open Edit on its steps (absent when it can't be changed here). */
+	onEditSteps?: () => void;
 }) {
 	const latestDetail = useLatestDetail(app, wf.id, cycles);
 	const latest = (latestDetail?.summary?.metrics as Record<string, unknown> | undefined) ?? null;
@@ -567,7 +550,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 		<div className="space-y-3.5">
 			{/* What it's for, then how it's built (its steps, the measurement last), then what it found. */}
 			{[lines.filter(([k]) => k === "Goal" || k === "Asks"), "strip", lines.filter(([k]) => k !== "Goal" && k !== "Asks" && !(strip && (k === "Measured by" || k === "Measured")))].map((part, i) => (
-				part === "strip" ? (strip ? <StepStrip key="strip" app={app} wf={wf} detail={latestDetail} onAddSteps={onAddSteps} onAddSuggested={onAddSuggested} /> : null) : (part as typeof lines).length ? (
+				part === "strip" ? (strip ? <StepStrip key="strip" app={app} wf={wf} detail={latestDetail} onEdit={onEditSteps} /> : null) : (part as typeof lines).length ? (
 					<dl key={i} className="grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-1.5 text-caption">
 						{(part as typeof lines).map(([k, v]) => (<Fragment key={k}><dt className="text-ink-600">{k}</dt><dd className="min-w-0 text-ink-900">{v}</dd></Fragment>))}
 					</dl>
@@ -607,32 +590,38 @@ const STEP_TONE: Record<StepFacts["status"], { words: string; cls: string }> = {
 	waiting: { words: "not run yet", cls: "text-ink-600" },
 };
 
-/** How the workflow is built, left to right, each with what it said on the
- *  latest run (2026-12-07: "how the hardware and workload looks like?" → "I
- *  still don't see workflow construction with simulator as feedback/
- *  measurement"). Its steps — service steps by name; a step graph or Python
- *  step as one card; none yet as a dashed card offering service steps — then
- *  the measurement, last, as every run ends with it. Drawn for any workflow a
- *  service measures, or whose steps are services. */
-type AddSuggested = (list: MeasureService[], services: MeasureService[]) => Promise<void>;
-
-function StepStrip({ app, wf, detail, onAddSteps, onAddSuggested }: { app: string; wf: SpecWorkflow; detail: MeCycleDetail | null; onAddSteps?: () => void; onAddSuggested?: AddSuggested }) {
+/** How the workflow is built — ONE graph, top to bottom: its Inputs node (what
+ *  every run starts from: each value, what it is, which step reads it), its
+ *  steps, then the measurement last, each with what it said on the latest run.
+ *  Read-only, with Edit as its one action (2026-12-08, operator: "How it's
+ *  built - simplify that, only go to edit"; "Force everything into a workflow,
+ *  even with only measurement … input node connected to a simulator node").
+ *  Adding steps lives in Edit → Steps. Drawn for any workflow a service
+ *  measures, or whose steps are services. */
+export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWorkflow; detail: MeCycleDetail | null; onEdit?: () => void }) {
 	const stages = chainStages(wf.steps);
 	const measures = wf.feedback.filter((f) => f.module?.trim()).map((f) => ({ use: f.step, inputs: f.inputs ?? {}, module: f.module }));
 	const serviceSteps = stages.some((s) => s.module);
 	const shown = serviceSteps || measures.length > 0;
 	const services = useMeasureServices(app, shown);
-	// A step graph's file, read once, to tell an empty one ("no steps yet") from a drawn one.
+	// A step graph's file, read once: drawn or empty, and the inputs it declares.
 	const kind = readShape(wf).kind;
 	const dagPath = kind === "dag" && !serviceSteps ? stepsFile({ kind, python: "", dag: wf.steps.dag ?? "" }) : null;
-	const [graph, setGraph] = useState<"empty" | "drawn" | null>(null);
-	const [adding, setAdding] = useState(false);
+	const [graph, setGraph] = useState<{ drawn: boolean; inputs: WfInput[] } | null>(null);
 	useEffect(() => {
 		if (!dagPath || !shown) return;
 		let live = true;
-		me.appFile(app, dagPath).then((r) => { if (live) setGraph(emptyStepGraph(r.content) ? "empty" : "drawn"); }).catch(() => { if (live) setGraph("empty"); });
+		me.appFile(app, dagPath)
+			.then((r) => { if (live) setGraph({ drawn: !emptyStepGraph(r.content), inputs: emptyStepGraph(r.content) ? [] : readGraphInputs(r.content) }); })
+			.catch(() => { if (live) setGraph({ drawn: false, inputs: [] }); });
 		return () => { live = false; };
 	}, [app, dagPath, shown]);
+	const ownInputs: WfInput[] = kind === "python"
+		? Object.entries(wf.inputs ?? {}).map(([name, v]) => ({ name, kind: "text" as const, value: v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v) }))
+		: graph?.inputs ?? [];
+	const node = useMemo(() => inputsNode(wf, stages, ownInputs, services, kind === "python" ? "the Python step" : "the step graph"),
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+		[wf, services, graph, kind]);
 	if (!shown) return null;
 	const rows = (detail?.summary as Record<string, unknown> | undefined)?.stages;
 	const stepCards = serviceSteps ? stepFacts(stages, rows, services) : [];
@@ -644,43 +633,16 @@ function StepStrip({ app, wf, detail, onAddSteps, onAddSuggested }: { app: strin
 		const on = stageMeasuredOn(detail.summary) ?? measuredLine(detail.summary?.metrics as Record<string, unknown> | undefined)?.text;
 		return { ...one, ...(on ? { measuredOn: on.replace(/^Measured on:?\s*/i, "") } : {}) };
 	});
-	const own = !serviceSteps
-		? kind === "python" ? { title: "Python step", words: `commands/${wf.steps.python}.py` }
-		: kind === "dag" && graph === "drawn" ? { title: "Step graph", words: "its own steps, drawn on the canvas" }
+	// Its own steps as one card; none (or an empty graph) draws no card: Inputs
+	// connects straight to the measurement.
+	const own = serviceSteps ? null
+		: kind === "python" ? { title: "Python step", words: `commands/${wf.steps.python}.py` }
+		: kind === "dag" && graph?.drawn ? { title: "Step graph", words: "its own steps, drawn on the canvas" }
 		: kind === "chain" ? { title: `${stages.length} workflow${stages.length === 1 ? "" : "s"}`, words: stages.map((x) => loopLabel("", x.use)).join(" → ") }
 		: kind === "skills" ? { title: "Skills", words: (wf.steps.skills ?? []).join(", ") }
 		: kind === "module" ? { title: "A service", words: wf.steps.module ?? "" }
-		: kind === "dag" && graph === null ? null
-		: { title: "", words: "" } // none, or an empty step graph
 		: null;
 	const card = "min-w-0 flex-1 space-y-0.5 rounded-lg border bg-card px-2.5 py-1.5";
-	// The measurement's app names the steps it usually runs first: offered as one
-	// click where steps can go (none yet, an empty graph, or service steps).
-	const canTakeSteps = kind === "none" || (kind === "dag" && graph === "empty") || (kind === "chain" && stages.every((s) => s.module));
-	const suggestion = onAddSuggested && canTakeSteps ? suggestedSteps(wf.feedback, stages, services) : null;
-	const addSuggested = async () => {
-		if (!suggestion || !onAddSuggested) return;
-		setAdding(true);
-		try { await onAddSuggested(suggestion.missing, services); } finally { setAdding(false); }
-	};
-	const suggestCard = suggestion && (
-		<li className="flex items-stretch" data-step="suggested">
-			<div className={cn(card, "space-y-1 border-dashed border-gold-300 bg-transparent")}>
-				<span className="block text-caption font-medium text-ink-900">{serviceSteps ? `Add ${andWords(suggestion.missing.map((x) => x.title))}` : "No steps yet"}</span>
-				<p className="text-micro text-ink-600">
-					{suggestion.measure.by} runs {suggestion.measure.title} after{" "}
-					<span className="text-ink-800">{suggestion.steps.map((x) => x.title).join(" → ")}</span>. They show the workload, the hardware and whether the design fits.
-				</p>
-				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5">
-					<Button size="sm" onClick={addSuggested} disabled={adding} data-add-suggested-steps>
-						<Plus className="h-3.5 w-3.5" />{adding ? "Adding…" : serviceSteps ? "Add them" : "Add these steps"}
-					</Button>
-					{onAddSteps && <button type="button" onClick={onAddSteps} data-add-service-step className="text-micro text-ink-600 hover:text-ink-900 hover:underline">Choose steps yourself</button>}
-				</div>
-			</div>
-		</li>
-	);
-	// Top to bottom: the panel is narrow, and a run goes down the list.
 	const gateOf = (id: string) => wf.feedback.find((x) => x.step === id)?.gate;
 	const factCard = (f: StepFacts, measure: boolean) => (
 		<div className={cn(card, measure ? "border-gold-300" : "border-ink-200")}>
@@ -700,31 +662,33 @@ function StepStrip({ app, wf, detail, onAddSteps, onAddSuggested }: { app: strin
 	);
 	return (
 		<section aria-label="How it's built" className="space-y-1.5" data-step-strip>
-			<h3 className="eyebrow">How it&apos;s built{detail ? ", on the latest run" : ""}</h3>
+			<div className="flex items-center gap-2">
+				<h3 className="eyebrow">How it&apos;s built{detail ? ", on the latest run" : ""}</h3>
+				{onEdit && (
+					<button type="button" onClick={onEdit} data-edit-steps title="Change its inputs, steps or measurement"
+						className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-micro font-medium text-ink-700 hover:bg-ink-100 hover:text-ink-900">
+						<Pencil className="h-3 w-3" aria-hidden />Edit
+					</button>
+				)}
+			</div>
 			<ol className="space-y-1 border-l-2 border-ink-100 pl-2">
-				{stepCards.map((f, i) => (
+				<li className="flex items-stretch" data-step="inputs">
+					<InputsNodeCard inputs={node} />
+				</li>
+				{stepCards.map((f) => (
 					<li key={f.id} className="flex items-stretch" data-step={f.id} data-status={f.status}>
 						{factCard(f, false)}
 					</li>
 				))}
-				{suggestCard}
-				{own && !suggestCard && (own.title ? (
+				{own && (
 					<li className="flex items-stretch" data-step="own">
 						<div className={cn(card, "border-ink-200")}>
 							<span className="block truncate text-caption font-medium text-ink-900">{own.title}</span>
 							<p className="line-clamp-3 text-micro text-ink-600" title={own.words}>{own.words}</p>
 						</div>
 					</li>
-				) : (
-					<li className="flex items-stretch" data-step="none">
-						<div className={cn(card, "border-dashed border-ink-300 bg-transparent")}>
-							<span className="block text-caption font-medium text-ink-800">No steps yet</span>
-							<p className="text-micro text-ink-600">Each run is just the measurement. Steps before it can show what the workload and hardware look like.</p>
-							{onAddSteps && <button type="button" onClick={onAddSteps} data-add-service-step className="inline-flex items-center gap-1 text-micro font-medium text-gold-700 hover:underline"><Plus className="h-3 w-3" />Add service steps</button>}
-						</div>
-					</li>
-				))}
-				{measureCards.map((f, i) => (
+				)}
+				{measureCards.map((f) => (
 					<li key={`m:${f.id}`} className="flex items-stretch" data-step={f.id} data-measure data-status={f.status}>
 						{factCard(f, true)}
 					</li>
@@ -733,6 +697,7 @@ function StepStrip({ app, wf, detail, onAddSteps, onAddSuggested }: { app: strin
 		</section>
 	);
 }
+
 
 
 
