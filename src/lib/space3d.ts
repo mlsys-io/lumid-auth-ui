@@ -620,9 +620,12 @@ export function elbowRoute3D(a: Vec3, b: Vec3, reach: number): Vec3[] {
  * How each link runs, planned once per tree shape (2026-12-08, operator: "graph
  * with all parallel spawn looks boring" → rounded elbows; "some can go non 90
  * degree (180, 270)"). Per parent, the children on each side of its row are
- * taken nearest first; the nearest turns latest and each farther one earlier,
- * with a seeded wobble that keeps that order — a staircase of turns, never one
- * comb, and no two links of a parent cross. The OUTERMOST child on a side may
+ * taken nearest first and shared among up to TURN_LANES lanes; the nearest
+ * lane turns latest and each farther one earlier — a staircase of turns, and no
+ * two links of a parent cross. Children in one lane turn at one place with one
+ * corner radius, so they read as one trunk that splits; staggering every child
+ * a few pixels apart drew a bundle of near-parallel, overlapping curves
+ * (2026-12-08, operator: "some curves overlap"). The OUTERMOST child on a side may
  * leave differently (seeded per parent and side):
  *  - "side": straight out sideways (heading 90°/270°), then along its row;
  *  - "hook": sideways a little, BACK behind the parent (heading 180°), across,
@@ -632,7 +635,10 @@ export function elbowRoute3D(a: Vec3, b: Vec3, reach: number): Vec3[] {
  * the outermost real child on its side, so it never changes another link.
  * `radius` is a 0–1 seed for the corner arcs (see roundCorners).
  */
-export type RoutePlan = { kind: "elbow" | "side" | "hook"; turn: number; lift: number; back: number; radius: number };
+export type RoutePlan = { kind: "elbow" | "side" | "hook" | "straight"; turn: number; lift: number; back: number; radius: number; shareDz: number };
+/** At most this many turn lanes per side of a parent: closer than a lane apart,
+ *  staggered turns read as a bundle of near-parallel, overlapping curves. */
+export const TURN_LANES = 3;
 export function planRoutes(edges: ReadonlyArray<{ id: string; source: string; target: string }>, pos: ReadonlyMap<string, Vec3>, reach: number, skip: ReadonlySet<string> = new Set()): Map<string, RoutePlan> {
 	const out = new Map<string, RoutePlan>();
 	// Less than half a row off the parent's row counts as the same row: a child
@@ -645,37 +651,50 @@ export function planRoutes(edges: ReadonlyArray<{ id: string; source: string; ta
 	for (const e of edges) {
 		const a = pos.get(e.source), b = pos.get(e.target);
 		if (!a || !b) continue;
-		const row = bySource.get(e.source) ?? [];
-		row.push({ id: e.id, b, dz: b.z - a.z, dx: b.x - a.x, skip: skip.has(e.target) });
-		bySource.set(e.source, row);
+		const list = bySource.get(e.source) ?? [];
+		list.push({ id: e.id, b, dz: b.z - a.z, dx: b.x - a.x, skip: skip.has(e.target) });
+		bySource.set(e.source, list);
 	}
 	for (const [source, kids] of bySource) {
 		for (const s of [-1, 1]) {
 			const side = kids.filter((k) => !k.skip && sideOf(k.dz) === s).sort((p, q) => Math.abs(p.dz) - Math.abs(q.dz));
 			const n = side.length;
-			side.forEach((k, i) => {
-				const span = Math.min(Math.abs(k.dx) / 2, reach);
-				// Nearest at ~95% of reach, farthest at ~40%; the wobble stays inside
-				// a third of the step, so the order (and no-crossing) holds.
-				const step = n > 1 ? 0.55 / (n - 1) : 0.4;
-				const f = (n > 1 ? 0.95 - step * i : 0.75) + (hash01(k.id, 3) - 0.5) * step * 0.6;
-				let plan: RoutePlan = { kind: "elbow", turn: span * f, lift: 0, back: 0, radius: hash01(k.id, 5) };
-				// Only a child at least a row out leaves sideways or loops back:
-				// closer, the shape has no room and reads as a knot.
-				if (i === n - 1 && Math.abs(k.dz) >= row * 0.9) {
-					const pick = hash01(`${source}|${s}`, 11);
-					if (pick < 0.3) plan = { ...plan, kind: "side", turn: 0 };
-					else if (pick < 0.55) plan = { ...plan, kind: "hook", turn: 0, lift: Math.abs(k.dz) * (0.22 + 0.16 * hash01(k.id, 13)), back: reach * (0.28 + 0.2 * hash01(k.id, 17)) };
+			let lanes = side;
+			// Only a child at least a row out leaves sideways or loops back:
+			// closer, the shape has no room and reads as a knot.
+			const last = side[n - 1];
+			if (last && Math.abs(last.dz) >= row * 0.9) {
+				const pick = hash01(`${source}|${s}`, 11);
+				const base = { turn: 0, lift: 0, back: 0, radius: hash01(last.id, 5), shareDz: 0 };
+				if (pick < 0.3) { out.set(last.id, { ...base, kind: "side" }); lanes = side.slice(0, -1); }
+				else if (pick < 0.55) {
+					out.set(last.id, { ...base, kind: "hook", lift: Math.abs(last.dz) * (0.22 + 0.16 * hash01(last.id, 13)), back: reach * (0.28 + 0.2 * hash01(last.id, 17)) });
+					lanes = side.slice(0, -1);
 				}
-				out.set(k.id, plan);
+			}
+			// The rest share a few lanes, nearest first: the nearest lane turns
+			// latest, each farther one earlier (so nothing crosses), a lane's
+			// children turn at ONE place with ONE corner radius — a single trunk
+			// that splits, not a bundle of near-misses.
+			const m = lanes.length, k = Math.min(m, TURN_LANES);
+			const laneOf = (i: number) => Math.floor((i * k) / Math.max(1, m));
+			lanes.forEach((c, i) => {
+				const lane = laneOf(i);
+				const first = lanes[lanes.findIndex((_, q) => laneOf(q) === lane)];
+				const span = Math.min(Math.abs(c.dx) / 2, reach);
+				const f = (k > 1 ? 0.95 - lane * (0.6 / (k - 1)) : 0.75) + (hash01(`${source}|${s}|${lane}`, 3) - 0.5) * 0.1;
+				out.set(c.id, { kind: "elbow", turn: span * f, lift: 0, back: 0, radius: hash01(`${source}|${s}|${lane}`, 5), shareDz: Math.abs(first.dz) });
 			});
-			const outer = side[n - 1] ? out.get(side[n - 1].id) : undefined;
-			for (const k of kids) {
-				if (!k.skip || sideOf(k.dz) !== s) continue;
-				out.set(k.id, outer && Math.abs(k.dz) > Math.abs(side[n - 1].dz) ? { ...outer, radius: hash01(k.id, 5) } : { kind: "elbow", turn: Math.min(Math.abs(k.dx) / 2, reach) * 0.4, lift: 0, back: 0, radius: hash01(k.id, 5) });
+			// The "+" leaf follows the outermost real child (same corners).
+			const outer = last ? out.get(last.id) : undefined;
+			for (const c of kids) {
+				if (!c.skip || sideOf(c.dz) !== s) continue;
+				out.set(c.id, outer && Math.abs(c.dz) > Math.abs(last.dz) ? { ...outer } : { kind: "elbow", turn: Math.min(Math.abs(c.dx) / 2, reach) * 0.4, lift: 0, back: 0, radius: hash01(c.id, 5), shareDz: 0 });
 			}
 		}
-		for (const k of kids) if (!out.has(k.id)) out.set(k.id, { kind: "elbow", turn: Math.min(Math.abs(k.dx) / 2, reach) * 0.75, lift: 0, back: 0, radius: hash01(k.id, 5) });
+		// On the parent's row (or within half a row of it): along the trunk, with
+		// any small step made just before the child, past every sibling's turn.
+		for (const c of kids) if (!out.has(c.id)) out.set(c.id, { kind: "straight", turn: 0, lift: 0, back: 0, radius: hash01(c.id, 5), shareDz: 0 });
 	}
 	return out;
 }
@@ -687,6 +706,9 @@ export function branchRoute3D(a: Vec3, b: Vec3, plan: RoutePlan): Vec3[] {
 	if (plan.kind === "hook") {
 		const z1 = a.z + Math.sign(b.z - a.z) * plan.lift, xb = a.x - fwd * plan.back;
 		pts = [a, v(a.x, a.y, z1), v(xb, a.y, z1), v(xb, a.y, b.z), b];
+	} else if (plan.kind === "straight") {
+		const xj = b.x - fwd * Math.abs(b.x - a.x) * 0.15;
+		pts = [a, v(xj, a.y, a.z), v(xj, a.y, b.z), b];
 	} else {
 		const xe = a.x + fwd * Math.min(Math.abs(b.x - a.x) / 2, plan.kind === "side" ? 0 : plan.turn);
 		pts = [a, v(xe, a.y, a.z), v(xe, a.y, b.z), b];
