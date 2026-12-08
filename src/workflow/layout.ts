@@ -102,7 +102,8 @@ export function layoutGraph(g: WorkflowGraph, opts: LayoutOpts = {}): LayoutResu
 function layoutDagre(g: WorkflowGraph, w: number, h: number, direction: "LR" | "TB"): LayoutResult {
 	const dg = new dagre.graphlib.Graph();
 	// ranksep leaves clear room mid-edge for the "+" that inserts a step there.
-	dg.setGraph({ rankdir: direction, nodesep: 28, ranksep: 84 });
+	// A Studio workflow DAG (lib/workflow-dag, meta.tight) has no "+" mid-edge: closer ranks.
+	dg.setGraph({ rankdir: direction, nodesep: 28, ranksep: g.meta?.tight ? 40 : 84 });
 	dg.setDefaultEdgeLabel(() => ({}));
 
 	for (const n of g.nodes) dg.setNode(n.id, { width: w, height: h });

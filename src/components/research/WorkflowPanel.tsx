@@ -60,7 +60,9 @@ import { AskChatLink } from "@/components/ui/form-dialog";
 import { legacyEditWords, legacyEditChatPrompt } from "@/lib/variant-form";
 import { useRunWithInputs } from "@/components/research/RunWithInputs";
 import { inputsNode } from "@/lib/workflow-graph";
-import { InputsNodeCard } from "@/components/research/InputsNode";
+import { dagRanks, workflowDag } from "@/lib/workflow-dag";
+import type { WfStatus } from "@/workflow/model";
+const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
 import { readGraphInputs, type WfInput } from "@/lib/workflow-inputs";
 import { inputsWords } from "@/lib/workflow-inputs";
 import { cn } from "@/lib/utils";
@@ -272,7 +274,9 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 		// Interview and Case eval).
 		if (wf.legacy) { setForm("edit-text"); return; }
 		const k = readShape(wf).kind;
-		if (!page && (k === "dag" || k === "python" || k === "none")) { openEditWorkflow(app, wf.id, tab); return; }
+		// Service steps edit in the same workflow DAG as the rest (2026-12-08).
+		const services = k === "chain" && readShape(wf).stages.every((st) => st.module);
+		if (!page && (k === "dag" || k === "python" || k === "none" || services)) { openEditWorkflow(app, wf.id, tab); return; }
 		setForm("edit");
 	};
 	const deleteWf = async () => {
@@ -580,15 +584,6 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 
 // ── Steps: the workflow as a graph ────────────────────────────────────────
 
-const STEP_TONE: Record<StepFacts["status"], { words: string; cls: string }> = {
-	done: { words: "done", cls: "text-gold-700" },
-	reused: { words: "reused", cls: "text-gold-700" },
-	failed: { words: "failed", cls: "text-brick-700" },
-	held: { words: "held", cls: "text-ember-700" },
-	filtered: { words: "stopped the run", cls: "text-ember-700" },
-	skipped: { words: "skipped", cls: "text-ink-600" },
-	waiting: { words: "not run yet", cls: "text-ink-600" },
-};
 
 /** How the workflow is built — ONE graph, top to bottom: its Inputs node (what
  *  every run starts from: each value, what it is, which step reads it), its
@@ -598,6 +593,8 @@ const STEP_TONE: Record<StepFacts["status"], { words: string; cls: string }> = {
  *  even with only measurement … input node connected to a simulator node").
  *  Adding steps lives in Edit → Steps. Drawn for any workflow a service
  *  measures, or whose steps are services. */
+const DAG_STATUS: Record<StepFacts["status"], WfStatus | undefined> = { done: "succeeded", reused: "succeeded", failed: "failed", held: "skipped", filtered: "skipped", skipped: "skipped", waiting: undefined };
+
 export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWorkflow; detail: MeCycleDetail | null; onEdit?: () => void }) {
 	const stages = chainStages(wf.steps);
 	const measures = wf.feedback.filter((f) => f.module?.trim()).map((f) => ({ use: f.step, inputs: f.inputs ?? {}, module: f.module }));
@@ -642,24 +639,14 @@ export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWo
 		: kind === "skills" ? { title: "Skills", words: (wf.steps.skills ?? []).join(", ") }
 		: kind === "module" ? { title: "A service", words: wf.steps.module ?? "" }
 		: null;
-	const card = "min-w-0 flex-1 space-y-0.5 rounded-lg border bg-card px-2.5 py-1.5";
-	const gateOf = (id: string) => wf.feedback.find((x) => x.step === id)?.gate;
-	const factCard = (f: StepFacts, measure: boolean) => (
-		<div className={cn(card, measure ? "border-gold-300" : "border-ink-200")}>
-			<div className="flex items-baseline gap-1.5">
-				<span className="truncate text-caption font-medium text-ink-900" title={f.id}>{f.title}</span>
-				{measure && <span className="shrink-0 text-nano text-gold-700">measures each run</span>}
-				<span className={cn("ml-auto shrink-0 text-nano", STEP_TONE[f.status].cls)}>{STEP_TONE[f.status].words}</span>
-			</div>
-			{f.numbers.length > 0 && (
-				<p className="flex flex-wrap gap-x-2.5 text-micro">
-					{f.numbers.map((n) => <span key={n.name} className="whitespace-nowrap"><span className="text-ink-600">{mLabel(n.name)}</span> <span className="font-mono tabular-nums text-ink-900">{mVal(n.name, n.value)}</span></span>)}
-				</p>
-			)}
-			{f.measuredOn && <p className="line-clamp-2 text-nano text-ink-600" title={f.measuredOn}>{f.measuredOn}</p>}
-			{measure && gateOf(f.id) && <p className="text-nano text-ink-600">Go on only if <span className="font-mono">{gateOf(f.id)}</span></p>}
-		</div>
-	);
+	const builtGraph = workflowDag({
+						data: wf.data ?? [],
+						inputs: node,
+						services: stepCards.map((f) => ({ use: f.id, title: f.title, said: f.numbers.slice(0, 2).map((n) => `${mLabel(n.name)} ${mVal(n.name, n.value)}`).join(" · ") || undefined, status: DAG_STATUS[f.status] })),
+						own,
+						measures: measureCards.map((f) => ({ step: f.id, title: f.title, said: f.numbers.slice(0, 2).map((n) => `${mLabel(n.name)} ${mVal(n.name, n.value)}`).join(" · ") || "measures each run", status: DAG_STATUS[f.status] })),
+					}, "TB");
+	const builtHeight = 16 + dagRanks(builtGraph) * 74;
 	return (
 		<section aria-label="How it's built" className="space-y-1.5" data-step-strip>
 			<div className="flex items-center gap-2">
@@ -671,29 +658,13 @@ export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWo
 					</button>
 				)}
 			</div>
-			<ol className="space-y-1 border-l-2 border-ink-100 pl-2">
-				<li className="flex items-stretch" data-step="inputs">
-					<InputsNodeCard inputs={node} />
-				</li>
-				{stepCards.map((f) => (
-					<li key={f.id} className="flex items-stretch" data-step={f.id} data-status={f.status}>
-						{factCard(f, false)}
-					</li>
-				))}
-				{own && (
-					<li className="flex items-stretch" data-step="own">
-						<div className={cn(card, "border-ink-200")}>
-							<span className="block truncate text-caption font-medium text-ink-900">{own.title}</span>
-							<p className="line-clamp-3 text-micro text-ink-600" title={own.words}>{own.words}</p>
-						</div>
-					</li>
-				)}
-				{measureCards.map((f) => (
-					<li key={`m:${f.id}`} className="flex items-stretch" data-step={f.id} data-measure data-status={f.status}>
-						{factCard(f, true)}
-					</li>
-				))}
-			</ol>
+			{/* The same DAG as Edit, small and read-only (2026-12-08, operator picked it), each
+			    node with what it said on the latest run. */}
+			<Suspense fallback={<p className="text-caption text-ink-600">Drawing it…</p>}>
+				<div className="overflow-hidden rounded-lg border border-ink-200" data-built-dag>
+					<WorkflowDagCanvas compact height={builtHeight} graph={builtGraph} />
+				</div>
+			</Suspense>
 		</section>
 	);
 }

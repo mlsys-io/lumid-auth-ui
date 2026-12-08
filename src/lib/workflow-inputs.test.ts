@@ -1,5 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { inputsNode, setMeasureInput } from "./workflow-graph";
+import { dagPick, dagRanks, workflowDag, DAG_DATA, DAG_INPUTS, DAG_ADD, DAG_MEASURE_NEW } from "./workflow-dag";
 import type { MeasureService } from "./measure-service";
 import { inputNameProblem, inputsWords, kindOf, measurementInputs, readGraphInputs, runArgs, undeclaredReads, writeGraphInputs } from "./workflow-inputs";
 
@@ -113,6 +114,33 @@ check("Setting a measurement input keeps its type; empty leaves it to the servic
 	eq(setMeasureInput({ overrides: {} }, "overrides", '{"a": 1}'), { overrides: { a: 1 } }, "an object parses");
 	eq(setMeasureInput({ task: 9.2, profile: "x" }, "task", "  "), { profile: "x" }, "empty removes it");
 	eq(setMeasureInput({}, "task", "9.3", 9.2), { task: 9.3 }, "an unlisted input takes the service default's type");
+});
+
+// The workflow as one DAG (2026-12-08, operator: Data, Inputs, steps and the measurement are nodes).
+check("workflow DAG: a blank workflow is Data + Inputs → Add a step → Measure each run", () => {
+	const g = workflowDag({ data: [], inputs: [], measures: [], placeholders: true }, "TB");
+	eq(g.nodes.map((n) => n.id), [DAG_DATA, DAG_INPUTS, DAG_ADD, DAG_MEASURE_NEW], "nodes");
+	eq(g.edges.map((e) => e.id), [`${DAG_DATA}->${DAG_ADD}`, `${DAG_INPUTS}->${DAG_ADD}`, `${DAG_ADD}->${DAG_MEASURE_NEW}`], "edges");
+	eq(dagRanks(g), 3, "three rows");
+});
+check("workflow DAG: service steps in order, the measurement last; the panel has no placeholders", () => {
+	const g = workflowDag({ data: ["traces"], inputs: [{ name: "task", value: "9.2", kind: "number", readBy: [] }],
+		services: [{ use: "workload", title: "Workload" }, { use: "hardware", title: "Hardware" }], measures: [{ step: "simulate", title: "Simulate a design" }] });
+	eq(g.nodes.map((n) => n.label), ["Data", "Inputs", "Workload", "Hardware", "Simulate a design"], "labels");
+	ok(g.edges.some((e) => e.source === "lumid:service:hardware" && e.target === "lumid:measure:simulate"), "last step feeds the measurement");
+	eq(g.nodes[1].subtitle, "task 9.2", "inputs said on the node"); eq(dagRanks(g), 4, "four rows");
+	eq(dagPick("lumid:service:hardware"), { k: "service", use: "hardware" }, "pick a step");
+	eq(dagPick("lumid:measure:simulate"), { k: "measure", step: "simulate" }, "pick the measurement");
+});
+check("workflow DAG: a drawn step graph keeps its ops and edges; its own input nodes fold into Inputs", () => {
+	const drawn = { format: "lumilake", name: "x", direction: "LR", layout: "dagre", meta: {}, diagnostics: [],
+		nodes: [{ id: "input:city", kind: { family: "io", role: "input" }, label: "city", params: {}, path: [], inputs: [], outputs: [] },
+			{ id: "fetch", kind: { family: "lumilake-op", op: "HttpFetchOp" }, label: "fetch", params: {}, path: [], inputs: [], outputs: [] },
+			{ id: "ask", kind: { family: "lumilake-op", op: "LLMChatOp" }, label: "ask", params: {}, path: [], inputs: [], outputs: [] }],
+		edges: [{ id: "a", source: "input:city", target: "fetch", rel: "data" }, { id: "b", source: "fetch", target: "ask", rel: "data" }] } as never;
+	const g = workflowDag({ data: [], inputs: [], drawn, measures: [], placeholders: true });
+	eq(g.nodes.map((n) => n.id), [DAG_DATA, DAG_INPUTS, "fetch", "ask", DAG_MEASURE_NEW], "nodes");
+	ok(g.edges.some((e) => e.source === DAG_INPUTS && e.target === "fetch") && g.edges.some((e) => e.source === "ask" && e.target === DAG_MEASURE_NEW), "entries and exits wired");
 });
 
 export function run(): number {

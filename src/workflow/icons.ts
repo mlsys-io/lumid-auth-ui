@@ -8,7 +8,7 @@
 import {
 	Bot, Box, Braces, Brain, CircleDot, Clock, Code2, Cpu, Database, FileInput, Globe, Tags,
 	FileOutput, FlaskConical, Image, MessageSquare, Play, Radio, Regex, Rocket,
-	Search, Server, Sparkles, Terminal, Type, Wand2, type LucideIcon,
+	Search, Server, Sparkles, Terminal, Type, Wand2, Gauge, Plus, Workflow, type LucideIcon,
 } from "lucide-react";
 import type { WfNodeKind } from "./model";
 
@@ -67,6 +67,8 @@ export function iconFor(kind: WfNodeKind): LucideIcon {
 			return CircleDot;
 		case "note":
 			return MessageSquare;
+		case "lumid":
+			return { data: Database, inputs: FileInput, service: Play, steps: Workflow, measure: Gauge, add: Plus }[kind.role];
 		default:
 			return Braces;
 	}
