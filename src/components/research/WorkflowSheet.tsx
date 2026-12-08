@@ -20,21 +20,19 @@
 // useNewWorkflowRequests, useNewWorkflowParam for ?new=1).
 
 import { clearFormMemo, formMemoKey, readFormMemo, writeFormMemo } from "@/lib/form-memo";
-import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { AuthContext } from "@/hooks/useAuth";
-import { ArrowDown, ArrowLeft, ArrowUp, Code2, Gauge, GitBranch, Link2, Loader2, Plus, Trash2, Workflow as WorkflowIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowLeft, ArrowUp, Gauge, GitBranch, Link2, Loader2, Plus, Trash2 } from "lucide-react";
 import { serviceMetricWords } from "@/lib/measure-service";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { AskChatLink, FormFooter } from "@/components/ui/form-dialog";
 import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { appTitle } from "@/components/workflow/AppCard";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { addWorkflows, nodeIdFrom, type AppSpec, type FeedbackStep, type SpecWorkflow } from "@/lib/app-spec";
 import {
 	buildChain, chainFeedback, chainRowFor, chainable, createdToast, createsSentence, idProblem,
-	newWorkflowChatPrompt, newWorkflowName, passesOnRow, saveErrorWords, type ChainRow,
+	newWorkflowName, passesOnRow, saveErrorWords, type ChainRow,
 } from "@/lib/variant-form";
 import { Choice, FeedbackEditor, InputRowsEditor, SectionTitle, VariantSheetBody, field, type VariantSheetProps } from "./VariantSheet";
 
@@ -164,16 +162,16 @@ function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose"
 	const [memo] = useState(() => readFormMemo<{ step: Step | "service"; how: "steps" | "code" }>(memoKey));
 	// "service" was the standalone measure path (retired 2026-12-06): a measurement is set in Feedback now.
 	const [step, setStep] = useState<Step>(() => {
+		// "How is it made?" is gone (2026-12-08, operator: "just remove 'how is it
+		// made' page" — it repeated the Add a step node's choices): New opens the DAG.
 		const s = memo?.step ?? start;
-		return s === "service" || (s === "chain" && !chainable(spec).length) ? "choose" : s;
+		return s === "chain" && chainable(spec).length ? "chain" : "steps";
 	});
 	const [busy, setBusy] = useState(false);
 	// Graph or code is chosen HERE, once (2026-11-30: "streamline with the previous page").
 	const [how, setHow] = useState<"steps" | "code">(memo?.how ?? "steps");
 	useEffect(() => { writeFormMemo(memoKey, { step, how }); }, [memoKey, step, how]);
 	const onClose = () => { clearFormMemo(memoKey); close(); };
-	const role = useContext(AuthContext)?.user?.role;
-	const isAdmin = role === "admin" || role === "super_admin";
 	// A draft from the chat while this page shows "How is it made?": go to the steps,
 	// where the form takes it (lib/draft-bus).
 	useEffect(() => {
@@ -182,11 +180,6 @@ function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose"
 		return () => window.removeEventListener(WORKFLOW_DRAFT_EVENT, on);
 	}, []);
 
-	const askChat = () => {
-		window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt: newWorkflowChatPrompt(appName), context: { app } } }));
-		toast.success("It's in the chat — press send; its draft opens here for you to check and create.");
-		onClose();
-	};
 
 	const subtitle = step === "steps"
 		? "Its steps, the data it reads, where it runs and what judges each run. It runs only when you press Run."
@@ -195,76 +188,22 @@ function NewSheet({ app, spec, save, onClose: close, onCreated, start = "choose"
 			: `Something ${appName} will measure the same way every time. It runs only when you press Run.`;
 
 	return (
-		<Shell title="New workflow" subtitle={subtitle} busy={busy} tall={step !== "choose"} onClose={onClose}>
-			{step === "choose" && (
-				<>
-					<div className="flex-1 overflow-y-auto px-5 py-5 space-y-4">
-						<h3 className="text-body font-semibold text-ink-900">How is it made?</h3>
-						<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-							<PathCard
-								path="steps" icon={WorkflowIcon} title="Draw the steps"
-								hint="Put its steps on a graph and connect them. Then its data, compute and feedback."
-								onPick={() => { setHow("steps"); setStep("steps"); }}
-							/>
-							<PathCard
-								path="code" icon={Code2} title="Write the code"
-								hint="One Python step that does the whole run. Then its data, compute and feedback."
-								off={isAdmin ? undefined : "Admins only"}
-								onPick={() => { setHow("code"); setStep("steps"); }}
-							/>
-							{chainable(spec).length > 0 && (
-								<PathCard
-									path="chain" icon={Link2} title="Run workflows you have, in order"
-									hint={`Workflows ${appName} already has, one after another. Each passes its results to the next.`}
-									onPick={() => setStep("chain")}
-								/>
-							)}
-						</div>
-						<span data-path="chat" className="block"><AskChatLink onClick={askChat}>or describe it in chat — it asks what to measure and drafts the workflow for you to approve</AskChatLink></span>
-					</div>
-					<FormFooter onCancel={onClose} />
-				</>
-			)}
+		<Shell title="New workflow" subtitle={subtitle} busy={busy} tall onClose={onClose}>
 			{step === "steps" && (
 				<VariantSheetBody
 					app={app} spec={spec} save={save} appName={appName}
-					onClose={onClose} onBack={() => setStep("choose")} onBusy={setBusy} initialChange={how} initialNode={node}
+					onClose={onClose} onBusy={setBusy} initialChange={how} initialNode={node}
 					onCreated={(ids) => { clearFormMemo(memoKey); if (ids[0]) onCreated?.(ids[0]); }}
 				/>
 			)}
 			{step === "chain" && (
 				<ChainBuilder
 					app={app} appName={appName} spec={spec} save={save} initialNode={node}
-					onClose={onClose} onBack={() => setStep("choose")} onBusy={setBusy}
+					onClose={onClose} onBack={() => setStep("steps")} onBusy={setBusy}
 					onCreated={(id) => { clearFormMemo(memoKey); onCreated?.(id); }}
 				/>
 			)}
 		</Shell>
-	);
-}
-
-function PathCard({ path, icon: Icon, title, hint, off, onPick }: {
-	path: Step | "code"; icon: typeof GitBranch; title: string; hint: string; off?: string; onPick: () => void;
-}) {
-	return (
-		<button
-			type="button"
-			data-path={path}
-			disabled={!!off}
-			aria-disabled={!!off}
-			onClick={onPick}
-			className={cn(
-				"text-left rounded-xl border p-4 transition-colors sm:min-h-28 flex flex-col",
-				off ? "border-ink-200 bg-ink-50 cursor-not-allowed" : "border-ink-200 bg-card hover:border-gold-300 hover:bg-gold-50/40 lumen-press",
-			)}
-		>
-			<span className="flex items-center gap-2">
-				<Icon className={cn("w-4 h-4", off ? "text-ink-500" : "text-gold-700")} aria-hidden />
-				<span className={cn("text-body font-medium", off ? "text-ink-700" : "text-ink-900")}>{title}</span>
-				{off && <span className="ml-auto rounded-full border border-ink-200 bg-card px-2 py-0.5 text-nano text-ink-700 whitespace-nowrap">{off}</span>}
-			</span>
-			<span className="block text-caption text-ink-600 mt-1.5">{hint}</span>
-		</button>
 	);
 }
 

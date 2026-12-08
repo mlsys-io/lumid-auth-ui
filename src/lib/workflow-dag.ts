@@ -118,7 +118,7 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 	const measureIds = p.measures.map((m) => dagMeasureId(m.step));
 	p.measures.forEach((m) => nodes.push(node(dagMeasureId(m.step), "measure", m.title, m.said ?? "measures each run", m.status ? { status: m.status } : {})));
 	if (!p.measures.length && p.placeholders) {
-		nodes.push(node(DAG_MEASURE_NEW, "measure", "Measure each run", "optional · how runs are judged"));
+		nodes.push(node(DAG_MEASURE_NEW, "measure", "Measure each run", "optional"));
 		measureIds.push(DAG_MEASURE_NEW);
 	}
 	// Measurements run one after another, after the steps.
