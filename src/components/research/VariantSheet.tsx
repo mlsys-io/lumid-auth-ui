@@ -43,7 +43,7 @@ import { ComputePicker } from "@/components/compute/ComputePicker";
 import { addWorkflows, nodeIdFrom, setFeedback, setWorkflowGoal, type AppGoal, type AppSpec, type FeedbackStep, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
 import { readShape, setWorkflowShape, setWorkflowTitle, stepsFile } from "@/lib/workflow-shape";
 import { plainCause } from "@/lib/activity";
-import { calledWithWords, reportsChips, serviceRefWords, type MeasureService } from "@/lib/measure-service";
+import { reportsChips, serviceRefWords, type MeasureService } from "@/lib/measure-service";
 import { ServiceChooser } from "@/components/research/ServiceChooser";
 import { useMeasureServices } from "@/hooks/useMeasureServices";
 import { inputsNode, setMeasureInput } from "@/lib/workflow-graph";
@@ -754,7 +754,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 					<section aria-label="Compute" className="space-y-3">
 						<p className="text-caption text-ink-600">{parent ? `Starts from where ${wfName(parent)} runs.` : "Where each run goes. The app's default is fine to start with."}</p>
 						<ComputePicker value={compute} onChange={(c) => setCompute(Object.fromEntries(Object.entries(c).filter(([, v]) => v)) as typeof compute)} inheritedLabel={spec.compute.site ? `App default (${spec.compute.site})` : "App default"}
-							auto={parent ? undefined : { on: gpuAuto, gpu: guess.gpu, why: guess.why }} onAuto={setGpuAuto} />
+							auto={parent ? undefined : { on: gpuAuto, gpu: guess.gpu, why: guess.why }} onAuto={setGpuAuto} narrow={dagMode} />
 					</section>
 				)}
 				{tab === "feedback" && !parent && (
@@ -897,12 +897,15 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			drawn,
 			own: change === "code" ? { title: "Python step", words: codePath(rows[0]?.id || "new") } : null,
 			measures: feedback.map((f) => ({ step: f.step, title: f.module ? serviceOf(f.module, services)?.title ?? serviceRefWords(f.module) : "Its own numbers",
-				said: f.metrics.length ? `${f.module ? "measures each run · " : ""}${f.metrics.length} number${f.metrics.length === 1 ? "" : "s"}` : "no numbers yet" })),
+				said: f.metrics.length ? `${f.metrics.length} number${f.metrics.length === 1 ? "" : "s"} each run` : "no numbers yet" })),
 			placeholders: true,
 		}, "TB");
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [dagMode, change, stages, JSON.stringify(chainInputs), feedback, services, graphInputs.length, stepCount, dagText, data, spec.dataEntries, rows[0]?.id]);
 	const picked = dagPick(sel);
+	// A newly picked node's panel starts at its top, not where the last one was scrolled to.
+	const sideRef = useRef<HTMLElement | null>(null);
+	useEffect(() => { sideRef.current?.scrollTo({ top: 0 }); }, [sel]);
 	const suggestion = dagMode ? suggestedSteps(feedback, stages, services) : null;
 	const addServicesHere = (list: MeasureService[]) => {
 		if (change === "steps" && stepCount > 0) { toast.error("These steps are a drawn graph", { description: "Service steps go in a workflow of their own — or remove the drawn steps first." }); return; }
@@ -914,11 +917,20 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		setSel(dagServiceId(a.stages[a.stages.length - 1].use));
 	};
 	const sideLink = "inline-flex items-center gap-1 text-caption font-medium text-gold-700 hover:underline";
+	// Where a service step's input comes from, in words: "from Inputs", "Workload's input_tokens_p99".
+	const wireFrom = (v: unknown): string => {
+		if (typeof v !== "string") return JSON.stringify(v);
+		const a = v.match(/^\{\{\s*args\.(\w+)\s*\}\}$/);
+		if (a) return "from Inputs";
+		const m = v.match(/^\{\{\s*steps\.(\w+)\.(\w+)\s*\}\}$/);
+		if (m) { const t = stages.find((x) => x.use === m[1]); return `${(t && serviceOf(t.module, services)?.title) || m[1]}'s ${m[2]}`; }
+		return v;
+	};
 	const panelHead = (title: string, words?: ReactNode) => (
-		<div className="space-y-0.5">
-			<button type="button" onClick={() => setSel(null)} className="inline-flex items-center gap-1 text-micro text-ink-600 hover:text-ink-900"><ArrowLeft className="h-3 w-3" />The workflow</button>
+		<div className="space-y-1 border-b border-ink-100 pb-3">
+			<button type="button" onClick={() => setSel(null)} className="-ml-0.5 inline-flex items-center gap-1 text-micro text-ink-600 hover:text-ink-900"><ArrowLeft className="h-3 w-3" />Workflow settings</button>
 			<h3 className="text-title font-medium text-ink-900">{title}</h3>
-			{words && <p className="text-caption text-ink-600">{words}</p>}
+			{words && <p className="text-caption leading-relaxed text-ink-600">{words}</p>}
 		</div>
 	);
 	const addStepOptions = (
@@ -926,57 +938,75 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			{suggestion && suggestion.missing.length > 0 && !(change === "steps" && stepCount > 0) && (
 				<div className="space-y-1.5 rounded-lg border border-dashed border-gold-300 p-2.5">
 					<p className="text-caption text-ink-700">{suggestion.measure.by} runs {suggestion.measure.title} after <span className="font-medium">{suggestion.steps.map((x) => x.title).join(" → ")}</span>.</p>
-					<Button type="button" size="sm" onClick={() => addServicesHere(suggestion.missing)} data-add-suggested-steps><Plus className="h-3.5 w-3.5" />Add {suggestion.missing.map((x) => x.title).join(" → ")}</Button>
+					<Button type="button" size="sm" className="h-auto w-full justify-start whitespace-normal py-1.5 text-left" onClick={() => addServicesHere(suggestion.missing)} data-add-suggested-steps><Plus className="h-3.5 w-3.5 shrink-0" /><span>Add {suggestion.missing.map((x) => x.title).join(" → ")}</span></Button>
 				</div>
 			)}
-			{services.length > 0 && !(change === "steps" && stepCount > 0) && (
-				<div className="space-y-1">
-					<div className="eyebrow">A service</div>
-					{services.filter((x) => !feedback.some((f) => serviceOf(f.module, [x])) && !stages.some((st) => serviceOf(st.module, [x]))).map((x) => (
-						<button key={x.name} type="button" onClick={() => addServicesHere([x])} data-add-service={x.name}
-							className="flex w-full items-start gap-2 rounded-md px-1.5 py-1 text-left hover:bg-ink-50">
-							<Plus className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold-700" />
-							<span className="min-w-0"><span className="block text-caption font-medium text-ink-900">{x.title}</span><span className="block line-clamp-2 text-micro text-ink-600">{x.about || `from ${x.by}`}</span></span>
-						</button>
-					))}
-				</div>
-			)}
+			{services.length > 0 && !(change === "steps" && stepCount > 0) && (() => {
+				// The services of the app this workflow already uses come first; the rest fold away.
+				const left = services.filter((x) => !feedback.some((f) => serviceOf(f.module, [x])) && !stages.some((st) => serviceOf(st.module, [x])));
+				const near = new Set([...feedback.map((f) => serviceOf(f.module, services)?.by), ...stages.map((st) => serviceOf(st.module, services)?.by)].filter(Boolean));
+				const first = near.size ? left.filter((x) => near.has(x.by)) : left;
+				const rest = near.size ? left.filter((x) => !near.has(x.by)) : [];
+				const row = (x: MeasureService) => (
+					<button key={x.name} type="button" onClick={() => addServicesHere([x])} data-add-service={x.name}
+						className="flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-ink-50">
+						<Plus className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold-700" />
+						<span className="min-w-0 flex-1">
+							<span className="flex items-baseline justify-between gap-2"><span className="text-caption font-medium text-ink-900">{x.title}</span><span className="shrink-0 text-nano text-ink-600">{x.by}</span></span>
+							{x.about && <span className="line-clamp-2 text-micro text-ink-600">{x.about}</span>}
+						</span>
+					</button>
+				);
+				if (!left.length) return null;
+				return (
+					<div className="space-y-0.5">
+						<div className="eyebrow px-2 pb-1">{near.size ? `More from ${[...near].join(", ")}` : "A service"}</div>
+						{first.map(row)}
+						{rest.length > 0 && (
+							<details className="group pt-1">
+								<summary className="cursor-pointer list-none px-2 py-1 text-micro text-ink-600 hover:text-ink-900">Other services ({rest.length}) <span className="group-open:hidden">▸</span><span className="hidden group-open:inline">▾</span></summary>
+								{rest.map(row)}
+							</details>
+						)}
+					</div>
+				);
+			})()}
 			{!stages.length && (
-				<div className="space-y-1">
+				<div className="flex flex-col items-start gap-1.5 px-2">
 					<div className="eyebrow">Your own</div>
 					<button type="button" className={sideLink} onClick={() => { setChange("steps"); setStepsOpen(true); }} data-draw-steps><WorkflowIcon className="h-3.5 w-3.5" />{change === "steps" && stepCount > 0 ? "Open the step graph" : "Draw a step graph"}</button>
-					{isAdmin && change !== "code" && !edit && <button type="button" className={cn(sideLink, "block")} onClick={() => { setChange("code"); setStepsOpen(true); }}><Code2 className="h-3.5 w-3.5" />Write a Python step</button>}
+					{isAdmin && change !== "code" && !edit && <button type="button" className={sideLink} onClick={() => { setChange("code"); setStepsOpen(true); }}><Code2 className="h-3.5 w-3.5" />Write a Python step</button>}
 				</div>
 			)}
-			<button type="button" className={sideLink} onClick={buildFromPlan} data-build-from-plan><Sparkles className="h-3.5 w-3.5" />Let the chat build them</button>
+			<div className="px-2"><button type="button" className={sideLink} onClick={buildFromPlan} data-build-from-plan><Sparkles className="h-3.5 w-3.5" />Let the chat build them</button></div>
 		</div>
 	);
 	const sidePanel = (() => {
 		if (!picked) return (
 			<div className="space-y-5" data-dag-panel="workflow">
-				<p className="text-caption text-ink-600">Click a node to set it. Here: the workflow&apos;s goal, where it runs, and its name.</p>
+				<p className="text-caption leading-relaxed text-ink-600">The workflow&apos;s goal, where it runs and its name. Click a node in the diagram to set it.</p>
 				<section className="space-y-3"><h3 className="eyebrow">Goal</h3>{tabBody("feedback")}</section>
 				<section className="space-y-3 border-t border-ink-100 pt-4"><h3 className="eyebrow">Compute</h3>{tabBody("compute")}</section>
 				<section className="space-y-3 border-t border-ink-100 pt-4"><h3 className="eyebrow">Name</h3>{tabBody("name")}</section>
 			</div>
 		);
-		if (picked.k === "data") return <div className="space-y-3" data-dag-panel="data">{panelHead("Data", "What each run reads. None is fine — a step can fetch its own.")}{tabBody("data")}</div>;
+		if (picked.k === "data") return <div className="space-y-4" data-dag-panel="data">{panelHead("Data", "Optional. What each run reads — none is fine; a step can fetch its own.")}{tabBody("data")}</div>;
 		if (picked.k === "inputs") return (
-			<div className="space-y-3" data-dag-panel="inputs">
-				{panelHead("Inputs", "What every run starts from. Run uses these values; a version of an experiment can set its own.")}
+			<div className="space-y-4" data-dag-panel="inputs">
+				{panelHead("Inputs", "Optional. What every run starts from: Run uses these values, and a version of an experiment can set its own.")}
 				{stages.length > 0 && (
-					<section className="space-y-2" aria-label="The steps' inputs">
+					<section className="space-y-4" aria-label="The steps' inputs">
 						{(rows[0]?.inputs ?? []).map((r, k) => {
 							const about = [...stages.map((st) => serviceOf(st.module, services)), ...feedback.map((f) => serviceOf(f.module, services))].flatMap((x) => x?.inputs ?? []).find((x) => x.name === r.key)?.words;
 							const readers = stages.filter((st) => Object.values(st.inputs).some((v) => typeof v === "string" && new RegExp(`args\\.${r.key}\\b`).test(v))).map((st) => serviceOf(st.module, services)?.title ?? st.use);
 							return (
-								<div key={k} className="grid gap-1 sm:grid-cols-[8rem_1fr] sm:items-start" data-chain-input={r.key}>
-									<label htmlFor={`ci-${k}`} className="pt-1.5 font-mono text-caption text-ink-800">{r.key}</label>
-									<div className="min-w-0 space-y-0.5">
-										<input id={`ci-${k}`} value={r.value} onChange={(e) => setRows((rs) => rs.map((x, i) => (i ? x : { ...x, inputs: x.inputs.map((y, j) => (j === k ? { ...y, value: e.target.value } : y)) })))} className={cn(fieldCls, "py-1 font-mono")} />
-										{about && <p className="text-micro text-ink-600">{about}</p>}
-										{readers.length > 0 && <p className="text-nano text-ink-700">→ {readers.join(" · ")}</p>}
+								<div key={k} className="space-y-1" data-chain-input={r.key}>
+									<div className="flex items-baseline justify-between gap-3">
+										<label htmlFor={`ci-${k}`} className="font-mono text-caption font-medium text-ink-900">{r.key}</label>
+										{readers.length > 0 && <span className="min-w-0 truncate text-nano text-ink-600" title={`Read by ${readers.join(", ")}`}>read by {readers.join(", ")}</span>}
 									</div>
+									<input id={`ci-${k}`} value={r.value} onChange={(e) => setRows((rs) => rs.map((x, i) => (i ? x : { ...x, inputs: x.inputs.map((y, j) => (j === k ? { ...y, value: e.target.value } : y)) })))} className={cn(fieldCls, "py-1.5 font-mono")} />
+									{about && <p className="text-micro leading-relaxed text-ink-600">{about}</p>}
 								</div>
 							);
 						})}
@@ -992,17 +1022,23 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			const svc = serviceOf(st?.module, services);
 			const last = stages[stages.length - 1]?.use === picked.use;
 			return (
-				<div className="space-y-3" data-dag-panel="service">
+				<div className="space-y-4" data-dag-panel="service">
 					{panelHead(svc?.title ?? picked.use, svc?.about || (svc ? `A service from ${svc.by}.` : undefined))}
 					{st && Object.keys(st.inputs).length > 0 && (
-						<dl className="space-y-1 text-caption">
-							{Object.entries(st.inputs).map(([k, v]) => (
-								<div key={k} className="flex min-w-0 gap-2"><dt className="shrink-0 font-mono text-ink-700">{k}</dt><dd className="min-w-0 truncate font-mono text-ink-900">{typeof v === "string" ? v.replace(/\{\{\s*args\.(\w+)\s*\}\}/, "Inputs → $1").replace(/\{\{\s*steps\.(\w+)\.(\w+)\s*\}\}/, "$1 → $2") : JSON.stringify(v)}</dd></div>
-							))}
-						</dl>
+						<section className="space-y-1.5" aria-label="What it reads">
+							<h4 className="eyebrow">It reads</h4>
+							<dl className="divide-y divide-ink-100 rounded-lg border border-ink-200">
+								{Object.entries(st.inputs).map(([k, v]) => (
+									<div key={k} className="flex items-baseline justify-between gap-3 px-3 py-1.5" data-wire={k}>
+										<dt className="min-w-0 break-all font-mono text-micro text-ink-900">{k}</dt>
+										<dd className="shrink-0 text-right text-micro text-ink-600">{wireFrom(v)}</dd>
+									</div>
+								))}
+							</dl>
+						</section>
 					)}
 					{last && <button type="button" onClick={() => { setStages(stages.slice(0, -1)); setSel(null); }} className="inline-flex items-center gap-1 text-caption text-ink-600 hover:text-brick-700" data-remove-step><Trash2 className="h-3.5 w-3.5" />Remove this step</button>}
-					<div className="border-t border-ink-100 pt-3"><div className="mb-1.5 text-caption font-medium text-ink-800">Add a step after it</div>{addStepOptions}</div>
+					<div className="space-y-2 border-t border-ink-100 pt-4"><h4 className="text-caption font-medium text-ink-900">Add a step after it</h4>{addStepOptions}</div>
 				</div>
 			);
 		}
@@ -1014,9 +1050,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		);
 		// The measurement: how each run is judged (was the Goal tab's "How is a run judged?").
 		return (
-			<div className="space-y-3" data-dag-panel="measure">
-				{panelHead(picked.k === "measure-new" ? "Measure each run" : "How a run is judged", "The numbers each run reports, and which way is better — or a service (like the MLSys simulator) that measures each run after its steps.")}
-				<FeedbackEditor value={feedback} onChange={(f) => { setFeedbackForm(f); if (picked.k === "measure-new" && f.length) setSel(dagMeasureId(f[0].step)); }} measure={measureFrom} />
+			<div className="space-y-4" data-dag-panel="measure">
+				{panelHead(picked.k === "measure-new" ? "Measure each run" : "How a run is judged", "Optional. A service that measures each run after its steps — or the numbers the steps report, and which way is better.")}
+				<FeedbackEditor value={feedback} onChange={(f) => { setFeedbackForm(f); if (picked.k === "measure-new" && f.length) setSel(dagMeasureId(f[0].step)); }} measure={measureFrom} services={services} narrow />
 			</div>
 		);
 	})();
@@ -1028,7 +1064,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				<div className="flex min-h-0 flex-1 flex-col md:flex-row" data-workflow-dag>
 					<div className="relative min-h-[20rem] min-w-0 flex-1 border-b border-ink-100 md:border-b-0 md:border-r">
 						<Suspense fallback={<p className="p-3 text-caption text-ink-600">Drawing the workflow…</p>}>
-							<WorkflowDagCanvas graph={dagGraph} selection={sel} onSelect={setSel} compact />
+							<WorkflowDagCanvas graph={dagGraph} selection={sel} onSelect={setSel} compact focusDim={false} />
 						</Suspense>
 						<div className="pointer-events-none absolute left-3 top-2 flex flex-wrap items-center gap-2">
 							<span className="pointer-events-auto"><AskChatLink onClick={askAboutDraft}>Ask the chat about this draft</AskChatLink></span>
@@ -1040,7 +1076,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 							)}
 						</div>
 					</div>
-					<aside aria-label={picked ? "The selected node" : "The workflow"} className="min-h-0 w-full shrink-0 overflow-y-auto px-4 py-3 md:w-[21rem]" data-dag-side>
+					<aside ref={sideRef} aria-label={picked ? "The selected node" : "The workflow"} className="min-h-0 w-full shrink-0 overflow-y-auto px-5 py-4 md:w-[24rem]" data-dag-side>
 						{chatNotes && <p className="mb-3 rounded-lg border border-plum-200 bg-plum-50 px-3 py-2 text-caption text-plum-800" data-chat-notes>Drafted in the chat: {chatNotes.title}. Check each node, then Create.</p>}
 						{sidePanel}
 					</aside>
@@ -1219,7 +1255,9 @@ function CodePane({ parent, loaded, value, onChange, canSave, newPath }: {
 /** Where "Measure with a service" looks for services (the app's, and shared ones). */
 export interface MeasureFrom { app: string; appName: string; save: (edit: (t: string) => string) => Promise<unknown> }
 
-export function FeedbackEditor({ value, onChange, measure }: { value: FeedbackStep[]; onChange: (v: FeedbackStep[]) => void; measure?: MeasureFrom }) {
+export function FeedbackEditor({ value, onChange, measure, services, narrow }: { value: FeedbackStep[]; onChange: (v: FeedbackStep[]) => void; measure?: MeasureFrom;
+	/** To name a measuring service by its title ("Simulate a design"), not its id. */ services?: MeasureService[];
+	/** In a side panel: one column throughout. */ narrow?: boolean }) {
 	const setStep = (i: number, patch: Partial<FeedbackStep>) => onChange(value.map((f, j) => (j === i ? { ...f, ...patch } : f)));
 	// "Measure with a service" (2026-12-06, operator: "in the workflow creation can
 	// specify feedback/measurement"): a service measures each run after its steps.
@@ -1232,9 +1270,9 @@ export function FeedbackEditor({ value, onChange, measure }: { value: FeedbackSt
 	}, [onChange]);
 	return (
 		<div className="space-y-2">
-			{value.length === 0 && <p className="text-caption text-ink-600">No feedback yet — runs finish without a score.</p>}
+			{value.length === 0 && !narrow && <p className="text-caption text-ink-600">No feedback yet — runs finish without a score.</p>}
 			{value.map((f, i) => f.module ? (
-				<MeasurementCard key={i} index={i} f={f} onChange={(patch) => setStep(i, patch)} onRemove={() => onChange(value.filter((_, j) => j !== i))} />
+				<MeasurementCard key={i} index={i} f={f} svc={serviceOf(f.module, services ?? [])} onChange={(patch) => setStep(i, patch)} onRemove={() => onChange(value.filter((_, j) => j !== i))} />
 			) : (
 				<div key={i} className="rounded-xl border border-ink-200 bg-card p-3 space-y-2" data-feedback-step={f.step}>
 					<div className="flex items-center gap-2">
@@ -1245,14 +1283,28 @@ export function FeedbackEditor({ value, onChange, measure }: { value: FeedbackSt
 						</button>
 					</div>
 					{f.service && (
-						<p className="pl-3 text-micro text-ink-600" data-measured-by>Measured by the service <span className="font-medium text-ink-800" title={f.service}>{serviceRefWords(f.service)}</span></p>
+						<p className="text-micro text-ink-600" data-measured-by>Measured by the service <span className="font-medium text-ink-800" title={f.service}>{serviceRefWords(f.service)}</span></p>
 					)}
 					<MetricRows metrics={f.metrics} onChange={(metrics) => setStep(i, { metrics })} />
 					<GateField index={i} f={f} onChange={(gate) => setStep(i, { gate })} />
 				</div>
 			))}
 			{choosing && measure ? (
-				<ServiceChooser app={measure.app} appName={measure.appName} save={measure.save} onPick={addMeasurement} onCancel={() => setChoosing(false)} />
+				<ServiceChooser app={measure.app} appName={measure.appName} save={measure.save} onPick={addMeasurement} onCancel={() => setChoosing(false)} narrow={narrow} />
+			) : narrow && value.length === 0 ? (
+				// Nothing yet, in the side panel: the two ways, as two clear choices.
+				<div className="grid gap-2" data-measure-choices>
+					{measure && (
+						<button type="button" data-add-measurement onClick={() => setChoosing(true)} className="flex items-start gap-3 rounded-xl border border-gold-300 bg-card p-3 text-left hover:bg-gold-50/40">
+							<Gauge className="mt-0.5 h-4 w-4 shrink-0 text-gold-700" />
+							<span><span className="block text-caption font-medium text-ink-900">Measure with a service</span><span className="block text-micro text-ink-600">A service (like the MLSys simulator) scores each run after its steps.</span></span>
+						</button>
+					)}
+					<button type="button" onClick={() => onChange([...value, { step: "", metrics: [{ name: "", better: "higher" }] }])} className="flex items-start gap-3 rounded-xl border border-ink-200 bg-card p-3 text-left hover:bg-ink-50">
+						<Plus className="mt-0.5 h-4 w-4 shrink-0 text-ink-700" />
+						<span><span className="block text-caption font-medium text-ink-900">Name the steps&apos; own numbers</span><span className="block text-micro text-ink-600">A step that returns {"{\"rain_prob\": 0.7}"} reports rain_prob — say which way is better.</span></span>
+					</button>
+				</div>
 			) : (
 				<div className="flex flex-wrap items-center gap-x-4 gap-y-1">
 					{measure && (
@@ -1276,7 +1328,7 @@ function MetricRows({ metrics, onChange }: { metrics: FeedbackStep["metrics"]; o
 			{metrics.map((m, k) => {
 				const setMetric = (patch: Partial<typeof m>) => onChange(metrics.map((x, j) => (j === k ? { ...x, ...patch } : x)));
 				return (
-					<div key={k} className="flex flex-wrap items-center gap-2 pl-3">
+					<div key={k} className="flex flex-wrap items-center gap-2">
 						<input value={m.name} onChange={(e) => setMetric({ name: e.target.value })} placeholder="metric, e.g. ttft_p99_ms" aria-label="Metric name" className={cn(field, "py-1 flex-1 min-w-36")} />
 						<select value={m.better} onChange={(e) => setMetric({ better: e.target.value as "higher" | "lower" })} aria-label="Which way is better" className={cn(field, "py-1 w-auto")}>
 							<option value="higher">higher is better</option>
@@ -1290,7 +1342,7 @@ function MetricRows({ metrics, onChange }: { metrics: FeedbackStep["metrics"]; o
 					</div>
 				);
 			})}
-			<button type="button" onClick={() => onChange([...metrics, { name: "", better: "higher" }])} className="ml-3 inline-flex items-center gap-1 text-caption text-gold-700 hover:text-gold-800 font-medium">
+			<button type="button" onClick={() => onChange([...metrics, { name: "", better: "higher" }])} className="inline-flex items-center gap-1 text-caption text-gold-700 hover:text-gold-800 font-medium">
 				<Plus className="w-3.5 h-3.5" />Add a metric
 			</button>
 		</>
@@ -1300,7 +1352,7 @@ function MetricRows({ metrics, onChange }: { metrics: FeedbackStep["metrics"]; o
 /** "Go on only if": the step's gate. */
 function GateField({ index, f, onChange }: { index: number; f: FeedbackStep; onChange: (gate: string) => void }) {
 	return (
-		<div className="pl-3 pt-1">
+		<div>
 			<label htmlFor={`fb-gate-${index}`} className="text-caption font-medium text-ink-700">Go on only if <span className="font-normal text-ink-600">· optional</span></label>
 			<input id={`fb-gate-${index}`} value={f.gate ?? ""} onChange={(e) => onChange(e.target.value)} spellCheck={false}
 				placeholder={`e.g. ${f.metrics.find((m) => m.name)?.name || "score"} >= 1`} data-gate className={cn(field, "mt-1 py-1 font-mono")} />
@@ -1314,42 +1366,55 @@ function GateField({ index, f, onChange }: { index: number; f: FeedbackStep; onC
  *  REPORTS is read-only (they are its results, not inputs to fill), what it is
  *  called with is one line with Change, then "Go on only if". Edit opens the
  *  metrics for an aim; the step name is the service's own. */
-function MeasurementCard({ index, f, onChange, onRemove }: { index: number; f: FeedbackStep; onChange: (p: Partial<FeedbackStep>) => void; onRemove: () => void }) {
+function MeasurementCard({ index, f, svc, onChange, onRemove }: { index: number; f: FeedbackStep; svc?: MeasureService; onChange: (p: Partial<FeedbackStep>) => void; onRemove: () => void }) {
 	const [changing, setChanging] = useState(false);
 	const [editing, setEditing] = useState(false);
 	const chips = reportsChips(f.metrics);
+	// One left edge for every section (2026-12-08, operator: "text are not aligned well").
+	const head = (label: string, action?: ReactNode) => (
+		<div className="flex items-baseline justify-between gap-2"><h4 className="eyebrow">{label}</h4>{action}</div>
+	);
+	const act = "text-micro text-ink-600 hover:text-ink-900 hover:underline";
+	const called = Object.entries(f.inputs ?? {});
 	return (
-		<div className="rounded-xl border border-gold-300 bg-card p-3 space-y-2.5" data-feedback-step={f.step} data-measured="">
-			<div className="flex items-start gap-2">
+		<div className="divide-y divide-ink-100 rounded-xl border border-gold-300 bg-card" data-feedback-step={f.step} data-measured="">
+			<div className="flex items-start gap-2.5 p-3">
 				<Gauge className="mt-0.5 h-4 w-4 shrink-0 text-gold-700" aria-hidden />
-				<p className="flex-1 text-meta text-ink-900">Measured by <span className="font-medium" title={f.module}>{serviceRefWords(f.module ?? "")}</span><span className="block text-micro text-ink-600">after the workflow&apos;s steps, every run</span></p>
-				<button type="button" onClick={onRemove} aria-label="Remove this measurement" className="p-1.5 text-ink-600 hover:text-brick-700 rounded"><Trash2 className="w-3.5 h-3.5" /></button>
-			</div>
-			<div className="pl-6 space-y-1" data-reports>
-				<div className="flex items-center gap-2">
-					<span className="text-caption font-medium text-ink-700">Reports</span>
-					<span className="text-micro text-ink-600">its results — nothing to fill in · ↑ higher is better, ↓ lower</span>
-					<button type="button" onClick={() => setEditing((v) => !v)} className="ml-auto text-micro text-ink-600 hover:text-ink-900 hover:underline">{editing ? "Done" : "Edit"}</button>
+				<div className="min-w-0 flex-1">
+					<p className="text-meta font-medium text-ink-900" title={f.module}>{svc?.title ?? serviceRefWords(f.module ?? "")}</p>
+					<p className="text-micro text-ink-600">{svc ? `${svc.by} · ` : ""}measures every run, after its steps</p>
 				</div>
+				<button type="button" onClick={onRemove} aria-label="Remove this measurement" className="-mr-1 -mt-0.5 rounded p-1.5 text-ink-600 hover:text-brick-700"><Trash2 className="h-3.5 w-3.5" /></button>
+			</div>
+			<div className="space-y-2 p-3" data-reports>
+				{head("Reports", <button type="button" onClick={() => setEditing((v) => !v)} className={act}>{editing ? "Done" : "Edit"}</button>)}
 				{editing ? <MetricRows metrics={f.metrics} onChange={(metrics) => onChange({ metrics })} /> : (
-					<ul className="flex flex-wrap gap-1.5">
-						{chips.length ? chips.map((c) => (
-							<li key={c.name} title={`${c.name} — ${c.better} is better`} className="rounded-full border border-ink-200 bg-ink-50 px-2 py-0.5 text-micro text-ink-800">
-								{c.label} <span aria-label={`${c.better} is better`}>{c.better === "higher" ? "↑" : "↓"}</span>
-							</li>
-						)) : <li className="text-micro text-ink-600">The service declares no metrics; its numbers show after the first run.</li>}
-					</ul>
+					<>
+						<ul className="flex flex-wrap gap-1.5">
+							{chips.length ? chips.map((c) => (
+								<li key={c.name} title={`${c.name} — ${c.better} is better`} className="rounded-full border border-ink-200 bg-ink-50 px-2 py-0.5 text-micro text-ink-800">
+									{c.label} <span aria-label={`${c.better} is better`}>{c.better === "higher" ? "↑" : "↓"}</span>
+								</li>
+							)) : <li className="text-micro text-ink-600">The service declares no metrics; its numbers show after the first run.</li>}
+						</ul>
+						{chips.length > 0 && <p className="text-nano text-ink-600">Its results — nothing to fill in. ↑ higher is better, ↓ lower.</p>}
+					</>
 				)}
 			</div>
-			<div className="pl-6" data-called-with>
-				<div className="flex items-center gap-2">
-					<span className="text-caption font-medium text-ink-700">Called with</span>
-					{!changing && <span className="min-w-0 truncate font-mono text-micro text-ink-800">{calledWithWords(f.inputs)}</span>}
-					<button type="button" onClick={() => setChanging((v) => !v)} className="ml-auto text-micro text-ink-600 hover:text-ink-900 hover:underline">{changing ? "Done" : "Change"}</button>
-				</div>
-				{changing && <MeasureInputs inputs={f.inputs ?? {}} onChange={(inputs) => onChange({ inputs })} />}
+			<div className="space-y-2 p-3" data-called-with>
+				{head("Called with", <button type="button" onClick={() => setChanging((v) => !v)} className={act}>{changing ? "Done" : "Change"}</button>)}
+				{changing ? <MeasureInputs inputs={f.inputs ?? {}} onChange={(inputs) => onChange({ inputs })} /> : called.length ? (
+					<dl className="space-y-0.5">
+						{called.map(([k, v]) => (
+							<div key={k} className="flex items-baseline justify-between gap-3">
+								<dt className="font-mono text-micro text-ink-700">{k}</dt>
+								<dd className="min-w-0 truncate text-right font-mono text-micro text-ink-900" title={typeof v === "string" ? v : JSON.stringify(v)}>{typeof v === "string" ? v : JSON.stringify(v)}</dd>
+							</div>
+						))}
+					</dl>
+				) : <p className="text-micro text-ink-600">Its own defaults.</p>}
 			</div>
-			<div className="pl-3"><GateField index={index} f={f} onChange={(gate) => onChange({ gate })} /></div>
+			<div className="p-3"><GateField index={index} f={f} onChange={(gate) => onChange({ gate })} /></div>
 		</div>
 	);
 }
@@ -1369,7 +1434,7 @@ function MeasureInputs({ inputs, onChange }: { inputs: Record<string, unknown>; 
 		onChange(out);
 	};
 	return (
-		<div className="pl-3 space-y-1">
+		<div className="space-y-1">
 			<InputRowsEditor rows={rows} own={{}} onChange={push} />
 			<p className="text-micro text-ink-600">Use <code className="font-mono text-ink-800">{"{{ prev.<metric> }}"}</code> for a number the steps reported, <code className="font-mono text-ink-800">{"{{ args.<name> }}"}</code> for one of the run&apos;s inputs. These are defaults: a version&apos;s input with the same name wins, so an experiment can vary them.</p>
 		</div>

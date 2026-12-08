@@ -646,7 +646,7 @@ export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWo
 						own,
 						measures: measureCards.map((f) => ({ step: f.id, title: f.title, said: f.numbers.slice(0, 2).map((n) => `${mLabel(n.name)} ${mVal(n.name, n.value)}`).join(" · ") || "measures each run", status: DAG_STATUS[f.status] })),
 					}, "TB");
-	const builtHeight = 16 + dagRanks(builtGraph) * 74;
+	const builtHeight = 24 + dagRanks(builtGraph) * 92; // a step card is 78 tall, a rank gap 34 — fitView shrinks it a little
 	return (
 		<section aria-label="How it's built" className="space-y-1.5" data-step-strip>
 			<div className="flex items-center gap-2">

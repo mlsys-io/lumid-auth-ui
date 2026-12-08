@@ -559,8 +559,8 @@ export function WorkflowDataPicker({ app, entries, value, onChange, editable = t
 						<li>
 							<label className={cn("flex cursor-pointer items-baseline gap-2.5 px-3 py-2 text-meta", value.length === 0 ? "bg-gold-50/60" : "bg-card hover:bg-ink-50")} data-no-data>
 								<input type="checkbox" checked={value.length === 0} onChange={() => { if (value.length) onChange([]); }} className="translate-y-0.5 accent-gold-700" />
-								<span className="font-medium text-ink-900">No data</span>
-								<span className="min-w-0 truncate text-caption text-ink-600">its steps fetch what they need each run (a web request, an API)</span>
+								<span className="shrink-0 whitespace-nowrap font-medium text-ink-900">No data</span>
+								<span className="min-w-0 truncate text-caption text-ink-600" title="Its steps fetch what they need each run (a web request, an API)">its steps fetch what they need</span>
 							</label>
 						</li>
 					)}
@@ -569,7 +569,7 @@ export function WorkflowDataPicker({ app, entries, value, onChange, editable = t
 							<label className={cn("flex cursor-pointer items-baseline gap-2.5 px-3 py-2 text-meta", value.includes(r.id) ? "bg-gold-50/60" : "bg-card hover:bg-ink-50")}>
 								<input type="checkbox" checked={value.includes(r.id)} onChange={() => toggle(r.id)} disabled={!editable} className="translate-y-0.5 accent-gold-700" />
 								<Database className="h-3.5 w-3.5 flex-shrink-0 translate-y-0.5 text-lagoon-700" aria-hidden />
-								<span className="font-mono text-ink-900">{r.id}</span>
+								<span className="shrink-0 font-mono text-ink-900">{r.id}</span>
 								<span className="min-w-0 truncate text-caption text-ink-600">{r.words}</span>
 								{r.entry && (
 									<button type="button" onClick={(e) => { e.preventDefault(); setViewing(r.entry!); }} data-view-data

@@ -4,13 +4,13 @@
 import WorkflowCanvas from "@/workflow/WorkflowCanvas";
 import type { WfOverlay, WorkflowGraph } from "@/workflow/model";
 
-export default function WorkflowDagCanvas({ graph, selection, onSelect, height = "100%", className, compact, overlay }: {
+export default function WorkflowDagCanvas({ graph, selection, onSelect, height = "100%", className, compact, overlay, focusDim }: {
 	graph: WorkflowGraph; selection?: string | null; onSelect?: (id: string | null) => void;
-	height?: number | string; className?: string; compact?: boolean; overlay?: WfOverlay;
+	height?: number | string; className?: string; compact?: boolean; overlay?: WfOverlay; focusDim?: boolean;
 }) {
 	return (
 		<WorkflowCanvas graph={graph} mode={onSelect ? "view" : "showcase"} selection={selection ?? null} onSelectionChange={onSelect}
-			height={height} density={compact ? "compact" : "comfortable"} overlay={overlay}
+			height={height} density={compact ? "compact" : "comfortable"} overlay={overlay} focusDim={focusDim}
 			chrome={{ minimap: false, controls: !!onSelect, background: true, diagnostics: false }}
 			className={className ?? "h-full bg-card"} />
 	);

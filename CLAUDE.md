@@ -271,6 +271,16 @@ Create/Save — `buildVariants` `stages`); the step graph and the code open full
 (parent) keeps its tabs. On the panel, How it's built is the same DAG in `showcase` mode with each step's latest numbers.
 Compact `lumid` nodes keep their subtitle; `meta.tight` closes dagre's ranksep.
 
+**The editor DAG's look (2026-12-08**, operator: "the middle dag is awkward, visually looking simple", "text are
+not aligned well", "measure each run bad layout, too narrow", "data, inputs and measure each run are optional. can use
+a different visual"). Every `lib/workflow-dag` node carries an `in`/`out` port — **xyflow draws an edge only between
+handles**, and port-less nodes rendered as unconnected boxes. Data, Inputs and the measurement are **pills**
+(`WfNodeCard` `WfPill`, `layout.isPill`), dashed while empty (`params.empty` / `params.placeholder`); steps are cards
+whose title and line wrap to two lines (`TIGHT_SIZE` 168×78; per-node sizes in `layoutDagre` for `meta.tight`). The
+editor canvas passes `focusDim={false}` (no fading on pick); vertical graphs frame top-pinned at the zoom that fits
+their width (≥0.7). The side panel is 24rem, one left edge per section; `ComputePicker narrow` = drop-downs,
+`ServiceChooser narrow` / `FeedbackEditor narrow` = one column. Visual check: `qlab/r88.mjs` (writes blocked).
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on
