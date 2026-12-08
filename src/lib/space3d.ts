@@ -630,12 +630,15 @@ export function elbowRoute3D(a: Vec3, b: Vec3, reach: number): Vec3[] {
  *  - "side": straight out sideways (heading 90°/270°), then along its row;
  *  - "hook": sideways a little, BACK behind the parent (heading 180°), across,
  *    then forward — a switchback, like a metro line looping round a station.
+ * A child within half a row of the parent's row is "straight" (along the trunk,
+ * stepping just before the child), or "direct" — one line — when no sibling
+ * turns off the trunk.
  * Both stay in the parent's own band of rows and behind its first turn, so they
  * cross nothing. `skip` (the "+" leaves) is planned after the rest: it follows
  * the outermost real child on its side, so it never changes another link.
  * `radius` is a 0–1 seed for the corner arcs (see roundCorners).
  */
-export type RoutePlan = { kind: "elbow" | "side" | "hook" | "straight"; turn: number; lift: number; back: number; radius: number; shareDz: number };
+export type RoutePlan = { kind: "elbow" | "side" | "hook" | "straight" | "direct"; turn: number; lift: number; back: number; radius: number; shareDz: number };
 /** At most this many turn lanes per side of a parent: closer than a lane apart,
  *  staggered turns read as a bundle of near-parallel, overlapping curves. */
 export const TURN_LANES = 3;
@@ -694,7 +697,12 @@ export function planRoutes(edges: ReadonlyArray<{ id: string; source: string; ta
 		}
 		// On the parent's row (or within half a row of it): along the trunk, with
 		// any small step made just before the child, past every sibling's turn.
-		for (const c of kids) if (!out.has(c.id)) out.set(c.id, { kind: "straight", turn: 0, lift: 0, back: 0, radius: hash01(c.id, 5), shareDz: 0 });
+		// With no sibling turning off the trunk there is nothing to pass: one
+		// straight line into the child — a step squeezed into a few units of
+		// height drew a "weird hiccup angle" (2026-12-08, operator: My Serving
+		// Lab → GPU check). The "+" leaf doesn't count, so selecting reshapes nothing.
+		const turning = kids.some((c) => !c.skip && out.has(c.id) && out.get(c.id)!.kind !== "straight");
+		for (const c of kids) if (!out.has(c.id)) out.set(c.id, { kind: turning || c.skip ? "straight" : "direct", turn: 0, lift: 0, back: 0, radius: hash01(c.id, 5), shareDz: 0 });
 	}
 	return out;
 }
@@ -706,6 +714,8 @@ export function branchRoute3D(a: Vec3, b: Vec3, plan: RoutePlan): Vec3[] {
 	if (plan.kind === "hook") {
 		const z1 = a.z + Math.sign(b.z - a.z) * plan.lift, xb = a.x - fwd * plan.back;
 		pts = [a, v(a.x, a.y, z1), v(xb, a.y, z1), v(xb, a.y, b.z), b];
+	} else if (plan.kind === "direct") {
+		pts = [a, b];
 	} else if (plan.kind === "straight") {
 		const xj = b.x - fwd * Math.abs(b.x - a.x) * 0.15;
 		pts = [a, v(xj, a.y, a.z), v(xj, a.y, b.z), b];

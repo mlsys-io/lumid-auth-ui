@@ -245,6 +245,19 @@ the editor), and **Choose steps yourself** for the chooser. It is offered only w
 none, an empty step graph, or service steps. Compare's choices come from the services in the chain,
 so GPU appears once Hardware is a step.
 
+**Every workflow is one graph: Inputs → steps → measurement (2026-12-08**, operator on My Serving Lab: "Force
+everything into a workflow, even with only measurement … input node connected to a simulator node"; "How it's built -
+simplify that, only go to edit"; of the Run pop-up: "where those parameters come from? … would rather show/set the
+input parameters of the input node"). `lib/workflow-graph.ts inputsNode` builds the **Inputs node**: the step graph's /
+Python step's own inputs, a chain's `inputs:`, then the measurement's values, each with the service's words for it
+and the step that reads it (`InputsNode.tsx`). **How it's built** is read-only (Inputs, its steps, the measurement)
+with **Edit** as its one action; adding steps (the one-click "Add Workload → Hardware → Compose", Choose service steps,
+Draw steps, the chat) lives in Edit → Steps, which for a measured workflow with no steps draws the same graph
+(`MeasureFlow`). The Inputs tab edits the measurement's values (`MeasureInputsEditor`, `setMeasureInput` keeps a
+number a number). **Run no longer asks** — it runs with the Inputs node's values (`useRunWithInputs` is a pass-through).
+A new workflow's Name tab is id + title only (its inputs are the Inputs tab's). On the map, a lone near-row child with
+no sibling turning off the trunk is one straight line (`RoutePlan` kind `direct`), not a late step.
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on
