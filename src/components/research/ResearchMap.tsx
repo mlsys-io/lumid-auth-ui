@@ -967,7 +967,7 @@ function PickVersions({ app, e }: { app: string; e: MeExperiment }) {
 const PANEL_PX = 352, PANEL_PX_2XL = 416;
 
 export default function ResearchMap({ app }: { app: string }) {
-	const { data } = useResearchData(app);
+	const { data, reload } = useResearchData(app);
 	const { graph, save } = useAppGraph(app);
 	// The space waits for both the spec and the experiments — or 8 s, so a slow
 	// experiments read never leaves the map blank.
@@ -1112,6 +1112,17 @@ export default function ResearchMap({ app }: { app: string }) {
 	const rows = graph?.rows ?? EMPTY_ROWS;
 	const exps = data?.exps ?? [];
 	const proposals = data?.proposals ?? [];
+	// A new experiment is written by an intent the scheduler applies a moment
+	// later, so the one refetch on create usually misses it — and the panel
+	// selected for it never opened (2026-12-08, step 4 on v0.5.786). While the
+	// selected experiment isn't on the map yet, read again: every 2 s, up to 40 s.
+	const waitingFor = selected?.startsWith("exp:") && data && !data.exps.some((e) => `exp:${e.id}` === selected) ? selected : null;
+	useEffect(() => {
+		if (!waitingFor) return;
+		let n = 0;
+		const t = window.setInterval(() => { if (++n > 20) window.clearInterval(t); else void reload(); }, 2000);
+		return () => window.clearInterval(t);
+	}, [waitingFor, reload]);
 	const pending = proposals.filter((p) => !exps.some((e) => e.id === p.id) && !notNow.includes(p.id));
 	const fresh = useMemo(() => new Set(exps.filter((e) => { const b = bestResult(e); return !!b && !!seenLeaders && seenLeaders[e.id] !== undefined && seenLeaders[e.id] !== b.leader; }).map((e) => e.id)), [exps, seenLeaders]);
 
