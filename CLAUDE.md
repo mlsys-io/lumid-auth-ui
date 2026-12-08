@@ -157,7 +157,7 @@ skill lists, the standalone page) an in-panel editor with Back; a workflow writt
 appears only while a B is picked. Selecting the app, a workflow or a folder grows a
 faint dashed "+" leaf one layer under it, as its last child — so beside any children
 already there (`withAddLeaf`, kind `add`, never itself selected, never folded or
-counted): under a workflow it opens New version, under the app or a folder the
+counted). **It never moves the tree** (2026-12-07, operator: "keep existing structure unchanged"): `layoutSpace` lays the tree out WITHOUT it and sets it in a free spot of the child column — a row below the last shown child, else above the first, else level with a folded/childless parent one column out — and selecting no longer opens a fold for it: under a workflow it opens New version, under the app or a folder the
 New workflow sheet (preset into that folder). The app name in the strip links to the research space, so a lone "Research"
 tab is not drawn — the row shows only when the app has pages of its own. **The row sits in the strip on EVERY screen of the app** (2026-12-05: "different pages the tabs are in different locations" — Research had moved up, the app's own pages (`AppSurface`) kept an inline band below the strip). `AppPageTabs` `inStrip` + `inlineClassName` (the band, drawn only when the row stays in the page: a phone or no strip) + `stripSpacerClassName` (the gap the band gave the content). An inline alignment class (`-ml-2.5`) applies inline only — in the strip it clipped the active pill. The workflow Data tab
 answers *what it reads* (dataset + warehouse tables) beside *what it's scored
