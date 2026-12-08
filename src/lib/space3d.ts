@@ -100,9 +100,13 @@ const jit = (id: string, salt: number) => hash01(id, salt) - 0.5;
  *  pitch foreshortens depth, so rows are spread further than columns). */
 export const TREE_X = 1.45;
 export const TREE_Z = 1.6;
-/** How high each kind floats above its row (negative y is up): the app and
- *  workflows ride highest, versions lowest — height you can read on the floor. */
-const LIFT: Record<MapNode["kind"], number> = { app: -78, workflow: -56, node: -48, experiment: -40, family: -26, suggested: -22, version: -18, add: -22 };
+/** How high each kind floats above its row (negative y is up). ONE height for
+ *  every node (2026-12-08, operator: "some links still sink lower"): kinds used
+ *  to float at -78 (app) … -18 (versions) plus a seeded ±8, so every link into
+ *  a lower child sloped down even though its corners lay flat. Only the bob
+ *  (a few units, in Space3D) moves a dot off this plane now. */
+const FLOAT = -48;
+const LIFT: Record<MapNode["kind"], number> = { app: FLOAT, workflow: FLOAT, node: FLOAT, experiment: FLOAT, family: FLOAT, suggested: FLOAT, version: FLOAT, add: FLOAT };
 
 /** Folded nodes (`collapsed`) keep their place; what is under them is laid out
  *  AT them (the nearest drawn ancestor), so a fold animates by springing the
@@ -214,7 +218,7 @@ function layoutTreeSpace(nodes: MapNode[], collapsed: Set<string>): Map<string, 
 			// to 35%, seeded by the branch so it never moves between visits.
 			const br = branchOf(n);
 			const stretch = br ? 1 + Math.max(0, hash01(br, 13) - 0.5) * 0.7 : 1;
-			pos.set(n.id, v(dir * (p.x - ox) * TREE_X * stretch + wx, (LIFT[n.kind] ?? -20) + jit(n.id, 7) * 16, (p.y - oz) * TREE_Z + (n.depth === 0 ? 0 : jit(n.id, 9) * 10)));
+			pos.set(n.id, v(dir * (p.x - ox) * TREE_X * stretch + wx, LIFT[n.kind] ?? FLOAT, (p.y - oz) * TREE_Z + (n.depth === 0 ? 0 : jit(n.id, 9) * 10)));
 		}
 	}
 	// Hidden under a fold: at the nearest drawn ancestor (a little lower, so it
@@ -612,6 +616,102 @@ export function elbowRoute3D(a: Vec3, b: Vec3, reach: number): Vec3[] {
 	return pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y, p.z - pts[i - 1].z) > 0.05);
 }
 
+/**
+ * How each link runs, planned once per tree shape (2026-12-08, operator: "graph
+ * with all parallel spawn looks boring" → rounded elbows; "some can go non 90
+ * degree (180, 270)"). Per parent, the children on each side of its row are
+ * taken nearest first; the nearest turns latest and each farther one earlier,
+ * with a seeded wobble that keeps that order — a staircase of turns, never one
+ * comb, and no two links of a parent cross. The OUTERMOST child on a side may
+ * leave differently (seeded per parent and side):
+ *  - "side": straight out sideways (heading 90°/270°), then along its row;
+ *  - "hook": sideways a little, BACK behind the parent (heading 180°), across,
+ *    then forward — a switchback, like a metro line looping round a station.
+ * Both stay in the parent's own band of rows and behind its first turn, so they
+ * cross nothing. `skip` (the "+" leaves) is planned after the rest: it follows
+ * the outermost real child on its side, so it never changes another link.
+ * `radius` is a 0–1 seed for the corner arcs (see roundCorners).
+ */
+export type RoutePlan = { kind: "elbow" | "side" | "hook"; turn: number; lift: number; back: number; radius: number };
+export function planRoutes(edges: ReadonlyArray<{ id: string; source: string; target: string }>, pos: ReadonlyMap<string, Vec3>, reach: number, skip: ReadonlySet<string> = new Set()): Map<string, RoutePlan> {
+	const out = new Map<string, RoutePlan>();
+	const bySource = new Map<string, Array<{ id: string; b: Vec3; dz: number; dx: number; skip: boolean }>>();
+	for (const e of edges) {
+		const a = pos.get(e.source), b = pos.get(e.target);
+		if (!a || !b) continue;
+		const row = bySource.get(e.source) ?? [];
+		row.push({ id: e.id, b, dz: b.z - a.z, dx: b.x - a.x, skip: skip.has(e.target) });
+		bySource.set(e.source, row);
+	}
+	for (const [source, kids] of bySource) {
+		for (const s of [-1, 1]) {
+			const side = kids.filter((k) => !k.skip && Math.sign(Math.round(k.dz)) === s).sort((p, q) => Math.abs(p.dz) - Math.abs(q.dz));
+			const n = side.length;
+			side.forEach((k, i) => {
+				const span = Math.min(Math.abs(k.dx) / 2, reach);
+				// Nearest at ~95% of reach, farthest at ~40%; the wobble stays inside
+				// a third of the step, so the order (and no-crossing) holds.
+				const step = n > 1 ? 0.55 / (n - 1) : 0.4;
+				const f = (n > 1 ? 0.95 - step * i : 0.75) + (hash01(k.id, 3) - 0.5) * step * 0.6;
+				let plan: RoutePlan = { kind: "elbow", turn: span * f, lift: 0, back: 0, radius: hash01(k.id, 5) };
+				if (i === n - 1) {
+					const pick = hash01(`${source}|${s}`, 11);
+					if (pick < 0.3) plan = { ...plan, kind: "side", turn: 0 };
+					else if (pick < 0.55) plan = { ...plan, kind: "hook", turn: 0, lift: Math.abs(k.dz) * (0.22 + 0.16 * hash01(k.id, 13)), back: reach * (0.28 + 0.2 * hash01(k.id, 17)) };
+				}
+				out.set(k.id, plan);
+			});
+			const outer = side[n - 1] ? out.get(side[n - 1].id) : undefined;
+			for (const k of kids) {
+				if (!k.skip || Math.sign(Math.round(k.dz)) !== s) continue;
+				out.set(k.id, outer && Math.abs(k.dz) > Math.abs(side[n - 1].dz) ? { ...outer, radius: hash01(k.id, 5) } : { kind: "elbow", turn: Math.min(Math.abs(k.dx) / 2, reach) * 0.4, lift: 0, back: 0, radius: hash01(k.id, 5) });
+			}
+		}
+		for (const k of kids) if (!out.has(k.id)) out.set(k.id, { kind: "elbow", turn: Math.min(Math.abs(k.dx) / 2, reach) * 0.75, lift: 0, back: 0, radius: hash01(k.id, 5) });
+	}
+	return out;
+}
+
+/** A link's route by its plan: flat at the parent's height (see elbowRoute3D). */
+export function branchRoute3D(a: Vec3, b: Vec3, plan: RoutePlan): Vec3[] {
+	const fwd = Math.sign(b.x - a.x || 1);
+	let pts: Vec3[];
+	if (plan.kind === "hook") {
+		const z1 = a.z + Math.sign(b.z - a.z) * plan.lift, xb = a.x - fwd * plan.back;
+		pts = [a, v(a.x, a.y, z1), v(xb, a.y, z1), v(xb, a.y, b.z), b];
+	} else {
+		const xe = a.x + fwd * Math.min(Math.abs(b.x - a.x) / 2, plan.kind === "side" ? 0 : plan.turn);
+		pts = [a, v(xe, a.y, a.z), v(xe, a.y, b.z), b];
+	}
+	return pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y, p.z - pts[i - 1].z) > 0.05);
+}
+
+/**
+ * Soft corners (screen space): each corner of a route becomes a quadratic arc
+ * of radius up to `r`, never eating more than half of a run shared with
+ * another corner (or more than 60% of the last run, so a link still arrives
+ * straight). Ends stay where they are; straight-through points are kept.
+ */
+export function roundCorners(pts: P2[], r: number, steps = 6): P2[] {
+	if (pts.length < 3 || r <= 0) return pts;
+	const out: P2[] = [pts[0]];
+	for (let i = 1; i < pts.length - 1; i++) {
+		const p = pts[i], a = pts[i - 1], b = pts[i + 1];
+		const lin = Math.hypot(p.x - a.x, p.y - a.y), lout = Math.hypot(b.x - p.x, b.y - p.y);
+		if (lin < 1e-6 || lout < 1e-6) continue;
+		const ui = { x: (p.x - a.x) / lin, y: (p.y - a.y) / lin }, uo = { x: (b.x - p.x) / lout, y: (b.y - p.y) / lout };
+		if (Math.abs(ui.x * uo.y - ui.y * uo.x) < 0.02 && ui.x * uo.x + ui.y * uo.y > 0) { out.push(p); continue; }
+		const rr = Math.min(r, i === 1 ? lin : lin / 2, i === pts.length - 2 ? lout * 0.6 : lout / 2);
+		const s = { x: p.x - ui.x * rr, y: p.y - ui.y * rr }, e = { x: p.x + uo.x * rr, y: p.y + uo.y * rr };
+		for (let k = 0; k <= steps; k++) {
+			const t = k / steps, u = 1 - t;
+			out.push({ x: u * u * s.x + 2 * u * t * p.x + t * t * e.x, y: u * u * s.y + 2 * u * t * p.y + t * t * e.y });
+		}
+	}
+	out.push(pts[pts.length - 1]);
+	return out;
+}
+
 /** The route as an SVG path (the halo and the flow of light ride it). */
 export function polylinePath(pts: P2[]): string {
 	return pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
@@ -644,8 +744,10 @@ export function taperedRoute(route: P2[], w0: number, w1: number, perRun = 6): s
 	// Each run cut into pieces so the eased taper reads along it.
 	const pts: P2[] = [route[0]];
 	for (let i = 1; i < route.length; i++) {
-		for (let k = 1; k <= perRun; k++) {
-			const t = k / perRun;
+		// Long runs in up to perRun pieces; an arc's short steps stay whole.
+		const pieces = Math.max(1, Math.min(perRun, Math.ceil(Math.hypot(route[i].x - route[i - 1].x, route[i].y - route[i - 1].y) / 12)));
+		for (let k = 1; k <= pieces; k++) {
+			const t = k / pieces;
 			pts.push({ x: route[i - 1].x + (route[i].x - route[i - 1].x) * t, y: route[i - 1].y + (route[i].y - route[i - 1].y) * t });
 		}
 	}

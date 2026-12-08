@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { TREE_X, branchWidth, elbowRoute3D, midpointAlong, polylinePath, taperedRoute, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
-	BOB_UNITS, BoxGrid, LABEL_HIDE_MS, LABEL_KEEP, LABEL_SHOW_MS, boxesOverlap, declutterLabels, driftEnvelope, labelBox, labelRank, placeFallbacks, settleLabel, type Box, type LabelItem } from "./space3d";
+import { TREE_X, branchRoute3D, branchWidth, elbowRoute3D, planRoutes, roundCorners, midpointAlong, polylinePath, taperedRoute, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
+	BOB_UNITS, BoxGrid, LABEL_HIDE_MS, LABEL_KEEP, LABEL_SHOW_MS, boxesOverlap, declutterLabels, driftEnvelope, labelBox, labelRank, placeFallbacks, settleLabel, type Box, type LabelItem, type Vec3 } from "./space3d";
 import type { MapNode } from "./research-map";
 import { TREE_COL } from "./research-tree";
 
@@ -45,12 +45,11 @@ check("layout: a tree on the table — app on the left, each depth a column furt
 	}
 });
 
-check("the layout is organic but stable: same ids, same places; nodes float at different heights", () => {
+check("the layout is organic but stable: same ids, same places; every node floats at one height (links lie flat)", () => {
 	const a = layoutSpace(tree), b = layoutSpace(tree);
 	for (const [id, p] of a) { const q = b.get(id)!; ok(p.x === q.x && p.y === q.y && p.z === q.z, `${id} stable`); }
-	const ys = ["e1", "e2", "e3"].map((e) => a.get(`exp:${e}`)!.y);
-	ok(new Set(ys.map((y) => y.toFixed(3))).size === 3, "experiments are not all on one plane");
-	ok(a.get("app:a")!.y < a.get("ver:e1:v1")!.y, "the app floats higher than its versions");
+	const ys = new Set([...a.values()].map((p) => p.y.toFixed(3)));
+	ok(ys.size === 1, `one height for every node (${[...ys].join(", ")})`);
 });
 
 check("the floor is a table under every node, with a lane under each column", () => {
@@ -111,6 +110,58 @@ check("links run at right angles flat on the table: no run climbs or drops; sibl
 	const m = midpointAlong([{ x: 0, y: 0 }, { x: 34, y: 0 }, { x: 34, y: 100 }, { x: 200, y: 100 }]);
 	ok(Math.abs(m.x - 50) < 0.01 && Math.abs(m.y - 100) < 0.01, `label halfway along by length (${m.x}, ${m.y})`);
 	ok(polylinePath([{ x: 0, y: 0 }, { x: 1, y: 2 }]) === "M0.0,0.0 L1.0,2.0", "path text");
+});
+
+check("links vary but never cross: staggered turns, outermost may go sideways or loop back (180°)", () => {
+	// Proper crossings between two segments on the table (x, z); shared ends and
+	// collinear overlaps (a shared trunk) don't count.
+	type S = [Vec3, Vec3];
+	const crosses = ([p, q]: S, [r, t]: S) => {
+		const o = (a: Vec3, b: Vec3, c: Vec3) => Math.sign(Math.round(((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x)) * 1000));
+		const o1 = o(p, q, r), o2 = o(p, q, t), o3 = o(r, t, p), o4 = o(r, t, q);
+		return o1 * o2 < 0 && o3 * o4 < 0;
+	};
+	const kinds = new Set<string>();
+	const reach = 0.35 * TREE_COL * TREE_X;
+	for (let seed = 0; seed < 60; seed++) {
+		const n = 1 + (seed % 7), src = `exp:${seed}`;
+		const pos = new Map<string, Vec3>([[src, { x: 0, y: -48, z: 0 }]]);
+		const edges: Array<{ id: string; source: string; target: string }> = [];
+		for (let i = 0; i < n; i++) {
+			const id = `v:${seed}:${i}`;
+			pos.set(id, { x: TREE_COL * TREE_X, y: -48, z: (i - (n - 1) / 2) * 110 });
+			edges.push({ id: `e:${id}`, source: src, target: id });
+		}
+		// The "+" leaf one row past the last child.
+		pos.set(`add:${seed}`, { x: TREE_COL * TREE_X, y: -48, z: ((n - 1) / 2 + 1) * 110 });
+		const withAdd = [...edges, { id: `e:add:${seed}`, source: src, target: `add:${seed}` }];
+		const plans = planRoutes(withAdd, pos, reach, new Set([`add:${seed}`]));
+		const bare = planRoutes(edges, pos, reach);
+		for (const e of edges) ok(JSON.stringify(plans.get(e.id)) === JSON.stringify(bare.get(e.id)), `the + leaf changes no other link (${e.id})`);
+		const routes = withAdd.map((e) => { const r = branchRoute3D(pos.get(src)!, pos.get(e.target)!, plans.get(e.id)!); kinds.add(plans.get(e.id)!.kind); return r; });
+		for (const r of routes) ok(r.every((p) => p.y === -48), "every run flat");
+		const segs = routes.map((r) => r.slice(1).map((p, i) => [r[i], p] as S));
+		for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++)
+			for (const s1 of segs[i]) for (const s2 of segs[j]) ok(!crosses(s1, s2), `${withAdd[i].id} crosses ${withAdd[j].id}`);
+		// One side's elbows turn earlier the farther out they go.
+		const lower = edges.filter((e) => pos.get(e.target)!.z > 1).map((e) => plans.get(e.id)!).filter((pl) => pl.kind === "elbow");
+		for (let i = 1; i < lower.length; i++) ok(lower[i].turn < lower[i - 1].turn, `farther turns earlier (seed ${seed})`);
+	}
+	ok(kinds.has("elbow") && kinds.has("side") && kinds.has("hook"), `all three shapes appear (${[...kinds]})`);
+	const hook = branchRoute3D({ x: 0, y: 0, z: 0 }, { x: 300, y: 0, z: 200 }, { kind: "hook", turn: 0, lift: 60, back: 40, radius: 0.5 });
+	ok(hook.some((p, i) => i > 0 && p.x < hook[i - 1].x), "a hook runs back behind its parent (heading 180°)");
+	ok(hook[1].x === 0 && hook[1].z === 60, "a hook leaves sideways first (heading 90°)");
+});
+
+check("soft corners: arcs within the radius, ends kept, straight points kept", () => {
+	const pts = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 200, y: 100 }];
+	const r = roundCorners(pts, 20);
+	ok(r[0] === pts[0] && r[r.length - 1] === pts[3], "ends unchanged");
+	ok(!r.some((p) => (p.x === 100 && p.y === 0) || (p.x === 100 && p.y === 100)), "the sharp corners are gone");
+	ok(r.every((p) => Math.min(Math.hypot(p.x - 100, p.y), Math.hypot(p.x - 100, p.y - 100), p.y === 0 && p.x <= 80 ? 0 : 1e9, p.y === 100 && p.x >= 120 ? 0 : 1e9) <= 20.001), "every new point within r of a corner");
+	const tight = roundCorners([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 10 }], 50);
+	ok(tight.every((p) => p.x >= 0 && p.x <= 20 && p.y >= 0 && p.y <= 10), "a short run caps the radius");
+	ok(roundCorners([{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 10, y: 0 }], 20).length === 3, "a straight-through point is kept as is");
 });
 
 check("the + leaf never moves the tree: same places with or without it, clear of every node, beside a fold", () => {
