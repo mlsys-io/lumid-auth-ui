@@ -204,6 +204,8 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	// your own folds win; the selected node's ancestors are always open.
 	const [userFold, setUserFold] = useState<Map<string, boolean>>(() => new Map());
 	const kidsOf = useMemo(() => childrenOf(nodes).kids, [shapeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+	// The "+" leaf: never hidden by its parent's fold (it isn't a real child).
+	const addIds = useMemo(() => new Set(nodes.filter((n) => n.kind === "add").map((n) => n.id)), [shapeKey]); // eslint-disable-line react-hooks/exhaustive-deps
 	// First view this session (operator, 2026-11-29: "when showing on the first
 	// glance, can gradually unfold by layer"): the tree starts as the app alone
 	// and opens one layer at a time — workflows, then experiments, then versions
@@ -229,10 +231,9 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		const c = defaultCollapsed(shapeNodes.current);
 		for (const [id, f] of userFold) { if (f) c.add(id); else c.delete(id); }
 		if (selected) for (const a of ancestorsOf(shapeNodes.current, selected)) c.delete(a);
-		// The "+" leaf hangs off the selected node (withAddLeaf): a fold there
-		// would hide the one thing selecting it just grew — unless you folded
-		// it yourself.
-		for (const n of shapeNodes.current) if (n.kind === "add" && n.parent && userFold.get(n.parent) !== true) c.delete(n.parent);
+		// The "+" leaf (withAddLeaf) never opens a fold: selecting must leave the
+		// structure as it stands (2026-12-07). It is placed outside the tree
+		// layout (layoutSpace) and stays shown under a folded parent.
 		// Still opening: everything at the current layer stays folded for now.
 		if (Number.isFinite(intro)) for (const n of shapeNodes.current) if (n.depth >= intro && (kidsOf.get(n.id)?.length ?? 0) > 0) c.add(n.id);
 		return c;
@@ -242,7 +243,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	// What is hidden under a fold (and how many layers below the fold it sits).
 	const hiddenDepth = useMemo(() => {
 		const out = new Map<string, number>();
-		const walk = (id: string, d: number) => { for (const k of kidsOf.get(id) ?? []) { out.set(k, d); walk(k, d + 1); } };
+		const walk = (id: string, d: number) => { for (const k of kidsOf.get(id) ?? []) { if (addIds.has(k)) continue; out.set(k, d); walk(k, d + 1); } };
 		for (const id of collapsed) walk(id, 1);
 		return out;
 		// eslint-disable-next-line react-hooks/exhaustive-deps

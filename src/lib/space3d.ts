@@ -14,7 +14,7 @@
 // table. The camera looks down at it and never turns on its own.
 
 import type { MapNode } from "./research-map";
-import { layoutTree, TREE_COL } from "./research-tree";
+import { layoutTree, rowHeight, TREE_COL } from "./research-tree";
 
 export type Vec3 = { x: number; y: number; z: number };
 export interface Camera { yaw: number; pitch: number; zoom: number; focusX: number; focusY: number }
@@ -133,7 +133,47 @@ export function splitSides(nodes: MapNode[], collapsed: Set<string>): Map<string
 	return out;
 }
 
+/**
+ * The space's layout, with the "+" leaf (kind "add", withAddLeaf) kept OUT of
+ * it (2026-12-07, operator: "when click on a node, the children visual changes
+ * (due to the '+' node). keep existing structure unchanged"). Laid out as a
+ * real last child, the leaf re-spaced its siblings and re-centred its parent on
+ * every selection. Now the tree is laid out without it, and the leaf takes a
+ * free spot in the child column: a row below the last shown child, else a row
+ * above the first; with no child shown (none, or folded) it sits level with the
+ * parent one column out. Nothing else moves.
+ */
 export function layoutSpace(nodes: MapNode[], collapsed: Set<string> = new Set()): Map<string, Vec3> {
+	const adds = nodes.filter((n) => n.kind === "add");
+	if (!adds.length) return layoutTreeSpace(nodes, collapsed);
+	const rest = nodes.filter((n) => n.kind !== "add");
+	const pos = layoutTreeSpace(rest, collapsed);
+	const byId = new Map(rest.map((n) => [n.id, n]));
+	const hidden = (n: MapNode): boolean => {
+		for (let a = n.parent ? byId.get(n.parent) : undefined; a; a = a.parent ? byId.get(a.parent) : undefined) if (collapsed.has(a.id)) return true;
+		return false;
+	};
+	const shown = rest.filter((n) => !hidden(n) && pos.has(n.id));
+	const col = TREE_COL * TREE_X, row = rowHeight("experiment") * TREE_Z;
+	const clear = (x: number, z: number) => shown.every((n) => { const q = pos.get(n.id)!; return Math.abs(q.x - x) >= col * 0.5 || Math.abs(q.z - z) >= row * 0.8; });
+	for (const a of adds) {
+		const p = a.parent ? pos.get(a.parent) : undefined;
+		if (!p) { pos.set(a.id, v(0, LIFT.add, 0)); continue; }
+		const kids = collapsed.has(a.parent!) ? [] : shown.filter((n) => n.parent === a.parent).map((n) => pos.get(n.id)!);
+		const spots: Array<[number, number]> = [];
+		if (kids.length) {
+			const x = kids.reduce((t, q) => t + q.x, 0) / kids.length;
+			spots.push([x, Math.max(...kids.map((q) => q.z)) + row], [x, Math.min(...kids.map((q) => q.z)) - row]);
+		}
+		const dir = kids.length ? Math.sign(kids[0].x - p.x) || 1 : 1;
+		spots.push([p.x + dir * col, p.z]);
+		const [x, z] = spots.find(([sx, sz]) => clear(sx, sz)) ?? spots[0];
+		pos.set(a.id, v(x, LIFT.add, z));
+	}
+	return pos;
+}
+
+function layoutTreeSpace(nodes: MapNode[], collapsed: Set<string>): Map<string, Vec3> {
 	const pos = new Map<string, Vec3>();
 	const byId = new Map(nodes.map((n) => [n.id, n]));
 	const root = nodes.find((n) => n.depth === 0) ?? nodes.find((n) => !n.parent);

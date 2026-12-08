@@ -113,6 +113,30 @@ check("links run at right angles flat on the table: no run climbs or drops; sibl
 	ok(polylinePath([{ x: 0, y: 0 }, { x: 1, y: 2 }]) === "M0.0,0.0 L1.0,2.0", "path text");
 });
 
+check("the + leaf never moves the tree: same places with or without it, clear of every node, beside a fold", () => {
+	const base: MapNode[] = [
+		{ id: "app", kind: "app", depth: 0, ref: "a" },
+		...[0, 1, 2].map((i) => ({ id: `wf:${i}`, kind: "workflow" as const, depth: 1, ref: `w${i}`, parent: "app" })),
+		...[0, 1, 2].map((i) => ({ id: `exp:${i}`, kind: "experiment" as const, depth: 2, ref: `e${i}`, parent: "wf:1" })),
+		{ id: "exp:9", kind: "experiment", depth: 2, ref: "e9", parent: "wf:2" },
+	];
+	for (const [parent, folded] of [["wf:1", false], ["wf:1", true], ["app", false], ["wf:0", false]] as const) {
+		const fold = new Set(folded ? [parent] : []);
+		const without = layoutSpace(base, fold);
+		const add: MapNode = { id: `add:${parent}`, kind: "add", depth: 2, ref: parent, parent };
+		const withLeaf = layoutSpace([...base, add], fold);
+		for (const n of base) {
+			const a = without.get(n.id)!, b = withLeaf.get(n.id)!;
+			ok(a.x === b.x && a.y === b.y && a.z === b.z, `${n.id} unmoved when + hangs off ${parent}${folded ? " (folded)" : ""}`);
+		}
+		const leaf = withLeaf.get(add.id)!;
+		const hiddenUnder = (id: string) => folded && base.find((n) => n.id === id)?.parent === parent;
+		const near = base.filter((n) => !hiddenUnder(n.id)).filter((n) => { const q = withLeaf.get(n.id)!; return Math.abs(q.x - leaf.x) < TREE_COL * TREE_X * 0.5 && Math.abs(q.z - leaf.z) < 54 * 1.6 * 0.8; });
+		ok(near.length === 0, `+ under ${parent}${folded ? " (folded)" : ""} lands clear (${near.map((n) => n.id).join(",")})`);
+		ok(leaf.x > withLeaf.get(parent)!.x, `+ under ${parent} is a column out`);
+	}
+});
+
 check("tapered route: a closed outline, wide at the parent, narrow at the child, square at the turns", () => {
 	const d = taperedRoute([{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 100 }, { x: 150, y: 100 }], 8, 2, 4);
 	ok(d.startsWith("M") && d.endsWith("Z"), "closed path");
