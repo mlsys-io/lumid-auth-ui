@@ -29,7 +29,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import type { MapEdge, MapNode } from "@/lib/research-map";
 import {
-	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, branchWidth, elbowRoute3D, midpointAlong, polylinePath, taperedRoute, TREE_X, HOME, PITCH_LIMIT, depthCue, dustField, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
+	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, branchWidth, branchRoute3D, elbowRoute3D, midpointAlong, planRoutes, polylinePath, roundCorners, taperedRoute, TREE_X, HOME, PITCH_LIMIT, depthCue, dustField, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
 	type Camera, BOB_UNITS, SWAY_UNITS, BoxGrid, declutterLabels, placeFallbacks, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem, type LabelMemory, type LabelMetrics,
 } from "@/lib/space3d";
 import { ancestorsOf, childrenOf, defaultCollapsed, TREE_COL } from "@/lib/research-tree";
@@ -253,6 +253,9 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	const toggleFold = (id: string) => setUserFold((m) => new Map(m).set(id, !collapsed.has(id)));
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	const pos = useMemo(() => layoutSpace(shapeNodes.current, collapsed), [shapeKey, foldKey]);
+	// How each link runs (planned on the tree's shape, the "+" leaves after the
+	// rest, so selecting never reshapes another link).
+	const routePlans = useMemo(() => planRoutes(edges, pos, 0.35 * TREE_COL * TREE_X, addIds), [edges, pos, addIds]);
 	// The tree as it will stand once the first-view unfold has finished: the
 	// camera frames it and the floor is laid for it from the start, so neither
 	// moves while layers open (the map shook at every layer — 2026-11-30).
@@ -810,10 +813,14 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				// at the same place, so they share one trunk. The corners hang off the
 				// parent's (sprung) dot as one rigid piece, so a pan or zoom can't shear
 				// them; only the last run stretches to meet the child.
+				// Since 2026-12-08 the runs vary (lib/space3d planRoutes): staggered
+				// turns, and the outermost child may leave sideways or loop back
+				// behind its parent; every corner is a soft arc of its own radius.
 				const wa = world.get(e.source), wb = world.get(e.target);
 				let route: Array<{ x: number; y: number }> = [a, b];
+				const plan = routePlans.get(e.id);
 				if (wa && wb) {
-					const pts = elbowRoute3D(wa, wb, 0.2 * TREE_COL * TREE_X);
+					const pts = plan ? branchRoute3D(wa, wb, plan) : elbowRoute3D(wa, wb, 0.2 * TREE_COL * TREE_X);
 					const pa = project(wa, cam, W, H);
 					route = pts.map((p, i) => {
 						if (i === 0) return a;
@@ -821,6 +828,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 						const q = project(p, cam, W, H);
 						return { x: a.x + (q.x - pa.x), y: a.y + (q.y - pa.y) };
 					});
+					route = roundCorners(route, (12 + 18 * (plan?.radius ?? 0.5)) * ui);
 				}
 				const d = polylinePath(route);
 				const mid = midpointAlong(route), mx = mid.x, my = mid.y;
@@ -1015,7 +1023,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		cancelAnimationFrame(st.raf); st.raf = 0;
 		kick.current();
 		return () => { cancelAnimationFrame(st.raf); st.raf = 0; document.removeEventListener("visibilitychange", onVis); };
-	}, [pos, nodes, nodeIndex, edges, lit, grow, reduced, order, selected, particles, phase, floor, dust]);
+	}, [pos, routePlans, nodes, nodeIndex, edges, lit, grow, reduced, order, selected, particles, phase, floor, dust]);
 
 	// ── input ──────────────────────────────────────────────────────────────
 	const touch = () => { s.current.lastInput = performance.now(); s.current.camTarget = null; s.current.camVel = { ...ZERO_VEL }; kick.current(); };
