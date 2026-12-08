@@ -25,8 +25,9 @@ export function InputsNodeCard({ inputs, className, action }: { inputs: NodeInpu
 							<div className="flex min-w-0 items-baseline gap-1.5 text-micro">
 								<dt className="shrink-0 font-mono text-ink-700">{i.name}</dt>
 								<dd className="min-w-0 truncate font-mono text-ink-900" title={i.value}>{i.value.trim() ? i.value.replace(/\n/g, ", ") : <span className="font-sans text-ink-600">its default</span>}</dd>
-								{!shared && i.readBy.length > 0 && <span className="ml-auto shrink-0 text-nano text-ink-600">→ {i.readBy.join(", ")}</span>}
 							</div>
+							{/* Its own line: four step names overflowed the card beside the value (2026-12-08). */}
+							{!shared && i.readBy.length > 0 && <p className="text-nano text-ink-700">→ {i.readBy.join(" · ")}</p>}
 							{i.about && <p className="line-clamp-2 text-nano text-ink-600">{i.about}</p>}
 						</div>
 					))}
