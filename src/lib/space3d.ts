@@ -635,6 +635,12 @@ export function elbowRoute3D(a: Vec3, b: Vec3, reach: number): Vec3[] {
 export type RoutePlan = { kind: "elbow" | "side" | "hook"; turn: number; lift: number; back: number; radius: number };
 export function planRoutes(edges: ReadonlyArray<{ id: string; source: string; target: string }>, pos: ReadonlyMap<string, Vec3>, reach: number, skip: ReadonlySet<string> = new Set()): Map<string, RoutePlan> {
 	const out = new Map<string, RoutePlan>();
+	// Less than half a row off the parent's row counts as the same row: a child
+	// a few units off (row heights differ by kind) is not a "side", and a
+	// switchback squeezed into that gap drew a knot (2026-12-08, operator: "from
+	// On a real GPU to Sandbox, very weird curve").
+	const row = rowHeight("experiment") * TREE_Z;
+	const sideOf = (dz: number) => (Math.abs(dz) < row * 0.5 ? 0 : Math.sign(dz));
 	const bySource = new Map<string, Array<{ id: string; b: Vec3; dz: number; dx: number; skip: boolean }>>();
 	for (const e of edges) {
 		const a = pos.get(e.source), b = pos.get(e.target);
@@ -645,7 +651,7 @@ export function planRoutes(edges: ReadonlyArray<{ id: string; source: string; ta
 	}
 	for (const [source, kids] of bySource) {
 		for (const s of [-1, 1]) {
-			const side = kids.filter((k) => !k.skip && Math.sign(Math.round(k.dz)) === s).sort((p, q) => Math.abs(p.dz) - Math.abs(q.dz));
+			const side = kids.filter((k) => !k.skip && sideOf(k.dz) === s).sort((p, q) => Math.abs(p.dz) - Math.abs(q.dz));
 			const n = side.length;
 			side.forEach((k, i) => {
 				const span = Math.min(Math.abs(k.dx) / 2, reach);
@@ -654,7 +660,9 @@ export function planRoutes(edges: ReadonlyArray<{ id: string; source: string; ta
 				const step = n > 1 ? 0.55 / (n - 1) : 0.4;
 				const f = (n > 1 ? 0.95 - step * i : 0.75) + (hash01(k.id, 3) - 0.5) * step * 0.6;
 				let plan: RoutePlan = { kind: "elbow", turn: span * f, lift: 0, back: 0, radius: hash01(k.id, 5) };
-				if (i === n - 1) {
+				// Only a child at least a row out leaves sideways or loops back:
+				// closer, the shape has no room and reads as a knot.
+				if (i === n - 1 && Math.abs(k.dz) >= row * 0.9) {
 					const pick = hash01(`${source}|${s}`, 11);
 					if (pick < 0.3) plan = { ...plan, kind: "side", turn: 0 };
 					else if (pick < 0.55) plan = { ...plan, kind: "hook", turn: 0, lift: Math.abs(k.dz) * (0.22 + 0.16 * hash01(k.id, 13)), back: reach * (0.28 + 0.2 * hash01(k.id, 17)) };
@@ -663,7 +671,7 @@ export function planRoutes(edges: ReadonlyArray<{ id: string; source: string; ta
 			});
 			const outer = side[n - 1] ? out.get(side[n - 1].id) : undefined;
 			for (const k of kids) {
-				if (!k.skip || Math.sign(Math.round(k.dz)) !== s) continue;
+				if (!k.skip || sideOf(k.dz) !== s) continue;
 				out.set(k.id, outer && Math.abs(k.dz) > Math.abs(side[n - 1].dz) ? { ...outer, radius: hash01(k.id, 5) } : { kind: "elbow", turn: Math.min(Math.abs(k.dx) / 2, reach) * 0.4, lift: 0, back: 0, radius: hash01(k.id, 5) });
 			}
 		}
@@ -695,20 +703,25 @@ export function branchRoute3D(a: Vec3, b: Vec3, plan: RoutePlan): Vec3[] {
 export function roundCorners(pts: P2[], r: number, steps = 6): P2[] {
 	if (pts.length < 3 || r <= 0) return pts;
 	const out: P2[] = [pts[0]];
+	// No point within half a pixel of the last: an arc that starts where a run
+	// (or the arc before it) ends left zero-length steps, and the flowing dashes
+	// drew mitred spikes there that flickered like arrowheads (2026-12-08).
+	const push = (q: P2) => { const l = out[out.length - 1]; if (Math.hypot(q.x - l.x, q.y - l.y) >= 0.5) out.push(q); };
 	for (let i = 1; i < pts.length - 1; i++) {
 		const p = pts[i], a = pts[i - 1], b = pts[i + 1];
 		const lin = Math.hypot(p.x - a.x, p.y - a.y), lout = Math.hypot(b.x - p.x, b.y - p.y);
 		if (lin < 1e-6 || lout < 1e-6) continue;
 		const ui = { x: (p.x - a.x) / lin, y: (p.y - a.y) / lin }, uo = { x: (b.x - p.x) / lout, y: (b.y - p.y) / lout };
-		if (Math.abs(ui.x * uo.y - ui.y * uo.x) < 0.02 && ui.x * uo.x + ui.y * uo.y > 0) { out.push(p); continue; }
+		if (Math.abs(ui.x * uo.y - ui.y * uo.x) < 0.02 && ui.x * uo.x + ui.y * uo.y > 0) { push(p); continue; }
 		const rr = Math.min(r, i === 1 ? lin : lin / 2, i === pts.length - 2 ? lout * 0.6 : lout / 2);
 		const s = { x: p.x - ui.x * rr, y: p.y - ui.y * rr }, e = { x: p.x + uo.x * rr, y: p.y + uo.y * rr };
 		for (let k = 0; k <= steps; k++) {
 			const t = k / steps, u = 1 - t;
-			out.push({ x: u * u * s.x + 2 * u * t * p.x + t * t * e.x, y: u * u * s.y + 2 * u * t * p.y + t * t * e.y });
+			push({ x: u * u * s.x + 2 * u * t * p.x + t * t * e.x, y: u * u * s.y + 2 * u * t * p.y + t * t * e.y });
 		}
 	}
-	out.push(pts[pts.length - 1]);
+	const end = pts[pts.length - 1], last = out[out.length - 1];
+	if (Math.hypot(end.x - last.x, end.y - last.y) < 0.5 && out.length > 1) out[out.length - 1] = end; else out.push(end);
 	return out;
 }
 

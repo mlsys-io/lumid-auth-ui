@@ -148,6 +148,13 @@ check("links vary but never cross: staggered turns, outermost may go sideways or
 		for (let i = 1; i < lower.length; i++) ok(lower[i].turn < lower[i - 1].turn, `farther turns earlier (seed ${seed})`);
 	}
 	ok(kinds.has("elbow") && kinds.has("side") && kinds.has("hook"), `all three shapes appear (${[...kinds]})`);
+	// A child a few units off its parent's row (row heights differ by kind) is the
+	// same row: no sideways exit, no switchback knot.
+	for (let k = 0; k < 40; k++) {
+		const pos = new Map<string, Vec3>([[`f:${k}`, { x: 0, y: -48, z: 0 }], [`c:${k}`, { x: TREE_COL * TREE_X, y: -48, z: (k % 2 ? 1 : -1) * (4 + k) }]]);
+		const pl = planRoutes([{ id: `e:${k}`, source: `f:${k}`, target: `c:${k}` }], pos, reach).get(`e:${k}`)!;
+		ok(pl.kind === "elbow", `near-row child is a plain elbow (dz ${4 + k}: ${pl.kind})`);
+	}
 	const hook = branchRoute3D({ x: 0, y: 0, z: 0 }, { x: 300, y: 0, z: 200 }, { kind: "hook", turn: 0, lift: 60, back: 40, radius: 0.5 });
 	ok(hook.some((p, i) => i > 0 && p.x < hook[i - 1].x), "a hook runs back behind its parent (heading 180°)");
 	ok(hook[1].x === 0 && hook[1].z === 60, "a hook leaves sideways first (heading 90°)");
@@ -162,6 +169,10 @@ check("soft corners: arcs within the radius, ends kept, straight points kept", (
 	const tight = roundCorners([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 10 }], 50);
 	ok(tight.every((p) => p.x >= 0 && p.x <= 20 && p.y >= 0 && p.y <= 10), "a short run caps the radius");
 	ok(roundCorners([{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 10, y: 0 }], 20).length === 3, "a straight-through point is kept as is");
+	// Arcs that meet (or start at the route's start) leave no zero-length steps:
+	// those drew flickering spikes under the flowing dashes.
+	for (const q of [r, tight, roundCorners([{ x: 0, y: 0 }, { x: 0, y: 30 }, { x: -20, y: 30 }, { x: -20, y: 90 }, { x: 200, y: 90 }], 40)])
+		ok(q.every((p, i) => i === 0 || Math.hypot(p.x - q[i - 1].x, p.y - q[i - 1].y) >= 0.5), "no zero-length steps");
 });
 
 check("the + leaf never moves the tree: same places with or without it, clear of every node, beside a fold", () => {

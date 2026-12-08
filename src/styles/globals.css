@@ -969,7 +969,7 @@ html[data-surface="studio"] ::selection {
 }
 .space3d-edge-dashed { stroke-dasharray: 4 4; }
 /* The selected path's edges flow from the app outwards. */
-.space3d-edge-flow { stroke-dasharray: 4 3; animation: research-flow 1.2s linear infinite; }
+.space3d-edge-flow { stroke-dasharray: 4 3; stroke-linejoin: round; animation: research-flow 1.2s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
 }
 /* Dot labels in the 3D space: a halo of the page colour keeps a name legible
@@ -1019,7 +1019,8 @@ html[data-surface="studio"] ::selection {
 /* Flow along every edge of the research tree, parent → child (Space3D): short
    bright dashes travelling down the branch; each child's edge is delayed by its
    depth, so waves run from the app out to the leaves. */
-.space3d-edge-stream { stroke-dasharray: 2 22; animation: research-stream 2.6s linear infinite; }
+/* Round joins: a dash crossing a bend of the arcs must not grow a mitred spike. */
+.space3d-edge-stream { stroke-dasharray: 2 22; stroke-linejoin: round; animation: research-stream 2.6s linear infinite; }
 @keyframes research-stream { to { stroke-dashoffset: -24; } }
 /* A node's name and its overview panel are part of the node: clicking the name
    opens it (2026-11-29: "some nodes are not clickable, like SLA concurrency").
