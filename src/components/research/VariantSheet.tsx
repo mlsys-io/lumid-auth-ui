@@ -769,23 +769,24 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 							<FeedbackEditor value={feedback} onChange={setFeedbackForm} measure={measureFrom} />
 						</Field>}
 						{allMetrics.some((m) => m.name.trim()) && (
-							<div className="grid gap-3 sm:grid-cols-2">
-								<Field label="Which of them shows progress toward the goal?" optional htmlFor="wf-goal-metric">
+							// One column in the side panel: two there overflowed it (2026-12-08, seen live).
+							<div className={cn("grid gap-3", !dagMode && "sm:grid-cols-2")}>
+								<Field label="Which number shows progress toward the goal?" optional htmlFor="wf-goal-metric">
 									<select id="wf-goal-metric" value={goalMetric} onChange={(e) => setGoalMetric(e.target.value)} className={fieldCls}>
 										<option value="">— none —</option>
 										{allMetrics.filter((m) => m.name.trim()).map((m) => <option key={m.name} value={m.name}>{m.name} ({m.better} is better)</option>)}
 									</select>
 								</Field>
 								<Field label="A limit it must stay within" optional htmlFor="wf-goal-limit">
-									<div className="flex items-center gap-2">
-										<select id="wf-goal-limit" value={goalLimit.metric} onChange={(e) => setGoalLimit({ ...goalLimit, metric: e.target.value })} className={fieldCls}>
+									<div className="flex min-w-0 items-center gap-2">
+										<select id="wf-goal-limit" value={goalLimit.metric} onChange={(e) => setGoalLimit({ ...goalLimit, metric: e.target.value })} className={cn(fieldCls, "min-w-0 flex-1")}>
 											<option value="">— none —</option>
 											{allMetrics.filter((m) => m.name.trim()).map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
 										</select>
-										<select value={goalLimit.op} onChange={(e) => setGoalLimit({ ...goalLimit, op: e.target.value as GoalLimit["op"] })} className={cn(fieldCls, "w-auto")} aria-label="Limit">
+										<select value={goalLimit.op} onChange={(e) => setGoalLimit({ ...goalLimit, op: e.target.value as GoalLimit["op"] })} className={cn(fieldCls, "w-auto shrink-0")} aria-label="Limit">
 											<option value="<=">≤</option><option value=">=">≥</option><option value="<">&lt;</option><option value=">">&gt;</option>
 										</select>
-										<input value={goalLimit.value} onChange={(e) => setGoalLimit({ ...goalLimit, value: e.target.value })} inputMode="decimal" placeholder="value" className={cn(fieldCls, "w-24")} aria-label="Limit value" />
+										<input value={goalLimit.value} onChange={(e) => setGoalLimit({ ...goalLimit, value: e.target.value })} inputMode="decimal" placeholder="value" className={cn(fieldCls, "w-24 shrink-0")} aria-label="Limit value" />
 									</div>
 								</Field>
 							</div>
