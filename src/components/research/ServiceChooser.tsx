@@ -20,9 +20,11 @@ import { fieldCls as field } from "@/components/ui/form-dialog";
 
 type Save = (edit: (text: string) => string) => Promise<unknown>;
 
-export function ServiceChooser({ app, appName, save, busy, onPick, onCancel }: {
+export function ServiceChooser({ app, appName, save, busy, onPick, onCancel, narrow }: {
 	app: string; appName: string; save: Save; busy?: boolean;
 	onPick: (s: MeasureService) => void; onCancel?: () => void;
+	/** In a side panel: one column, the provider under the title. */
+	narrow?: boolean;
 }) {
 	// null = reading; a failed read says so (it is not "no services").
 	const [services, setServices] = useState<MeasureService[] | null>(null);
@@ -60,11 +62,11 @@ export function ServiceChooser({ app, appName, save, busy, onPick, onCancel }: {
 	return (
 		<div className="rounded-xl border border-gold-300 bg-gold-50/30 p-3 space-y-3" data-service-chooser>
 			<div className="flex items-start gap-2">
-				<p className="flex-1 text-caption text-ink-700">A service is a small program lum.id runs for you — centrally, as you, within limits — that returns numbers. Pick one; its numbers become this step&apos;s results.</p>
+				<p className="flex-1 text-caption text-ink-700">{narrow ? "Pick a service; it scores each run and its numbers become the run's results." : "A service is a small program lum.id runs for you — centrally, as you, within limits — that returns numbers. Pick one; its numbers become this step's results."}</p>
 				{onCancel && <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={busy}>Cancel</Button>}
 			</div>
 			{services === null ? (
-				<div className="grid gap-2 sm:grid-cols-2">{[0, 1].map((k) => <div key={k} className="h-20 rounded-xl lumen-skeleton" role="status" aria-label="Reading the services" />)}</div>
+				<div className={narrow ? "grid gap-2" : "grid gap-2 sm:grid-cols-2"}>{[0, 1].map((k) => <div key={k} className="h-20 rounded-xl lumen-skeleton" role="status" aria-label="Reading the services" />)}</div>
 			) : readError ? (
 				<p className="text-caption text-brick-700">Couldn&apos;t read the services: {readError}{" "}
 					<button type="button" className="underline underline-offset-2" onClick={() => setTick((n) => n + 1)}>Try again</button></p>
@@ -74,17 +76,17 @@ export function ServiceChooser({ app, appName, save, busy, onPick, onCancel }: {
 					<div key={g.key} className="space-y-1.5" data-service-group={g.key}>
 						<h4 className="eyebrow">{g.title}</h4>
 						{!g.list.length ? <p className="text-micro text-ink-600">{g.empty}</p> : (
-							<div className="grid gap-2 sm:grid-cols-2">
+							<div className={narrow ? "grid gap-2" : "grid gap-2 sm:grid-cols-2"}>
 								{g.list.map((s) => (
 									<button key={s.name} type="button" data-service={s.name} onClick={() => onPick(s)} disabled={busy}
 										className="flex flex-col items-stretch justify-start text-left rounded-xl border border-ink-200 bg-card p-3 transition-colors hover:border-gold-300 lumen-press">
-										<span className="flex items-center gap-2">
-											<Gauge className="h-4 w-4 text-gold-700" aria-hidden />
-											<span className="text-meta font-medium text-ink-900">{s.title}</span>
-											{g.key === "shared" && <span className="ml-auto text-micro text-ink-600 whitespace-nowrap">from {s.by}</span>}
+										<span className="flex items-baseline gap-2">
+											<Gauge className="h-4 w-4 shrink-0 self-center text-gold-700" aria-hidden />
+											<span className="min-w-0 text-meta font-medium text-ink-900">{s.title}</span>
+											{g.key === "shared" && <span className="ml-auto shrink-0 whitespace-nowrap text-micro text-ink-600">{narrow ? s.by : `from ${s.by}`}</span>}
 										</span>
-										{s.about && <span className="mt-1 block text-caption text-ink-700">{s.about}</span>}
-										<span className="mt-1 block text-micro text-ink-600">{serviceMetricWords(s.metrics)}</span>
+										{s.about && <span className={cn("mt-1 text-caption text-ink-700", narrow ? "line-clamp-3" : "block")}>{s.about}</span>}
+										<span className={cn("mt-1 text-micro text-ink-600", narrow ? "line-clamp-2" : "block")}>{serviceMetricWords(s.metrics)}</span>
 									</button>
 								))}
 							</div>

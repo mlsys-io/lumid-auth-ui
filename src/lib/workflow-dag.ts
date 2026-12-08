@@ -41,14 +41,20 @@ export interface DagParts {
 	placeholders?: boolean;
 }
 
+// One port in, one out: the canvas draws an edge only between handles, so a
+// node without ports showed as a box with no lines (2026-12-08). Data and
+// Inputs only feed; the dashed placeholders say what goes there.
+const IN = [{ id: "in", kind: "data" as const }], OUT = [{ id: "out", kind: "data" as const }];
 const node = (id: string, role: Extract<WfNode["kind"], { family: "lumid" }>["role"], label: string, subtitle?: string, extra: Partial<WfNode> = {}): WfNode => ({
-	id, kind: { family: "lumid", role }, label, ...(subtitle ? { subtitle } : {}), params: {}, path: [], inputs: [], outputs: [], ...extra,
+	id, kind: { family: "lumid", role }, label, ...(subtitle ? { subtitle } : {}),
+	params: role === "add" || id === DAG_MEASURE_NEW ? { placeholder: true } : {}, path: [],
+	inputs: role === "data" || role === "inputs" ? [] : IN, outputs: OUT, ...extra,
 });
 const edge = (source: string, target: string): WfEdge => ({ id: `${source}->${target}`, source, target, rel: "data" });
 
 /** The few values that matter, on the node itself: "task 9.2 · profile protocol-v1.21 · +3". */
 export function inputsSubtitle(inputs: NodeInput[], show = 2): string {
-	if (!inputs.length) return "none — every run is the same";
+	if (!inputs.length) return "optional · none";
 	const head = inputs.slice(0, show).map((i) => `${i.name} ${i.value.trim() ? i.value.split("\n")[0] : "default"}`);
 	return [...head, ...(inputs.length > show ? [`+${inputs.length - show}`] : [])].join(" · ");
 }
@@ -78,8 +84,10 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 	// Data and Inputs are where a run starts, never "not reached" by it: "declared" keeps them undimmed.
 	const ran = [...(p.services ?? []), ...p.measures].some((x) => x.status);
 	const start = ran ? { status: "declared" as const } : {};
-	nodes.push(node(DAG_DATA, "data", "Data", p.data.length ? p.data.join(", ") : "no data", start));
-	nodes.push(node(DAG_INPUTS, "inputs", "Inputs", inputsSubtitle(p.inputs), start));
+	// Optional parts with nothing in them draw dashed (WfNodeCard's pill).
+	const none = { params: { empty: true } };
+	nodes.push(node(DAG_DATA, "data", "Data", p.data.length ? p.data.join(", ") : "optional · none", { ...start, ...(p.data.length ? {} : none) }));
+	nodes.push(node(DAG_INPUTS, "inputs", "Inputs", inputsSubtitle(p.inputs, 1), { ...start, ...(p.inputs.length ? {} : none) }));
 	const sources = [DAG_DATA, DAG_INPUTS];
 	// The steps: entries (fed by Data + Inputs) and exits (feed the measurement).
 	let entries: string[] = [], exits: string[] = [];
@@ -94,7 +102,7 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 		exits = [dagServiceId(p.services[p.services.length - 1].use)];
 	} else if (drawnOps.length) {
 		const ids = new Set(drawnOps.map((n) => n.id));
-		nodes.push(...drawnOps.map((n) => ({ ...n, inputs: [], outputs: [] })));
+		nodes.push(...drawnOps.map((n) => ({ ...n, inputs: IN, outputs: OUT })));
 		const inner = (p.drawn?.edges ?? []).filter((e) => ids.has(e.source) && ids.has(e.target));
 		edges.push(...inner.map((e) => ({ ...e, sourcePort: undefined, targetPort: undefined })));
 		entries = drawnOps.filter((n) => !inner.some((e) => e.target === n.id)).map((n) => n.id);
@@ -103,14 +111,14 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 		nodes.push(node(DAG_OWN, "steps", p.own.title, p.own.words));
 		entries = exits = [DAG_OWN];
 	} else if (p.placeholders) {
-		nodes.push(node(DAG_ADD, "add", "Add a step", "optional — a service, a graph or code"));
+		nodes.push(node(DAG_ADD, "add", "Add a step", "a service, a step graph or code"));
 		entries = exits = [DAG_ADD];
 	}
 	for (const s of sources) for (const t of entries) edges.push(edge(s, t));
 	const measureIds = p.measures.map((m) => dagMeasureId(m.step));
 	p.measures.forEach((m) => nodes.push(node(dagMeasureId(m.step), "measure", m.title, m.said ?? "measures each run", m.status ? { status: m.status } : {})));
 	if (!p.measures.length && p.placeholders) {
-		nodes.push(node(DAG_MEASURE_NEW, "measure", "Measure each run", "how a run is judged — choose"));
+		nodes.push(node(DAG_MEASURE_NEW, "measure", "Measure each run", "optional · how runs are judged"));
 		measureIds.push(DAG_MEASURE_NEW);
 	}
 	// Measurements run one after another, after the steps.

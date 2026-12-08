@@ -23,7 +23,7 @@
 // not behaviour to describe.
 
 import dagre from "@dagrejs/dagre";
-import type { WorkflowGraph } from "./model";
+import type { WfNode, WorkflowGraph } from "./model";
 
 export interface Positioned {
 	id: string;
@@ -61,6 +61,22 @@ const SIZE = {
 	comfortable: { w: 224, h: 96 }, // direction B card: header, setting, status footer (2026-11-30)
 	compact: { w: 168, h: 48 },
 };
+/** A Studio workflow DAG (meta.tight) beside its side panel: narrower cards whose
+ *  title and line wrap to two lines (2026-12-08, operator: "the middle dag is
+ *  awkward" — truncated words, a graph wider than its pane). */
+export const TIGHT_SIZE = { w: 168, h: 78 };
+/** Its optional parts — Data, Inputs, the measurement — are slim pills, not step
+ *  cards (2026-12-08, operator: "data, inputs and measure each run are optional.
+ *  can use a different visual"). Data and Inputs share a row, so they are narrower. */
+export const PILL_SIZE = { w: 144, h: 44 };
+export const MEASURE_PILL_SIZE = { w: 176, h: 44 };
+export function isPill(n: WfNode): boolean {
+	return n.kind.family === "lumid" && (n.kind.role === "data" || n.kind.role === "inputs" || n.kind.role === "measure");
+}
+function sizeOf(g: WorkflowGraph, n: WfNode, w: number, h: number): { w: number; h: number } {
+	if (!g.meta?.tight || !isPill(n)) return { w, h };
+	return n.kind.family === "lumid" && n.kind.role === "measure" ? MEASURE_PILL_SIZE : PILL_SIZE;
+}
 
 // Column geometry, from the original canvas. GUTTER leaves a left column for
 // the stage labels; STEP_Y is centre-to-centre between stacked nodes.
@@ -71,7 +87,7 @@ const TOP = 16;
 
 export function layoutGraph(g: WorkflowGraph, opts: LayoutOpts = {}): LayoutResult {
 	const density = opts.density ?? "comfortable";
-	const { w, h } = SIZE[density];
+	const { w, h } = g.meta?.tight && density === "compact" ? TIGHT_SIZE : SIZE[density];
 	const direction = opts.direction ?? g.direction;
 
 	let result: LayoutResult;
@@ -103,10 +119,10 @@ function layoutDagre(g: WorkflowGraph, w: number, h: number, direction: "LR" | "
 	const dg = new dagre.graphlib.Graph();
 	// ranksep leaves clear room mid-edge for the "+" that inserts a step there.
 	// A Studio workflow DAG (lib/workflow-dag, meta.tight) has no "+" mid-edge: closer ranks.
-	dg.setGraph({ rankdir: direction, nodesep: 28, ranksep: g.meta?.tight ? 40 : 84 });
+	dg.setGraph({ rankdir: direction, nodesep: g.meta?.tight ? 18 : 28, ranksep: g.meta?.tight ? 34 : 84 });
 	dg.setDefaultEdgeLabel(() => ({}));
 
-	for (const n of g.nodes) dg.setNode(n.id, { width: w, height: h });
+	for (const n of g.nodes) { const z = sizeOf(g, n, w, h); dg.setNode(n.id, { width: z.w, height: z.h }); }
 	for (const e of g.edges) {
 		// `attach` edges are a plug-in relation, not flow — ranking by them
 		// would push a model node into its own column and stretch the graph.
@@ -121,11 +137,12 @@ function layoutDagre(g: WorkflowGraph, w: number, h: number, direction: "LR" | "
 	for (const n of g.nodes) {
 		const p = dg.node(n.id);
 		if (!p) continue;
-		const x = p.x - w / 2;
-		const y = p.y - h / 2;
-		positions.set(n.id, { id: n.id, x, y, width: w, height: h });
-		maxX = Math.max(maxX, x + w);
-		maxY = Math.max(maxY, y + h);
+		const z = sizeOf(g, n, w, h);
+		const x = p.x - z.w / 2;
+		const y = p.y - z.h / 2;
+		positions.set(n.id, { id: n.id, x, y, width: z.w, height: z.h });
+		maxX = Math.max(maxX, x + z.w);
+		maxY = Math.max(maxY, y + z.h);
 	}
 	return { positions, bands: [], contentH: maxY + TOP, contentW: maxX + TOP };
 }

@@ -28,7 +28,7 @@ import { WfNodeCard, type WfCardData } from "./nodes/WfNodeCard";
 import { WfEdge } from "./nodes/WfEdge";
 import { StageBand, StageLabel } from "./nodes/StageBand";
 import { CanvasControls, DiagnosticsStrip } from "./nodes/CanvasChrome";
-import { layoutGraph, layoutKey, LAYOUT_GEOMETRY } from "./layout";
+import { isPill, layoutGraph, layoutKey, LAYOUT_GEOMETRY } from "./layout";
 import { applyOverlay, type WfEdit, type WfNode, type WfOverlay, type WfRun, type WorkflowGraph } from "./model";
 import { ACCENT, CANVAS_DOT, EDGE_LABEL, accentOf, edgeDash, edgeStroke, edgeWidth } from "./theme";
 
@@ -61,6 +61,9 @@ export interface WorkflowCanvasProps {
 	onAppend?: (nodeId: string) => void;
 	/** What each step did on a run shown on the canvas (Try it): summary / error / duration. */
 	runs?: Record<string, WfRun>;
+	/** Dim what isn't next to the selected node (default). Off where a click
+	 *  only opens a panel — fading the rest read as "those are disabled". */
+	focusDim?: boolean;
 }
 
 const nodeTypes = { wf: WfNodeCard, band: StageBand, bandlabel: StageLabel };
@@ -69,7 +72,7 @@ const edgeTypes = { wf: WfEdge };
 function WorkflowCanvasInner({
 	graph, overlay, mode = "view", density = "comfortable", height: heightProp,
 	selection, onSelectionChange, onNodeDoubleClick, chrome, className, emptyState,
-	onEdit, canConnect = false, onInsertBetween, onAppend, runs,
+	onEdit, canConnect = false, onInsertBetween, onAppend, runs, focusDim = true,
 }: WorkflowCanvasProps) {
 	const showcase = mode === "showcase";
 	const editing = mode === "edit";
@@ -107,14 +110,14 @@ function WorkflowCanvasInner({
 	);
 
 	const neighbourhood = useMemo(() => {
-		if (!selection) return null;
+		if (!selection || !focusDim) return null;
 		const keep = new Set<string>([selection]);
 		for (const e of g.edges) {
 			if (e.source === selection) keep.add(e.target);
 			if (e.target === selection) keep.add(e.source);
 		}
 		return keep;
-	}, [selection, g.edges]);
+	}, [selection, g.edges, focusDim]);
 
 	const nodes = useMemo<Node[]>(() => {
 		const out: Node[] = [];
@@ -153,6 +156,7 @@ function WorkflowCanvasInner({
 				data: {
 					node: n,
 					density,
+					...(g.meta?.tight && density === "compact" ? { width: p.width, wrap: true, pill: isPill(n) } : {}),
 					direction: g.direction,
 					dimmed: neighbourhood ? !neighbourhood.has(n.id) : false,
 					interactive: !showcase,
@@ -366,9 +370,15 @@ const READABLE_ZOOM = 0.75;
 function frameGraph(inst: ReactFlowInstance, el: HTMLElement, vertical: boolean, selection: string | null | undefined, duration?: number) {
 	const opts = duration ? { duration } : undefined;
 	if (vertical) {
-		inst.fitView({ padding: 0.12, minZoom: 1, maxZoom: 1 });
-		const vp = inst.getViewport();
-		inst.setViewport({ ...vp, y: 8 }, opts);
+		// Pinned to the TOP, centred, at the zoom that fits its width (never
+		// under 0.7): a top-down pipeline wider than a narrow pane was cut at
+		// both sides at a fixed 1×, and a short one floated mid-pane.
+		const all = inst.getNodes();
+		if (!all.length) return;
+		const b = inst.getNodesBounds(all);
+		const W = el.clientWidth;
+		const z = Math.max(0.7, Math.min(1, (W - 32) / Math.max(1, b.width)));
+		inst.setViewport({ x: W / 2 - (b.x + b.width / 2) * z, y: 44 - b.y * z, zoom: z }, opts);
 		return;
 	}
 	const all = inst.getNodes();
