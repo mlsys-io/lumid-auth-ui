@@ -402,6 +402,12 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		// motion needs spring"); direct manipulation clears it and moves 1:1.
 		camTarget: null as null | Camera,
 		camVel: { ...ZERO_VEL } as CameraVel,
+		// The wheel's zoom goal and the point it zooms about: the camera glides
+		// there (2026-12-09, operator: "graph zoom in and out animation bad" —
+		// each notch jumped 20%). More notches move the goal, not the camera.
+		zoomGoal: null as null | { zoom: number; x: number; y: number },
+		// The camera the node springs were last placed for (see draw()).
+		springCam: null as null | Camera,
 		lastInput: 0, hover: false, lastPointerMove: 0, rampT: 0, lastT: 0, dt: 16,
 		// Parked: the reader zoomed in or moved the space to look at something, so
 		// it holds still (no idle turning) until Show everything or a zoom back out
@@ -525,6 +531,15 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			st.lastT = t;
 			st.dt = dt || 16;
 			let moving = false;
+			if (st.zoomGoal) {
+				const g = st.zoomGoal, c = st.cam;
+				// About 100 ms to settle; exact on the last frame.
+				const a = 1 - Math.exp(-st.dt / 45);
+				const close = Math.abs(Math.log(g.zoom / c.zoom)) < 0.002;
+				const zoom = close ? g.zoom : c.zoom * Math.pow(g.zoom / c.zoom, a), k = zoom / c.zoom;
+				st.cam = { ...c, zoom, focusX: g.x - st.W / 2 - (g.x - st.W / 2 - c.focusX) * k, focusY: g.y - st.H / 2 - (g.y - st.H / 2 - c.focusY) * k };
+				if (close) st.zoomGoal = null; else moving = true;
+			}
 			if (st.camTarget) {
 				const r = stepCameraSpring(st.cam, st.camVel, st.camTarget, st.dt / 1000);
 				st.cam = r.cam; st.camVel = r.vel;
@@ -705,10 +720,23 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				if (on) { const r0 = project({ ...q, y: p.y }, cam, W, H); bobOff.set(id, [pq.x - r0.x, pq.y - r0.y]); } else bobOff.delete(id);
 			}
 			// Springs (screen space). Stiffer near the app, looser further out.
+			// They animate what the LAYOUT does (a node springing out of its parent,
+			// a fold), never the camera: a zoom, pan or turn carries every spring by
+			// exactly the camera's change at its node, so the tree moves as one
+			// piece. Before (2026-12-09, "zoom in and out animation bad"), each node
+			// chased its new spot at its own stiffness and the tree stretched ~5%
+			// on every wheel notch, still creeping a second later.
 			const sec = Math.min(0.033, st.dt / 1000);
+			const camWas = st.springCam;
+			const camMoved = !!camWas && camWas !== cam;
+			st.springCam = cam;
 			for (const n of nodes) {
 				const p = proj.get(n.id);
 				if (!p) continue;
+				if (camMoved) {
+					const w = world.get(n.id), sp0 = springs.current.get(n.id);
+					if (w && sp0) { const was = project(w, camWas!, W, H); sp0.x += p.x - was.x; sp0.y += p.y - was.y; }
+				}
 				let tx = p.x, ty = p.y;
 				// Not revealed yet (waiting its turn in the layer): it stays tucked in
 				// its parent rather than flying out with the rest.
@@ -1034,11 +1062,12 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	}, [pos, routePlans, nodes, nodeIndex, edges, lit, grow, reduced, order, selected, particles, phase, floor, dust]);
 
 	// ── input ──────────────────────────────────────────────────────────────
-	const touch = () => { s.current.lastInput = performance.now(); s.current.camTarget = null; s.current.camVel = { ...ZERO_VEL }; kick.current(); };
+	const touch = () => { s.current.lastInput = performance.now(); s.current.camTarget = null; s.current.zoomGoal = null; s.current.camVel = { ...ZERO_VEL }; kick.current(); };
 	// Spring the camera toward `to` (yaw the short way round); keeps the
 	// current velocity, so a second press while moving blends rather than jerks.
 	function springTo(to: Camera) {
 		const st = s.current;
+		st.zoomGoal = null;
 		st.camTarget = { ...to, yaw: nearestYaw(st.cam.yaw, to.yaw) };
 		st.lastInput = performance.now();
 		kick.current();
@@ -1066,6 +1095,20 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		if (f > 1) st.parked = true;
 		else if (st.homeZoom && zoom <= st.homeZoom * 1.02) st.parked = false;
 		touch();
+	};
+	// The wheel: move the zoom GOAL about the cursor; the frame loop glides the
+	// camera there (reduced motion: at once).
+	const wheelZoom = (f: number, at: { x: number; y: number }) => {
+		const st = s.current;
+		if (reduced) { zoomBy(f, at); return; }
+		const from = st.zoomGoal?.zoom ?? st.cam.zoom;
+		const zoom = Math.max(0.25, Math.min(2.6, from * f));
+		st.camTarget = null; st.camVel = { ...ZERO_VEL };
+		st.zoomGoal = { zoom, x: at.x, y: at.y };
+		if (f > 1) st.parked = true;
+		else if (st.homeZoom && zoom <= st.homeZoom * 1.02) st.parked = false;
+		st.lastInput = performance.now();
+		kick.current();
 	};
 	// Shift+arrows: a sprung move.
 	const panStep = (dx: number, dy: number) => { s.current.parked = true; stepTo((c) => ({ ...c, focusX: c.focusX + dx, focusY: c.focusY + dy })); };
@@ -1173,7 +1216,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		const onWheel = (e: WheelEvent) => {
 			e.preventDefault();
 			const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * s.current.H : e.deltaY;
-			zoomBy(Math.exp(-Math.max(-240, Math.min(240, dy)) * 0.0022), local(e));
+			wheelZoom(Math.exp(-Math.max(-240, Math.min(240, dy)) * 0.0022), local(e));
 		};
 		el.addEventListener("wheel", onWheel, { passive: false });
 		return () => el.removeEventListener("wheel", onWheel);

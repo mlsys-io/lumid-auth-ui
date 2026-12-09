@@ -6,7 +6,10 @@
 // results, the memories it learned, the fleet jobs it started; and says so
 // plainly when there is nothing.
 
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
+
+// Markdown only where a step answered in words; its own chunk.
+const LumidMarkdown = lazy(() => import("@/components/app-surface/LumidMarkdown").then((m) => ({ default: m.LumidMarkdown })));
 import { Download, FileJson, FileText } from "lucide-react";
 import type { MeCycleDetail } from "@/api/me";
 import { runFiles, runOutputs, type RunFile } from "@/lib/run-answer";
@@ -32,7 +35,9 @@ function save(f: RunFile, prefix: string) {
 }
 
 function FileCard({ f, prefix }: { f: RunFile; prefix: string }) {
-	const [open, setOpen] = useState(false);
+	// A step's answer in words (the run's Summary) is open from the start
+	// (2026-12-09: it sat as a closed "summary.txt" card).
+	const [open, setOpen] = useState(!!f.said);
 	const Icon = f.type === "json" ? FileJson : FileText;
 	return (
 		<li className={cn("rounded-lg border bg-card transition-colors", open ? "border-ink-300" : "border-ink-200 hover:border-ink-300")}>
@@ -47,7 +52,13 @@ function FileCard({ f, prefix }: { f: RunFile; prefix: string }) {
 					<Download className="w-3.5 h-3.5" />
 				</button>
 			</div>
-			{open && (f.type === "json" && f.content.length <= 400_000 ? (
+			{open && (f.said ? (
+				<div className="mx-2.5 mb-2 max-h-96 overflow-auto text-caption [&_li]:text-caption [&_p]:text-caption" data-run-said={f.name}>
+					<Suspense fallback={<p className="whitespace-pre-wrap text-caption leading-relaxed text-ink-800">{f.content}</p>}>
+						<LumidMarkdown source={f.content.length > 20_000 ? `${f.content.slice(0, 20_000)}\n…` : f.content} />
+					</Suspense>
+				</div>
+			) : f.type === "json" && f.content.length <= 400_000 ? (
 				// JSON reads as fields and tables (Raw is one click away), not a code dump.
 				<JsonView text={f.content} className="mx-2.5 mb-2 max-h-96 overflow-auto rounded-md border border-ink-100 bg-ink-50/40 p-2" />
 			) : (

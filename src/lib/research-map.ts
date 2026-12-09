@@ -227,7 +227,9 @@ export function nextStepWords(e: MeExperiment, steps: string[],
 	/** Versions with a ledger row at any step (triedVersions). Without it a
 	 *  version that ran but scored nothing read as "untried" while the Run
 	 *  button beside it said "once more" (2026-11-28 re-audit). */
-	tried: string[] = []): string {
+	tried: string[] = [],
+	/** Versions whose latest run failed before recording anything (the runs feed). */
+	failedRuns: string[] = []): string {
 	const g = e.gate_progress || {};
 	const declared = (e.arms || []).map((a) => a.id);
 	const all = [...new Set([...declared, ...Object.keys(g), ...Object.keys(e.variants || {})])];
@@ -240,7 +242,20 @@ export function nextStepWords(e: MeExperiment, steps: string[],
 	const untried = unscored.filter((k) => !tried.includes(k));
 	const noScore = unscored.filter((k) => tried.includes(k));
 	const stopped = all.filter((k) => g[k] && !g[k].passed);
-	if (done.length) return `${plural(done.length)} passed every step. Next: compare them, then take the best one further — a forward or real-world test.`;
+	if (done.length) {
+		// "Compare them" needs two (2026-12-09: one version passed, the other's
+		// run was refused, and the panel said "1 version passed… compare them").
+		// Any version that didn't get through and whose latest run failed — it may
+		// have passed earlier steps (the refused run had passed Ask).
+		const broke = all.filter((k) => !done.includes(k) && failedRuns.includes(k));
+		const waiting = untried.filter((k) => !failedRuns.includes(k));
+		const it = (n: number) => (n === 1 ? "it" : "them");
+		if (broke.length) return `${plural(done.length)} passed every step; ${plural(broke.length)} failed to run — the table says why. Next: change or remove ${it(broke.length)}${done.length > 1 ? ", then compare the rest" : ""}.`;
+		if (done.length === 1) return waiting.length
+			? `1 version passed every step. Next: run the ${plural(waiting.length, "untried version")}, so there is something to compare it with.`
+			: `1 version passed every step. Next: add versions to compare it with, or take it further — a forward or real-world test.`;
+		return `${plural(done.length)} passed every step. Next: compare them, then take the best one further — a forward or real-world test.`;
+	}
 	if (held.length) {
 		const at = g[held[0]].reached;
 		const nxt = steps[steps.indexOf(at) + 1];

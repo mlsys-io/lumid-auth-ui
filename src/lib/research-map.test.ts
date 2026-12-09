@@ -338,6 +338,12 @@ check("gated chains: the next move is said in words", () => {
 	eq(nextStepWords(untried, steps), "Next: run the 2 untried versions — the cheap steps first.");
 	const done = { id: "z", arms: [{ id: "a" }], gate_progress: { a: { reached: "robustness", index: 3, passed: true } } } as unknown as MeExperiment;
 	eq(nextStepWords(done, steps).startsWith("1 version passed every step."), true);
+	eq(nextStepWords(done, steps).includes("compare them"), false, "one passed: nothing to compare yet");
+	const halfBroken = { id: "h", arms: [{ id: "a" }, { id: "b" }], gate_progress: { a: { reached: "robustness", index: 3, passed: true } } } as unknown as MeExperiment;
+	eq(nextStepWords(halfBroken, steps, [], ["b"]), "1 version passed every step; 1 version failed to run — the table says why. Next: change or remove it.");
+	eq(nextStepWords(halfBroken, steps), "1 version passed every step. Next: run the 1 untried version, so there is something to compare it with.");
+	const brokeLate = { id: "l", arms: [{ id: "a" }, { id: "b" }], gate_progress: { a: { reached: "robustness", index: 3, passed: true }, b: { reached: "bar_backtest", index: 2, passed: true } } } as unknown as MeExperiment;
+	eq(nextStepWords(brokeLate, steps, [], ["b"]).includes("1 version failed to run"), true, "a run that failed after passing early steps");
 	eq(nextStepWords(untried, []), "");
 });
 

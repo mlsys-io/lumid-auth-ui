@@ -528,7 +528,7 @@ export function bestWords(ev: Evidence): string {
 // ── One answer (the experiment panel, 2026-12-07, operator: "the experiment
 // panel is still too complex" → "One answer only") ─────────────────────────
 
-export interface AnswerRow { id: string; label: string; value: string; mark: "best" | "failed" | "running" | "not run" | ""; why?: string;
+export interface AnswerRow { id: string; label: string; value: string; mark: "best" | "failed" | "run failed" | "running" | "not run" | ""; why?: string;
 	/** The value is from an earlier step than the answer's ("Simulate"): not ranked with the rest. */
 	earlier?: string }
 export interface Answer {
@@ -552,7 +552,23 @@ const andList = (xs: string[]): string => (xs.length < 2 ? xs.join("") : `${xs.s
  *  the step that answers, a star on the best, a cross where it stopped. Labels
  *  New experiment wrote ("Max concurrency = 8") shorten to the value under one
  *  header. `decided`: its success criteria are met ("wins", not "leads"). */
-export function answerOf(ev: Evidence, decided = false): Answer {
+/** A failed run's reason, short: "at Simulate — non-continuous execution requires max_concurrency=1" from
+ *  "Stage 5 (simulate) failed: the module exited with code 2: UNSUPPORTED…: HTTP 422: …: <the service's words>". */
+export function runFailureWords(reason: string): string {
+	const r = (reason || "").trim();
+	const stage = /^Stage \d+ \(([^)]+)\) failed:\s*/.exec(r);
+	const rest = stage ? r.slice(stage[0].length) : r;
+	const last = rest.split(/:\s+/).map((x) => x.trim()).filter(Boolean).pop() ?? "";
+	const words = last.length > 160 ? `${last.slice(0, 157)}…` : last;
+	return [stage ? `at ${humanId(stage[1])}` : "", words].filter(Boolean).join(" — ");
+}
+
+/**
+ * `runFailed`: versions whose latest run failed before recording a result, with
+ * the run's reason (the runs feed; 2026-12-09, a version the simulator refused
+ * showed only "—" and the panel went on to "compare them").
+ */
+export function answerOf(ev: Evidence, decided = false, runFailed?: ReadonlyMap<string, string>): Answer {
 	const st = ev.steps.find((s) => s.step === ev.best?.step) ?? [...ev.steps].reverse().find((s) => !s.flag) ?? ev.steps[0];
 	const pairs = ev.versions.map((v) => /^(.{1,32}?) = (.+)$/.exec(v.label));
 	const shared = pairs.every((p) => p && p[1] === pairs[0]![1]) && pairs.length > 0;
@@ -567,9 +583,11 @@ export function answerOf(ev: Evidence, decided = false): Answer {
 		const value = at && st && at.value != null ? cellValue(at, st) : prev ? cellValue(prev.c!, prev.s) : "—";
 		const failed = ev.steps.map((s) => ({ s, c: cells?.get(s.step) })).find((x) => x.c?.state === "failed");
 		const running = ev.steps.some((s) => cells?.get(s.step)?.state === "running");
-		const mark: AnswerRow["mark"] = failed ? "failed" : running ? "running" : ev.best?.version === v.id ? "best" : value === "—" ? "not run" : "";
+		const broke = value === "—" && !failed && !running ? runFailed?.get(v.id) : undefined;
+		const mark: AnswerRow["mark"] = failed ? "failed" : running ? "running" : broke != null ? "run failed" : ev.best?.version === v.id ? "best" : value === "—" ? "not run" : "";
 		return { id: v.id, label: short.get(v.id) ?? v.label, value, mark, ...(prev ? { earlier: prev.s.label } : {}),
-			...(failed ? { why: `didn't pass ${failed.s.label}${failed.c?.reason ? ` — ${failed.c.reason}` : ""}` } : {}) };
+			...(failed ? { why: `didn't pass ${failed.s.label}${failed.c?.reason ? ` — ${failed.c.reason}` : ""}` } : {}),
+			...(broke != null ? { why: `its run failed ${runFailureWords(broke)}`.trim() } : {}) };
 	});
 	let lead = "", why = "";
 	const b = ev.best;

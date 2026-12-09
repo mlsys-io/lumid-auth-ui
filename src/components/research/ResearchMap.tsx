@@ -44,6 +44,7 @@ import EvidenceGrid from "@/components/research/EvidenceGrid";
 import PairedDelta from "@/components/research/PairedDelta";
 import AddVersions, { AddVersionsBody } from "@/components/research/AddVersions";
 import ExperimentSpend, { useExperimentRows } from "@/components/research/ExperimentSpend";
+import { usePanelEnter } from "@/hooks/usePanelEnter";
 import HoldoutLine from "@/components/research/HoldoutLine";
 import { cellWords, evidenceOf, versionProgress, experimentSteps } from "@/lib/evidence";
 import YourCall from "@/components/research/YourCall";
@@ -502,6 +503,28 @@ function useSeries(app: string, id: string) {
 	return s;
 }
 
+/** The workflow's failed runs that named a version, newest first, as version → reason:
+ *  one small server-filtered read (state=failed, this workflow, 7 days), only for the
+ *  panel. Refreshed with the runs. */
+function useFailedVersionRuns(app: string, loop: string): ReadonlyMap<string, string> {
+	const [m, setM] = useState<ReadonlyMap<string, string>>(() => new Map());
+	const load = useCallback(() => {
+		if (!loop) { setM(new Map()); return () => {}; }
+		let live = true;
+		const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+		me.listRuns({ since, limit: 100, state: "failed", workflow: `${app}:${loop}` }).then((r) => {
+			if (!live) return;
+			const out = new Map<string, string>();
+			for (const run of r.runs || []) if (run.version && run.app === app && !out.has(run.version)) out.set(run.version, run.reason || "");
+			setM(out);
+		}).catch(() => {});
+		return () => { live = false; };
+	}, [app, loop]);
+	useEffect(() => load(), [load]);
+	useStudioRefetch(["runs"], () => { load(); });
+	return m;
+}
+
 /** In the map panel, what the experiment tests folds away under one line. */
 /** One folded section of the experiment panel (2026-12-07, operator: "the
  *  experiment panel is too complex, optimize layout"): a one-line header until
@@ -548,6 +571,7 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	/** Shown over the map (a panel at its right edge) rather than under it. */
 	panel?: boolean; onClose?: () => void; style?: React.CSSProperties;
 }) {
+	const enter = usePanelEnter();
 	const st = experimentStatus(e);
 	const seriesData = useSeries(app, e.id);
 	// "Add versions" opens a sheet; a shared experiment is the operator's, not the reader's to edit.
@@ -646,11 +670,14 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	const spark = !(evolution && metric && e.comparable !== false) && evo.some((x) => x.points.length > 1) && !!metric;
 	const tagOf = (id: string) => { const v = versions.find((x) => x.id === id); return v ? { text: v.tag, className: TAG_CLS[v.tag] ?? TAG_CLS.current } : null; };
 	const note = comparabilityNote(e);
-	const nextWords = e.shared ? "" : nextStepWords(e, steps.map((x) => x.step), seriesData?.tried);
+	// Its workflow's failed runs (the runs feed, newest first): a version whose
+	// latest run failed before any result is said as such, with the reason.
+	const runFailed = useFailedVersionRuns(app, panel && !e.shared ? experimentLoop(e) : "");
+	const nextWords = e.shared ? "" : nextStepWords(e, steps.map((x) => x.step), seriesData?.tried, [...runFailed.keys()]);
 	const progress = useMemo(() => versionProgress(expRows, steps.map((x) => x.step)), [expRows, steps]);
 	const evidence = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />;
 	const hasResults = versions.some((v) => v.n > 0) || !!expRows?.length;
-	const answer = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} compact />;
+	const answer = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} compact runFailed={runFailed} />;
 	// Your call is offered while two or more versions are still open.
 	const callOpen = versions.length >= 2 && !(e.status && /concluded|done|archived|closed/i.test(e.status));
 	const costs = (
@@ -779,7 +806,7 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 		const wider = style ? { ...style, width: Math.max(Number(style.width) || 0, 600) } : style;
 		return (
 			<div role="dialog" aria-label={`Add versions: ${experimentLabel(e)}`} style={wider}
-				className="absolute right-3 top-12 z-[6100] flex w-[37.5rem] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3 map-panel-in">
+				className={cn("absolute right-3 top-12 z-[6100] flex w-[37.5rem] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3", enter)}>
 				<div className="flex items-center gap-2 border-b border-ink-100 px-3.5 pb-2.5 pt-3">
 					<button type="button" onClick={() => setAdding(false)} aria-label={`Back to ${experimentLabel(e)}`} title="Back (Esc)"
 						className="-ml-1 inline-flex h-6 items-center rounded-md px-1 text-ink-700 hover:bg-ink-100 hover:text-ink-900">
@@ -801,7 +828,7 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 		// next step pinned at the foot — it never scrolls out of reach.
 		return (
 			<div role="dialog" aria-label={`Experiment: ${experimentLabel(e)}`} style={style}
-				className="absolute right-3 top-12 z-[6100] flex w-[24rem] max-w-[48%] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3 map-panel-in 2xl:w-[28rem]">
+				className={cn("absolute right-3 top-12 z-[6100] flex w-[24rem] max-w-[48%] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3 2xl:w-[28rem]", enter)}>
 				<div className="space-y-1 border-b border-ink-100 px-3.5 pb-2.5 pt-3">{head}</div>
 				{/* The answer open, the rest folded in one list (2026-12-09). */}
 				<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3.5 py-3">
@@ -854,6 +881,7 @@ function VersionPanel({ app, e, version, style, onClose, onBack, onCompare }: {
 	app: string; e: MeExperiment; version: string; style?: React.CSSProperties;
 	onClose: () => void; onBack: () => void; onCompare: () => void;
 }) {
+	const enter = usePanelEnter();
 	const versionSeries = useSeries(app, e.id);
 	const v = versionsOf(e, versionSeries?.tried).find((x) => x.id === version);
 	const agg = e.variants?.[version];
@@ -881,7 +909,7 @@ function VersionPanel({ app, e, version, style, onClose, onBack, onCompare }: {
 	}, [onClose]);
 	return (
 		<div role="dialog" aria-label={`Version: ${v?.label ?? humanId(version)}`} style={style}
-			className="absolute right-3 top-12 z-[6100] flex flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3 map-panel-in">
+			className={cn("absolute right-3 top-12 z-[6100] flex flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3", enter)}>
 			<div className="space-y-1 border-b border-ink-100 px-3.5 pb-2.5 pt-3">
 				<div className="flex items-center gap-1">
 					<span className="eyebrow text-plum-700">Version</span>

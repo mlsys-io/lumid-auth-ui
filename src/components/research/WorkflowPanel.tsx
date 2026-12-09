@@ -17,6 +17,7 @@
 // Every run starts from a button press here (manual dispatch, for this stage).
 
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePanelEnter } from "@/hooks/usePanelEnter";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ArrowRight, ChevronDown, FlaskConical, GitBranch, MessagesSquare, Pencil, Play, Plus, Scale, Target, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -155,6 +156,7 @@ export function PanelShell({ kicker, title, sub, onClose, onBack, backLabel, chi
 	/** The workflow's own page: the same panel, full width, in the flow. */
 	page?: boolean;
 }) {
+	const enter = usePanelEnter();
 	useEffect(() => {
 		// A page has nothing to close, but a form in it still goes Back on Esc.
 		if (page && !onBack) return;
@@ -172,7 +174,7 @@ export function PanelShell({ kicker, title, sub, onClose, onBack, backLabel, chi
 				// One height for every tab (2026-11-30: "the three tabs don't have same
 				// height"): on its own page the panel used to shrink to each tab's content.
 				? "flex h-[calc(100vh-11rem)] min-h-[28rem] w-full flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e1"
-				: "absolute right-3 top-12 z-[6100] flex w-[22rem] max-w-[48%] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3 map-panel-in 2xl:w-[26rem]"}>
+				: cn("absolute right-3 top-12 z-[6100] flex w-[22rem] max-w-[48%] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3 2xl:w-[26rem]", enter)}>
 			<div className="space-y-1 border-b border-ink-100 px-3.5 pb-2.5 pt-3">
 				<div className="flex items-center gap-2">
 					{onBack && (
