@@ -236,6 +236,13 @@ answering step yet shows its earlier number, named); runs + cost and **Details �
 How it evolved, Cost and evidence, Compare, Your call, about) with **Back to the answer**; the answer
 stays mounted. The trash button deletes the experiment (`removeExperiment`, one save).
 
+**…and then ONE page (2026-12-09**, operator: "details - can show by default but need to be simplified"). There is no
+Details / Back any more. The panel shows the answer table, the next-step sentence, then ONE hairline-divided list of
+`Fold` rows (plain rows, not cards; shut by default, remembered per browser as `exp-panel:<id>`): How it evolved ·
+Each step (the step-by-step grid, only with more than one step) · Cost and evidence · Compare versions · Your call
+(while 2+ versions are open) · What it tests. A fold's content never repeats its title (`PickVersions bare`,
+`YourCall bare`, `BestScoreChart untitled`). Check: `qlab/r107.mjs`.
+
 **Suggested steps in one click (2026-12-07**, operator: "step 3 too complex"; "step 4 under compare,
 there is no GPU"). A module may declare `steps_before: [ids]` (identity v0.5.584 lists it). When a
 workflow's measurement names some, How it's built shows them as ONE dashed card, "<App> runs
