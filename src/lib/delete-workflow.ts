@@ -12,6 +12,7 @@
 // leaves every list at once ("Deleting…"), is confirmed when the scheduler has
 // applied it, and comes back — with the reason — if it couldn't be.
 
+import { clearWorkflowMemos } from "@/lib/form-memo";
 import { toast } from "sonner";
 import { me, MeApiError } from "@/api/me";
 import { humanId } from "@/lib/research-map";
@@ -57,6 +58,7 @@ export async function deleteWorkflow(app: string, appName: string, loop: string,
 			toast.loading(`Deleting "${label}" and ${exps.length === 1 ? "its experiment" : `its ${exps.length} experiments`}…`, { id });
 			await me.deleteLoop(app, loop, true);
 		}
+		clearWorkflowMemos(app, loop);
 		toast.success(`Deleted "${label}".`, { id });
 		// Every list of workflows (sidebar, picker, Manage app) re-reads now.
 		window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["workflows", "loops", "apps"] } }));

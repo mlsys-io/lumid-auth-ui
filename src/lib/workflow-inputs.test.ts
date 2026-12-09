@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { inputsNode, setMeasureInput } from "./workflow-graph";
 import { dagPick, dagRanks, workflowDag, DAG_DATA, DAG_INPUTS, DAG_ADD, DAG_MEASURE_NEW } from "./workflow-dag";
-import type { MeasureService } from "./measure-service";
+import { innerKnobs, inputChoices, inputOrigin, valueWords, type MeasureService } from "./measure-service";
 import { dropArg, fixStepRefs, moveStage, placeLastAfter, removeStage, renameArg, wireOf, wireValue, type Stage } from "./service-steps";
 import { addNode, ancestors, changeKind, connect, disconnect, graphProblems, isBranched, removeNode, renameNode, setNeeds, settingsWords, sinks, toSpecNodes, topo, withNeeds } from "./step-graph";
 import { chainStages, measureStepId } from "./app-spec";
@@ -325,6 +325,36 @@ check("run graph: a plain chain, a lone step or no rows draw nothing", () => {
 	eq(runStepGraph([{ loop: "x", needs: [] }]), null);
 	eq(runStepGraph(undefined), null);
 	eq(runStepGraph([{ loop: "m__steps", needs: [] }, { loop: "x", needs: [] }]), null);
+});
+
+// The MLSys services as they declare themselves on lum.id (2026-12-09).
+const MS = (title: string, inputs: Record<string, string>, knobs: MeasureService["knobs"]): MeasureService => ({
+	name: `o/mlsys-research.${title.toLowerCase()}`, ref: "", title, about: "", by: "MLSys Research", metrics: [], knobs, reuse: "",
+	inputs: Object.entries(inputs).map(([name, words]) => ({ name, label: name, words, start: "" })),
+} as unknown as MeasureService);
+const K_HW = MS("Hardware", { profile: "the simulated GPU: protocol-v1.21 is an RTX 5080, protocol-v1.20 an RX 9070 XT, both 16 GiB (default protocol-v1.21)", task: "the exercise: 9.1, 9.2 or 9.3 (default 9.2)" },
+	[{ name: "profile", title: "GPU", values: ["protocol-v1.21", "protocol-v1.20"], about: "protocol-v1.21 is an RTX 5080 (112.6 TFLOPS, 960 GB/s); protocol-v1.20 an RX 9070 XT (195 TFLOPS, 640 GB/s)" }]);
+const K_WL = MS("Workload", { workload: "development, or one of the exercise's holdout workloads (default development)", task: "the exercise: 9.1, 9.2 or 9.3 (default 9.2)" },
+	[{ name: "workload", title: "Workload", values: ["development", "short_prompt_distribution", "long_prompt_distribution"], about: "development is what you tune on; the two holdouts are mostly short or mostly long prompts (9.2)" }]);
+const K_CP = MS("Compose a design", { base: "the template design to start from (default baseline)", task: "the exercise: 9.1, 9.2 or 9.3 (default 9.2)" }, []);
+const K_SIM = MS("Simulate a design", { overrides: "a JSON object of decision -> value (default {})", task: "the exercise (default 9.2)" }, [
+	{ name: "serving.max_concurrency", title: "Max concurrency", in: "overrides", values: [4, 8, 16, 32], about: "requests served at once" },
+	{ name: "task", title: "Exercise", values: ["9.1", "9.2", "9.3"], about: "9.1 on-device assistant, 9.2 serving under an SLA, 9.3 a DAG on a cluster" },
+]);
+check("input choices: the values the services declare, each in its own words", () => {
+	const all = [K_WL, K_HW, K_CP, K_SIM];
+	eq(inputChoices("profile", all), [{ value: "protocol-v1.21", words: "RTX 5080 (112.6 TFLOPS, 960 GB/s)" }, { value: "protocol-v1.20", words: "RX 9070 XT (195 TFLOPS, 640 GB/s)" }]);
+	eq(inputChoices("workload", all).map((c) => [c.value, c.words]), [["development", "what you tune on"], ["short_prompt_distribution", undefined], ["long_prompt_distribution", undefined]]);
+	eq(inputChoices("task", all).map((c) => c.words), ["on-device assistant", "serving under an SLA", "DAG on a cluster"]);
+	eq(inputChoices("base", all), []);
+	eq(inputChoices("serving.max_concurrency", all), [], "a setting inside overrides is not an input of its own");
+	eq(innerKnobs("overrides", all).map((k) => k.title), ["Max concurrency"]);
+	eq(valueWords("x is y", "z"), undefined);
+});
+check("input origin: the default and whose description says it", () => {
+	eq(inputOrigin("base", [K_CP]), "Default baseline — from Compose a design's description of it.");
+	eq(inputOrigin("task", [K_WL, K_HW, K_CP]), "Default 9.2 — from Workload, Hardware and Compose a design's description of it.");
+	eq(inputOrigin("nothing", [K_WL]), undefined);
 });
 
 export function run(): number {

@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { clearFormMemo, formMemoKey, readFormMemo, writeFormMemo } from "./form-memo";
+import { clearFormMemo, clearWorkflowMemos, formMemoKey, readFormMemo, writeFormMemo } from "./form-memo";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -35,6 +35,23 @@ check("older than a day, or unreadable, is ignored", () => withStore((store) => 
 	eq(readFormMemo(k), null, "bad json");
 	store.set(k, JSON.stringify({ v: { x: 1 } }));
 	eq(readFormMemo(k), null, "no timestamp");
+}));
+
+check("an Edit form comes back only over the workflow it was made from (2026-12-09, GPU check)", () => withStore((store) => {
+	const k = formMemoKey("my-serving-lab", "edit:gpu_check");
+	// Yesterday's GPU check (no inputs), kept in the tab, then deleted and made again under the same id.
+	writeFormMemo(k, { rows: [{ inputs: [] }] }, 1_000, JSON.stringify({ id: "gpu_check", inputs: {} }));
+	eq(readFormMemo(k, 2_000, JSON.stringify({ id: "gpu_check", inputs: { task: 9.2 } })), null, "another basis");
+	eq(store.has(k), false, "and it is removed");
+	writeFormMemo(k, { rows: [] }, 1_000, "same");
+	eq(readFormMemo(k, 2_000, "same"), { rows: [] }, "same basis");
+	// A format-1 form (no fmt, no basis) is never restored.
+	store.set(k, JSON.stringify({ at: 1_000, v: { rows: [] } }));
+	eq(readFormMemo(k, 2_000), null, "format 1");
+	// Deleting the workflow drops its Edit and version forms, not others.
+	writeFormMemo(k, 1, 1_000); writeFormMemo(formMemoKey("my-serving-lab", "variant:gpu_check"), 1, 1_000); writeFormMemo(formMemoKey("my-serving-lab", "new:steps"), 1, 1_000);
+	clearWorkflowMemos("my-serving-lab", "gpu_check");
+	eq([...store.keys()], [formMemoKey("my-serving-lab", "new:steps")], "only the new-workflow form is left");
 }));
 
 check("no storage (a private window) never throws", () => {

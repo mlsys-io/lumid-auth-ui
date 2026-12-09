@@ -296,3 +296,14 @@ export function settingsWords(st: Stage): string {
 	if (st.on_failure === "continue") parts.push("carries on if it fails");
 	return parts.join(" · ");
 }
+
+/** A step's line on a drawing of the workflow as it is now: its kind (when not a
+ *  service) and what it reads — "Model (chat) · reads prompt", "reads task, workload".
+ *  `opName` words an op ("Model (chat)"); the registry lives in the UI. */
+export function stepReadsWords(st: Stage, opName?: string): string | undefined {
+	const k = stageKind(st);
+	const reads = Object.keys(st.inputs);
+	const r = reads.length ? `reads ${reads.slice(0, 3).join(", ")}${reads.length > 3 ? "…" : ""}` : "";
+	const what = k === "service" ? "" : k === "op" ? opName || String(st.op?.op ?? "a model step") : k === "python" ? "Python" : k === "graph" ? "step graph" : "another workflow";
+	return [what, r].filter(Boolean).join(" · ") || undefined;
+}
