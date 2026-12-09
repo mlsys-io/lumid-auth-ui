@@ -18,6 +18,7 @@
 // offers the chat as a link on its first step — so the body then drops the
 // "Describe it" card and says, before saving, exactly what will be created.
 
+import { historyKeys, useEditHistory } from "@/lib/use-edit-history";
 import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clearFormMemo, formMemoKey, readFormMemo, writeFormMemo } from "@/lib/form-memo";
 import { ArrowLeft, Check, Code2, Gauge, GitBranch, Loader2, MessagesSquare, Plus, Redo2, Shuffle, Sparkles, Trash2, Undo2, Workflow as WorkflowIcon } from "lucide-react";
@@ -443,35 +444,27 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 
 	// ── The chat's whole drafts (draft_workflow), n8n-style ──
 	// Applied straight into the tabs; the state before is kept so one press undoes it.
-	type Snap = { change: ChangeKind; dagText: string; codeText: string; data: string[]; compute: { site?: string; gpu?: string }; feedback: FeedbackStep[]; rows: VariantRow[] };
+	type Snap = { change: ChangeKind; dagText: string; codeText: string; data: string[]; compute: { site?: string; gpu?: string }; feedback: FeedbackStep[]; rows: VariantRow[];
+		stages?: Stage[]; goalText?: string; goalMetric?: string; goalLimit?: typeof goalLimit };
 	const [chatNotes, setChatNotes] = useState<{ title: string; problems: string[] } | null>(null);
-	const live = { change, dagText, codeText, data, compute, feedback, rows };
+	const live: Snap = { change, dagText, codeText, data, compute, feedback, rows, stages, goalText, goalMetric, goalLimit };
 	const liveRef = useRef(live);
 	liveRef.current = live;
 	const restore = (b: Snap) => {
 		setChange(b.change); setDag({ state: "ok", text: b.dagText }); setDagText(b.dagText); setStepsVersion((v) => v + 1);
 		setCodeText(b.codeText); setData(b.data); setCompute(b.compute); setFeedbackForm(b.feedback); setRows(b.rows);
+		if (b.stages) setStages(b.stages);
+		if (b.goalText !== undefined) setGoalText(b.goalText);
+		if (b.goalMetric !== undefined) setGoalMetric(b.goalMetric);
+		if (b.goalLimit) setGoalLimit(b.goalLimit);
 	};
-	// Undo / Redo for the chat's changes (operator 2026-11-30: "need a button for
-	// undo … and redo"): each applied draft is one step; the step graph keeps its
-	// own Undo/Redo for hand edits.
-	const [past, setPast] = useState<Snap[]>([]);
-	const [future, setFuture] = useState<Snap[]>([]);
-	const undoChat = () => {
-		if (!past.length) return;
-		const prev = past[past.length - 1];
-		setFuture((f) => [...f, { ...liveRef.current }]);
-		setPast((p) => p.slice(0, -1));
-		restore(prev);
-		if (past.length === 1) setChatNotes(null);
-	};
-	const redoChat = () => {
-		if (!future.length) return;
-		const next = future[future.length - 1];
-		setPast((p) => [...p, { ...liveRef.current }]);
-		setFuture((f) => f.slice(0, -1));
-		restore(next);
-	};
+	// Undo / Redo for EVERY change (2026-12-08, operator: "add a node in workflow,
+	// should have revert and redo"; it was the chat's drafts only since 11-30): a
+	// step added, moved or removed, an input renamed, a wire changed, a value typed
+	// (settled), the measurement, goal, data and compute — lib/use-edit-history.
+	// The step graph's own full-screen editor keeps its own Undo/Redo too.
+	const history = useEditHistory(live, restore, { enabled: !parent });
+	const onHistoryKeys = historyKeys(history);
 	// ── Survives a refresh (lib/form-memo, 2026-12-01: "refresh … progress lost") ──
 	// Restored once the steps have loaded (Edit and a variant read theirs from the
 	// app first, and that read must not overwrite what was typed); then every
@@ -517,9 +510,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		setMemoReady(true);
 		const variantOf = !edit && d.parent ? spec.workflows.find((w) => w.id === d.parent) : undefined;
 		setDraftParent(variantOf ? variantOf.id : null);
-		const before: Snap = { ...liveRef.current };
-		setPast((p) => [...p, before]);
-		setFuture([]);
+		history.arm();
 		setChange("steps"); setDag({ state: "ok", text: d.steps_yaml }); setDagText(d.steps_yaml); setStepsVersion((v) => v + 1);
 		if (d.data) setData(d.data);
 		if (d.compute) setCompute(d.compute);
@@ -592,8 +583,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			if (piece.kind === "unknown") { toast.info(piece.why); return; }
 			if (piece.kind === "code" && !isAdmin) { toast.info("That's Python code — only admins can save code. Ask the chat for a step graph instead."); return; }
 			// One Undo step per "Use in the form", like a whole chat draft.
-			setPast((p) => [...p, { ...liveRef.current }]);
-			setFuture([]);
+			history.arm();
 			if (piece.kind === "code") {
 				setCode({ state: "ok", text: piece.text }); setCodeText(piece.text); setChange("code"); pick("how");
 				toast.success("The chat's code is in the Steps tab — check it, then Create.");
@@ -1062,19 +1052,20 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	return (
 		<>
 			{dagMode && dagGraph ? (
-				<div className="flex min-h-0 flex-1 flex-col md:flex-row" data-workflow-dag>
+				<div className="flex min-h-0 flex-1 flex-col md:flex-row" data-workflow-dag
+					onPointerDownCapture={history.arm} onKeyDownCapture={history.arm} onKeyDown={onHistoryKeys}>
 					<div className="relative min-h-[20rem] min-w-0 flex-1 border-b border-ink-100 md:border-b-0 md:border-r">
 						<Suspense fallback={<p className="p-3 text-caption text-ink-600">Drawing the workflow…</p>}>
 							<WorkflowDagCanvas graph={dagGraph} selection={sel} onSelect={setSel} compact focusDim={false} />
 						</Suspense>
-						<div className="pointer-events-none absolute left-3 top-2 flex flex-wrap items-center gap-2">
+						<div className="pointer-events-none absolute inset-x-3 top-2 flex flex-wrap items-center justify-between gap-2">
 							<span className="pointer-events-auto"><AskChatLink onClick={askAboutDraft}>Ask the chat about this draft</AskChatLink></span>
-							{(past.length > 0 || future.length > 0) && (
-								<span className="pointer-events-auto flex items-center gap-1" role="group" aria-label="The chat's changes">
-									<Button type="button" variant="ghost" size="sm" onClick={undoChat} disabled={!past.length || busy} data-undo-chat><Undo2 className="h-3.5 w-3.5" />Undo</Button>
-									<Button type="button" variant="ghost" size="sm" onClick={redoChat} disabled={!future.length || busy} data-redo-chat><Redo2 className="h-3.5 w-3.5" />Redo</Button>
-								</span>
-							)}
+							<span className="pointer-events-auto flex items-center gap-0.5 rounded-lg border border-ink-200 bg-card p-0.5 shadow-e1" role="group" aria-label="Undo and redo">
+								<Button type="button" variant="ghost" size="sm" className="h-7 px-2" onClick={history.undo} disabled={!history.canUndo || busy} data-undo
+									title="Undo the last change (⌘Z)" aria-label="Undo"><Undo2 className="h-3.5 w-3.5" /></Button>
+								<Button type="button" variant="ghost" size="sm" className="h-7 px-2" onClick={history.redo} disabled={!history.canRedo || busy} data-redo
+									title="Redo (⇧⌘Z)" aria-label="Redo"><Redo2 className="h-3.5 w-3.5" /></Button>
+							</span>
 						</div>
 					</div>
 					<aside ref={sideRef} aria-label={picked ? "The selected node" : "The workflow"} className="min-h-0 w-full shrink-0 overflow-y-auto px-5 py-4 md:w-[24rem]" data-dag-side>
@@ -1104,14 +1095,14 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			) : <>
 			{!describing && <FormTabs tabs={tabs} active={tab} onPick={pick} aside={!parent && (
 				<div className="flex items-center gap-3">
-					{(past.length > 0 || future.length > 0) && (
-						<span className="flex items-center gap-1" role="group" aria-label="The chat's changes">
-							<Button type="button" variant="ghost" size="sm" onClick={undoChat} disabled={!past.length || busy} data-undo-chat
-								title={past.length ? "Put the form back as it was before the chat's last change" : "Nothing to undo"}>
+					{(history.canUndo || history.canRedo) && (
+						<span className="flex items-center gap-1" role="group" aria-label="Undo and redo">
+							<Button type="button" variant="ghost" size="sm" onClick={history.undo} disabled={!history.canUndo || busy} data-undo-chat data-undo
+								title={history.canUndo ? "Undo the last change" : "Nothing to undo"}>
 								<Undo2 className="h-3.5 w-3.5" />Undo
 							</Button>
-							<Button type="button" variant="ghost" size="sm" onClick={redoChat} disabled={!future.length || busy} data-redo-chat
-								title={future.length ? "Bring the chat's change back" : "Nothing to redo"}>
+							<Button type="button" variant="ghost" size="sm" onClick={history.redo} disabled={!history.canRedo || busy} data-redo-chat data-redo
+								title={history.canRedo ? "Redo" : "Nothing to redo"}>
 								<Redo2 className="h-3.5 w-3.5" />Redo
 							</Button>
 						</span>
