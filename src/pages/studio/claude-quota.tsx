@@ -48,6 +48,7 @@ import {
 	fetchTokenTotals,
 	type TokenTotalsResp,
 	type SocKeysResp,
+	type SocRelayExit,
 	type SocUsageResp,
 	type ClaudeFieldBoxResp,
 	type ClaudeQuotaAccount,
@@ -535,6 +536,85 @@ function fmtTps(v: number): string {
 	return v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` : v >= 10 ? v.toFixed(0) : v.toFixed(1);
 }
 
+// SoC exit IPs (office + field-box relays). Plain words for what SoC said, so the
+// panel answers "which boxes are working" without reading proxy logs.
+function socExitWhere(e: SocRelayExit): string {
+	return e.relay ? 'field box' : 'office (NUS)';
+}
+function socExitReason(r?: string): string {
+	if (!r) return '';
+	if (r.includes('ip_api_key_limit_exceeded')) return 'SoC: too many keys from this IP';
+	if (r.includes('api_key_ip_limit_exceeded')) return 'SoC: a key used from too many IPs';
+	if (r.includes('request blocked')) return 'SoC: IP blocked';
+	if (r.includes('limit_conn')) return 'our exit nginx full';
+	return r.length > 60 ? r.slice(0, 60) + '…' : r;
+}
+// "1h59m35s" -> "1h59m"; "35s" stays.
+function socBenchLeft(d?: string): string {
+	if (!d) return '';
+	return d.replace(/(\d+m)\d+(\.\d+)?s$/, '$1');
+}
+function socExitState(e: SocRelayExit): 'serving' | 'benched' | 'idle' {
+	if (e.benched_for) return 'benched';
+	return e.in_flight > 0 || e.out_tps > 0 ? 'serving' : 'idle';
+}
+
+function SocExitsStrip({ exits }: { exits: SocRelayExit[] }) {
+	const up = exits.filter((e) => !e.benched_for).length;
+	return (
+		<span className="text-ink-600" data-testid="soc-exits-strip">
+			{' '}· exits {up}/{exits.length} up:{' '}
+			{exits.map((e, i) => {
+				const st = socExitState(e);
+				return (
+					<span
+						key={e.name}
+						title={st === 'benched' ? `${socExitReason(e.bench_reason)} — back in ${socBenchLeft(e.benched_for)}` : `${socExitWhere(e)} · ${e.in_flight} in flight`}
+						className={st === 'benched' ? 'text-ember-700' : st === 'serving' ? 'text-gold-700' : 'text-ink-600'}
+					>
+						{i > 0 ? ' ' : ''}
+						{st === 'benched' ? '○' : '●'} {e.name}
+					</span>
+				);
+			})}
+		</span>
+	);
+}
+
+function SocExitsTable({ exits }: { exits: SocRelayExit[] }) {
+	return (
+		<div className="rounded border border-ink-200 overflow-x-auto" data-testid="soc-exits-table">
+			<table className="w-full text-micro">
+				<thead className="bg-ink-50 text-ink-600">
+					<tr>
+						<th className="text-left font-medium px-2.5 py-1">Exit</th>
+						<th className="text-left font-medium px-2.5 py-1">Where</th>
+						<th className="text-left font-medium px-2.5 py-1">Status</th>
+						<th className="text-right font-medium px-2.5 py-1" title="Requests in flight through this exit (one proxy replica's view) / cap per exit">In flight</th>
+						<th className="text-right font-medium px-2.5 py-1" title="Output tokens per second through this exit, cluster-wide">Out tok/s</th>
+					</tr>
+				</thead>
+				<tbody>
+					{exits.map((e) => {
+						const st = socExitState(e);
+						return (
+							<tr key={e.name} className="border-t border-ink-100">
+								<td className="px-2.5 py-1 font-mono">{e.name}</td>
+								<td className="px-2.5 py-1 text-ink-600">{socExitWhere(e)}</td>
+								<td className={`px-2.5 py-1 ${st === 'benched' ? 'text-ember-700' : st === 'serving' ? 'text-gold-700' : 'text-ink-600'}`}>
+									{st === 'benched' ? `benched · back in ${socBenchLeft(e.benched_for)} · ${socExitReason(e.bench_reason)}` : st}
+								</td>
+								<td className="px-2.5 py-1 text-right tabular-nums">{e.in_flight} / {e.cap}</td>
+								<td className="px-2.5 py-1 text-right tabular-nums">{fmtTps(e.out_tps || 0)}</td>
+							</tr>
+						);
+					})}
+				</tbody>
+			</table>
+		</div>
+	);
+}
+
 // ThroughputSource — one serving path (Claude pool, SoC gateway, on-prem GPUs) in one shape:
 // a per-model table for the last 5 complete minutes (live requests, aggregate output tok/s,
 // per-stream decode tok/s, TTFT) beside the hour of output tok/s per minute, stacked by model.
@@ -615,6 +695,7 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 							</>
 						)}
 						{live.source === 'local' && <span className="text-ember-700"> · Redis down: one replica only</span>}
+						{Array.isArray(live.exits) && live.exits.length > 0 && <SocExitsStrip exits={live.exits} />}
 					</span>
 				)}
 			</div>
@@ -624,9 +705,10 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 						<thead className="bg-ink-50 text-ink-600">
 							<tr>
 								<th className="px-2 py-1 text-left font-medium">Model</th>
-								<th className="px-2 py-1 text-right font-medium" title="Requests in flight right now">Live</th>
-								<th className="px-2 py-1 text-right font-medium" title="Output tokens / 300 s, last 5 min">tok/s</th>
-								<th className="px-2 py-1 text-right font-medium" title="Output tokens / generation time (per stream)">tok/s/stream</th>
+								<th className="px-2 py-1 text-right font-medium" title="Requests in flight right now, including those still waiting for their first token (prefill or the provider's queue)">Live</th>
+								<th className="px-2 py-1 text-right font-medium" title="Streams producing tokens, averaged over the last 5 min = tok/s ÷ tok/s/stream. Live minus this is roughly how many are waiting for a first token.">Generating</th>
+								<th className="px-2 py-1 text-right font-medium" title="All output tokens in the last 5 min ÷ 300 s (an average, not right now)">tok/s</th>
+								<th className="px-2 py-1 text-right font-medium" title="How fast one stream decodes once it has started: output tokens ÷ time spent generating (excludes the wait for the first token)">tok/s/stream</th>
 								<th className="px-2 py-1 text-right font-medium" title="Average time to first token (streaming requests)">TTFT</th>
 							</tr>
 						</thead>
@@ -639,6 +721,7 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 										{r.errors > 0 && <span className="ml-1 text-brick-600">· {r.errors} err</span>}
 									</td>
 									<td className={`px-2 py-1 text-right ${liveOf(r.model) > 0 ? 'text-gold-700' : 'text-ink-600'}`}>{liveOf(r.model)}</td>
+									<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? `≈${(r.agg_out_tps / r.stream_tps).toFixed(r.agg_out_tps / r.stream_tps < 10 ? 1 : 0)}` : '—'}</td>
 									<td className="px-2 py-1 text-right font-medium text-ink-900">{r.agg_out_tps.toFixed(1)}</td>
 									<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? r.stream_tps.toFixed(1) : '—'}</td>
 									<td className="px-2 py-1 text-right text-ink-600">{r.avg_ttft_ms > 0 ? `${(r.avg_ttft_ms / 1000).toFixed(2)}s` : '—'}</td>
@@ -646,12 +729,12 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 							))}
 							{active.length === 0 && (
 								<tr className="border-t border-ink-100">
-									<td className="px-2 py-1 text-ink-600" colSpan={5}>Idle in the last 5 min.</td>
+									<td className="px-2 py-1 text-ink-600" colSpan={6}>Idle in the last 5 min.</td>
 								</tr>
 							)}
 							{idle.length > 0 && (
 								<tr className="border-t border-ink-100">
-									<td className="px-2 py-1 text-nano text-ink-600" colSpan={5} title={idle.join(', ')}>
+									<td className="px-2 py-1 text-nano text-ink-600" colSpan={6} title={idle.join(', ')}>
 										+{idle.length} idle: {idle.join(', ')}
 									</td>
 								</tr>
@@ -904,6 +987,8 @@ function SocKeysPanel() {
 			</div>
 			{msg && <div className={`text-micro ${msg.ok ? 'text-gold-700' : 'text-brick-600'}`}>{msg.text}</div>}
 			{err && <div className="text-micro text-brick-600">SoC keys unavailable: {err}</div>}
+
+			{Array.isArray(usage?.live?.exits) && usage!.live!.exits!.length > 0 && <SocExitsTable exits={usage!.live!.exits!} />}
 
 			{data && data.keys.length > 0 && (
 				<div className="rounded border border-ink-200 overflow-x-auto">
