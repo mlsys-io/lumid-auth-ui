@@ -1107,6 +1107,18 @@ export default function ResearchMap({ app }: { app: string }) {
 		if (data.proposals.some((p) => p.id === wanted)) setSelected(`sug:${wanted}`);
 	}, [wanted, data]);
 
+	// `?wf=<id>` (a workflow page's "← Graph"): open on that workflow, its panel
+	// showing, then drop it from the address.
+	const wantWf = params.get("wf");
+	useEffect(() => {
+		if (!wantWf || !graph) return;
+		if (graph.spec.workflows.some((w) => w.id === wantWf)) setSelected(`wf:${wantWf}`);
+		const next = new URLSearchParams(params);
+		next.delete("wf");
+		setParams(next, { replace: true });
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [wantWf, graph]);
+
 	const workflows = graph?.spec.workflows ?? [];
 	const groups = graph?.spec.nodes ?? [];
 	const rows = graph?.rows ?? EMPTY_ROWS;

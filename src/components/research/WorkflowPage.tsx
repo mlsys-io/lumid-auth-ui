@@ -49,7 +49,7 @@ export default function WorkflowPage({ app, loop }: { app: string; loop: string 
 				onMakeVariant={() => setVariant(true)} onTrySetups={() => setSetups(true)}
 				// On a page, a node link goes to that workflow's page or back to the graph.
 				onSelect={(id) => navigate(id.startsWith("wf:") ? workflowPath(app, id.slice(3)) : `/studio/apps/${encodeURIComponent(app)}`)}
-				save={save} editable={graph.editable} onClose={() => navigate(`/studio/apps/${encodeURIComponent(app)}`)} />
+				save={save} editable={graph.editable} onClose={() => navigate(`/studio/apps/${encodeURIComponent(app)}?wf=${encodeURIComponent(wf.id)}`)} />
 			{picking && (
 				<div role="dialog" aria-label="Compare with" className="rounded-xl border border-plum-200 bg-card p-3 shadow-e2">
 					<div className="mb-2 text-caption font-medium text-ink-800">Compare {wfLabel(wf)} with…</div>

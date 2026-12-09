@@ -181,6 +181,15 @@ export function PanelShell({ kicker, title, sub, onClose, onBack, backLabel, chi
 							<ArrowLeft className="h-3.5 w-3.5" />
 						</button>
 					)}
+					{page && !onBack && (
+						// The workflow's own page: the way back to the app's graph (2026-12-09,
+						// operator: "this view has no way to go back to the graph" — only the app
+						// name in the strip led there, and it doesn't read as a way back).
+						<button type="button" onClick={onClose} data-back-to-graph
+							className="-ml-1 inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-caption text-ink-700 hover:bg-ink-100 hover:text-ink-900">
+							<ArrowLeft className="h-3.5 w-3.5" /> Graph
+						</button>
+					)}
 					<span className="eyebrow text-plum-700">{kicker}</span>
 					{!page && (
 						<button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)"
