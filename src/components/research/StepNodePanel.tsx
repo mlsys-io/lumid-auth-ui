@@ -7,12 +7,14 @@
 //                   a whole step graph or another workflow — for a new step or to
 //                   change a step's type
 //   OpFields        an op step's settings, from the Lumilake registry
+//   AskFields       a chat model step in words: what to do, and what it reads (with
+//                   Insert ▾ of every earlier step's results) — 2026-12-09
 //   NodeWires       where each input of an op / Python / graph / workflow step comes from
 //   RunsAfter       its parents, as checkboxes (the canvas's links, without dragging)
 //   WhenItRuns      time limit, tries, and what happens if it fails
 
-import { useMemo, useState, type ReactNode } from "react";
-import { Code2, Lock, Plus, Repeat, Search, Sparkles, Trash2, Workflow as WorkflowIcon } from "lucide-react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { Code2, Lock, Plus, Repeat, ScrollText, Search, Sparkles, Trash2, Workflow as WorkflowIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { fieldCls } from "@/components/ui/form-dialog";
@@ -21,7 +23,7 @@ import type { Params } from "@/workflow/registry/types";
 import { FieldRow } from "@/workflow/inspector/FieldRow";
 import { iconFor } from "@/workflow/icons";
 import type { MeasureService } from "@/lib/measure-service";
-import { NODE_OPS, ON_FAILURE, stageKind, type OnFailure, type Stage, type StageKind } from "@/lib/step-graph";
+import { askParts, NODE_OPS, ON_FAILURE, refsIn, setAsk, stageKind, type OnFailure, type Stage, type StageKind } from "@/lib/step-graph";
 import { wireOf, wireValue } from "@/lib/service-steps";
 
 export type StepChoice =
@@ -29,7 +31,8 @@ export type StepChoice =
 	| { k: "op"; op: string }
 	| { k: "python" }
 	| { k: "graph" }
-	| { k: "workflow"; id: string };
+	| { k: "workflow"; id: string }
+	| { k: "summary" };
 
 /** A step type in words, for the panel's header and the picker. */
 export const KIND_WORDS: Record<StageKind, string> = {
@@ -45,7 +48,7 @@ export const opLabel = (op: string) => LUMILAKE_REGISTRY[op]?.label ?? op;
 
 const row = "flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-60";
 
-export function StepTypePicker({ services, near, suggestion, isAdmin, workflows, onPick, onChat, current }: {
+export function StepTypePicker({ services, near, suggestion, isAdmin, workflows, onPick, onChat, current, summary }: {
 	services: MeasureService[];
 	/** The apps this workflow already uses: their services come first. */
 	near: Set<string>;
@@ -58,6 +61,8 @@ export function StepTypePicker({ services, near, suggestion, isAdmin, workflows,
 	onChat?: () => void;
 	/** Changing a step's type: what it is now, marked — "op:LLMChatOp", "python", "graph", "workflow:<id>". */
 	current?: string;
+	/** Offer "Summarize the run" (the workflow has a measurement): the measurement's name. */
+	summary?: string;
 }) {
 	const [q, setQ] = useState("");
 	const hit = (...xs: Array<string | undefined>) => !q.trim() || xs.some((x) => x?.toLowerCase().includes(q.trim().toLowerCase()));
@@ -65,6 +70,7 @@ export function StepTypePicker({ services, near, suggestion, isAdmin, workflows,
 	const first = near.size ? svcs.filter((s) => near.has(s.by)) : svcs;
 	const rest = near.size ? svcs.filter((s) => !near.has(s.by)) : [];
 	const ops = NODE_OPS.filter((op) => hit(opLabel(op), LUMILAKE_REGISTRY[op]?.summary, op));
+	const sum = !!summary && hit("summarize the run", "summary", "llm", "chat");
 	const wfs = workflows.filter((w) => hit(w.title, w.id, "workflow"));
 	const svcRow = (x: MeasureService) => (
 		<button key={x.name} type="button" onClick={() => onPick({ k: "service", svc: x })} data-add-service={x.name} className={row}>
@@ -108,9 +114,10 @@ export function StepTypePicker({ services, near, suggestion, isAdmin, workflows,
 					))}
 				</section>
 			)}
-			{ops.length > 0 && (
+			{(ops.length > 0 || sum) && (
 				<section className="space-y-0.5" aria-label="AI and data">
 					<h4 className="eyebrow px-2 pb-1">AI &amp; data</h4>
+					{sum && kindRow("summary", ScrollText, "Summarize the run", `A chat model reads every step's results and ${summary}'s numbers after the run, and writes five short bullets. If it fails, the run still counts.`, () => onPick({ k: "summary" }))}
 					{ops.map((op) => kindRow(op, iconFor({ family: "lumilake-op", op }), opLabel(op), LUMILAKE_REGISTRY[op]?.summary ?? op, () => onPick({ k: "op", op }), undefined, current === `op:${op}`))}
 				</section>
 			)}
@@ -171,6 +178,74 @@ export function OpFields({ op, onChange }: { op: Record<string, unknown>; onChan
 				</details>
 			) : <div key={sec.title} className="space-y-3">{sec.fields.map(field)}</div>)}
 			<p className="text-micro leading-relaxed text-ink-600">Its inputs (below) reach it by name: a message whose whole content is an input&apos;s name is that input&apos;s text. Its answer is <code>result</code> for the steps after it.</p>
+		</section>
+	);
+}
+
+/** A chat model step in words (2026-12-09, operator: "The UI is unclear how can I
+ *  summarize the outputs using this LLM"): what it should do (its system message)
+ *  and what it reads (the user message, `inputs.prompt`) — text with references,
+ *  put in by Insert ▾, said back in words under it. Remount per step (key). */
+export function AskFields({ st, upstream, argNames, onChange, onSummary }: {
+	st: Stage;
+	upstream: Upstream[];
+	argNames: string[];
+	onChange: (st: Stage) => void;
+	/** "Fill it as a run summary", offered while it has nothing to go on. */
+	onSummary?: () => void;
+}) {
+	const start = askParts(st);
+	const [what, setWhat] = useState(start.what);
+	const [reads, setReads] = useState(start.reads);
+	const box = useRef<HTMLTextAreaElement>(null);
+	const save = (w: string, r: string) => onChange(setAsk(st, w, r));
+	const insert = (token: string) => {
+		const el = box.current;
+		const a = el ? el.selectionStart : reads.length, b = el ? el.selectionEnd : reads.length;
+		const sep = a > 0 && !/\s$/.test(reads.slice(0, a)) ? " " : "";
+		const next = reads.slice(0, a) + sep + token + reads.slice(b);
+		setReads(next);
+		save(what, next);
+	};
+	const titleOf = (id: string) => upstream.find((u) => u.use === id)?.title ?? id;
+	const said = [...new Set(refsIn(reads).map(([src, name]) => src.startsWith("steps.")
+		? name ? `${titleOf(src.slice(6))}'s ${name}` : `all of ${titleOf(src.slice(6))}'s results`
+		: src === "args" ? `the input ${name ?? "?"}` : `the step before's ${name ?? "?"}`))];
+	return (
+		<section className="space-y-3" aria-label="What it does" data-ask-fields>
+			{onSummary && (
+				<div className="space-y-1.5 rounded-lg border border-dashed border-gold-300 p-2.5" data-ask-empty>
+					<p className="text-caption text-ink-700">It has nothing to go on yet. To summarize each run, let it read every step&apos;s results after the measurement.</p>
+					<Button type="button" size="sm" onClick={onSummary} data-fill-summary><ScrollText className="h-3.5 w-3.5" />Fill it as a run summary</Button>
+				</div>
+			)}
+			<label className="block space-y-1">
+				<span className="text-micro font-medium text-ink-800">What to do</span>
+				<textarea value={what} onChange={(e) => setWhat(e.target.value)} onBlur={() => save(what, reads)} rows={3} data-ask-what
+					placeholder="e.g. Summarize what this run found in five short bullets." className={cn(fieldCls, "py-1.5 text-caption")} />
+			</label>
+			<div className="space-y-1">
+				<div className="flex items-center justify-between gap-2">
+					<span className="text-micro font-medium text-ink-800">What it reads</span>
+					<select value="" onChange={(e) => { if (e.target.value) insert(e.target.value); }} aria-label="Insert a step's results" data-ask-insert
+						className="max-w-[60%] rounded-md border border-ink-200 bg-card px-2 py-1 text-micro text-ink-800 focus:border-gold-500 focus:outline-none">
+						<option value="">Insert ▾</option>
+						{upstream.map((u) => (
+							<optgroup key={u.use} label={u.title}>
+								<option value={`{{ steps.${u.use} }}`}>All of {u.title}&apos;s results</option>
+								{u.names.map((n) => <option key={n} value={`{{ steps.${u.use}.${n} }}`}>{u.title} · {n}</option>)}
+							</optgroup>
+						))}
+						{argNames.length > 0 && <optgroup label="A workflow input">{argNames.map((n) => <option key={n} value={`{{ args.${n} }}`}>Input · {n}</option>)}</optgroup>}
+					</select>
+				</div>
+				<textarea ref={box} value={reads} onChange={(e) => setReads(e.target.value)} onBlur={() => save(what, reads)} rows={5} spellCheck={false} data-ask-reads
+					placeholder={upstream.length ? "Text, with the results it reads put in by Insert ▾" : "Text. Steps that run before it can be put in by Insert ▾."}
+					className={cn(fieldCls, "py-1.5 font-mono text-micro")} />
+				<p className="text-micro leading-relaxed text-ink-600" data-ask-said>
+					{said.length ? <>It reads {said.join(", ")}. Each is put in as text when it runs.</> : upstream.length ? "It reads nothing from the run yet." : "It runs first, so there are no results to read yet."}
+				</p>
+			</div>
 		</section>
 	);
 }
@@ -249,13 +324,16 @@ export function NodeWires({ inputs, onChange, argNames, upstream, hint }: {
 }
 
 /** Its parents as checkboxes. Steps downstream of it can't be picked (a circle). */
-export function RunsAfter({ me, steps, needs, blocked, onChange }: {
+export function RunsAfter({ me, steps, needs, blocked, onChange, measures = [] }: {
 	me: string;
 	steps: Array<{ use: string; title: string }>;
 	needs: string[];
 	/** Steps that run after it. */
 	blocked: Set<string>;
 	onChange: (needs: string[]) => void;
+	/** The workflow's measurements: a step may run after one (and then after every
+	 *  other step), to read its numbers. `off` = why it can't. */
+	measures?: Array<{ step: string; title: string; off?: string }>;
 }) {
 	const others = steps.filter((s) => s.use !== me);
 	return (
@@ -270,6 +348,15 @@ export function RunsAfter({ me, steps, needs, blocked, onChange }: {
 						<input type="checkbox" checked={on} disabled={off} onChange={() => onChange(on ? needs.filter((x) => x !== s.use) : [...needs, s.use])} className="accent-gold-700" data-needs={s.use} />
 						<span className="min-w-0 truncate">{s.title}</span>
 						{off && <span className="ml-auto shrink-0 text-nano">runs after it</span>}
+					</label>
+				);
+			})}
+			{measures.map((m) => {
+				const on = needs.includes(m.step);
+				return (
+					<label key={m.step} className={cn("flex items-start gap-2 border-t border-ink-100 pt-1.5 text-caption", m.off ? "text-ink-600" : "text-ink-800")} title={m.off}>
+						<input type="checkbox" checked={on} disabled={!!m.off} onChange={() => onChange(on ? needs.filter((x) => x !== m.step) : [...needs, m.step])} className="mt-0.5 accent-gold-700" data-needs-measure={m.step} />
+						<span className="min-w-0"><span className="block">After the measurement — {m.title}</span><span className="block text-micro text-ink-600">{m.off ?? "It runs once the run is measured, after every other step, and can read the numbers. They stay the run's numbers."}</span></span>
 					</label>
 				);
 			})}

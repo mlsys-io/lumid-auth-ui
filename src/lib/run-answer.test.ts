@@ -170,6 +170,18 @@ check("files: inlined documents and sidecars become files; results.json always",
 	if (!f[1].content.includes('"schema": "mlab.v1"')) throw new Error("design not pretty JSON");
 	eq(runFiles({ ok: true, steps: [], summary: {} } as unknown as MeCycleDetail), []);
 });
+check("files: a step's written answer (the run summary) comes first, in full", () => {
+	const said = "- Workload: 12 requests\n- Simulate: 22.4 tok/s, under the SLA\n- Next: try 16 concurrent";
+	const d = { ok: true, steps: [], summary: { stages: [
+		{ loop: "workload", status: "done", outputs: { requests: 12 } },
+		{ loop: "simulate", status: "done", metrics: { goodput: 22.4 } },
+		{ loop: "summary", status: "done", outputs: { result: said } },
+		{ loop: "ask", status: "done", outputs: { result: "   " } },
+	] } } as unknown as MeCycleDetail;
+	const f = runFiles(d);
+	eq(f.map((x) => [x.name, x.label]), [["summary.txt", "Summary"]]);
+	eq(f[0].content, said);
+});
 
 // ── round 10 (2026-11-28): one verdict per run page ─────────────────────
 const NOW = 1795865046.765 + 3600; // an hour after the refused run ended

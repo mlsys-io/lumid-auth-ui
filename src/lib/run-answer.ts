@@ -798,6 +798,15 @@ export function runFiles(d: MeCycleDetail | null): RunFile[] {
 	const files: RunFile[] = [];
 	const seen = new Set<string>();
 	const push = (f: RunFile | null) => { if (f && !seen.has(f.name)) { seen.add(f.name); files.push(f); } };
+	// What a step answered in words (an Ask step's `result` — "Summarize the run",
+	// 2026-12-09), first and in full: a summary is what a reader wants before the files.
+	const stageRows = ((d.summary || {}) as Record<string, unknown>).stages;
+	for (const r of Array.isArray(stageRows) ? stageRows : []) {
+		const row = (r && typeof r === "object" ? r : {}) as { loop?: unknown; outputs?: Record<string, unknown> };
+		const said = row.outputs?.result;
+		if (typeof row.loop !== "string" || typeof said !== "string" || !said.trim()) continue;
+		push(asDoc(row.loop, row.loop === "summary" ? "Summary" : `${humanMetric(row.loop).label}'s answer`, said));
+	}
 	for (const [k, v] of Object.entries(d.files || {})) push(asDoc(k, humanMetric(k).label, v));
 	const out = runOut(d);
 	const sm = ((d.summary || {}) as Record<string, unknown>).metrics as Record<string, unknown> | undefined;

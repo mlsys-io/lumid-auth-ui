@@ -43,7 +43,15 @@ export const ON_FAILURE: OnFailure[] = ["stop", "skip", "continue"];
 export const NODE_OPS = ["LLMChatOp", "LLMVisionOp", "LLMCompletionOp", "ClassificationOp", "EmbeddingOp", "ImageGenerationOp", "DataRetrievalOp"] as const;
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const PY_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
-const REF_ANY = /^\{\{\s*(prev|args|steps\.[A-Za-z0-9_-]+)\.([A-Za-z0-9_]+)\s*\}\}$/;
+/** A reference anywhere in a value (LumidOS spec_v2.REF_IN_TEXT): {{ prev.x }},
+ *  {{ args.x }}, {{ steps.<id>.x }} or {{ steps.<id> }} (all of that step's results).
+ *  Text may hold several: an LLM step's prompt reads "Summary of {{ steps.simulate }}". */
+const REF_IN = /\{\{\s*(prev|args|steps\.[A-Za-z0-9_-]+)(?:\.([A-Za-z0-9_]+))?\s*\}\}/g;
+/** Every reference in a value: [source, name?] ("steps.workload", "requests"). */
+export function refsIn(v: unknown): Array<[string, string | undefined]> {
+	if (typeof v !== "string" || !v.includes("{{")) return [];
+	return [...v.matchAll(REF_IN)].map((m) => [m[1], m[2]]);
+}
 const STEP_REF = /^\{\{\s*steps\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_]+)\s*\}\}$/;
 
 export function stageKind(st: Pick<Stage, "module" | "op" | "python" | "dag">): StageKind {
@@ -61,21 +69,50 @@ export function parentsOf(stages: Stage[]): Map<string, string[]> {
 	return out;
 }
 
+/** The parents a node names that are not nodes: the measurement's step id
+ *  (2026-12-09 — a step that runs after the measurement, e.g. "Summarize the run",
+ *  needs it; LumidOS #218 runs it after the measurement). */
+export function outerParents(stages: Stage[]): Set<string> {
+	const ids = new Set(stages.map((s) => s.use));
+	return new Set([...parentsOf(stages).values()].flat().filter((x) => !ids.has(x)));
+}
+
+/** The nodes that run AFTER the measurement: those that need its id, and every
+ *  node that needs one of those (LumidOS spec_v2.measured_after). */
+export function afterMeasure(stages: Stage[]): Set<string> {
+	const outer = outerParents(stages);
+	const after = new Set<string>();
+	if (!outer.size) return after;
+	const p = parentsOf(stages);
+	for (let changed = true; changed;) {
+		changed = false;
+		for (const st of stages) {
+			if (!after.has(st.use) && (p.get(st.use) ?? []).some((x) => outer.has(x) || after.has(x))) { after.add(st.use); changed = true; }
+		}
+	}
+	return after;
+}
+
 /** Every node with its parents written out (the editor's form). */
 export function withNeeds(stages: Stage[]): Stage[] {
 	const p = parentsOf(stages);
 	return stages.map((st) => ({ ...st, needs: p.get(st.use) ?? [] }));
 }
 
-/** Run order: every parent first, else the order written (stable). Null on a circle or an unknown parent. */
+/** Run order: every parent first, else the order written (stable); the nodes
+ *  after the measurement come after every other node. Null on a circle. A parent
+ *  that is not a node is the measurement (graphProblems says when it isn't). */
 export function topo(stages: Stage[]): Stage[] | null {
 	const p = parentsOf(stages);
 	const ids = new Set(stages.map((s) => s.use));
-	for (const ps of p.values()) if (ps.some((x) => !ids.has(x))) return null;
+	const after = afterMeasure(stages);
+	const before = stages.filter((s) => !after.has(s.use)).map((s) => s.use);
 	const done = new Set<string>();
 	const out: Stage[] = [];
 	while (out.length < stages.length) {
-		const next = stages.find((s) => !done.has(s.use) && (p.get(s.use) ?? []).every((x) => done.has(x)));
+		const next = stages.find((s) => !done.has(s.use)
+			&& (p.get(s.use) ?? []).every((x) => done.has(x) || !ids.has(x))
+			&& (!after.has(s.use) || before.every((b) => done.has(b))));
 		if (!next) return null;
 		done.add(next.use);
 		out.push(next);
@@ -83,12 +120,19 @@ export function topo(stages: Stage[]): Stage[] | null {
 	return out;
 }
 
-/** A node's ancestors (parents, their parents, …). */
+/** A node's ancestors (parents, their parents, …). A node after the measurement
+ *  also runs after every node before it, and after the measurement itself (its id
+ *  is in the set, so {{ steps.<measurement> }} reads hold). */
 export function ancestors(stages: Stage[], id: string): Set<string> {
 	const p = parentsOf(stages);
 	const acc = new Set<string>();
 	const walk = (x: string) => { for (const y of p.get(x) ?? []) if (!acc.has(y)) { acc.add(y); walk(y); } };
 	walk(id);
+	const after = afterMeasure(stages);
+	if (after.has(id)) {
+		for (const st of stages) if (!after.has(st.use)) acc.add(st.use);
+		for (const m of outerParents(stages)) acc.add(m);
+	}
 	return acc;
 }
 
@@ -97,10 +141,12 @@ export function descendants(stages: Stage[], id: string): Set<string> {
 	return new Set(stages.filter((s) => ancestors(stages, s.use).has(id)).map((s) => s.use));
 }
 
-/** The nodes no other node needs, in order (they feed the measurement). */
+/** The nodes no other node needs, in order (they feed the measurement); a node
+ *  after the measurement never does. */
 export function sinks(stages: Stage[]): string[] {
-	const used = new Set([...parentsOf(stages).values()].flat());
-	return stages.map((s) => s.use).filter((id) => !used.has(id));
+	const after = afterMeasure(stages);
+	const used = new Set([...parentsOf(stages).entries()].filter(([id]) => !after.has(id)).flatMap(([, ps]) => ps));
+	return stages.map((s) => s.use).filter((id) => !used.has(id) && !after.has(id));
 }
 
 /** The nodes with no parent (Data and Inputs feed them). */
@@ -202,14 +248,14 @@ export function changeKind(stages: Stage[], id: string, to: Omit<Stage, "use" | 
 	return { stages: next, dropped };
 }
 
-/** Rename a node's id; every reference and link follows. */
+/** Rename a node's id; every reference (inside text too) and link follows. */
 export function renameNode(stages: Stage[], from: string, to: string): Stage[] {
-	const re = new RegExp(`^(\\{\\{\\s*steps\\.)${from.replace(/[-]/g, "\\-")}(\\.[A-Za-z0-9_]+\\s*\\}\\})$`);
+	const re = new RegExp(`(\\{\\{\\s*steps\\.)${from.replace(/[-]/g, "\\-")}((?:\\.[A-Za-z0-9_]+)?\\s*\\}\\})`, "g");
 	return stages.map((x) => ({
 		...x,
 		use: x.use === from ? to : x.use,
 		...(x.needs ? { needs: x.needs.map((n) => (n === from ? to : n)) } : {}),
-		inputs: Object.fromEntries(Object.entries(x.inputs).map(([k, v]) => [k, typeof v === "string" && re.test(v.trim()) ? v.trim().replace(re, `$1${to}$2`) : v])),
+		inputs: Object.fromEntries(Object.entries(x.inputs).map(([k, v]) => [k, typeof v === "string" && v.includes("{{") ? v.replace(re, `$1${to}$2`) : v])),
 	}));
 }
 
@@ -255,8 +301,36 @@ export function toSpecNodes(stages: Stage[], defaultId: (module: string) => stri
 	});
 }
 
-/** What the runtime would refuse, said before Save (LumidOS spec_v2.chain_graph_errors). */
-export function graphProblems(stages: Stage[]): string[] {
+/** An Ask step (a chat model) and what it is told: the instructions (its system
+ *  message) and what it reads (`inputs.prompt`, the user message "prompt"). */
+export function askParts(st: Pick<Stage, "op" | "inputs">): { what: string; reads: string } {
+	const msgs = Array.isArray(st.op?.messages) ? (st.op!.messages as Array<{ role?: string; content?: unknown }>) : [];
+	const what = msgs.filter((m) => m?.role === "system").map((m) => String(m.content ?? "")).join("\n");
+	const prompt = st.inputs?.prompt;
+	const reads = typeof prompt === "string" ? prompt : msgs.filter((m) => m?.role === "user").map((m) => String(m.content ?? "")).join("\n").trim();
+	return { what, reads };
+}
+
+/** An Ask step told `what` and reading `reads`: the system message, then the user
+ *  message "prompt" — the op's input of that name (LumidOS _run_op_stage). */
+export function setAsk(st: Stage, what: string, reads: string): Stage {
+	const others = (Array.isArray(st.op?.messages) ? (st.op!.messages as Array<{ role?: string }>) : []).filter((m) => m?.role !== "system" && m?.role !== "user");
+	const messages = [...(what.trim() ? [{ role: "system", content: what }] : []), ...others, { role: "user", content: "prompt" }];
+	const inputs: Record<string, unknown> = { ...st.inputs, prompt: reads };
+	return { ...st, op: { ...(st.op ?? { op: "LLMChatOp" }), messages }, inputs };
+}
+
+/** Whether an Ask step has nothing to go on: no instructions and nothing it reads. */
+export function askIsEmpty(st: Stage): boolean {
+	if (String(st.op?.op ?? "") !== "LLMChatOp") return false;
+	const { what, reads } = askParts(st);
+	const fed = Object.values(st.inputs).some((v) => v != null && String(v).trim() !== "");
+	return !what.trim() && !fed && !(reads.trim() && !(reads.trim() in st.inputs));
+}
+
+/** What the runtime would refuse, said before Save (LumidOS spec_v2.chain_graph_errors).
+ *  `measures`: the measurement's step ids, which a step may run after. */
+export function graphProblems(stages: Stage[], measures: string[] = []): string[] {
 	const out: string[] = [];
 	const seen = new Set<string>();
 	for (const st of stages) {
@@ -270,17 +344,20 @@ export function graphProblems(stages: Stage[]): string[] {
 		if (kind === "graph" && !st.dag?.trim()) out.push(`${name}: pick the step graph it runs.`);
 		if (st.timeout_s !== undefined && (!Number.isFinite(st.timeout_s) || st.timeout_s < 1 || st.timeout_s > 3600)) out.push(`${name}: the time limit is 1 to 3600 seconds.`);
 		if (st.retries !== undefined && (!Number.isInteger(st.retries) || st.retries < 0 || st.retries > 3)) out.push(`${name}: tries again 0 to 3 times.`);
+		if (kind === "op" && askIsEmpty(st)) out.push(`${name}: say what it should do.`);
 	}
+	for (const x of outerParents(stages)) if (!measures.includes(x)) out.push(`A step runs after ${x}, which is not a step of this workflow.`);
 	if (!topo(stages)) out.push("The steps wait on each other in a circle — remove one of the links.");
 	else {
 		const p = parentsOf(stages);
 		for (const st of stages) {
 			const up = ancestors(stages, st.use);
 			for (const [k, v] of Object.entries(st.inputs)) {
-				const m = typeof v === "string" ? v.trim().match(REF_ANY) : null;
-				if (!m) continue;
-				if (m[1] === "prev" && (p.get(st.use) ?? []).length !== 1) out.push(`${st.use}: ${k} reads "the step before", but it runs after ${(p.get(st.use) ?? []).length || "no"} steps — pick one.`);
-				if (m[1].startsWith("steps.") && !up.has(m[1].slice(6))) out.push(`${st.use}: ${k} reads ${m[1].slice(6)}, which doesn't run before it.`);
+				for (const [src, name] of refsIn(v)) {
+					if (!name && (src === "prev" || src === "args")) { out.push(`${st.use}: ${k} reads {{ ${src} }} — say which one: {{ ${src}.<name> }}.`); continue; }
+					if (src === "prev" && (p.get(st.use) ?? []).length !== 1) out.push(`${st.use}: ${k} reads "the step before", but it runs after ${(p.get(st.use) ?? []).length || "no"} steps — pick one.`);
+					if (src.startsWith("steps.") && !up.has(src.slice(6))) out.push(`${st.use}: ${k} reads ${src.slice(6)}, which doesn't run before it.`);
+				}
 			}
 		}
 	}
@@ -306,4 +383,34 @@ export function stepReadsWords(st: Stage, opName?: string): string | undefined {
 	const r = reads.length ? `reads ${reads.slice(0, 3).join(", ")}${reads.length > 3 ? "…" : ""}` : "";
 	const what = k === "service" ? "" : k === "op" ? opName || String(st.op?.op ?? "a model step") : k === "python" ? "Python" : k === "graph" ? "step graph" : "another workflow";
 	return [what, r].filter(Boolean).join(" · ") || undefined;
+}
+
+/** "Summarize the run" (2026-12-09, operator: "I added a chat module in the GPU
+ *  check workflow. The UI is unclear how can I summarize the outputs using this
+ *  LLM"): an Ask step after the measurement that reads the goal and every step's
+ *  results, and never fails the run. */
+export const SUMMARY_WHAT = "Summarize what this run found in five short bullets: what each step reported, the measured numbers against the goal, and one thing to try next. Use only the numbers given here.";
+
+/** What a run summary reads: the goal, then each step's results and the measurement's, by name. */
+export function summaryReads(goal: string | undefined, steps: Array<{ use: string; title: string }>, measure: { step: string; title: string }): string {
+	return [
+		...(goal?.trim() ? [`Goal: ${goal.trim()}`, ""] : []),
+		...steps.map((s) => `${s.title}: {{ steps.${s.use} }}`),
+		`${measure.title}: {{ steps.${measure.step} }}`,
+	].join("\n");
+}
+
+/** Make `id` (an Ask step, or a new one) a run summary: after the measurement,
+ *  carrying on if it fails, reading every step before the measurement. */
+export function asRunSummary(stages: Stage[], id: string, goal: string | undefined, measure: { step: string; title: string }, titleOf: (st: Stage) => string): Stage[] {
+	const s = withNeeds(stages);
+	const after = afterMeasure(s);
+	const earlier = s.filter((x) => x.use !== id && !after.has(x.use)).map((x) => ({ use: x.use, title: titleOf(x) }));
+	const next = s.map((x) => (x.use !== id ? x : {
+		...setAsk({ ...x, op: { op: "LLMChatOp", ...(x.op ?? {}) } }, SUMMARY_WHAT, summaryReads(goal, earlier, measure)),
+		needs: [measure.step],
+		on_failure: "continue" as const,
+	}));
+	// What needed it before still does; the rest of the graph is unchanged.
+	return topo(next) ?? next;
 }

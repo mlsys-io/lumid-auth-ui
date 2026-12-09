@@ -99,22 +99,34 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 	const sources = p.bare ? [] : [DAG_DATA, DAG_INPUTS];
 	// The steps: entries (fed by Data + Inputs) and exits (feed the measurement).
 	let entries: string[] = [], exits: string[] = [];
+	// Measure → a step that runs after it, added once the measurement's node is there.
+	const late: WfEdge[] = [];
 	const drawnOps = (p.drawn?.nodes ?? []).filter((n) => n.kind.family !== "io" && !n.synthetic);
 	if (p.services?.length) {
 		// A graph: each step's parents are its needs (absent = the step before). Data and
 		// Inputs feed the roots; the steps nothing else needs feed the measurement.
 		const list = p.services;
 		const known = new Set(list.map((s) => s.use));
-		const parents = (s: (typeof list)[number], i: number) => (s.needs ?? (i ? [list[i - 1].use] : [])).filter((x) => known.has(x));
+		const measured = new Set(p.measures.map((m) => m.step));
+		const all = (s: (typeof list)[number], i: number) => s.needs ?? (i ? [list[i - 1].use] : []);
+		const parents = (s: (typeof list)[number], i: number) => all(s, i).filter((x) => known.has(x));
+		// Steps that run after the measurement (they need its id, or need such a step):
+		// the measurement feeds them, and they don't feed it.
+		const after = new Set<string>();
+		for (let changed = true; changed;) {
+			changed = false;
+			list.forEach((s, i) => { if (!after.has(s.use) && all(s, i).some((x) => measured.has(x) || after.has(x))) { after.add(s.use); changed = true; } });
+		}
 		const used = new Set<string>();
 		list.forEach((s, i) => {
 			const id = dagServiceId(s.use);
 			const line = [s.said, s.badge].filter(Boolean).join(" · ");
 			nodes.push(node(id, s.role ?? "service", s.title, line || undefined, s.status ? { status: s.status } : {}));
-			for (const from of parents(s, i)) { edges.push(edge(dagServiceId(from), id)); used.add(from); }
+			for (const from of parents(s, i)) { edges.push(edge(dagServiceId(from), id)); if (!after.has(s.use)) used.add(from); }
+			for (const m of all(s, i).filter((x) => measured.has(x))) late.push(edge(dagMeasureId(m), id));
 		});
-		entries = list.filter((s, i) => !parents(s, i).length).map((s) => dagServiceId(s.use));
-		exits = list.filter((s) => !used.has(s.use)).map((s) => dagServiceId(s.use));
+		entries = list.filter((s, i) => !all(s, i).length).map((s) => dagServiceId(s.use));
+		exits = list.filter((s) => !used.has(s.use) && !after.has(s.use)).map((s) => dagServiceId(s.use));
 	} else if (drawnOps.length) {
 		const ids = new Set(drawnOps.map((n) => n.id));
 		nodes.push(...drawnOps.map((n) => ({ ...n, inputs: IN, outputs: OUT })));
@@ -143,7 +155,7 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 		else edges.push(edge(measureIds[i - 1], id));
 	});
 	g.nodes = nodes;
-	g.edges = edges;
+	g.edges = [...edges, ...late.filter((e) => nodes.some((n) => n.id === e.source))];
 	return g;
 }
 

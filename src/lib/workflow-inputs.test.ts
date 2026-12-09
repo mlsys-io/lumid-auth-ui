@@ -3,7 +3,7 @@ import { inputsNode, setMeasureInput } from "./workflow-graph";
 import { dagPick, dagRanks, workflowDag, DAG_DATA, DAG_INPUTS, DAG_ADD, DAG_MEASURE_NEW } from "./workflow-dag";
 import { innerKnobs, inputChoices, inputOrigin, valueWords, type MeasureService } from "./measure-service";
 import { dropArg, fixStepRefs, moveStage, placeLastAfter, removeStage, renameArg, wireOf, wireValue, type Stage } from "./service-steps";
-import { addNode, ancestors, changeKind, connect, disconnect, graphProblems, isBranched, removeNode, renameNode, setNeeds, settingsWords, sinks, toSpecNodes, topo, withNeeds } from "./step-graph";
+import { addNode, afterMeasure, ancestors, askIsEmpty, askParts, asRunSummary, changeKind, connect, disconnect, fixStepRefs as fixGraphRefs, graphProblems, isBranched, refsIn, removeNode, renameNode, setNeeds, settingsWords, sinks, toSpecNodes, topo, withNeeds } from "./step-graph";
 import { chainStages, measureStepId } from "./app-spec";
 import { runStepGraph } from "./run-graph";
 import { inputNameProblem, inputsWords, kindOf, measurementInputs, readGraphInputs, runArgs, undeclaredReads, writeGraphInputs } from "./workflow-inputs";
@@ -355,6 +355,69 @@ check("input origin: the default and whose description says it", () => {
 	eq(inputOrigin("base", [K_CP]), "Default baseline — from Compose a design's description of it.");
 	eq(inputOrigin("task", [K_WL, K_HW, K_CP]), "Default 9.2 — from Workload, Hardware and Compose a design's description of it.");
 	eq(inputOrigin("nothing", [K_WL]), undefined);
+});
+
+
+// ── steps after the measurement, and an Ask step that summarizes the run (2026-12-09) ──
+const SUM_STAGES = (): Stage[] => [
+	{ use: "workload", inputs: {}, module: "o/mlsys-research.workload", needs: [] },
+	{ use: "hardware", inputs: {}, module: "o/mlsys-research.hardware", needs: ["workload"] },
+	{ use: "ask", inputs: {}, op: { op: "LLMChatOp", messages: [{ role: "user", content: "" }] }, needs: ["hardware"] },
+];
+check("summary: the operator's empty Ask step is said, and filling it makes a run summary after the measurement", () => {
+	const s = SUM_STAGES();
+	ok(askIsEmpty(s[2]), "an Ask with an empty message is empty");
+	eq(graphProblems(s, ["simulate"]), ["ask: say what it should do."]);
+	const t = (st: Stage) => ({ workload: "Workload", hardware: "Hardware" } as Record<string, string>)[st.use] ?? st.use;
+	const out = asRunSummary(s, "ask", "Most goodput", { step: "simulate", title: "Simulate" }, t);
+	const ask = out.find((x) => x.use === "ask")!;
+	eq(ask.needs, ["simulate"]); eq(ask.on_failure, "continue");
+	eq(askParts(ask).reads, "Goal: Most goodput\n\nWorkload: {{ steps.workload }}\nHardware: {{ steps.hardware }}\nSimulate: {{ steps.simulate }}");
+	eq((ask.op!.messages as Array<{ role: string; content: string }>).map((m) => m.role), ["system", "user"]);
+	eq((ask.op!.messages as Array<{ content: string }>)[1].content, "prompt");
+	eq(graphProblems(out, ["simulate"]), []);
+	ok(!askIsEmpty(ask), "filled");
+	// It runs after the measurement: after every other step, and it may read them all.
+	eq([...afterMeasure(out)], ["ask"]);
+	eq([...ancestors(out, "ask")].sort(), ["hardware", "simulate", "workload"]);
+	eq(sinks(out), ["hardware"]);
+	eq(fixGraphRefs(out).dropped, []);
+	// It saves needing the measurement; the rest of the chain is unchanged.
+	const nodes = toSpecNodes(out, (m) => m.split(".").pop()!) as Array<Record<string, unknown>>;
+	eq(nodes.map((n) => n.needs ?? null), [null, null, ["simulate"]]);
+	eq(nodes[2].on_failure, "continue");
+});
+check("summary: a step needing an unknown id is said; a read of a later step inside text is said", () => {
+	const s = SUM_STAGES();
+	s[2] = { ...s[2], needs: ["simulat"], inputs: { prompt: "x" } };
+	ok(graphProblems(s, ["simulate"]).some((p) => p.includes("runs after simulat, which is not a step")), "unknown parent said");
+	const r: Stage[] = [
+		{ use: "a", inputs: { p: "see {{ steps.b.n }} and {{ steps.b }}" }, python: "a", needs: [] },
+		{ use: "b", inputs: {}, python: "b", needs: ["a"] },
+	];
+	eq(graphProblems(r), ["a: p reads b, which doesn't run before it."]);
+	eq(refsIn("{{ steps.x }} / {{args.y}} {{ prev }}"), [["steps.x", undefined], ["args", "y"], ["prev", undefined]]);
+	ok(graphProblems([{ use: "a", inputs: { p: "{{ prev }}" }, python: "a", needs: [] }]).some((p) => p.includes("say which one")), "bare prev said");
+});
+check("summary: a rename follows references inside text; topo puts the after-steps last", () => {
+	const s: Stage[] = [
+		{ use: "late", inputs: { p: "W {{ steps.workload }} n={{ steps.workload.n }}" }, python: "l", needs: ["simulate"] },
+		{ use: "workload", inputs: {}, python: "w", needs: [] },
+		{ use: "other", inputs: {}, python: "o", needs: [] },
+	];
+	eq(topo(s)!.map((x) => x.use), ["workload", "other", "late"]);
+	eq(renameNode(s, "workload", "wl")[0].inputs.p, "W {{ steps.wl }} n={{ steps.wl.n }}");
+});
+check("summary: the DAG draws Measure → the step after it, and only the other steps feed the measurement", () => {
+	const g = workflowDag({ data: [], inputs: [], services: [
+		{ use: "workload", title: "Workload", needs: [] },
+		{ use: "ask", title: "Ask", needs: ["simulate"], role: "op" },
+	], measures: [{ step: "simulate", title: "Simulate" }] }, "TB");
+	const es = g.edges.map((e) => `${e.source}->${e.target}`);
+	ok(es.includes("lumid:service:workload->lumid:measure:simulate"), es.join(" "));
+	ok(es.includes("lumid:measure:simulate->lumid:service:ask"), es.join(" "));
+	ok(!es.includes("lumid:service:ask->lumid:measure:simulate"), "the summary doesn't feed the measurement");
+	ok(!es.some((e) => e.endsWith("->lumid:service:ask") && e.startsWith("lumid:inputs")), "nor is it fed by Inputs");
 });
 
 export function run(): number {
