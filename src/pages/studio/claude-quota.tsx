@@ -45,6 +45,8 @@ import {
 	adminResetSocKey,
 	fetchSocUsage,
 	fetchModelUsage,
+	fetchTokenTotals,
+	type TokenTotalsResp,
 	type SocKeysResp,
 	type SocUsageResp,
 	type ClaudeFieldBoxResp,
@@ -2623,6 +2625,79 @@ function ResetWindowButtons({
 // (total_credits - total_usage) via the admin endpoint; the key never leaves
 // the server. available:false (missing key / unreachable) blanks the panel
 // instead of erroring the page.
+// fmtBig: a lifetime count, short enough for one line ("12.4B", "860M", "3.2k").
+function fmtBig(n: number): string {
+	const a = Math.abs(n);
+	if (a >= 1e12) return `${(n / 1e12).toFixed(2)}T`;
+	if (a >= 1e9) return `${(n / 1e9).toFixed(a >= 1e11 ? 0 : 2)}B`;
+	if (a >= 1e6) return `${(n / 1e6).toFixed(a >= 1e8 ? 0 : 1)}M`;
+	if (a >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+	return String(n);
+}
+
+const TOKEN_SOURCE_WORDS: Record<string, string> = { claude: 'Claude pool', soc: 'NUS SoC', onprem: 'Our GPUs' };
+
+function fmtDay(iso: string): string {
+	const d = new Date(iso);
+	return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+// TokenTotalsBar: every token served so far, all models and all sources, at the
+// top of the page (both tabs). Its own poll; renders nothing until the endpoint
+// answers, so an older identity just leaves it out.
+function TokenTotalsBar() {
+	const [data, setData] = useState<TokenTotalsResp | null>(null);
+
+	useEffect(() => {
+		let alive = true;
+		const load = () => fetchTokenTotals()
+			.then((d) => { if (alive) setData(d); })
+			.catch(() => { /* degrade silently */ });
+		load();
+		const t = window.setInterval(load, 60_000);
+		return () => { alive = false; window.clearInterval(t); };
+	}, []);
+
+	if (!data || !data.total) return null;
+	const t = data.total;
+	const sources = (data.sources ?? []).filter((s) => s.tokens > 0);
+	const hasOnprem = sources.some((s) => s.source === 'onprem');
+
+	return (
+		<div className="mt-3 mb-1 rounded-lg border border-border bg-card px-4 py-3" data-testid="token-totals">
+			<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+				<span className="eyebrow text-ink-600">Tokens served, all time</span>
+				<span className="font-display text-h2 tabular-nums text-ink-900" title={`${t.tokens.toLocaleString()} tokens`}>
+					{fmtBig(t.tokens)}
+				</span>
+				<span className="text-meta tabular-nums text-ink-700">
+					{fmtBig(t.in_tokens)} in · {fmtBig(t.out_tokens)} out · {fmtBig(t.requests)} requests
+				</span>
+				{data.since && (
+					<span className="ml-auto text-caption text-ink-600">since {fmtDay(data.since)}</span>
+				)}
+			</div>
+			{sources.length > 0 && (
+				<div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-caption">
+					{sources.map((s) => {
+						const top = (s.models ?? []).slice(0, 3).map((m) => `${m.model} ${fmtBig(m.tokens)}`).join(' · ');
+						return (
+							<span key={s.source} className="tabular-nums text-ink-700" title={top || undefined}>
+								<span className="font-medium text-ink-900">{TOKEN_SOURCE_WORDS[s.source] ?? s.source}</span>{' '}
+								{s.source === 'onprem' ? '≈' : ''}{fmtBig(s.tokens)}
+								<span className="text-ink-600"> ({t.tokens > 0 ? Math.round((s.tokens / t.tokens) * 100) : 0}%)</span>
+							</span>
+						);
+					})}
+				</div>
+			)}
+			{hasOnprem && (
+				<p className="mt-1 text-nano text-ink-600">Our GPUs count output only, estimated from throughput.</p>
+			)}
+		</div>
+	);
+}
+
 function OpenRouterBalancePanel() {
 	const [data, setData] = useState<OpenRouterBalanceResp | null>(null);
 
@@ -2849,6 +2924,8 @@ export default function StudioClaudeQuota() {
 					</>
 				}
 			/>
+
+			<TokenTotalsBar />
 
 			{/* Two tabs: what the serving paths are doing (Overview) vs who/what is
 			    in the pool (Users / Keys). The choice is remembered per browser.
