@@ -183,3 +183,101 @@ export function stepFacts(stages: Stage[], rows: unknown, services: MeasureServi
 		return { id: st.use, title: svc?.title || inputLabel(st.use), status, ...(said ? { measuredOn: said } : {}), numbers };
 	});
 }
+
+// ── Editing a chain in place (2026-12-08, operator: "Inputs is not configurable?",
+// "need more configurability" → wire each step's inputs, edit the graph freely). ──
+// Every edit keeps the references consistent: a reference the edit would break
+// is dropped, so that input falls back to the service's own default, and the
+// caller says which ones.
+
+const ARG_REF = (name: string) => new RegExp(`^\\{\\{\\s*args\\.${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\}\\}$`);
+const STEP_REF = /^\{\{\s*steps\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_]+)\s*\}\}$/;
+const mapInputs = (inputs: Record<string, unknown>, fn: (k: string, v: unknown) => unknown | typeof DROP): Record<string, unknown> => {
+	const out: Record<string, unknown> = {};
+	for (const [k, v] of Object.entries(inputs)) { const n = fn(k, v); if (n !== DROP) out[k] = n; }
+	return out;
+};
+const DROP = Symbol("drop");
+
+/** A workflow input renamed: every `{{ args.from }}` becomes `{{ args.to }}`. */
+export function renameArg(stages: Stage[], feedback: FeedbackStep[], from: string, to: string): { stages: Stage[]; feedback: FeedbackStep[] } {
+	const re = ARG_REF(from);
+	const fix = (k: string, v: unknown) => (typeof v === "string" && re.test(v.trim()) ? `{{ args.${to} }}` : v);
+	return {
+		stages: stages.map((st) => ({ ...st, inputs: mapInputs(st.inputs, fix) })),
+		feedback: feedback.map((f) => (f.inputs ? { ...f, inputs: mapInputs(f.inputs, fix) } : f)),
+	};
+}
+
+/** A workflow input removed: what read it falls back to its own default. Returns who did. */
+export function dropArg(stages: Stage[], feedback: FeedbackStep[], name: string): { stages: Stage[]; feedback: FeedbackStep[]; dropped: string[] } {
+	const re = ARG_REF(name);
+	const dropped: string[] = [];
+	const fix = (who: string) => (k: string, v: unknown) => (typeof v === "string" && re.test(v.trim()) ? (dropped.push(`${who}.${k}`), DROP) : v);
+	return {
+		stages: stages.map((st) => ({ ...st, inputs: mapInputs(st.inputs, fix(st.use)) })),
+		feedback: feedback.map((f) => (f.inputs ? { ...f, inputs: mapInputs(f.inputs, fix(f.step)) } : f)),
+		dropped,
+	};
+}
+
+/** Drop every `{{ steps.<id>.x }}` that no longer points at an EARLIER step (after a
+ *  move, a removal or an insertion). Returns the stages and the inputs dropped. */
+export function fixStepRefs(stages: Stage[]): { stages: Stage[]; dropped: string[] } {
+	const dropped: string[] = [];
+	const out = stages.map((st, i) => {
+		const earlier = new Set(stages.slice(0, i).map((x) => x.use));
+		return { ...st, inputs: mapInputs(st.inputs, (k, v) => {
+			const m = typeof v === "string" ? v.trim().match(STEP_REF) : null;
+			if (m && !earlier.has(m[1])) { dropped.push(`${st.use}.${k}`); return DROP; }
+			return v;
+		}) };
+	});
+	return { stages: out, dropped };
+}
+
+/** Move a step `by` places (−1 up, +1 down); references it would break are dropped. */
+export function moveStage(stages: Stage[], use: string, by: -1 | 1): { stages: Stage[]; dropped: string[] } {
+	const i = stages.findIndex((s) => s.use === use);
+	const j = i + by;
+	if (i < 0 || j < 0 || j >= stages.length) return { stages, dropped: [] };
+	const next = [...stages];
+	[next[i], next[j]] = [next[j], next[i]];
+	return fixStepRefs(next);
+}
+
+/** Remove any step (not only the last); later steps that read it fall back to their defaults. */
+export function removeStage(stages: Stage[], use: string): { stages: Stage[]; dropped: string[] } {
+	return fixStepRefs(stages.filter((s) => s.use !== use));
+}
+
+/** Put the LAST stage (just added) right after `after`; references are re-checked. */
+export function placeLastAfter(stages: Stage[], after: string): { stages: Stage[]; dropped: string[] } {
+	const at = stages.findIndex((s) => s.use === after);
+	if (at < 0 || at >= stages.length - 2) return { stages, dropped: [] };
+	const last = stages[stages.length - 1];
+	const next = [...stages.slice(0, at + 1), last, ...stages.slice(at + 1, -1)];
+	return fixStepRefs(next);
+}
+
+/** Where one stage input comes from, for the wiring editor. */
+export type WireSource = { k: "default" } | { k: "input"; name: string } | { k: "step"; step: string; metric: string } | { k: "fixed"; value: string };
+export function wireOf(v: unknown): WireSource {
+	if (v === undefined) return { k: "default" };
+	const t = typeof v === "string" ? v.trim() : "";
+	const a = t.match(/^\{\{\s*args\.([A-Za-z0-9_]+)\s*\}\}$/);
+	if (a) return { k: "input", name: a[1] };
+	const s = t.match(STEP_REF);
+	if (s) return { k: "step", step: s[1], metric: s[2] };
+	return { k: "fixed", value: typeof v === "object" ? JSON.stringify(v) : String(v) };
+}
+/** The value to write for a source; undefined = leave the input out (its default). */
+export function wireValue(w: WireSource, was?: unknown): unknown {
+	if (w.k === "default") return undefined;
+	if (w.k === "input") return `{{ args.${w.name} }}`;
+	if (w.k === "step") return `{{ steps.${w.step}.${w.metric} }}`;
+	const t = w.value.trim();
+	if (typeof was === "number" && /^-?\d+(\.\d+)?$/.test(t)) return Number(t);
+	if (/^[[{]/.test(t)) { try { return JSON.parse(t); } catch { /* text */ } }
+	return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : w.value;
+}

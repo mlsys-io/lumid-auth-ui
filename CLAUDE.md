@@ -281,6 +281,17 @@ editor canvas passes `focusDim={false}` (no fading on pick); vertical graphs fra
 their width (≥0.7). The side panel is 24rem, one left edge per section; `ComputePicker narrow` = drop-downs,
 `ServiceChooser narrow` / `FeedbackEditor narrow` = one column. Visual check: `qlab/r88.mjs` (writes blocked).
 
+**Undo, wiring and per-step settings in the editor (2026-12-09**, operator: "add a node in workflow, should have revert
+and redo … Inputs is not configurable? … need more configurability"). `lib/use-edit-history.ts` (`useEditHistory` +
+`historyKeys`) snapshots the editor's whole state (rows, stages, feedback, goal) and settles edits for 500 ms, so a typed
+word is one step. Undo/Redo sit at the top right of the canvas, and ⌘Z / ⇧⌘Z work outside text fields. The **Inputs** node
+renames (references follow: `service-steps renameArg`), adds and removes inputs, each saying which step reads it. A
+**service step** wires each input (`wireOf`/`wireValue`): its own default, a workflow input, a new input, an earlier
+step's number, or a fixed value. It also moves up or down and removes (`moveStage`, `removeStage`; refs to a removed
+step are dropped and said). The goal's metric and limit live on the **Measure** node ("Judging against the goal").
+Chain workflows show a note instead of a compute picker, because the runtime ignores `compute.site/gpu` for chains.
+In the editor, clicking a selected node keeps it selected (`toggleSelect={false}`). Check: `qlab/r93.mjs`.
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on

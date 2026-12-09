@@ -2,6 +2,7 @@
 import { inputsNode, setMeasureInput } from "./workflow-graph";
 import { dagPick, dagRanks, workflowDag, DAG_DATA, DAG_INPUTS, DAG_ADD, DAG_MEASURE_NEW } from "./workflow-dag";
 import type { MeasureService } from "./measure-service";
+import { dropArg, fixStepRefs, moveStage, placeLastAfter, removeStage, renameArg, wireOf, wireValue, type Stage } from "./service-steps";
 import { inputNameProblem, inputsWords, kindOf, measurementInputs, readGraphInputs, runArgs, undeclaredReads, writeGraphInputs } from "./workflow-inputs";
 
 type Check = { name: string; run: () => void };
@@ -141,6 +142,63 @@ check("workflow DAG: a drawn step graph keeps its ops and edges; its own input n
 	const g = workflowDag({ data: [], inputs: [], drawn, measures: [], placeholders: true });
 	eq(g.nodes.map((n) => n.id), [DAG_DATA, DAG_INPUTS, "fetch", "ask", DAG_MEASURE_NEW], "nodes");
 	ok(g.edges.some((e) => e.source === DAG_INPUTS && e.target === "fetch") && g.edges.some((e) => e.source === "ask" && e.target === DAG_MEASURE_NEW), "entries and exits wired");
+});
+
+
+// ── editing a chain in place (2026-12-08) ──
+const CHAIN: Stage[] = [
+	{ use: "workload", module: "m/w", inputs: { task: "{{ args.task }}", workload: "{{ args.workload }}" } },
+	{ use: "hardware", module: "m/h", inputs: { profile: "{{ args.profile }}" } },
+	{ use: "compose", module: "m/c", inputs: { input_tokens_p99: "{{ steps.workload.input_tokens_p99 }}", base: "{{ args.base }}" } },
+];
+const FB = [{ step: "simulate", module: "m/s", metrics: [{ name: "goodput", better: "higher" as const }], inputs: { profile: "{{ args.profile }}", task: 9.2 } }];
+check("renaming an input rewrites every reference to it, steps and measurement", () => {
+	const r = renameArg(CHAIN, FB, "profile", "gpu");
+	eq(r.stages[1].inputs.profile, "{{ args.gpu }}");
+	eq(r.feedback[0].inputs?.profile, "{{ args.gpu }}");
+	eq(r.stages[0].inputs.task, "{{ args.task }}", "others untouched");
+});
+check("removing an input drops what read it (their default applies) and says who", () => {
+	const r = dropArg(CHAIN, FB, "profile");
+	ok(!("profile" in r.stages[1].inputs), "hardware.profile dropped");
+	ok(!("profile" in (r.feedback[0].inputs ?? {})), "simulate.profile dropped");
+	eq(r.dropped, ["hardware.profile", "simulate.profile"]);
+	eq(r.feedback[0].inputs?.task, 9.2, "a literal stays");
+});
+check("moving a step above the one it reads drops that reference", () => {
+	const r = moveStage(CHAIN, "compose", -1);
+	eq(r.stages.map((s) => s.use), ["workload", "compose", "hardware"]);
+	eq(r.dropped, []);
+	const r2 = moveStage(r.stages, "compose", -1);
+	eq(r2.stages.map((s) => s.use), ["compose", "workload", "hardware"]);
+	eq(r2.dropped, ["compose.input_tokens_p99"]);
+	ok(!("input_tokens_p99" in r2.stages[0].inputs), "dropped");
+	eq(r2.stages[0].inputs.base, "{{ args.base }}", "args stay");
+});
+check("removing a middle step: later steps that read it fall back to defaults", () => {
+	const r = removeStage(CHAIN, "workload");
+	eq(r.stages.map((s) => s.use), ["hardware", "compose"]);
+	eq(r.dropped, ["compose.input_tokens_p99"]);
+	eq(moveStage(CHAIN, "workload", -1).stages, CHAIN, "first can't go up");
+	eq(fixStepRefs(CHAIN).dropped, [], "a valid chain is unchanged");
+});
+check("a step added at the end can be placed right after another", () => {
+	const added: Stage[] = [...CHAIN, { use: "trace", module: "m/t", inputs: { n: "{{ steps.compose.requests_that_fit }}" } }];
+	const r = placeLastAfter(added, "workload");
+	eq(r.stages.map((s) => s.use), ["workload", "trace", "hardware", "compose"]);
+	eq(r.dropped, ["trace.n"], "it can't read compose any more");
+	eq(placeLastAfter(added, "compose").stages, added, "after the one before last = unchanged");
+});
+check("a wire reads back as its source and writes back the same", () => {
+	eq(wireOf(undefined), { k: "default" });
+	eq(wireOf("{{ args.task }}"), { k: "input", name: "task" });
+	eq(wireOf("{{ steps.workload.input_tokens_p99 }}"), { k: "step", step: "workload", metric: "input_tokens_p99" });
+	eq(wireOf(16), { k: "fixed", value: "16" });
+	eq(wireValue({ k: "input", name: "task" }), "{{ args.task }}");
+	eq(wireValue({ k: "fixed", value: "16" }, 8), 16);
+	eq(wireValue({ k: "fixed", value: '{"a":1}' }), { a: 1 });
+	eq(wireValue({ k: "fixed", value: "baseline" }), "baseline");
+	eq(wireValue({ k: "default" }), undefined);
 });
 
 export function run(): number {
