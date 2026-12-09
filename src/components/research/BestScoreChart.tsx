@@ -53,7 +53,9 @@ export function RollingNumber({ value, format, className }: { value: number | nu
 	return <span className={cn("tabular-nums transition-colors duration-700", flash && "text-gold-600", className)}>{shown == null ? "—" : format(shown)}</span>;
 }
 
-export default function BestScoreChart({ evo, labelOf, colorOf, metricKey, unit, higherIsBetter, minSamples, target, gate, failedAt }: {
+export default function BestScoreChart({ evo, labelOf, colorOf, metricKey, unit, higherIsBetter, minSamples, target, gate, failedAt, untitled = false }: {
+	/** Inside a fold that is already called "How it evolved". */
+	untitled?: boolean;
 	evo: Evolution;
 	labelOf: (arm: string) => string;
 	colorOf: (arm: string) => number;
@@ -124,7 +126,7 @@ export default function BestScoreChart({ evo, labelOf, colorOf, metricKey, unit,
 		<figure className="space-y-2">
 			<div className="flex items-start gap-3 flex-wrap">
 				<figcaption className="min-w-0 flex-1">
-					<div className="text-caption font-medium text-ink-800">How it evolved</div>
+					{!untitled && <div className="text-caption font-medium text-ink-800">How it evolved</div>}
 					<div className="text-micro text-ink-600">A version counts once it has {minSamples} result{minSamples === 1 ? "" : "s"} · {higherIsBetter ? "higher" : "lower"} is better{ax.caption ? ` · ${ax.caption}` : ""}</div>
 				</figcaption>
 				<div className="text-right">

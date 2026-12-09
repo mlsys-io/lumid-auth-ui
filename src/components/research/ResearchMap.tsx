@@ -509,14 +509,14 @@ function useSeries(app: string, id: string) {
 function Fold({ id, title, hint, children }: { id: string; title: string; hint?: string; children: React.ReactNode }) {
 	const [shut, toggle] = useCollapse(`exp-panel:${id}`, true);
 	return (
-		<section className="rounded-lg border border-ink-100" data-fold={id}>
+		<section data-fold={id}>
 			<button type="button" onClick={toggle} aria-expanded={!shut}
-				className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-caption font-medium text-ink-800 hover:bg-ink-50">
+				className="flex w-full items-center gap-1.5 py-2 text-left text-caption font-medium text-ink-800 hover:text-ink-900">
 				<ChevronRight className={cn("h-3.5 w-3.5 flex-shrink-0 text-ink-600 transition-transform", !shut && "rotate-90")} aria-hidden />
 				<span>{title}</span>
 				{hint && <span className="ml-auto truncate text-micro font-normal text-ink-600">{hint}</span>}
 			</button>
-			{!shut && <div className="space-y-3 border-t border-ink-100 px-2.5 py-2.5">{children}</div>}
+			{!shut && <div className="space-y-3 pb-3 pl-5">{children}</div>}
 		</section>
 	);
 }
@@ -552,9 +552,9 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	const seriesData = useSeries(app, e.id);
 	// "Add versions" opens a sheet; a shared experiment is the operator's, not the reader's to edit.
 	const [adding, setAdding] = useState(false);
-	// One answer first; the chart, cost, compare, your call and about behind Details
-	// (2026-12-07, operator: "the experiment panel is still too complex" → "One answer only").
-	const [details, setDetails] = useState(false);
+	// One page (2026-12-09, operator: "details - can show by default but need to be
+	// simplified"): the answer, the next step, then one plain list of folds. It was
+	// the answer alone with the rest behind "Details →" (2026-12-07, "One answer only").
 	useEffect(() => { onForm?.(panel && adding); }, [panel, adding, onForm]);
 	useEffect(() => () => onForm?.(false), [onForm]);
 	const addVersions = !e.shared && (
@@ -650,12 +650,9 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	const progress = useMemo(() => versionProgress(expRows, steps.map((x) => x.step)), [expRows, steps]);
 	const evidence = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />;
 	const hasResults = versions.some((v) => v.n > 0) || !!expRows?.length;
-	const detailsLink = (
-		<button type="button" onClick={() => setDetails(true)} data-exp-details className="inline-flex items-center gap-0.5 text-micro font-medium text-ink-700 hover:text-ink-900 hover:underline">
-			Details <ArrowRight className="h-3 w-3" />
-		</button>
-	);
-	const answer = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} compact foot={detailsLink} />;
+	const answer = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} compact />;
+	// Your call is offered while two or more versions are still open.
+	const callOpen = versions.length >= 2 && !(e.status && /concluded|done|archived|closed/i.test(e.status));
 	const costs = (
 		<>
 			{/* Is a version really better than the baseline on the same items? Renders only when a step reports paired_delta (consulting session). */}
@@ -726,7 +723,7 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 		<BestScoreChart evo={evolution} labelOf={labelOf} colorOf={colorOf} metricKey={metric} unit={m?.unit ?? ""}
 			higherIsBetter={hib} minSamples={Math.max(1, e.min_samples || 1)} target={target}
 			gate={gateLine(steps, metric, evolution.step)}
-			failedAt={e.best_failed_gate ? humanId(e.best_stopped_at || "") : null} />
+			failedAt={e.best_failed_gate ? humanId(e.best_stopped_at || "") : null} untitled={panel} />
 	) : spark ? (
 		// Measured differently: one small chart per version, never ranked. Each
 		// row names its version and state, so no separate version list follows.
@@ -748,16 +745,15 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 			))}
 		</ul>
 	);
-	const about = (
-		<Wrap panel={panel}>
+	const aboutList = (
 			<dl className="grid gap-1 text-caption">
 				{e.hypothesis && e.hypothesis !== q && <div><dt className="inline text-ink-600">Expecting: </dt><dd className="inline text-ink-800">{e.hypothesis}</dd></div>}
 				{m && <div><dt className="inline text-ink-600">Measures: </dt><dd className="inline text-ink-800">{m.label}{m.unit ? ` (${m.unit})` : ""} — {hib ? "higher" : "lower"} is better</dd></div>}
 				{target != null && <div><dt className="inline text-ink-600">Aiming for: </dt><dd className="inline text-ink-800">{fmtMetricValue(target, m?.unit ?? "", metric || "")}{m ? ` ${m.label.toLowerCase()}` : ""}</dd></div>}
 				{done && <div><dt className="inline text-ink-600">Done when: </dt><dd className="inline text-ink-800">{done}</dd></div>}
 			</dl>
-		</Wrap>
 	);
+	const about = <Wrap panel={panel}>{aboutList}</Wrap>;
 	const links = (
 		<>
 			{onCompare && (
@@ -807,29 +803,21 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 			<div role="dialog" aria-label={`Experiment: ${experimentLabel(e)}`} style={style}
 				className="absolute right-3 top-12 z-[6100] flex w-[24rem] max-w-[48%] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3 map-panel-in 2xl:w-[28rem]">
 				<div className="space-y-1 border-b border-ink-100 px-3.5 pb-2.5 pt-3">{head}</div>
-				{/* One answer open — each version at each step — and the rest folded
-				    (2026-12-07, "the experiment panel is too complex"). */}
+				{/* The answer open, the rest folded in one list (2026-12-09). */}
 				<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3.5 py-3">
 					{note && <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{note}</p>}
-					{/* Kept mounted behind Details, so Back shows it at once. */}
-					<div hidden={details} className="space-y-2.5">
-						{answer}
-						{!hasResults && <div className="flex justify-end">{detailsLink}</div>}
+					{answer}
+					{nextWords && <p className="text-caption leading-relaxed text-ink-700" data-next-step>{nextWords}</p>}
+					{/* The rest, one plain list: each row opens in place (remembered per browser). */}
+					<div className="divide-y divide-ink-100 border-y border-ink-100" data-exp-more>
+						{(chart || chain) && <Fold id="evolved" title="How it evolved" hint={evolution?.chain.length ? `${evolution.chain.length} version${evolution.chain.length === 1 ? "" : "s"} over time` : undefined}>{chart}{chain}</Fold>}
+						{/* The step-by-step grid only says more than the answer when there are steps to tell apart. */}
+						{steps.length > 1 && <Fold id="steps" title="Each step" hint={`${steps.length} steps`}>{evidence}</Fold>}
+						<Fold id="cost" title="Cost and evidence" hint="what it cost, what predicts what">{costs}</Fold>
+						<Fold id="compare" title="Compare versions" hint="pick two or more"><PickVersions app={app} e={e} bare /></Fold>
+						{callOpen && <Fold id="call" title="Your call" hint="which version will win?"><YourCall app={app} e={e} bare /></Fold>}
+						{(m || done || target != null || (e.hypothesis && e.hypothesis !== q)) && <Fold id="about" title="What it tests" hint={m ? `${m.label}, ${hib ? "higher" : "lower"} is better` : undefined}>{aboutList}</Fold>}
 					</div>
-					{details && (
-					<>
-					<button type="button" onClick={() => setDetails(false)} data-exp-back className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 text-micro font-medium text-ink-700 hover:bg-ink-100 hover:text-ink-900">
-						<ArrowLeft className="h-3 w-3" />Back to the answer
-					</button>
-					{nextWords && <p className="text-caption text-ink-700" data-next-step>{nextWords}</p>}
-					{evidence}
-					{(chart || chain) && <Fold id="evolved" title="How it evolved" hint={evolution?.chain.length ? `${evolution.chain.length} version${evolution.chain.length === 1 ? "" : "s"} over time` : undefined}>{chart}{chain}</Fold>}
-					<Fold id="cost" title="Cost and evidence" hint="what it cost, what predicts what">{costs}</Fold>
-					<Fold id="compare" title="Compare versions" hint="pick two or more"><PickVersions app={app} e={e} /></Fold>
-					<YourCall app={app} e={e} compact />
-					{about}
-					</>
-					)}
 				</div>
 				<div className="space-y-1 border-t border-ink-100 bg-muted/30 px-3 py-2">
 					<RunVersions app={app} e={e} tried={seriesData?.tried} compact />
@@ -937,15 +925,16 @@ function VersionPanel({ app, e, version, style, onClose, onBack, onCompare }: {
 }
 
 /** Versions with results, each with a checkbox: two to five → Compare N. */
-function PickVersions({ app, e }: { app: string; e: MeExperiment }) {
+/** `bare`: inside a fold that already says "Compare versions · pick two or more". */
+function PickVersions({ app, e, bare = false }: { app: string; e: MeExperiment; bare?: boolean }) {
 	const vs = versionsOf(e).filter((v) => v.n > 0);
 	const [picked, setPicked] = useState<string[]>([]);
 	if (vs.length < 2) return null;
 	const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= 5 ? p : [...p, id]));
 	return (
 		<section aria-label="Compare versions" className="space-y-1">
-			<div className="flex items-center gap-2">
-				<h3 className="eyebrow">Compare versions</h3>
+			<div className={cn("flex items-center gap-2", bare && picked.length < 2 && "hidden")}>
+				{!bare && <h3 className="eyebrow">Compare versions</h3>}
 				{picked.length >= 2 ? (
 					<Link to={compareHref(app, { versions: picked.map((version) => ({ exp: e.id, version })) })}
 						className="ml-auto rounded-md bg-plum-700 px-2 py-0.5 text-micro font-medium text-white hover:bg-plum-800">Compare {picked.length}</Link>

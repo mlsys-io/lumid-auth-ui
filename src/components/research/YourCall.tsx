@@ -26,9 +26,11 @@ function writeCall(app: string, id: string, c: Call | null) {
 	try { if (c) localStorage.setItem(keyOf(app, id), JSON.stringify(c)); else localStorage.removeItem(keyOf(app, id)); } catch { /* private mode */ }
 }
 
-export default function YourCall({ app, e, compact = false }: { app: string; e: MeExperiment;
+export default function YourCall({ app, e, compact = false, bare = false }: { app: string; e: MeExperiment;
 	/** Start as one line that opens into the form (a narrow side panel). */
-	compact?: boolean }) {
+	compact?: boolean;
+	/** Inside a fold already called "Your call": no card, no heading — the form alone. */
+	bare?: boolean }) {
 	const versions = useMemo(() => versionsOf(e), [e]);
 	const [call, setCall] = useState<Call | null>(() => readCall(app, e.id));
 	const [pick, setPick] = useState<string>("");
@@ -75,7 +77,7 @@ export default function YourCall({ app, e, compact = false }: { app: string; e: 
 	}
 	return (
 		<form
-			className="rounded-lg border border-dashed border-ink-300 px-3 py-2 space-y-1.5"
+			className={bare ? "space-y-1.5" : "rounded-lg border border-dashed border-ink-300 px-3 py-2 space-y-1.5"}
 			onSubmit={(ev) => {
 				ev.preventDefault();
 				if (!pick) return;
@@ -83,9 +85,11 @@ export default function YourCall({ app, e, compact = false }: { app: string; e: 
 				writeCall(app, e.id, c); setCall(c); ask(c);
 			}}
 		>
-			<div className="flex items-center gap-1.5 text-caption font-medium text-ink-900">
-				<Target className="w-3.5 h-3.5 text-ink-500" aria-hidden /> Your call — which version do you expect to win, and why?
-			</div>
+			{bare ? <p className="text-caption text-ink-700">Which version do you expect to win, and why?</p> : (
+				<div className="flex items-center gap-1.5 text-caption font-medium text-ink-900">
+					<Target className="w-3.5 h-3.5 text-ink-500" aria-hidden /> Your call — which version do you expect to win, and why?
+				</div>
+			)}
 			<div className="flex items-center gap-2 flex-wrap">
 				<select aria-label="The version you expect to win" value={pick} onChange={(ev) => setPick(ev.target.value)}
 					className="h-8 rounded-lg border border-ink-200 bg-card px-2 text-caption text-ink-900">
