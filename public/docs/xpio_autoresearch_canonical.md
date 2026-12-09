@@ -261,6 +261,49 @@ Studio edits this file for you: **Make a variant** appends a workflow (with its 
 file, saved together); moving a workflow into a node sets its `node`; the Feedback view edits
 `feedback`. Python steps can only be added by admins. A user's own workflows survive **Get updates**.
 
+### One step graph (2026-12-09)
+
+`steps.workflows` is a **graph of nodes**, not only a list of workflows. Each node's form says
+what it is:
+
+```yaml
+steps:
+  workflows:
+  - {id: workload, module: mlsys-research.workload}                       # a service
+  - {id: hardware, module: mlsys-research.hardware, needs: [], retries: 1} # a second root
+  - {id: compose, module: mlsys-research.compose, needs: [workload, hardware],
+     inputs: {input_tokens_p99: "{{ steps.workload.input_tokens_p99 }}"}}
+  - {id: explain, op: {op: LLMChatOp, ...}, needs: [compose], on_failure: continue}  # one Lumilake op
+  - {id: tidy, python: tidy_design, needs: [compose], timeout_s: 60}       # commands/tidy_design.py run(**inputs)
+  - {id: stats, dag: workflows/trace_stats.yaml, needs: [workload]}        # a whole drawn graph
+  - {id: screen, use: screen}                                              # another workflow of this app
+```
+
+- **`needs`** lists the nodes it waits for. Left out, it means "the node before it", so a plain
+  list still runs in order. `needs: []` makes a node start the graph.
+- **`timeout_s`** is 1–3600. It can't be set on a `use:` node, because a nested workflow can't be
+  stopped part way.
+- **`retries`** is 0–3.
+- **`on_failure`** is one of:
+  - `stop` (the default): the run fails;
+  - `skip`: whatever depends on the node is skipped, the other branches finish, and the run is marked
+    failed;
+  - `continue`: the run carries on without the node's numbers.
+- **Outputs.** `{{ steps.<id>.<name> }}` reads a node's outputs, text included; an op's answer is
+  `result`. A node may only read nodes that run before it. `{{ prev.x }}` needs exactly one parent.
+- **The measurement** (the workflow's `feedback`) runs after every node no one else waits for.
+- Each node gets a row in the run's `summary.stages`, with `needs` and `attempts`, plus a `reason`
+  when it was skipped.
+- **Save refuses**, in words:
+  - a key a node's form doesn't take;
+  - a circle;
+  - an unknown or duplicate id;
+  - an out-of-range setting;
+  - an op that can't run alone.
+
+Studio's editor builds this graph node by node: **+** on a node or a link, pick a type, set its
+details and **When it runs**, and use **Change type** to switch a node's type in place.
+
 ### Measure, don't wrap (central measurement, 2026-11-26)
 
 A feedback step that runs a shared instrument names it: `service: <instrument>`. The instrument

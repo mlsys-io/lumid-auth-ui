@@ -14,6 +14,7 @@ import { parse as parseYaml } from "yaml";
 import { chainStages, nodeIdFrom, type AppSpec, type ChainStage, type FeedbackStep, type NewWorkflow, type SpecNode, type SpecWorkflow, measureStepId } from "./app-spec";
 import { humanMetric } from "./run-answer";
 import { loopLabel } from "./workflow-names";
+import { toSpecNodes, type Stage } from "./step-graph";
 
 /** How the variant differs from its parent. "describe" never reaches buildVariants. */
 export type ChangeKind = "describe" | "steps" | "code" | "same";
@@ -39,7 +40,8 @@ export interface VariantForm {
 	feedback: FeedbackStep[];
 	placement: Placement;
 	/** Service steps (the workflow DAG's), run in order before the measurement. Wins over an empty step graph. */
-	stages?: Array<{ use: string; inputs: Record<string, unknown>; module?: string }>;
+	/** The workflow's step graph (lib/step-graph), saved as `steps.workflows` nodes. */
+	stages?: Stage[];
 }
 
 export interface BuiltVariants {
@@ -216,10 +218,8 @@ export function buildVariants(form: VariantForm, spec: AppSpec, parent?: SpecWor
 	// own: the measurement is the run (LumidOS spec_v2.feedback_measures).
 	const measured = form.feedback.some((f) => f.module?.trim());
 	if (form.stages?.length && form.change === "steps" && dagIsEmpty(form.dagText)) {
-		// Service steps: a chain of services, written as setWorkflowShape writes them.
-		steps = { workflows: form.stages.map((st) => (st.module
-			? { module: st.module, ...(st.use && st.use !== measureStepId(st.module) ? { id: st.use } : {}), ...(Object.keys(st.inputs).length ? { inputs: st.inputs } : {}) }
-			: Object.keys(st.inputs).length ? { use: st.use, inputs: st.inputs } : st.use)) };
+		// A step graph (services, ops, Python, graphs, workflows), written as setWorkflowShape writes it.
+		steps = { workflows: toSpecNodes(form.stages, measureStepId) as NonNullable<NewWorkflow["steps"]["workflows"]> };
 	} else if (form.change === "steps" && dagIsEmpty(form.dagText)) {
 		// Nothing drawn is no steps, never an empty graph saved as steps.
 		if (!measured) throw new Error(EMPTY_STEPS_WORDS);

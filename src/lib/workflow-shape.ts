@@ -9,6 +9,7 @@
 
 import { isMap, isScalar, isSeq, parse as parseYaml, type Document, type YAMLMap, type YAMLSeq } from "yaml";
 import { chainStages, measureStepId, specDocument, type AppSpec, type SpecWorkflow } from "./app-spec";
+import { stageKind, toSpecNodes, type Stage } from "./step-graph";
 
 /** What the editor shows and changes. Strings throughout: the form's own values. */
 export interface WorkflowShape {
@@ -17,8 +18,9 @@ export interface WorkflowShape {
 	/** python: the module name (commands/<python>.py); dag: the file path. */
 	python: string;
 	dag: string;
-	/** chain stages in order; an entry keeps the inputs it was written with. */
-	stages: Array<{ use: string; inputs: Record<string, unknown>; module?: string }>;
+	/** chain stages in order; an entry keeps the inputs it was written with. A
+	 *  stage is any step-graph node (lib/step-graph), with its links and settings. */
+	stages: Stage[];
 	skills: string[];
 	/** module: the service it measures with ("simulate", "<owner>/<app>.<id>") and the
 	 *  values it is called with, one text per input (JSON for objects and lists). */
@@ -105,7 +107,7 @@ export function shapeProblems(shape: WorkflowShape, spec: AppSpec, wfId: string)
 	if (shape.kind === "chain") {
 		if (!shape.stages.length) out.push("A chain needs at least one stage.");
 		for (const s of shape.stages) {
-			if (s.module) continue; // a measure step: its service is checked when saved
+			if (stageKind(s) !== "workflow") continue; // a service, op, Python or graph node: checked when saved
 			if (!s.use) out.push("Pick a workflow for every stage.");
 			else if (s.use === wfId) out.push("A chain can't run itself as a stage.");
 			else if (!ids.has(s.use)) out.push(`There is no workflow "${s.use}" in this app.`);
@@ -173,13 +175,14 @@ export function setWorkflowShape(text: string, wfId: string, shape: WorkflowShap
 	if (shape.kind === "skills") setOrDelete(sm, "skills", shape.skills.map((k) => k.trim()).filter(Boolean), d);
 	// A chain's steps are its stages: an empty step graph left from New workflow goes.
 	if (shape.kind === "chain") {
+		// A lone step graph or Python step that became a node of the graph (lib/step-graph):
+		// the old one-kind key goes, or the runtime refuses steps.workflows beside it.
 		sm.delete("dag");
+		sm.delete("python");
 		// `steps: {dag: x}` was one line; a list of stages reads as a block.
-		if (shape.stages.some((st) => st.module || Object.keys(st.inputs).length)) sm.flow = false;
+		if (shape.stages.some((st) => stageKind(st) !== "workflow" || Object.keys(st.inputs).length || st.needs)) sm.flow = false;
 	}
-	if (shape.kind === "chain") setOrDelete(sm, "workflows", shape.stages.map((s) => (s.module
-		? { module: s.module, ...(s.use && s.use !== measureStepId(s.module) ? { id: s.use } : {}), ...(Object.keys(s.inputs).length ? { inputs: s.inputs } : {}) }
-		: Object.keys(s.inputs).length ? { use: s.use, inputs: s.inputs } : s.use)), d);
+	if (shape.kind === "chain") setOrDelete(sm, "workflows", toSpecNodes(shape.stages, measureStepId), d);
 	if (shape.kind === "module") {
 		// The service itself is chosen when the workflow is made; here only what it is called with.
 		const mi: Record<string, unknown> = {};

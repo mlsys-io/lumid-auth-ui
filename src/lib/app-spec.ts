@@ -11,6 +11,7 @@
 // pure text → text function; the caller saves it with base_sha (409 = reload).
 
 import { parse, parseDocument, isMap, isSeq, stringify, type Document, YAMLMap, YAMLSeq } from "yaml";
+import { stageKind, type Stage } from "./step-graph";
 
 export interface FeedbackMetric { name: string; better: "higher" | "lower"; target?: number }
 /**
@@ -75,7 +76,13 @@ export type ChainStage =
 	 *  public one) run as one step of the workflow (2026-12-06, operator:
 	 *  "measurement is a kind of node in workflow"). `id` names the step for
 	 *  gates and results; it defaults to the service's short name. */
-	| { module: string; id?: string; inputs?: Record<string, unknown> };
+	| { module: string; id?: string; inputs?: Record<string, unknown> }
+	/** A step-graph node (2026-12-09, LumidOS #217): one Lumilake op, a Python
+	 *  command or a whole drawn graph — see lib/step-graph. Any node may carry
+	 *  needs / timeout_s / retries / on_failure. */
+	| { op: Record<string, unknown>; id: string; inputs?: Record<string, unknown> }
+	| { python: string; id: string; inputs?: Record<string, unknown> }
+	| { dag: string; id: string; inputs?: Record<string, unknown> };
 
 /** A measure step's default id: the service's short name ("owner/mlsys-research.simulate" → "simulate"). */
 export function measureStepId(module: string): string {
@@ -84,12 +91,25 @@ export function measureStepId(module: string): string {
 }
 
 /** A chain's stages in one shape: `{use, inputs, module?}` (inputs = only the
- *  changed ones). For a measure step `use` is its step id and `module` its service. */
-export function chainStages(steps: { workflows?: ChainStage[] }): Array<{ use: string; inputs: Record<string, unknown>; module?: string }> {
+ *  changed ones). For a measure step `use` is its step id and `module` its service;
+ *  an op / python / dag node keeps its form, and every node its settings when written. */
+export function chainStages(steps: { workflows?: ChainStage[] }): Stage[] {
 	return (steps.workflows ?? []).map((st) => {
 		if (typeof st === "string") return { use: st, inputs: {} };
-		if ("module" in st) return { use: st.id || measureStepId(st.module), inputs: st.inputs ?? {}, module: st.module };
-		return { use: st.use, inputs: st.inputs ?? {} };
+		const o = st as Record<string, unknown>;
+		const inputs = (o.inputs && typeof o.inputs === "object" && !Array.isArray(o.inputs) ? o.inputs : {}) as Record<string, unknown>;
+		const id = typeof o.id === "string" ? o.id.trim() : "";
+		let out: Stage;
+		if ("module" in o) out = { use: id || measureStepId(String(o.module ?? "")), inputs, module: String(o.module ?? "") };
+		else if ("op" in o) out = { use: id, inputs, op: (o.op && typeof o.op === "object" ? { ...(o.op as Record<string, unknown>) } : { op: String(o.op ?? "") }) };
+		else if ("python" in o) out = { use: id, inputs, python: String(o.python ?? "").trim() };
+		else if ("dag" in o) out = { use: id, inputs, dag: String(o.dag ?? "").trim() };
+		else out = { use: String(o.use ?? "").trim(), inputs };
+		if (Array.isArray(o.needs)) out.needs = o.needs.map(String);
+		if (typeof o.timeout_s === "number") out.timeout_s = o.timeout_s;
+		if (typeof o.retries === "number") out.retries = o.retries;
+		if (o.on_failure === "stop" || o.on_failure === "skip" || o.on_failure === "continue") out.on_failure = o.on_failure;
+		return out;
 	});
 }
 
@@ -469,7 +489,7 @@ export function addWorkflows(text: string, entries: NewWorkflow[], node?: SpecNo
 			const stages = chainStages(e.steps);
 			if (!stages.length) throw new Error("A workflow needs at least one step");
 			for (const st of stages) {
-				if (st.module) continue; // a measure step names a service, not a workflow
+				if (stageKind(st) !== "workflow") continue; // a service, op, Python or graph node runs no other workflow
 				if (st.use === e.id) throw new Error(`"${e.id}" can't be a stage of itself`);
 				if (!ids.has(st.use)) throw new Error(`There is no workflow "${st.use}" to chain`);
 			}
@@ -492,9 +512,11 @@ export function addWorkflows(text: string, entries: NewWorkflow[], node?: SpecNo
 		entry.steps = e.steps.workflows
 			? { workflows: e.steps.workflows.map((st) => {
 				if (typeof st === "string") return st;
-				const inputs = st.inputs && Object.keys(st.inputs).length ? { inputs: st.inputs } : {};
-				if ("module" in st) return { module: st.module, ...(st.id ? { id: st.id } : {}), ...inputs };
-				return Object.keys(inputs).length ? { use: st.use, ...inputs } : st.use;
+				// A node is written as given (lib/step-graph toSpecNodes made it), minus empty inputs;
+				// a plain `{use}` stays the bare id it always was.
+				const o: Obj = { ...(st as Obj) };
+				if (!o.inputs || !Object.keys(o.inputs as Obj).length) delete o.inputs;
+				return "use" in o && Object.keys(o).length === 1 ? String(o.use) : o;
 			}) }
 			: e.steps;
 		if (e.inputs && Object.keys(e.inputs).length) entry.inputs = e.inputs;

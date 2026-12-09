@@ -173,7 +173,7 @@ export function accentOf(kind: WfNodeKind): AccentKey {
 		case "xpio-engine":  return "compute";
 		case "io":           return "io";
 		case "note":         return "util";
-		case "lumid":        return ({ data: "data", inputs: "io", service: "compute", steps: "util", measure: "serve", add: "unknown" } as const)[kind.role];
+		case "lumid":        return ({ data: "data", inputs: "io", service: "compute", op: "vision", python: "util", graph: "util", workflow: "compute", steps: "util", measure: "serve", add: "unknown" } as const)[kind.role];
 		default:             return "unknown";
 	}
 }

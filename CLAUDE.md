@@ -308,6 +308,41 @@ Before, four verbs wrapped over three lines and cut "Run versions of…". The bo
 
 Esc inside an open menu no longer closes the panel. Check: `qlab/r95.mjs`.
 
+**One step graph, built node by node (2026-12-09**, operator: "the previous free dag construction has gone; like add a
+node, specify which type and details"; "also need to change node type"; "learn from n8n"). A workflow's steps are ONE
+graph (`steps.workflows` nodes: `module` · `op` · `python` · `dag` · `use`, with `needs`, `timeout_s`, `retries` and
+`on_failure`; runtime LumidOS #217, save checks identity #272; scheme in the canonical doc, "One step graph").
+- **The model** is `lib/step-graph.ts`, pure and tested:
+  - every editor stage carries explicit `needs` (`withNeeds`);
+  - `toSpecNodes` writes `needs` only where it differs from "the node before", so an old chain saves byte for byte;
+  - `connect` refuses a circle;
+  - `removeNode` rejoins its children to its parents;
+  - `changeKind` keeps the id, links and settings;
+  - `fixStepRefs` works by ancestry.
+- **The editor canvas** (`WorkflowDagCanvas onEdit`) edits in place:
+  - drag to connect, Delete to disconnect or remove;
+  - "+" on a link inserts a node there, and "+" on a card adds one after it.
+  - Every change goes through the undo history.
+- **"+" opens `StepTypePicker`** (`StepNodePanel.tsx`) in the side panel. Its groups are Services, AI & data (lone
+  Lumilake ops), Code (Python, admins only) and Advanced (Step graph, Run another workflow). "Draw a step graph" and
+  "Write a Python step" are no longer separate procedures.
+- **A node's panel** has its type, Change type, its name, then fields by type:
+  - service wiring, with sources from its ancestors only;
+  - `OpFields`, with folded sections collapsed;
+  - for a Python or graph node, its file in a dialog. A new file is named `<workflow>_<node>` at save time and saved
+    in the same batch.
+
+  After the fields come `NodeWires`, **Runs after** (fan-in; nodes that run after it are disabled) and **When it
+  runs** (time limit, tries, Stop / Skip what depends on it / Carry on).
+- **How it's built and the StepStrip** draw the branches, and a run's row note says "skipped: X failed" or "2nd try".
+  The run page does not draw branches yet.
+
+Check: `qlab/r96.mjs` (local, writes blocked). The live check on a scratch app (`qlab/think/steps34_scratch8.py`)
+covered:
+- retry, skip and timeout;
+- an op's text answer;
+- refusals for a circle, an unknown key, an out-of-range value and a read from a non-ancestor.
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on

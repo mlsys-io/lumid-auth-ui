@@ -135,14 +135,6 @@ function WfNodeCardImpl({ data, selected, isConnectable }: NodeProps<Node<WfCard
 			title={node.label}
 		>
 			{status === "running" && <span aria-hidden className="wf-running-ring" />}
-			{onAppend && interactive && !compact && (
-				<button type="button" data-append-step
-					onClick={(e) => { e.stopPropagation(); onAppend(node.id); }}
-					title={`Add a step after ${node.label}`} aria-label={`Add a step after ${node.label}`}
-					className="nodrag absolute -right-7 top-1/2 z-10 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full border border-ink-300 bg-card text-micro leading-none text-ink-600 shadow-e1 transition-colors hover:border-gold-500 hover:text-gold-700">
-					+
-				</button>
-			)}
 
 			{/* Handles are invisible until the node is hovered: a canvas peppered
 			    with grey dots looks unfinished, and in view mode they do nothing. */}
@@ -260,6 +252,17 @@ function WfNodeCardImpl({ data, selected, isConnectable }: NodeProps<Node<WfCard
 						{worker.label}
 					</span>
 				</div>
+			)}
+			{/* Last in the card, so its text reads after the step's name. */}
+			{onAppend && interactive && (!compact || node.kind.family === "lumid") && (
+				<button type="button" data-append-step
+					onClick={(e) => { e.stopPropagation(); onAppend(node.id); }}
+					title={`Add a step after ${node.label}`} aria-label={`Add a step after ${node.label}`}
+					className={cn("nodrag absolute z-10 flex h-5 w-5 items-center justify-center rounded-full border border-ink-300 bg-card text-micro leading-none text-ink-600 shadow-e1 transition-colors hover:border-gold-500 hover:text-gold-700",
+						// Top-to-bottom: the bottom-right corner, clear of the centred handle a link is dragged from.
+						direction === "TB" ? "-bottom-2.5 right-2" : "-right-7 top-1/2 -translate-y-1/2")}>
+					+
+				</button>
 			)}
 		</motion.div>
 	);

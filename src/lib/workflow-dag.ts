@@ -23,6 +23,7 @@ export const DAG_INPUTS = "lumid:inputs";
 export const DAG_ADD = "lumid:add";
 export const DAG_MEASURE_NEW = "lumid:measure-new";
 export const dagMeasureId = (step: string) => `lumid:measure:${step}`;
+/** A step's node id, whatever its type (the name predates op / Python / graph steps). */
 export const dagServiceId = (use: string) => `lumid:service:${use}`;
 export const DAG_OWN = "lumid:own";
 
@@ -30,8 +31,11 @@ export interface DagParts {
 	/** What it reads, by name ("MLSys exercises"); none → the node says "no data". */
 	data: string[];
 	inputs: NodeInput[];
-	/** Service steps in order, with what each said on the latest run. */
-	services?: Array<{ use: string; title: string; said?: string; status?: WfNode["status"] }>;
+	/** The steps (a step graph's nodes, lib/step-graph) in run order, with what each
+	 *  said on the latest run. `needs` = its parents (absent = the step before);
+	 *  `role` = its type's icon; `badge` = its settings in words ("2 tries · 60 s"). */
+	services?: Array<{ use: string; title: string; said?: string; status?: WfNode["status"]; needs?: string[];
+		role?: "service" | "op" | "python" | "graph" | "workflow"; badge?: string }>;
 	/** A drawn step graph (lumilake/flowmesh projection): its op nodes and edges are drawn as they are. */
 	drawn?: WorkflowGraph | null;
 	/** A Python step, or any other steps shown as one node. */
@@ -93,13 +97,20 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 	let entries: string[] = [], exits: string[] = [];
 	const drawnOps = (p.drawn?.nodes ?? []).filter((n) => n.kind.family !== "io" && !n.synthetic);
 	if (p.services?.length) {
-		p.services.forEach((s, i) => {
+		// A graph: each step's parents are its needs (absent = the step before). Data and
+		// Inputs feed the roots; the steps nothing else needs feed the measurement.
+		const list = p.services;
+		const known = new Set(list.map((s) => s.use));
+		const parents = (s: (typeof list)[number], i: number) => (s.needs ?? (i ? [list[i - 1].use] : [])).filter((x) => known.has(x));
+		const used = new Set<string>();
+		list.forEach((s, i) => {
 			const id = dagServiceId(s.use);
-			nodes.push(node(id, "service", s.title, s.said, s.status ? { status: s.status } : {}));
-			if (i > 0) edges.push(edge(dagServiceId(p.services![i - 1].use), id));
+			const line = [s.said, s.badge].filter(Boolean).join(" · ");
+			nodes.push(node(id, s.role ?? "service", s.title, line || undefined, s.status ? { status: s.status } : {}));
+			for (const from of parents(s, i)) { edges.push(edge(dagServiceId(from), id)); used.add(from); }
 		});
-		entries = [dagServiceId(p.services[0].use)];
-		exits = [dagServiceId(p.services[p.services.length - 1].use)];
+		entries = list.filter((s, i) => !parents(s, i).length).map((s) => dagServiceId(s.use));
+		exits = list.filter((s) => !used.has(s.use)).map((s) => dagServiceId(s.use));
 	} else if (drawnOps.length) {
 		const ids = new Set(drawnOps.map((n) => n.id));
 		nodes.push(...drawnOps.map((n) => ({ ...n, inputs: IN, outputs: OUT })));
