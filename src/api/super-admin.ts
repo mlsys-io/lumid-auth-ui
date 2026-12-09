@@ -1122,3 +1122,29 @@ export async function fetchModelUsage(source: 'claude' | 'onprem', minutes = 60)
 }
 
 export const fetchClaudeModelUsage = (minutes = 60) => fetchModelUsage('claude', minutes);
+
+// All-time token totals (identity token_lifetime_totals): every source the
+// throughput panels show — claude (Anthropic pool), soc (NUS SoC relay), onprem
+// (lumid-llm GPUs) — summed since metering began, kept past the 30-day minute
+// prune. onprem has no input tokens and its output is an estimate (tok/s x 60).
+export interface TokenTotals {
+	requests: number;
+	in_tokens: number;
+	out_tokens: number;
+	tokens: number;
+}
+export interface TokenTotalsSource extends TokenTotals {
+	source: string;
+	models: (TokenTotals & { model: string })[] | null;
+}
+export interface TokenTotalsResp {
+	total: TokenTotals;
+	since: string | null; // oldest minute counted
+	counting_since: string | null; // when live counting started (before that: back-filled)
+	sources: TokenTotalsSource[] | null;
+}
+
+export async function fetchTokenTotals(): Promise<TokenTotalsResp> {
+	const r = await apiClient.get<DataResponse<TokenTotalsResp>>('/api/v1/admin/token-totals');
+	return r.data.data;
+}
