@@ -42,7 +42,7 @@ import { parseTable, tableText } from "@/lib/data-table";
 import { DRAFT_APPLY_EVENT, WORKFLOW_DRAFT_EVENT, classifyDraftPiece, markDraftOpen, setDraftSnapshot, takeWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { AskChatLink, Field, FormFooter, FormTabs, fieldCls } from "@/components/ui/form-dialog";
 import { ComputePicker } from "@/components/compute/ComputePicker";
-import { addWorkflows, nodeIdFrom, setFeedback, setWorkflowGoal, type AppGoal, type AppSpec, type FeedbackStep, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
+import { addWorkflows, measureStepId, nodeIdFrom, setFeedback, setWorkflowGoal, type AppGoal, type AppSpec, type FeedbackStep, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
 import { readShape, setWorkflowShape, setWorkflowTitle, stepsFile } from "@/lib/workflow-shape";
 import { plainCause } from "@/lib/activity";
 import { innerKnobs, inputChoices, inputOrigin, reportsChips, serviceRefWords, type MeasureService } from "@/lib/measure-service";
@@ -55,8 +55,8 @@ import type { WfInput } from "@/lib/workflow-inputs";
 import type { Stage } from "@/lib/service-steps";
 const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
 import { addServiceSteps, andWords, dropArg, removeStage, renameArg, serviceOf, suggestedSteps, wireOf, wireValue, type StepPlace } from "@/lib/service-steps";
-import { addNode, ancestors, changeKind, connect, descendants, disconnect, freeId, graphProblems, parentsOf, renameNode, setNeeds, settingsWords, stageKind, withNeeds, stepReadsWords } from "@/lib/step-graph";
-import { KIND_WORDS, kindIcon, NodeWires, OpFields, opLabel, RunsAfter, StepTypePicker, WhenItRuns, type StepChoice, type Upstream } from "@/components/research/StepNodePanel";
+import { addNode, afterMeasure, ancestors, askIsEmpty, asRunSummary, changeKind, connect, descendants, disconnect, freeId, graphProblems, parentsOf, refsIn, renameNode, setNeeds, settingsWords, stageKind, withNeeds, stepReadsWords } from "@/lib/step-graph";
+import { AskFields, KIND_WORDS, kindIcon, NodeWires, OpFields, opLabel, RunsAfter, StepTypePicker, WhenItRuns, type StepChoice, type Upstream } from "@/components/research/StepNodePanel";
 import { LUMILAKE_REGISTRY, seedParams } from "@/workflow/registry/lumilake";
 import { inputLabel } from "@/lib/modules";
 import type { WfEdit } from "@/workflow/model";
@@ -469,7 +469,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// A goal filled in from the app is a change worth saving onto the workflow.
 	const editDirty = !!edit && editBase !== null && (editKey !== editBase || (goalFromApp && !!goalText.trim()));
 	// What the runtime would refuse about the step graph (a circle, a bad link, a range), in words.
-	const graphWhy = dagMode && stages.length ? graphProblems(stages)[0] ?? null : null;
+	// The measurements a step may run after (needs: [<step>]) — "Summarize the run".
+	const measureSteps = feedback.filter((f) => f.module).map((f) => ({ step: f.step || measureStepId(f.module!), module: f.module!, title: serviceOf(f.module, services)?.title ?? inputLabel(f.step || measureStepId(f.module!)), inputs: f.inputs }));
+	const graphWhy = dagMode && stages.length ? graphProblems(stages, measureSteps.map((m) => m.step))[0] ?? null : null;
 	const blockedAll = blocked ?? graphWhy ?? unsettled ?? (edit && !editDirty ? (editBase === null ? "Reading the workflow…" : "No changes yet.") : null);
 	const describing = change === "describe";
 	const fillSteps = tab === "how" && change === "steps" && !describing;
@@ -984,7 +986,13 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		}
 		return stages;
 	};
-	const after = (base: Stage[], at?: StepPlace): StepPlace => at ?? (base.length ? { parent: base[base.length - 1].use } : { parent: null });
+	// A new step goes after the last step before the measurement (a run summary stays last).
+	const after = (base: Stage[], at?: StepPlace): StepPlace => {
+		if (at) return at;
+		const late = afterMeasure(base);
+		const pre = base.filter((x) => !late.has(x.use));
+		return pre.length ? { parent: pre[pre.length - 1].use } : { parent: null };
+	};
 	const addServicesHere = (list: MeasureService[], at?: StepPlace) => {
 		const base = graphBase();
 		const a = addServiceSteps({ stages: base, inputs: argRows(), feedback }, list, services, after(base, at));
@@ -998,7 +1006,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	};
 	const OP_IDS: Record<string, string> = { LLMChatOp: "ask", LLMVisionOp: "look", LLMCompletionOp: "complete", ClassificationOp: "classify", EmbeddingOp: "embed", ImageGenerationOp: "image", DataRetrievalOp: "query" };
 	// What a picked type becomes: its fields (and a new file for Python / a step graph).
-	const kindFields = (c: Exclude<StepChoice, { k: "service" } | { k: "workflow" }>, id: string): Partial<Stage> => {
+	const kindFields = (c: Exclude<StepChoice, { k: "service" } | { k: "workflow" } | { k: "summary" }>, id: string): Partial<Stage> => {
 		if (c.k === "op") return { op: { op: c.op, ...seedParams(c.op) } };
 		const name = `${wfSlug}_${id}`.replace(/-/g, "_");
 		if (c.k === "python") { newFile(codePath(name), BLANK_CODE); return { python: name }; }
@@ -1007,7 +1015,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	};
 	const changeStep = (id: string, c: StepChoice) => {
 		const st = stages.find((x) => x.use === id);
-		if (!st) return;
+		if (!st || c.k === "summary") return;
 		if (c.k === "workflow" && stages.some((x) => x.use === c.id && x.use !== id)) { toast.error(`${c.id} is already a step here`); return; }
 		const keep = c.k === "service" ? (n: string) => c.svc.inputs.some((i) => i.name === n) : () => true;
 		const to = c.k === "service" ? { module: c.svc.ref } : c.k === "workflow" ? {} : kindFields(c, id);
@@ -1023,6 +1031,17 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		const at = picking?.mode === "add" ? picking.at : undefined;
 		if (c.k === "service") return addServicesHere([c.svc], at);
 		const base = graphBase();
+		if (c.k === "summary") {
+			const m = measureSteps[0];
+			if (!m) return;
+			const id = freeId(base, "summary");
+			const added = addNode(base, { use: id, inputs: {}, op: { op: "LLMChatOp", ...seedParams("LLMChatOp") } }, { parent: null });
+			setStages(asRunSummary(added, id, goalText, m, stepTitle));
+			if (change !== "steps") setChange("steps");
+			setPicking(null);
+			setSel(dagServiceId(id));
+			return;
+		}
 		if (c.k === "workflow" && base.some((x) => x.use === c.id)) { toast.error(`${c.id} is already a step here`); return; }
 		const id = c.k === "workflow" ? c.id : freeId(base, c.k === "op" ? OP_IDS[c.op] ?? "ask" : c.k === "python" ? "code" : "graph");
 		const node: Stage = { use: id, inputs: {}, ...(c.k === "workflow" ? {} : kindFields(c, id)) };
@@ -1060,6 +1079,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		<StepTypePicker services={services} near={near} suggestion={suggestedCard} isAdmin={isAdmin}
 			workflows={spec.workflows.filter((w) => w.id !== selfId && !w.helper && !stages.some((x) => x.use === w.id)).map((w) => ({ id: w.id, title: wfName(w) }))}
 			onPick={pickStep} onChat={picking?.mode === "change" ? undefined : buildFromPlan}
+			summary={picking?.mode !== "change" && measureSteps.length ? measureSteps[0].title : undefined}
 			current={(() => {
 				const x = picking?.mode === "change" ? stages.find((y) => y.use === picking.id) : undefined;
 				if (!x) return undefined;
@@ -1209,7 +1229,15 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			const kind = stageKind(st);
 			const svc = kind === "service" ? serviceOf(st.module, services) : undefined;
 			const up = ancestors(stages, st.use);
-			const upstream: Upstream[] = stages.filter((x) => up.has(x.use)).map((x) => ({ use: x.use, title: stepTitle(x), names: stepOutputs(x) }));
+			// Earlier steps, then the measurement when it runs after it.
+			const upstream: Upstream[] = [
+				...stages.filter((x) => up.has(x.use)).map((x) => ({ use: x.use, title: stepTitle(x), names: stepOutputs(x) })),
+				...measureSteps.filter((m) => up.has(m.step)).map((m) => ({ use: m.step, title: m.title, names: serviceOf(m.module, services)?.metrics.map((x) => x.name) ?? [] })),
+			];
+			// A measurement that reads this step (or one after it) must run after it.
+			const down = new Set([st.use, ...descendants(stages, st.use)]);
+			const measureRows = measureSteps.map((m) => ({ step: m.step, title: m.title,
+				off: Object.values(m.inputs ?? {}).some((v) => refsIn(v).some(([src]) => src.startsWith("steps.") && down.has(src.slice(6)))) ? `${m.title} reads it, so it runs before the measurement.` : undefined }));
 			const argNames = inRows.map((r) => r.key.trim()).filter(Boolean);
 			const Icon = kindIcon(st);
 			const file = nodeFilePath(st);
@@ -1276,17 +1304,35 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 							</section>
 						);
 					})()}
-					{kind === "op" && st.op && <OpFields op={st.op} onChange={(op) => setStage(st.use, { op })} />}
+					{kind === "op" && st.op && String(st.op.op) === "LLMChatOp" && (
+						<>
+							<AskFields key={`${st.use}:${JSON.stringify(st.op.messages ?? null)}:${String(st.inputs.prompt ?? "")}`} st={st} upstream={upstream} argNames={argNames}
+								onChange={(next) => setStage(st.use, { op: next.op, inputs: next.inputs })}
+								onSummary={askIsEmpty(st) && measureSteps.length ? () => { setStages(asRunSummary(stages, st.use, goalText, measureSteps[0], stepTitle)); toast.success("It summarizes each run now", { description: `It runs after ${measureSteps[0].title} and reads every step's results.` }); } : undefined} />
+							<details className="group rounded-lg border border-ink-100 px-3 py-2" data-ask-more>
+								<summary className="cursor-pointer list-none text-micro font-medium text-ink-700 hover:text-ink-900">The model, and its messages as written <span className="group-open:hidden">▸</span><span className="hidden group-open:inline">▾</span></summary>
+								<div className="mt-2"><OpFields op={st.op} onChange={(op) => setStage(st.use, { op })} /></div>
+							</details>
+						</>
+					)}
+					{kind === "op" && st.op && String(st.op.op) !== "LLMChatOp" && <OpFields op={st.op} onChange={(op) => setStage(st.use, { op })} />}
 					{(kind === "python" || kind === "graph") && file && (
 						<Button type="button" size="sm" variant="secondary" onClick={() => openFile(file)} data-open-node-file>
 							{kind === "python" ? <Code2 className="h-3.5 w-3.5" /> : <WorkflowIcon className="h-3.5 w-3.5" />}{kind === "python" ? (isAdmin ? "Write the code" : "Read the code") : "Open the step graph"}
 						</Button>
 					)}
-					{kind !== "service" && (
+					{kind === "op" && String(st.op?.op) === "LLMChatOp" && Object.keys(st.inputs).some((k) => k !== "prompt") && (() => {
+						// An Ask's other named inputs (a message whose whole text is one's name reads it).
+						const { prompt, ...rest } = st.inputs;
+						return <NodeWires inputs={rest} onChange={(inputs) => setStage(st.use, { inputs: prompt === undefined ? inputs : { ...inputs, prompt } })} argNames={argNames} upstream={upstream}
+							hint="Other inputs it was given: a message whose whole text is an input's name reads that input." />;
+					})()}
+					{kind !== "service" && !(kind === "op" && String(st.op?.op) === "LLMChatOp") && (
 						<NodeWires inputs={st.inputs} onChange={(inputs) => setStage(st.use, { inputs })} argNames={argNames} upstream={upstream}
 							hint={kind === "workflow" ? "Inputs of that workflow to change for this step; the rest keep its own defaults." : kind === "op" ? "Each becomes a column of rows the op reads by name." : "Each is passed to it by name."} />
 					)}
 					<RunsAfter me={st.use} steps={stages.map((x) => ({ use: x.use, title: stepTitle(x) }))} needs={parentsOf(stages).get(st.use) ?? []} blocked={descendants(stages, st.use)}
+						measures={measureRows}
 						onChange={(needs) => { const r = setNeeds(stages, st.use, needs); if (r.error) toast.error(r.error); else stepAct(r, "Changed what it runs after"); }} />
 					<WhenItRuns key={st.use} st={st} onChange={(p) => setStage(st.use, p)} />
 					<div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-ink-100 pt-3" data-step-actions>

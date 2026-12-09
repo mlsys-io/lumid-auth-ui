@@ -375,6 +375,29 @@ from?"; "I don't care how it's built on the latest run, I care about current DAG
 Check: `qlab/r99.mjs` (writes blocked). The replay is `qlab/r101.mjs` (scratch app, one tab: Edit → Save → Edit →
 Save).
 
+**Summarize a run with an LLM step (2026-12-09**, operator: "I added a chat module in the GPU check workflow. The UI is
+unclear how can I summarize the outputs using this LLM").
+- **Ask fields.** A chat model step (`LLMChatOp`) is edited in words (`StepNodePanel AskFields`): **What to do** (its
+  system message) and **What it reads** (`inputs.prompt`, the user message "prompt"). Insert ▾ lists every earlier step's
+  results (`{{ steps.<id> }}` = all of them, or one name), and a line under it says the reads in words. The raw
+  messages and model are folded under "The model, and its messages as written".
+- **Steps after the measurement.** A step may need the measurement's step id (Runs after → "After the measurement").
+  `step-graph` treats a parent that isn't a step as the measurement: `afterMeasure`, and `ancestors` of such a step
+  include every other step and the measurement. `topo` puts them last, `sinks` leaves them out, and `workflow-dag`
+  draws Measure → step. The runtime (LumidOS #218) keeps the run's numbers the measurement's. Identity #278 checks
+  the same rules.
+- **References inside text.** A value may mix text and references (`refsIn`, `graphProblems` scans every one, and
+  `renameNode` follows them).
+- **Summarize the run.** The picker's AI & data group has **Summarize the run**, and an empty Ask step shows **Fill it
+  as a run summary**. Both call `asRunSummary`, which makes a `summary` step after the measurement with
+  `on_failure: continue` that reads the goal plus every step. An empty Ask blocks Save ("ask: say what it should do").
+- **The run page.** What it produced shows a step's written `result` first ("Summary"), in full (`runFiles`).
+- **The spec reader `chainOf` kept only services and workflows**, and no `needs` / `timeout_s` / `retries` /
+  `on_failure`, from #517 until this fix. So an op / Python / graph step never showed, and Edit → Save would have
+  dropped it.
+
+Check: `qlab/r103.mjs` (GPU check, writes blocked).
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on
