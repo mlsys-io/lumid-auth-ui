@@ -3,6 +3,8 @@ import { inputsNode, setMeasureInput } from "./workflow-graph";
 import { dagPick, dagRanks, workflowDag, DAG_DATA, DAG_INPUTS, DAG_ADD, DAG_MEASURE_NEW } from "./workflow-dag";
 import type { MeasureService } from "./measure-service";
 import { dropArg, fixStepRefs, moveStage, placeLastAfter, removeStage, renameArg, wireOf, wireValue, type Stage } from "./service-steps";
+import { addNode, ancestors, changeKind, connect, disconnect, graphProblems, isBranched, removeNode, renameNode, setNeeds, settingsWords, sinks, toSpecNodes, topo, withNeeds } from "./step-graph";
+import { chainStages, measureStepId } from "./app-spec";
 import { inputNameProblem, inputsWords, kindOf, measurementInputs, readGraphInputs, runArgs, undeclaredReads, writeGraphInputs } from "./workflow-inputs";
 
 type Check = { name: string; run: () => void };
@@ -199,6 +201,96 @@ check("a wire reads back as its source and writes back the same", () => {
 	eq(wireValue({ k: "fixed", value: '{"a":1}' }), { a: 1 });
 	eq(wireValue({ k: "fixed", value: "baseline" }), "baseline");
 	eq(wireValue({ k: "default" }), undefined);
+});
+
+// ── The step graph (2026-12-09, lib/step-graph; LumidOS #217 runs it) ──
+const G = (): Stage[] => withNeeds([
+	{ use: "workload", inputs: { task: "{{ args.task }}" }, module: "o/mlsys-research.workload" },
+	{ use: "hardware", inputs: {}, module: "o/mlsys-research.hardware", needs: [] },
+	{ use: "compose", inputs: { p99: "{{ steps.workload.input_tokens_p99 }}", mem: "{{ steps.hardware.gpu_memory_gib }}" }, module: "o/mlsys-research.compose", needs: ["workload", "hardware"] },
+]);
+check("graph: an old chain saves byte for byte (no needs written)", () => {
+	const line: Stage[] = chainStages({ workflows: ["a", { use: "b", inputs: { x: 1 } }, { module: "o/app.sim" }] });
+	eq(toSpecNodes(withNeeds(line), measureStepId), ["a", { use: "b", inputs: { x: 1 } }, { module: "o/app.sim" }]);
+	ok(!isBranched(withNeeds(line)), "a line is not branched");
+});
+check("graph: needs written only where it isn't the node before", () => {
+	const out = toSpecNodes(G(), measureStepId) as Array<Record<string, unknown>>;
+	eq(out.map((o) => o.needs), [undefined, [], ["workload", "hardware"]]);
+	ok(isBranched(G()), "fan-in is branched");
+	eq(sinks(G()), ["compose"]);
+});
+check("graph: node forms and settings round-trip through the spec", () => {
+	const nodes = [
+		{ id: "explain", op: { op: "LLMChatOp", messages: [] }, needs: [], on_failure: "continue", inputs: { design: "{{ args.d }}" } },
+		{ id: "tidy", python: "tidy_design", timeout_s: 60, retries: 2 },
+		{ id: "stats", dag: "trace_stats", needs: ["explain", "tidy"] },
+		{ use: "screen", needs: ["stats"] },
+	];
+	const st = chainStages({ workflows: nodes as never });
+	eq(st.map((x) => x.use), ["explain", "tidy", "stats", "screen"]);
+	eq(st[1], { use: "tidy", inputs: {}, python: "tidy_design", timeout_s: 60, retries: 2 });
+	const back = toSpecNodes(withNeeds(st), measureStepId);
+	// The first node's needs: [] is the line's own default, and screen runs after the one before: neither is written.
+	eq(back, [{ id: "explain", op: { op: "LLMChatOp", messages: [] }, inputs: { design: "{{ args.d }}" }, on_failure: "continue" },
+		{ id: "tidy", python: "tidy_design", timeout_s: 60, retries: 2 }, nodes[2], "screen"]);
+	eq(graphProblems(withNeeds(st)), []);
+});
+check("graph: connect refuses a circle; disconnect drops a ref that no longer holds", () => {
+	eq(connect(G(), "compose", "workload").error, "That would make the steps wait on each other in a circle.");
+	const r = disconnect(G(), "hardware", "compose");
+	eq(r.stages.find((x) => x.use === "compose")?.needs, ["workload"]);
+	eq(r.dropped, ["compose.mem"]);
+	const c = connect(r.stages, "hardware", "compose");
+	eq(c.stages.find((x) => x.use === "compose")?.needs, ["workload", "hardware"]);
+});
+check("graph: add after a node, between two, or as a root; order follows", () => {
+	const s = addNode(G(), { use: "explain", inputs: {}, op: { op: "LLMChatOp" } }, { parent: "compose" });
+	eq(s.map((x) => x.use), ["workload", "hardware", "compose", "explain"]);
+	const b = addNode(G(), { use: "check", inputs: {}, python: "check" }, { parent: "workload", before: "compose" });
+	eq(b.find((x) => x.use === "compose")?.needs, ["hardware", "check"]);
+	eq(b.map((x) => x.use), ["workload", "hardware", "check", "compose"]);
+	ok(ancestors(b, "compose").has("workload"), "still downstream of workload");
+	const r = addNode(G(), { use: "seed", inputs: {}, python: "seed" }, { parent: null });
+	eq(r.find((x) => x.use === "seed")?.needs, []);
+});
+check("graph: remove keeps what followed joined to its parents", () => {
+	const s = addNode(G(), { use: "check", inputs: {}, python: "check" }, { parent: "workload", before: "compose" });
+	const r = removeNode(s, "check");
+	eq(r.stages.find((x) => x.use === "compose")?.needs, ["hardware", "workload"]);
+	const w = removeNode(G(), "workload");
+	eq(w.stages.find((x) => x.use === "compose")?.needs, ["hardware"]);
+	eq(w.dropped, ["compose.p99"]);
+});
+check("graph: change type keeps id, links and settings; use: drops the timeout", () => {
+	const s = withNeeds([{ use: "x", inputs: { a: 1, b: 2 }, op: { op: "LLMChatOp" }, timeout_s: 30, retries: 1 }]);
+	const r = changeKind(s, "x", { python: "x" }, (n) => n === "a");
+	eq(r.stages[0], { use: "x", inputs: { a: 1 }, needs: [], retries: 1, timeout_s: 30, python: "x" });
+	eq(r.dropped, ["x.b"]);
+	const u = changeKind(s, "x", {});
+	eq(u.stages[0].timeout_s, undefined);
+	ok(u.dropped.includes("x.timeout"), "the timeout is said");
+});
+check("graph: set needs refuses a descendant; rename follows refs", () => {
+	eq(setNeeds(G(), "workload", ["compose"]).error, "That would make the steps wait on each other in a circle.");
+	const r = renameNode(G(), "workload", "wl");
+	eq(r[2].needs, ["wl", "hardware"]);
+	eq(r[2].inputs.p99, "{{ steps.wl.input_tokens_p99 }}");
+});
+check("graph: problems in words (prev on fan-in, not an ancestor, ranges, ops)", () => {
+	const s = withNeeds([
+		{ use: "a", inputs: {}, python: "a" },
+		{ use: "b", inputs: { v: "{{ steps.a.n }}" }, python: "b", needs: [], timeout_s: 0 },
+		{ use: "c", inputs: { v: "{{ prev.n }}" }, op: { op: "LambdaOp" }, needs: ["a", "b"], retries: 5 },
+	]);
+	const p = graphProblems(s);
+	ok(p.some((x) => /b: v reads a, which doesn't run before it/.test(x)), p.join(" | "));
+	ok(p.some((x) => /runs after 2 steps/.test(x)), "prev on fan-in");
+	ok(p.some((x) => /1 to 3600/.test(x)), "timeout range");
+	ok(p.some((x) => /0 to 3 times/.test(x)), "retries range");
+	ok(p.some((x) => /LambdaOp can't run as a step/.test(x)), "lone op");
+	ok(topo(withNeeds([{ use: "a", inputs: {}, needs: ["b"] }, { use: "b", inputs: {}, needs: ["a"] }])) === null, "circle has no order");
+	eq(settingsWords({ use: "x", inputs: {}, retries: 1, timeout_s: 120, on_failure: "continue" }), "2 tries · 2 min · carries on if it fails");
 });
 
 export function run(): number {

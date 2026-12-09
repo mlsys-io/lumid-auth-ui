@@ -31,6 +31,7 @@ import { humanMetric, fmtMetricValue, measuredLine, runSaid } from "@/lib/run-an
 import { instrumentName } from "@/lib/measure";
 import { measurementSummaries, stageMeasuredOn } from "@/lib/measure-service";
 import { stepFacts, type StepFacts } from "@/lib/service-steps";
+import { isBranched, settingsWords, stageKind } from "@/lib/step-graph";
 import { useMeasureServices } from "@/hooks/useMeasureServices";
 import { chainStages } from "@/lib/app-spec";
 
@@ -276,9 +277,9 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 		// Interview and Case eval).
 		if (wf.legacy) { setForm("edit-text"); return; }
 		const k = readShape(wf).kind;
-		// Service steps edit in the same workflow DAG as the rest (2026-12-08).
-		const services = k === "chain" && readShape(wf).stages.every((st) => st.module);
-		if (!page && (k === "dag" || k === "python" || k === "none" || services)) { openEditWorkflow(app, wf.id, tab); return; }
+		// Every step graph — services, ops, Python, other workflows — edits in the same
+		// workflow DAG (2026-12-08 services; 2026-12-09 any node, lib/step-graph).
+		if (!page && (k === "dag" || k === "python" || k === "none" || k === "chain")) { openEditWorkflow(app, wf.id, tab); return; }
 		setForm("edit");
 	};
 	const deleteWf = async () => {
@@ -623,7 +624,9 @@ const DAG_STATUS: Record<StepFacts["status"], WfStatus | undefined> = { done: "s
 export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWorkflow; detail: MeCycleDetail | null; onEdit?: () => void }) {
 	const stages = chainStages(wf.steps);
 	const measures = wf.feedback.filter((f) => f.module?.trim()).map((f) => ({ use: f.step, inputs: f.inputs ?? {}, module: f.module }));
-	const serviceSteps = stages.some((s) => s.module);
+	// Drawn node by node: any service / op / Python / graph step, or branches. A plain
+	// line of other workflows stays one card ("2 workflows: a → b").
+	const serviceSteps = stages.some((s) => stageKind(s) !== "workflow") || isBranched(stages);
 	const shown = serviceSteps || measures.length > 0;
 	const services = useMeasureServices(app, shown);
 	// A step graph's file, read once: drawn or empty, and the inputs it declares.
@@ -667,7 +670,8 @@ export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWo
 	const builtGraph = workflowDag({
 						data: wf.data ?? [],
 						inputs: node,
-						services: stepCards.map((f) => ({ use: f.id, title: f.title, said: f.numbers.slice(0, 2).map((n) => `${mLabel(n.name)} ${mVal(n.name, n.value)}`).join(" · ") || undefined, status: DAG_STATUS[f.status] })),
+						services: stepCards.map((f, i) => ({ use: f.id, title: f.title, status: DAG_STATUS[f.status], needs: stages[i]?.needs, role: stages[i] ? stageKind(stages[i]) : undefined,
+							said: f.note ?? (f.numbers.slice(0, 2).map((n) => `${mLabel(n.name)} ${mVal(n.name, n.value)}`).join(" · ") || (stages[i] ? settingsWords(stages[i]) : "") || undefined) })),
 						own,
 						measures: measureCards.map((f) => ({ step: f.id, title: f.title, said: f.numbers.slice(0, 2).map((n) => `${mLabel(n.name)} ${mVal(n.name, n.value)}`).join(" · ") || "measures each run", status: DAG_STATUS[f.status] })),
 					}, "TB");

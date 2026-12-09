@@ -17,8 +17,9 @@
 import { measureStepId, type FeedbackStep } from "./app-spec";
 import type { MeasureService } from "./measure-service";
 import { inputLabel } from "./modules";
+import { addNode, ancestors, fixStepRefs as fixGraphRefs, removeNode, type Stage } from "./step-graph";
 
-export type Stage = { use: string; inputs: Record<string, unknown>; module?: string };
+export type { Stage } from "./step-graph";
 export type NamedValue = { name: string; value: string };
 
 /** The service a stage or measurement names (this app's id, or the full name). */
@@ -41,11 +42,17 @@ export interface AddedStep {
 	wires: Wire[];
 }
 
-/** Add `service` as the chain's next step, its inputs wired (see the file note). */
+/** Where a new step goes on the graph: a child of `parent` (null = a new root),
+ *  on the link `parent` → `before` when `before` is given. Absent = after the last. */
+export interface StepPlace { parent?: string | null; before?: string | null }
+
+/** Add `service` as the chain's next step, its inputs wired (see the file note).
+ *  With `at`, it goes there and only the steps that run before it can feed it. */
 export function addServiceStep(
 	current: { stages: Stage[]; inputs: NamedValue[]; feedback: FeedbackStep[] },
 	service: MeasureService,
 	services: MeasureService[],
+	at?: StepPlace,
 ): AddedStep {
 	const taken = new Set(current.stages.map((s) => s.use));
 	const base = measureStepId(service.ref);
@@ -59,9 +66,12 @@ export function addServiceStep(
 	const lifted = new Map<string, unknown>();
 	const measured = current.feedback.find((f) => f.module?.trim() && f.inputs);
 
+	// The steps that will run before it: all of them on a line, else its parent's ancestry.
+	const up = !at ? null : at.parent ? new Set([...ancestors(current.stages, at.parent), at.parent]) : new Set<string>();
+	const before = up ? current.stages.filter((st) => up.has(st.use)) : current.stages;
 	for (const inp of service.inputs) {
 		// The newest earlier step that reports this number feeds it.
-		const from = [...current.stages].reverse().find((st) => serviceOf(st.module, services)?.metrics.some((m) => m.name === inp.name));
+		const from = [...before].reverse().find((st) => serviceOf(st.module, services)?.metrics.some((m) => m.name === inp.name));
 		if (from) {
 			stageInputs[inp.name] = `{{ steps.${from.use}.${inp.name} }}`;
 			wires.push({ input: inp.name, from: "step", step: from.use });
@@ -93,20 +103,25 @@ export function addServiceStep(
 		if (next.some((f, i) => f !== current.feedback[i])) feedback = next;
 	}
 
-	return { stages: [...current.stages, { use: id, inputs: stageInputs, module: service.ref }], inputs, feedback, wires };
+	const node: Stage = { use: id, inputs: stageInputs, module: service.ref };
+	return { stages: at ? addNode(current.stages, node, at) : [...current.stages, node], inputs, feedback, wires };
 }
 
-/** Add several services as the chain's next steps, in order (one save). */
+/** Add several services as the chain's next steps, in order (one save). With
+ *  `place`, the first goes there and each next one after the one before. */
 export function addServiceSteps(
 	current: { stages: Stage[]; inputs: NamedValue[]; feedback: FeedbackStep[] },
 	list: MeasureService[],
 	services: MeasureService[],
+	place?: StepPlace,
 ): AddedStep {
 	let at = { ...current };
 	let feedback: FeedbackStep[] | null = null;
 	const wires: Wire[] = [];
+	let where = place;
 	for (const svc of list) {
-		const a = addServiceStep(at, svc, services);
+		const a = addServiceStep(at, svc, services, where);
+		if (where) where = { parent: a.stages.find((st) => !at.stages.some((x) => x.use === st.use))?.use ?? null, before: where.before };
 		if (a.feedback) feedback = a.feedback;
 		wires.push(...a.wires);
 		at = { stages: a.stages, inputs: a.inputs, feedback: a.feedback ?? at.feedback };
@@ -159,6 +174,8 @@ export interface StepFacts {
 	measuredOn?: string;
 	/** Up to three numbers, the ones the service lists first. */
 	numbers: Array<{ name: string; value: number }>;
+	/** Why it was skipped ("hardware failed"), or "2nd try" when it took more than one. */
+	note?: string;
 }
 
 /** The facts each step reported on a run (`summary.stages`), in the chain's order;
@@ -180,7 +197,11 @@ export function stepFacts(stages: Stage[], rows: unknown, services: MeasureServi
 		const s = String(row?.status ?? "");
 		const status: StepFacts["status"] = !row ? "waiting" : (["done", "reused", "failed", "skipped", "held", "filtered"] as const).find((x) => x === s) ?? (row.ok === false ? "failed" : "done");
 		const said = typeof row?.measured_on === "string" ? row.measured_on.trim() : "";
-		return { id: st.use, title: svc?.title || inputLabel(st.use), status, ...(said ? { measuredOn: said } : {}), numbers };
+		// LumidOS #217 rows: a skipped step says why; a retried one, how many tries it took.
+		const tries = typeof row?.attempts === "number" ? row.attempts : 1;
+		const why = typeof row?.reason === "string" && row.reason.trim() ? `skipped: ${row.reason.trim()}` : "";
+		const note = status === "skipped" && why ? why : tries > 1 ? `${tries === 2 ? "2nd" : tries === 3 ? "3rd" : `${tries}th`} try` : "";
+		return { id: st.use, title: svc?.title || inputLabel(st.use), status, ...(said ? { measuredOn: said } : {}), numbers, ...(note ? { note } : {}) };
 	});
 }
 
@@ -221,19 +242,11 @@ export function dropArg(stages: Stage[], feedback: FeedbackStep[], name: string)
 	};
 }
 
-/** Drop every `{{ steps.<id>.x }}` that no longer points at an EARLIER step (after a
- *  move, a removal or an insertion). Returns the stages and the inputs dropped. */
+/** Drop every `{{ steps.<id>.x }}` that no longer points at a step that runs
+ *  BEFORE it (an ancestor; on a line, an earlier step) — after a move, a removal or
+ *  an insertion. Returns the stages and the inputs dropped. */
 export function fixStepRefs(stages: Stage[]): { stages: Stage[]; dropped: string[] } {
-	const dropped: string[] = [];
-	const out = stages.map((st, i) => {
-		const earlier = new Set(stages.slice(0, i).map((x) => x.use));
-		return { ...st, inputs: mapInputs(st.inputs, (k, v) => {
-			const m = typeof v === "string" ? v.trim().match(STEP_REF) : null;
-			if (m && !earlier.has(m[1])) { dropped.push(`${st.use}.${k}`); return DROP; }
-			return v;
-		}) };
-	});
-	return { stages: out, dropped };
+	return fixGraphRefs(stages);
 }
 
 /** Move a step `by` places (−1 up, +1 down); references it would break are dropped. */
@@ -246,9 +259,11 @@ export function moveStage(stages: Stage[], use: string, by: -1 | 1): { stages: S
 	return fixStepRefs(next);
 }
 
-/** Remove any step (not only the last); later steps that read it fall back to their defaults. */
+/** Remove any step (not only the last); what ran after it runs after its parents,
+ *  and steps that read it fall back to their defaults. */
 export function removeStage(stages: Stage[], use: string): { stages: Stage[]; dropped: string[] } {
-	return fixStepRefs(stages.filter((s) => s.use !== use));
+	if (!stages.some((s) => s.needs)) return fixStepRefs(stages.filter((s) => s.use !== use));
+	return removeNode(stages, use);
 }
 
 /** Put the LAST stage (just added) right after `after`; references are re-checked. */

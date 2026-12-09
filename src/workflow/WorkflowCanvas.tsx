@@ -69,6 +69,9 @@ export interface WorkflowCanvasProps {
 	toggleSelect?: boolean;
 }
 
+/** A step of a Studio workflow's own graph (lib/workflow-dag), not Data/Inputs/Measure. */
+const isStudioStep = (n: WfNode) => n.kind.family === "lumid" && ["service", "op", "python", "graph", "workflow", "steps"].includes(n.kind.role);
+
 const nodeTypes = { wf: WfNodeCard, band: StageBand, bandlabel: StageLabel };
 const edgeTypes = { wf: WfEdge };
 
@@ -164,7 +167,8 @@ function WorkflowCanvasInner({
 					dimmed: neighbourhood ? !neighbourhood.has(n.id) : false,
 					interactive: !showcase,
 					notReached: runShown && (!n.status || n.status === "pending"),
-					onAppend: editing && onAppend && n.outputs.length > 0 && !hasOutgoing.has(n.id) && !n.synthetic ? onAppend : undefined,
+					// A Studio workflow step takes a "+" even with a child: it adds a branch (n8n's "what's next?").
+					onAppend: editing && onAppend && n.outputs.length > 0 && (isStudioStep(n) || !hasOutgoing.has(n.id)) && !n.synthetic ? onAppend : undefined,
 				} satisfies WfCardData,
 			});
 		}
@@ -231,6 +235,17 @@ function WorkflowCanvasInner({
 		obs.observe(el);
 		return () => { if (t) clearTimeout(t); obs.disconnect(); };
 	}, [showcase, vertical]);
+
+	// Editing: a step added or removed re-frames the graph, so a new branch is
+	// never left outside a narrow pane (2026-12-09, the step-graph editor).
+	const stepCount = g.nodes.length;
+	const counted = useRef(stepCount);
+	useEffect(() => {
+		if (!editing || counted.current === stepCount) return;
+		counted.current = stepCount;
+		const t = setTimeout(() => { if (rf.current && wrap.current) frameGraph(rf.current, wrap.current, vertical, selectionRef.current, 200); }, 150);
+		return () => clearTimeout(t);
+	}, [editing, stepCount, vertical]);
 
 	// The selected step stays in view: a step added at the end, or picked in a
 	// narrow pane beside the panel, is panned to (zoom kept) when it is off-screen.
@@ -374,13 +389,14 @@ function frameGraph(inst: ReactFlowInstance, el: HTMLElement, vertical: boolean,
 	const opts = duration ? { duration } : undefined;
 	if (vertical) {
 		// Pinned to the TOP, centred, at the zoom that fits its width (never
-		// under 0.7): a top-down pipeline wider than a narrow pane was cut at
-		// both sides at a fixed 1×, and a short one floated mid-pane.
+		// under 0.6 — two branches side by side fit the editor's pane beside its
+		// panel): a top-down pipeline wider than a narrow pane was cut at both
+		// sides at a fixed 1×, and a short one floated mid-pane.
 		const all = inst.getNodes();
 		if (!all.length) return;
 		const b = inst.getNodesBounds(all);
 		const W = el.clientWidth;
-		const z = Math.max(0.7, Math.min(1, (W - 32) / Math.max(1, b.width)));
+		const z = Math.max(0.6, Math.min(1, (W - 32) / Math.max(1, b.width)));
 		inst.setViewport({ x: W / 2 - (b.x + b.width / 2) * z, y: 44 - b.y * z, zoom: z }, opts);
 		return;
 	}
