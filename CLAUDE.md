@@ -257,6 +257,11 @@ experiment panel also flickers when selecting the node"). Measured with `qlab/r1
   "at Simulate — non-continuous execution requires max_concurrency=1"). `nextStepWords` never says "compare them" with
   one version left.
 - **A step's answer in words** (`runFiles` `said`) shows open, as text, on the run page.
+- **A new LLM chat step reads what it follows** (operator: "the ask node isn't summarizing input?"). Following a step
+  decides WHEN a step runs, not what it reads, so a fresh Ask got an empty message and answered "Hello! How can I help
+  you?". Adding one (or changing a step to it) now fills "What it reads" with its parents' results
+  (`step-graph parentsReads` / `readParentsIfEmpty`: "Compose a design: {{ steps.compose }}"); what you wrote is never
+  replaced. Check: `qlab/r116.mjs`.
 - **An op / Python / graph step needs no dataset** (`experimentNeedsData`): an Ask step made every new experiment carry
   the app's unrelated first dataset.
 

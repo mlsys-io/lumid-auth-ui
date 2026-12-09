@@ -400,6 +400,30 @@ export function summaryReads(goal: string | undefined, steps: Array<{ use: strin
 	].join("\n");
 }
 
+/** What an Ask step reads by default: the results of the steps it follows, each by name
+ *  ("Compose: {{ steps.compose }}"; a measurement it follows by `measureTitle`). Before
+ *  (2026-12-09, operator: "the ask node isn't summarizing input?") a new LLM step read
+ *  nothing until wired — following a step decides WHEN it runs, not what it reads. */
+export function parentsReads(stages: Stage[], id: string, titleOf: (st: Stage) => string, measureTitle?: (step: string) => string | undefined): string {
+	const s = withNeeds(stages);
+	const me = s.find((x) => x.use === id);
+	if (!me) return "";
+	const byId = new Map(s.map((x) => [x.use, x]));
+	return (me.needs ?? []).map((p) => {
+		const n = byId.get(p);
+		return `${(n ? titleOf(n) : measureTitle?.(p)) || p}: {{ steps.${p} }}`;
+	}).join("\n");
+}
+
+/** A new or re-typed Ask step that reads nothing yet reads what it follows (`parentsReads`). */
+export function readParentsIfEmpty(stages: Stage[], id: string, titleOf: (st: Stage) => string, measureTitle?: (step: string) => string | undefined): Stage[] {
+	const st = stages.find((x) => x.use === id);
+	if (!st || !askIsEmpty(st)) return stages;
+	const reads = parentsReads(stages, id, titleOf, measureTitle);
+	if (!reads) return stages;
+	return stages.map((x) => (x.use === id ? setAsk(x, askParts(x).what, reads) : x));
+}
+
 /** Make `id` (an Ask step, or a new one) a run summary: after the measurement,
  *  carrying on if it fails, reading every step before the measurement. */
 export function asRunSummary(stages: Stage[], id: string, goal: string | undefined, measure: { step: string; title: string }, titleOf: (st: Stage) => string): Stage[] {
