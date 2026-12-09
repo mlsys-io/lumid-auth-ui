@@ -2635,7 +2635,9 @@ function fmtBig(n: number): string {
 	return String(n);
 }
 
-const TOKEN_SOURCE_WORDS: Record<string, string> = { claude: 'Claude pool', soc: 'NUS SoC', onprem: 'Our GPUs' };
+// proxy: non-Claude models reached through claude-proxy before the SoC meter
+// began (2026-11-09), back-filled from the usage_events archive.
+const TOKEN_SOURCE_WORDS: Record<string, string> = { claude: 'Claude pool', soc: 'NUS SoC', onprem: 'Our GPUs', proxy: 'Other models' };
 
 function fmtDay(iso: string): string {
 	const d = new Date(iso);
