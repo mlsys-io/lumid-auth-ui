@@ -1093,6 +1093,23 @@ export interface SocRelayLive {
 	claude_streams?: Record<string, number>; // Anthropic-pool requests in flight per model
 	source: 'redis' | 'local';
 	observed_at: string;
+	// Exit IPs SoC traffic leaves from: the office nginx + field-box relays (claude-proxy /egress).
+	// NULLABLE / absent on older identity builds.
+	exits?: SocRelayExit[] | null;
+}
+
+export interface SocRelayExit {
+	name: string; // office, chicago, nyc, denmark, nightly-dk …
+	relay: boolean; // true = field-box relay, false = the office (NUS) nginx
+	in_flight: number; // answering replica's own count
+	cap: number; // in-flight cap per exit, cluster-wide
+	out_tps: number; // output tok/s through this exit, cluster-wide
+	tps_cap: number;
+	benched_for?: string; // Go duration left on a bench ("1h59m35s"); absent = not benched
+	bench_reason?: string;
+	served: number;
+	blocks: number;
+	failures: number;
 }
 
 export interface SocUsageResp {
