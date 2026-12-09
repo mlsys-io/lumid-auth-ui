@@ -333,6 +333,32 @@ check("a service step: steps.module and its inputs are read, and the shape says 
 	eq(readShape(wf).kind, "module");
 });
 
+check("the spec reader keeps op / Python / graph steps and every step's settings (GPU check's Ask step, 2026-12-09)", () => {
+	const text = `workflows:
+  - id: gpu_check
+    steps:
+      workflows:
+        - module: o/mlsys-research.workload
+          inputs: {task: "{{ args.task }}"}
+        - {module: o/mlsys-research.hardware, needs: [], retries: 1, timeout_s: 60}
+        - id: ask
+          op: {op: LLMChatOp, messages: [{role: user, content: ""}], config: {model: qwen3.8-27b}}
+          needs: [simulate]
+          on_failure: continue
+        - {id: tidy, python: tidy, needs: [workload]}
+        - {id: stats, dag: trace_stats}
+        - {use: other, on_failure: skip}
+`;
+	const w = readAppSpec(text).workflows[0];
+	const st = chainStages(w.steps);
+	eq(st.map((x) => x.use), ["workload", "hardware", "ask", "tidy", "stats", "other"]);
+	eq(st[1].needs, []); eq(st[1].retries, 1); eq(st[1].timeout_s, 60);
+	eq(st[2].op, { op: "LLMChatOp", messages: [{ role: "user", content: "" }], config: { model: "qwen3.8-27b" } });
+	eq(st[2].needs, ["simulate"]); eq(st[2].on_failure, "continue");
+	eq(st[3].python, "tidy"); eq(st[4].dag, "trace_stats"); eq(st[5].on_failure, "skip");
+	eq(st[0].needs ?? null, null, "an old chain node stays without needs");
+});
+
 export function run(): number {
 	let failed = 0;
 	for (const c of checks) {

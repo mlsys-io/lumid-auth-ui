@@ -69,20 +69,23 @@ export interface SpecNode { id: string; title: string; parent: string }
  * by id, or `{use, inputs}` to run it with some inputs changed. The stages run
  * in order, each passing its results on; the chain stops at the first that fails.
  */
+/** A node's settings, as written (lib/step-graph). */
+export type NodeSettings = { needs?: string[]; timeout_s?: number; retries?: number; on_failure?: string };
 export type ChainStage =
 	| string
-	| { use: string; inputs?: Record<string, unknown> }
-	/** A MEASURE step: a service (this app's compute module, or another app's
-	 *  public one) run as one step of the workflow (2026-12-06, operator:
-	 *  "measurement is a kind of node in workflow"). `id` names the step for
-	 *  gates and results; it defaults to the service's short name. */
-	| { module: string; id?: string; inputs?: Record<string, unknown> }
-	/** A step-graph node (2026-12-09, LumidOS #217): one Lumilake op, a Python
-	 *  command or a whole drawn graph — see lib/step-graph. Any node may carry
-	 *  needs / timeout_s / retries / on_failure. */
-	| { op: Record<string, unknown>; id: string; inputs?: Record<string, unknown> }
-	| { python: string; id: string; inputs?: Record<string, unknown> }
-	| { dag: string; id: string; inputs?: Record<string, unknown> };
+	| ((
+		| { use: string; inputs?: Record<string, unknown> }
+		/** A MEASURE step: a service (this app's compute module, or another app's
+		 *  public one) run as one step of the workflow (2026-12-06, operator:
+		 *  "measurement is a kind of node in workflow"). `id` names the step for
+		 *  gates and results; it defaults to the service's short name. */
+		| { module: string; id?: string; inputs?: Record<string, unknown> }
+		/** A step-graph node (2026-12-09, LumidOS #217): one Lumilake op, a Python
+		 *  command or a whole drawn graph — see lib/step-graph. */
+		| { op: Record<string, unknown>; id: string; inputs?: Record<string, unknown> }
+		| { python: string; id: string; inputs?: Record<string, unknown> }
+		| { dag: string; id: string; inputs?: Record<string, unknown> }
+	) & NodeSettings);
 
 /** A measure step's default id: the service's short name ("owner/mlsys-research.simulate" → "simulate"). */
 export function measureStepId(module: string): string {
@@ -221,20 +224,31 @@ const feedbackOut = (f: FeedbackStep): Obj => ({
 	...(f.gate?.trim() ? { gate: f.gate.trim() } : {}),
 });
 
-/** `steps.workflows` as written: ids, or `{use, inputs}`. Entries without a workflow are dropped. */
+/** `steps.workflows` as written: ids, `{use, inputs}`, services, and op / Python /
+ *  graph nodes, each with its settings (needs, timeout_s, retries, on_failure).
+ *  Entries that are none of these are dropped. Until 2026-12-09 this kept only
+ *  services and workflows and no settings, so an Ask step the operator added to GPU
+ *  check never showed, and Edit → Save would have written the chain without it. */
 function chainOf(v: unknown): ChainStage[] {
 	return list(v).flatMap((st): ChainStage[] => {
 		if (typeof st === "string") return st.trim() ? [st.trim()] : [];
 		const o = obj(st);
+		const inputs = obj(o.inputs);
+		const ins = Object.keys(inputs).length ? { inputs } : {};
+		const set: NodeSettings = {};
+		if (Array.isArray(o.needs)) set.needs = o.needs.map(String);
+		if (typeof o.timeout_s === "number") set.timeout_s = o.timeout_s;
+		if (typeof o.retries === "number") set.retries = o.retries;
+		if (typeof o.on_failure === "string") set.on_failure = o.on_failure;
+		const id = s(o.id).trim();
 		const mod = s(o.module).trim();
-		if (mod) {
-			const inputs = obj(o.inputs);
-			return [{ module: mod, ...(s(o.id).trim() ? { id: s(o.id).trim() } : {}), ...(Object.keys(inputs).length ? { inputs } : {}) }];
-		}
+		if (mod) return [{ module: mod, ...(id ? { id } : {}), ...ins, ...set }];
+		if (o.op != null) return [{ op: o.op && typeof o.op === "object" && !Array.isArray(o.op) ? { ...obj(o.op) } : { op: s(o.op) }, id, ...ins, ...set }];
+		if (o.python != null) return [{ python: s(o.python).trim(), id, ...ins, ...set }];
+		if (o.dag != null) return [{ dag: s(o.dag).trim(), id, ...ins, ...set }];
 		const use = s(o.use || o.workflow).trim();
 		if (!use) return [];
-		const inputs = obj(o.inputs);
-		return [Object.keys(inputs).length ? { use, inputs } : { use }];
+		return [{ use, ...ins, ...set }];
 	});
 }
 
