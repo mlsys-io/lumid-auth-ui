@@ -219,6 +219,7 @@ check("new experiment: a step graph needs no data; metrics come from feedback, t
 	eq([experimentNeedsData("dag"), experimentNeedsData("python"), experimentNeedsData("chain")], [false, true, true]);
 	eq(experimentNeedsData("chain", [{ module: "o/mlsys-research.workload" }, { module: "o/mlsys-research.hardware" }]), false, "a chain of service steps");
 	eq(experimentNeedsData("chain", [{ module: "o/mlsys-research.workload" }, {}]), true, "a chain with a workflow stage");
+	eq(experimentNeedsData("chain", [{ module: "o/mlsys-research.workload" }, { op: { op: "LLMChatOp" } }, { python: "commands/x.py" }]), false, "services + an LLM op + Python name their own inputs");
 	const m = experimentMetricChoices([{ name: "score", better: "higher" }], { score: 0.4, umbrella_needed: true, confidence: 0.82, verdict: "YES", args: { city: "x" }, _t: 1, bad: Number.NaN });
 	eq(m.map((x) => `${x.name}:${x.from}`), ["score:feedback", "umbrella_needed:last run", "confidence:last run"]);
 	eq(experimentMetricChoices([], null), []);

@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
 import { readAppSpec } from "./app-spec";
-import { versionProgress, middleEllipsis, stopReasons, bestWords, cellValue, cellWords, reasonInWords, evidenceOf, experimentSteps, gatesFromText, nextWords, ruleInWords, runningVersions, stepFootWords, answerOf, stepPassWords, usd, type EvidenceStepSpec } from "./evidence";
+import { versionProgress, middleEllipsis, stopReasons, bestWords, cellValue, cellWords, reasonInWords, evidenceOf, experimentSteps, gatesFromText, nextWords, ruleInWords, runningVersions, stepFootWords, answerOf, runFailureWords, stepPassWords, usd, type EvidenceStepSpec } from "./evidence";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -271,6 +271,14 @@ check("one answer: the leader in one line, ties named with what decides, short l
 	eq(a.rows[3].why?.startsWith("didn't pass"), true);
 	const mixed = answerOf(evidenceOf({ steps: SIM, versions: [{ id: "c8", label: "Fast" }, { id: "c4", label: "Max concurrency = 4" }], rows, metric: "goodput_tok_s" }));
 	eq([mixed.header, mixed.rows[0].label], ["Version", "Fast"], "labels that don't share a setting stay whole");
+	{
+		const broke = answerOf(evidenceOf({ steps: SIM, versions: [...versions, { id: "off", label: "Max concurrency = off" }], rows, metric: "goodput_tok_s" }), false,
+			new Map([["off", "Stage 5 (simulate) failed: the module exited with code 2: UNSUPPORTED_AGENT_CONFIGURATION: HTTP 422: UNSUPPORTED_AGENT_CONFIGURATION: strategy.serving: non-continuous execution requires max_concurrency=1"]]));
+		const row = broke.rows.find((r) => r.id === "off")!;
+		eq([row.mark, row.value], ["run failed", "—"], "a refused run is said, not a bare dash");
+		eq(row.why, "its run failed at Simulate — non-continuous execution requires max_concurrency=1");
+		eq(runFailureWords("Server error"), "Server error");
+	}
 	eq(answerOf(evidenceOf({ steps: SIM, versions, rows: [], metric: "goodput_tok_s" })).lead, "", "no results: no answer yet");
 });
 

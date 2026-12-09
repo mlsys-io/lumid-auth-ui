@@ -243,6 +243,23 @@ Each step (the step-by-step grid, only with more than one step) · Cost and evid
 (while 2+ versions are open) · What it tests. A fold's content never repeats its title (`PickVersions bare`,
 `YourCall bare`, `BestScoreChart untitled`). Check: `qlab/r107.mjs`.
 
+**Zoom, panel flicker, failed runs and summaries (2026-12-09**, operator: "graph zoom in and out animation bad"; "the
+experiment panel also flickers when selecting the node"). Measured with `qlab/r114.mjs` (frame-by-frame, read-only):
+- **Zoom is rigid and glides.** Node springs (`Space3D` draw) animate the LAYOUT only: every camera change carries each
+  spring by the camera's own change at that node (`springCam`), so the tree never stretches. Before, each node chased its
+  new spot at its own stiffness and the tree stretched ~5% per wheel notch. The wheel moves a zoom goal (`zoomGoal`,
+  ~100 ms glide about the cursor); buttons and keys keep their spring.
+- **Panels swap, they don't re-enter.** `hooks/usePanelEnter`: the slide-in plays only when no map panel is open.
+- **The answer doesn't pop in.** `hooks/useExperimentRows` is one shared, kept read per experiment (it was read three
+  times per click and never kept); `EvidenceGrid compact` holds the answer's place while it loads (`AnswerPlaceholder`).
+- **A run that failed is said.** The panel reads its workflow's failed runs (`useFailedVersionRuns`, state=failed, one
+  workflow); `answerOf(..., runFailed)` marks the version "run failed" and says why under the table (`runFailureWords`:
+  "at Simulate — non-continuous execution requires max_concurrency=1"). `nextStepWords` never says "compare them" with
+  one version left.
+- **A step's answer in words** (`runFiles` `said`) shows open, as text, on the run page.
+- **An op / Python / graph step needs no dataset** (`experimentNeedsData`): an Ask step made every new experiment carry
+  the app's unrelated first dataset.
+
 **Suggested steps in one click (2026-12-07**, operator: "step 3 too complex"; "step 4 under compare,
 there is no GPU"). A module may declare `steps_before: [ids]` (identity v0.5.584 lists it). When a
 workflow's measurement names some, How it's built shows them as ONE dashed card, "<App> runs

@@ -20,17 +20,8 @@ import { specServices } from "@/lib/spend";
 import { DiscardedList } from "./DiscardResults";
 import StepAgreement from "./StepAgreement";
 
-export function useExperimentRows(app: string, id: string): MeExperimentRow[] | null {
-	const [rows, setRows] = useState<MeExperimentRow[] | null>(null);
-	const load = useCallback(() => {
-		let live = true;
-		me.experiment(app, id).then((d) => { if (live) setRows(d.results || []); }).catch(() => { if (live) setRows((r) => r ?? []); });
-		return () => { live = false; };
-	}, [app, id]);
-	useEffect(() => load(), [load]);
-	useStudioRefetch(["experiments", "runs"], () => { load(); });
-	return rows;
-}
+export { useExperimentRows } from "@/hooks/useExperimentRows";
+import { useExperimentRows } from "@/hooks/useExperimentRows";
 
 export default function ExperimentSpend({ app, e, steps, rows: given }: {
 	app: string;

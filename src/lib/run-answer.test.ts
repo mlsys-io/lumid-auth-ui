@@ -180,6 +180,7 @@ check("files: a step's written answer (the run summary) comes first, in full", (
 	] } } as unknown as MeCycleDetail;
 	const f = runFiles(d);
 	eq(f.map((x) => [x.name, x.label]), [["summary.txt", "Summary"]]);
+	eq(f[0].said, true, "a step's answer in words is shown open, as text");
 	eq(f[0].content, said);
 });
 

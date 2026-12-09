@@ -15,6 +15,7 @@
 // steps carry gates sees which versions got how far. Words come from
 // lib/evidence.ts. Nothing runs without the press.
 
+import { useExperimentRows } from "@/hooks/useExperimentRows";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Play, Star, X } from "lucide-react";
 import { me, waitForIntent, type MeExperiment, type MeExperimentRow } from "@/api/me";
@@ -44,14 +45,17 @@ function Mark({ state }: { state: CellState }) {
  *  panel is still too complex" → "One answer only"): the answer in one line,
  *  then one row per version — its number, a star on the best, a cross where it
  *  stopped (why in the tooltip). The step-by-step grid lives behind Details. */
-export function AnswerTable({ ev, decided, onPick, picked, action, foot }: {
+export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFailed }: {
 	ev: Evidence; decided?: boolean;
+	/** Versions whose latest run failed before a result, with its reason. */
+	runFailed?: ReadonlyMap<string, string>;
 	onPick?: (version: string) => void; picked?: string | null;
 	action?: React.ReactNode;
 	/** Beside the run count, right-aligned ("Details →"). */
 	foot?: React.ReactNode;
 }) {
-	const a = answerOf(ev, decided);
+	const a = answerOf(ev, decided, runFailed);
+	const broke = a.rows.filter((r) => r.mark === "run failed");
 	return (
 		<section aria-label="The answer so far" className="space-y-2" data-answer="">
 			{a.lead && (
@@ -76,10 +80,11 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot }: {
 									<span className={cn("truncate", r.mark === "best" ? "font-semibold text-ink-900" : "text-ink-800")}>{r.label}</span>
 									{r.mark === "best" && <Star className="h-3 w-3 flex-shrink-0 fill-gold-500 text-gold-600" aria-label="best" />}
 									{r.mark === "failed" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-brick-700"><X className="h-3 w-3" strokeWidth={3} aria-hidden />didn&apos;t pass</span>}
+									{r.mark === "run failed" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-brick-700"><X className="h-3 w-3" strokeWidth={3} aria-hidden />run failed</span>}
 									{r.mark === "running" && <span className="inline-flex flex-shrink-0 items-center gap-1 text-micro text-lagoon-700"><span className="h-2 w-2 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-hidden />running</span>}
 								</span>
 							</td>
-							<td className={cn("border-t border-ink-100 py-1 text-right font-mono tabular-nums", r.mark === "failed" || r.mark === "not run" || r.earlier ? "text-ink-500" : "text-ink-900")}
+							<td className={cn("border-t border-ink-100 py-1 text-right font-mono tabular-nums", r.mark === "failed" || r.mark === "run failed" || r.mark === "not run" || r.earlier ? "text-ink-500" : "text-ink-900")}
 								title={r.earlier ? `at ${r.earlier}; not run at the last step yet` : undefined}>
 								{r.value}{r.earlier && <span className="ml-1 font-sans text-nano">at {r.earlier}</span>}
 							</td>
@@ -87,11 +92,35 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot }: {
 					))}
 				</tbody>
 			</table>
+			{/* Why a run failed, in the open: a tooltip was the only place it was said. */}
+			{broke.map((r) => (
+				<p key={r.id} className="text-micro leading-relaxed text-brick-700" data-run-failed={r.id}>
+					<span className="font-medium">{r.label}</span>: {r.why}
+				</p>
+			))}
 			<div className="flex items-center gap-2 text-micro text-ink-600">
 				<span>{a.foot}</span>
 				{foot && <span className="ml-auto">{foot}</span>}
 			</div>
 			{action}
+		</section>
+	);
+}
+
+/** The answer's shape while its rows are read: the same line heights as AnswerTable. */
+function AnswerPlaceholder({ rows }: { rows: number }) {
+	return (
+		<section aria-label="Reading the answer" aria-busy="true" className="space-y-2" data-answer-placeholder="">
+			<div className="py-0.5"><div className="h-4 w-2/3 rounded lumen-skeleton" /></div>
+			<div className="space-y-0">
+				<div className="h-5" />
+				{Array.from({ length: Math.min(rows, 12) }, (_, i) => (
+					<div key={i} className="flex items-center justify-between border-t border-ink-100 py-1">
+						<div className="h-3.5 w-24 rounded lumen-skeleton" /><div className="h-3.5 w-16 rounded lumen-skeleton" />
+					</div>
+				))}
+			</div>
+			<div className="h-4" />
 		</section>
 	);
 }
@@ -295,7 +324,9 @@ function RunReady({ app, e, next, rows, steps }: { app: string; e: MeExperiment;
 
 /** The grid for one experiment: reads its results and the app's queue. Renders
  *  nothing until some result lands in a step. */
-export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion, pickedVersion, compact, foot }: {
+export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion, pickedVersion, compact, foot, runFailed }: {
+	/** Compact only: versions whose latest run failed before a result, with its reason. */
+	runFailed?: ReadonlyMap<string, string>;
 	/** One answer instead of the step-by-step grid (the experiment panel). */
 	compact?: boolean;
 	/** Compact only: right of the run count. */
@@ -307,11 +338,12 @@ export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion
 	quietStages?: string[];
 	onPickVersion?: (version: string) => void; pickedVersion?: string | null;
 }) {
-	const [rows, setRows] = useState<MeExperimentRow[] | null>(null);
+	// The rows are the panel's shared, kept read (hooks/useExperimentRows), so a
+	// revisit shows the answer at once instead of popping it in.
+	const rows = useExperimentRows(app, e.id);
 	const [running, setRunning] = useState<Set<string>>(() => new Set());
 	const load = useCallback(() => {
 		let live = true;
-		me.experiment(app, e.id).then((d) => { if (live) setRows(d.results || []); }).catch(() => { if (live) setRows((r) => r ?? []); });
 		me.appQueue(app).then((q) => { if (live) setRunning(runningVersions((q.rows || []) as QueueRow[], e.id)); }).catch(() => {});
 		return () => { live = false; };
 	}, [app, e.id]);
@@ -326,10 +358,13 @@ export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion
 		aggregates: e.comparable === false ? undefined : e.variants ?? undefined,
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	}), [rows, running, steps, metric, hib, e.id, e.arms, e.variants, quietStages?.join(",")]);
+	// Still reading, with results to show: hold the answer's place (its line, a
+	// row per version, the foot) so nothing under it jumps when it lands.
+	if (!rows && compact && versionsOf(e).some((v) => v.n > 0)) return <AnswerPlaceholder rows={versionsOf(e).length} />;
 	if (!ev || ev.steps.every((s) => s.runs === 0)) return null;
 	const done = !!e.status && /concluded|done|archived|closed/i.test(e.status);
 	if (compact) {
-		return <AnswerTable ev={ev} decided={!!e.criteria_met && e.comparable !== false} onPick={onPickVersion} picked={pickedVersion} foot={foot}
+		return <AnswerTable ev={ev} decided={!!e.criteria_met && e.comparable !== false} onPick={onPickVersion} picked={pickedVersion} foot={foot} runFailed={runFailed}
 			action={done ? null : <RunReady app={app} e={e} next={ev.next[0]} rows={rows} steps={steps} />} />;
 	}
 	return (

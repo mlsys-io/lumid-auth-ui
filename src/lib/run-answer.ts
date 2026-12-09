@@ -778,7 +778,9 @@ export function runOutputs(d: MeCycleDetail | null): RunOutputs {
  *      JSON an mlsys run evaluated) — a multi-line value is a file, not a field;
  *   3. every number and fact the run returned, as one results.json.
  *  Content is already in hand, so saving needs no request. */
-export interface RunFile { name: string; label: string; type: "json" | "md" | "txt"; content: string; bytes: number }
+export interface RunFile { name: string; label: string; type: "json" | "md" | "txt"; content: string; bytes: number;
+	/** A step's answer in words (an Ask step's `result`): shown open, as text, not as a file to open. */
+	said?: boolean }
 
 function asDoc(name: string, label: string, v: unknown): RunFile | null {
 	let content: string; let type: RunFile["type"];
@@ -805,7 +807,8 @@ export function runFiles(d: MeCycleDetail | null): RunFile[] {
 		const row = (r && typeof r === "object" ? r : {}) as { loop?: unknown; outputs?: Record<string, unknown> };
 		const said = row.outputs?.result;
 		if (typeof row.loop !== "string" || typeof said !== "string" || !said.trim()) continue;
-		push(asDoc(row.loop, row.loop === "summary" ? "Summary" : `${humanMetric(row.loop).label}'s answer`, said));
+		const doc = asDoc(row.loop, row.loop === "summary" ? "Summary" : `${humanMetric(row.loop).label}'s answer`, said);
+		push(doc && doc.type !== "json" ? { ...doc, said: true } : doc);
 	}
 	for (const [k, v] of Object.entries(d.files || {})) push(asDoc(k, humanMetric(k).label, v));
 	const out = runOut(d);
