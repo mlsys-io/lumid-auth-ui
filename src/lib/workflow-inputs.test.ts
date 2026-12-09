@@ -5,6 +5,7 @@ import type { MeasureService } from "./measure-service";
 import { dropArg, fixStepRefs, moveStage, placeLastAfter, removeStage, renameArg, wireOf, wireValue, type Stage } from "./service-steps";
 import { addNode, ancestors, changeKind, connect, disconnect, graphProblems, isBranched, removeNode, renameNode, setNeeds, settingsWords, sinks, toSpecNodes, topo, withNeeds } from "./step-graph";
 import { chainStages, measureStepId } from "./app-spec";
+import { runStepGraph } from "./run-graph";
 import { inputNameProblem, inputsWords, kindOf, measurementInputs, readGraphInputs, runArgs, undeclaredReads, writeGraphInputs } from "./workflow-inputs";
 
 type Check = { name: string; run: () => void };
@@ -291,6 +292,39 @@ check("graph: problems in words (prev on fan-in, not an ancestor, ranges, ops)",
 	ok(p.some((x) => /LambdaOp can't run as a step/.test(x)), "lone op");
 	ok(topo(withNeeds([{ use: "a", inputs: {}, needs: ["b"] }, { use: "b", inputs: {}, needs: ["a"] }])) === null, "circle has no order");
 	eq(settingsWords({ use: "x", inputs: {}, retries: 1, timeout_s: 120, on_failure: "continue" }), "2 tries · 2 min · carries on if it fails");
+});
+
+// The scratch run of 2026-12-09 (steps-scratch8), rows as the runtime wrote them.
+const RUN_ROWS = [
+	{ loop: "a", status: "done", needs: [], metrics: { n: 2, text: "Say hello" }, outputs: { n: 2 } },
+	{ loop: "bad", status: "failed", needs: [], attempts: 2, error: "RuntimeError: bad on purpose", metrics: {} },
+	{ loop: "after_bad", status: "skipped", needs: ["bad"], reason: "bad failed", metrics: {} },
+	{ loop: "c", status: "done", needs: ["a"], metrics: { double: 4.0 } },
+	{ loop: "slow", status: "failed", needs: [], error: "commands/sg_slow.py took longer than 3s and was stopped", metrics: {} },
+	{ loop: "hi", status: "done", needs: ["a"], metrics: {}, outputs: { result: "Hello there friend" } },
+];
+check("run graph: a branched run draws each node from its row", () => {
+	const g = runStepGraph(RUN_ROWS)!;
+	ok(!!g, "branched run gives a graph");
+	eq(g.map((x) => x.status), ["succeeded", "failed", "skipped", "succeeded", "failed", "succeeded"]);
+	eq(g[0].said, "n 2");
+	ok(/2nd try$/.test(g[1].said ?? ""), g[1].said ?? "");
+	eq(g[2].said, "skipped: bad failed");
+	eq(g[2].needs, ["bad"]);
+	eq(g[3].said, "double 4");
+	eq(g[5].said, "“Hello there friend”");
+	eq(g[4].said, "commands/sg_slow.py took longer than 3s and was stopped");
+	eq(g[2].title, "After bad");
+	const d = workflowDag({ data: [], inputs: [], measures: [], bare: true, services: g }, "TB");
+	ok(!d.nodes.some((n) => n.id === DAG_DATA || n.id === DAG_INPUTS), "bare: no Data / Inputs");
+	eq(d.edges.map((e) => e.id).sort(), ["lumid:service:a->lumid:service:c", "lumid:service:a->lumid:service:hi", "lumid:service:bad->lumid:service:after_bad"]);
+});
+check("run graph: a plain chain, a lone step or no rows draw nothing", () => {
+	eq(runStepGraph([{ loop: "x", needs: [] }, { loop: "y", needs: ["x"] }]), null);
+	eq(runStepGraph([{ loop: "x" }, { loop: "y" }]), null);
+	eq(runStepGraph([{ loop: "x", needs: [] }]), null);
+	eq(runStepGraph(undefined), null);
+	eq(runStepGraph([{ loop: "m__steps", needs: [] }, { loop: "x", needs: [] }]), null);
 });
 
 export function run(): number {
