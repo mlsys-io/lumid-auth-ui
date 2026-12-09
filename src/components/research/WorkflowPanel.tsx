@@ -31,7 +31,8 @@ import { humanMetric, fmtMetricValue, measuredLine, runSaid } from "@/lib/run-an
 import { instrumentName } from "@/lib/measure";
 import { measurementSummaries, stageMeasuredOn } from "@/lib/measure-service";
 import { stepFacts, type StepFacts } from "@/lib/service-steps";
-import { isBranched, settingsWords, stageKind } from "@/lib/step-graph";
+import { isBranched, settingsWords, stageKind, stepReadsWords } from "@/lib/step-graph";
+import { opLabel } from "@/components/research/StepNodePanel";
 import { useMeasureServices } from "@/hooks/useMeasureServices";
 import { chainStages } from "@/lib/app-spec";
 
@@ -648,15 +649,14 @@ export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWo
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[wf, services, graph, kind]);
 	if (!shown) return null;
-	const rows = (detail?.summary as Record<string, unknown> | undefined)?.stages;
-	const stepCards = serviceSteps ? stepFacts(stages, rows, services) : [];
-	const measureCards = stepFacts(measures, rows, services).map((f) => {
-		// A run that is only the measurement may record its numbers on the run, not as a stage.
-		if (f.status !== "waiting" || !detail) return f;
-		const svc = measures.find((m) => m.use === f.id);
-		const one = stepFacts([{ use: f.id, inputs: {}, module: svc?.module }], [{ loop: f.id, status: detail.ok === false ? "failed" : "done", metrics: detail.summary?.metrics ?? {} }], services)[0];
-		const on = stageMeasuredOn(detail.summary) ?? measuredLine(detail.summary?.metrics as Record<string, unknown> | undefined)?.text;
-		return { ...one, ...(on ? { measuredOn: on.replace(/^Measured on:?\s*/i, "") } : {}) };
+	// The workflow as it is NOW (2026-12-09, operator: "I don't care how it's built on the
+	// latest run, I care about current DAG"): each step with what it reads and its
+	// settings, the measurement with how many numbers it reports. The latest numbers are
+	// the panel's Latest results; the run page draws how a run went.
+	const stepCards = serviceSteps ? stepFacts(stages, undefined, services) : [];
+	const measureCards = stepFacts(measures, undefined, services).map((f) => {
+		const n = wf.feedback.find((x) => x.step === f.id)?.metrics.length ?? 0;
+		return { id: f.id, title: f.title, said: n ? `measures each run · ${n} number${n === 1 ? "" : "s"}` : "measures each run" };
 	});
 	// Its own steps as one card; none (or an empty graph) draws no card: Inputs
 	// connects straight to the measurement.
@@ -670,16 +670,17 @@ export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWo
 	const builtGraph = workflowDag({
 						data: wf.data ?? [],
 						inputs: node,
-						services: stepCards.map((f, i) => ({ use: f.id, title: f.title, status: DAG_STATUS[f.status], needs: stages[i]?.needs, role: stages[i] ? stageKind(stages[i]) : undefined,
-							said: f.note ?? (f.numbers.slice(0, 2).map((n) => `${mLabel(n.name)} ${mVal(n.name, n.value)}`).join(" · ") || (stages[i] ? settingsWords(stages[i]) : "") || undefined) })),
+						services: stepCards.map((f, i) => ({ use: f.id, title: f.title, needs: stages[i]?.needs, role: stages[i] ? stageKind(stages[i]) : undefined,
+							said: stages[i] ? stepReadsWords(stages[i], opLabel(String(stages[i].op?.op ?? ""))) : undefined,
+							badge: (stages[i] && settingsWords(stages[i])) || undefined })),
 						own,
-						measures: measureCards.map((f) => ({ step: f.id, title: f.title, said: f.numbers.slice(0, 2).map((n) => `${mLabel(n.name)} ${mVal(n.name, n.value)}`).join(" · ") || "measures each run", status: DAG_STATUS[f.status] })),
+						measures: measureCards.map((f) => ({ step: f.id, title: f.title, said: f.said })),
 					}, "TB");
 	const builtHeight = 24 + dagRanks(builtGraph) * 92; // a step card is 78 tall, a rank gap 34 — fitView shrinks it a little
 	return (
 		<section aria-label="How it's built" className="space-y-1.5" data-step-strip>
 			<div className="flex items-center gap-2">
-				<h3 className="eyebrow">How it&apos;s built{detail ? ", on the latest run" : ""}</h3>
+				<h3 className="eyebrow">How it&apos;s built</h3>
 				{onEdit && (
 					<button type="button" onClick={onEdit} data-edit-steps title="Change its inputs, steps or measurement"
 						className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-micro font-medium text-ink-700 hover:bg-ink-100 hover:text-ink-900">
@@ -687,8 +688,8 @@ export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWo
 					</button>
 				)}
 			</div>
-			{/* The same DAG as Edit, small and read-only (2026-12-08, operator picked it), each
-			    node with what it said on the latest run. */}
+			{/* The same DAG as Edit, small and read-only (2026-12-08, operator picked it), as
+			    the workflow is now — not painted with the latest run (2026-12-09). */}
 			<Suspense fallback={<p className="text-caption text-ink-600">Drawing it…</p>}>
 				<div className="overflow-hidden rounded-lg border border-ink-200" data-built-dag>
 					<WorkflowDagCanvas compact height={builtHeight} graph={builtGraph} />

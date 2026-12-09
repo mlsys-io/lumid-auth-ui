@@ -10,6 +10,7 @@
 import { isMap, isScalar, isSeq, parse as parseYaml, type Document, type YAMLMap, type YAMLSeq } from "yaml";
 import { chainStages, measureStepId, specDocument, type AppSpec, type SpecWorkflow } from "./app-spec";
 import { stageKind, toSpecNodes, type Stage } from "./step-graph";
+import { inputValue } from "./variant-form";
 
 /** What the editor shows and changes. Strings throughout: the form's own values. */
 export interface WorkflowShape {
@@ -198,8 +199,17 @@ export function setWorkflowShape(text: string, wfId: string, shape: WorkflowShap
 
 	setOrDelete(w, "data", shape.data.map((x) => x.trim()).filter(Boolean), d);
 
-	const inputs: Record<string, string> = {};
-	for (const i of shape.inputs) if (i.name.trim()) inputs[i.name.trim()] = i.value;
+	// Each input keeps its type (2026-12-09: an Edit save turned task 9.2 into "9.2"
+	// and overrides {} into "{}"): one already written keeps its type, a new one
+	// reads as YAML — the same rule as New workflow (variant-form inputValue).
+	const wasNode = w.get("inputs", true);
+	const was = isMap(wasNode) ? (wasNode.toJSON() as Record<string, unknown>) : {};
+	const inputs: Record<string, unknown> = {};
+	for (const i of shape.inputs) {
+		const k = i.name.trim();
+		if (!k) continue;
+		try { inputs[k] = inputValue(i.value, was[k]); } catch (e) { throw new Error(`Input "${k}": ${(e as Error).message}`); }
+	}
 	setOrDelete(w, "inputs", inputs, d);
 
 	let compute: unknown = w.get("compute", true);

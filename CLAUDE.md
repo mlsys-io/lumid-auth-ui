@@ -346,6 +346,28 @@ covered:
 - an op's text answer;
 - refusals for a circle, an unknown key, an out-of-range value and a read from a non-ancestor.
 
+**Inputs from the services' lists, the panel's DAG as it is now, and a kept form that can't come back over another
+workflow (2026-12-09**, operator: "protocol-v1.21 and 1.20 — why not choose from a dropdown? where do those values come
+from?"; "I don't care how it's built on the latest run, I care about current DAG"; GPU check's experiment failed with
+"the run has no input 'task'").
+- **Choices.** An input that a service declares a knob for (Hardware `profile`, Workload `workload`, Simulate `task`)
+  is a select of those values, each in the knob's own words ("protocol-v1.21 — RTX 5080 (…)"), plus Other…. The
+  pieces are `InputValueField` and `measure-service inputChoices` / `valueWords`.
+- **Settings inside an input.** Knobs with `in: overrides` give `overrides` one select per setting
+  (`OverridesField`, `innerKnobs`), with the JSON one fold away.
+- **Origin.** Each input says where its default comes from: "Default baseline — from Compose a design's description of
+  it" (`inputOrigin`).
+- **How it's built** draws the workflow as it is now. Each step shows what it reads plus its settings
+  (`step-graph stepReadsWords`); the measurement shows "7 numbers". There is no run status: run numbers live in
+  Latest results and on the run page.
+- **The form memo** (`lib/form-memo`, format 2) keeps the saved workflow it was made from (`basis`), and a form from
+  another basis, or format 1, is dropped. Deleting a workflow clears its forms. A day-old Edit form of a deleted GPU
+  check had come back over the new one and saved it without `inputs:`.
+- **Typed inputs.** Edit keeps each input's type (`setWorkflowShape` → `inputValue`): it used to write 9.2 as "9.2".
+
+Check: `qlab/r99.mjs` (writes blocked). The replay is `qlab/r101.mjs` (scratch app, one tab: Edit → Save → Edit →
+Save).
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on

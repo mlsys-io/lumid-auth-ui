@@ -167,3 +167,63 @@ export function makeServiceChatPrompt(appName: string, opts: { what?: string; me
 		`Propose it as an edit to this app's spec for my approval. Don't run anything.`,
 	].filter(Boolean).join(" ");
 }
+
+// ── An input's choices and where its value comes from (2026-12-09, operator on the
+// Inputs node: "protocol-v1.21 and 1.20 — if so why not choose from dropdown menu?
+// but where those values (development, baseline etc) come from?"). The services say
+// both: each lists its inputs in words with "(default X)", and a knob it declares
+// lists the values it takes. Pure, tested in workflow-inputs.test.ts. ──
+
+export interface InputChoice { value: string | number | boolean; words?: string }
+
+/** What a knob's `about` says of one value: "protocol-v1.21 is an RTX 5080 (…);
+ *  protocol-v1.20 an RX 9070 XT (…)" → "RTX 5080 (…)" for protocol-v1.21. */
+export function valueWords(about: string | undefined, value: unknown, others: unknown[] = []): string | undefined {
+	const a = about ?? "", v = String(value);
+	const at = a.indexOf(v);
+	if (!v || at < 0) return undefined;
+	let end = a.length;
+	const semi = a.indexOf(";", at + v.length);
+	if (semi >= 0) end = semi;
+	for (const o of others.map(String)) {
+		if (o === v) continue;
+		const i = a.indexOf(o, at + v.length);
+		if (i >= 0 && i < end) end = i;
+	}
+	const w = a.slice(at + v.length, end).replace(/^[\s:–—-]+/, "").replace(/^(is|are)\s+/i, "").replace(/^(an?|the)\s+/i, "").replace(/[\s,;]+$/, "").trim();
+	return w || undefined;
+}
+
+/** The values the services declare for the input `name` (a knob of that name that
+ *  isn't inside another input), each with its words; empty when none does. */
+export function inputChoices(name: string, services: Array<MeasureService | undefined>): InputChoice[] {
+	const out: InputChoice[] = [];
+	for (const svc of services) for (const k of svc?.knobs ?? []) {
+		if (k.name !== name || k.in || !k.values.length) continue;
+		for (const v of k.values) if (!out.some((x) => String(x.value) === String(v))) out.push({ value: v, ...(valueWords(k.about, v, k.values) ? { words: valueWords(k.about, v, k.values) } : {}) });
+	}
+	return out;
+}
+
+/** The knobs that live INSIDE the input `name` (`in: overrides`): one setting each. */
+export function innerKnobs(name: string, services: Array<MeasureService | undefined>): ServiceKnob[] {
+	const out: ServiceKnob[] = [];
+	for (const svc of services) for (const k of svc?.knobs ?? []) if (k.in === name && !out.some((x) => x.name === k.name)) out.push(k);
+	return out;
+}
+
+/** Where an input's value comes from, in words: "Default baseline — from Compose a
+ *  design's description of it." Services that disagree are each named. */
+export function inputOrigin(name: string, services: Array<MeasureService | undefined>): string | undefined {
+	const by = new Map<string, string[]>();
+	for (const svc of services) {
+		const si = svc?.inputs.find((i) => i.name === name);
+		const d = si?.words.match(/\(default ([^)]+)\)\s*$/)?.[1]?.trim();
+		if (!svc || !d) continue;
+		if (!by.has(d)) by.set(d, []);
+		if (!by.get(d)!.includes(svc.title)) by.get(d)!.push(svc.title);
+	}
+	if (!by.size) return undefined;
+	const names = (xs: string[]) => (xs.length < 2 ? xs[0] : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+	return [...by].map(([d, who]) => `Default ${d} — from ${names(who)}'s description of it.`).join(" ");
+}

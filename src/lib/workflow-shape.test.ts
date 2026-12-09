@@ -68,6 +68,13 @@ check("an unchanged form hands the spec text back untouched", () => {
 	for (const id of ["simulate", "screen", "graph", "sandbox"]) eq(setWorkflowShape(SPEC, id, readShape(wf(id))), SPEC, id);
 });
 
+check("Edit keeps each input's type: 9.2 stays a number, {} an object, text stays text (2026-12-09)", () => {
+	const text = "workflows:\n  - id: gpu_check\n    run: manual\n    inputs:\n      task: 9.2\n      base: baseline\n      label: \"7\"\n    steps: {}\n";
+	const s = readShape(readAppSpec(text).workflows[0]);
+	const out = setWorkflowShape(text, "gpu_check", { ...s, inputs: [...s.inputs, { name: "overrides", value: "{}" }, { name: "seed", value: "{{ args.seed }}" }] });
+	eq(parse(out).workflows[0].inputs, { task: 9.2, base: "baseline", label: "7", overrides: {}, seed: "{{ args.seed }}" });
+});
+
 check("no steps (a measurement is the run): the empty step graph is dropped", () => {
 	const out = setWorkflowShape(SPEC, "graph", { ...readShape(wf("graph")), kind: "none" });
 	const g = readAppSpec(out).workflows.find((w) => w.id === "graph")!;

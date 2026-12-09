@@ -21,6 +21,7 @@
 import { historyKeys, useEditHistory } from "@/lib/use-edit-history";
 import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clearFormMemo, formMemoKey, readFormMemo, writeFormMemo } from "@/lib/form-memo";
+import { InputValueField, OverridesField } from "@/components/research/InputValueField";
 import { ArrowLeft, Check, Code2, Gauge, GitBranch, Loader2, MessagesSquare, Plus, Redo2, Shuffle, Sparkles, Trash2, Undo2, Workflow as WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -44,7 +45,7 @@ import { ComputePicker } from "@/components/compute/ComputePicker";
 import { addWorkflows, nodeIdFrom, setFeedback, setWorkflowGoal, type AppGoal, type AppSpec, type FeedbackStep, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
 import { readShape, setWorkflowShape, setWorkflowTitle, stepsFile } from "@/lib/workflow-shape";
 import { plainCause } from "@/lib/activity";
-import { reportsChips, serviceRefWords, type MeasureService } from "@/lib/measure-service";
+import { innerKnobs, inputChoices, inputOrigin, reportsChips, serviceRefWords, type MeasureService } from "@/lib/measure-service";
 import { ServiceChooser } from "@/components/research/ServiceChooser";
 import { useMeasureServices } from "@/hooks/useMeasureServices";
 import { inputsNode, setMeasureInput } from "@/lib/workflow-graph";
@@ -54,7 +55,7 @@ import type { WfInput } from "@/lib/workflow-inputs";
 import type { Stage } from "@/lib/service-steps";
 const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
 import { addServiceSteps, andWords, dropArg, removeStage, renameArg, serviceOf, suggestedSteps, wireOf, wireValue, type StepPlace } from "@/lib/service-steps";
-import { addNode, ancestors, changeKind, connect, descendants, disconnect, freeId, graphProblems, parentsOf, renameNode, setNeeds, settingsWords, stageKind, withNeeds } from "@/lib/step-graph";
+import { addNode, ancestors, changeKind, connect, descendants, disconnect, freeId, graphProblems, parentsOf, renameNode, setNeeds, settingsWords, stageKind, withNeeds, stepReadsWords } from "@/lib/step-graph";
 import { KIND_WORDS, kindIcon, NodeWires, OpFields, opLabel, RunsAfter, StepTypePicker, WhenItRuns, type StepChoice, type Upstream } from "@/components/research/StepNodePanel";
 import { LUMILAKE_REGISTRY, seedParams } from "@/workflow/registry/lumilake";
 import { inputLabel } from "@/lib/modules";
@@ -509,11 +510,15 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// change is written back. Create, Save and Cancel clear it.
 	type Memo = Snap & { goalText: string; goalMetric: string; goalLimit: typeof goalLimit; tab: Tab; seen?: Tab[]; chatNotes: typeof chatNotes };
 	const memoKey = formMemoKey(app, edit ? `edit:${edit.id}` : parent ? `variant:${parent.id}` : `new:${initialChange ?? "steps"}`);
+	// What the kept form was made from: the saved workflow it edits (or makes a version
+	// of). A form kept for a different one (deleted and made again under the same id,
+	// changed in another tab or by the chat) is dropped, not restored (lib/form-memo).
+	const memoBasis = edit ? JSON.stringify(edit) : parent ? JSON.stringify(parent) : undefined;
 	const [memoReady, setMemoReady] = useState(false);
 	const formReady = change === "steps" ? dag.state === "ok" : change === "code" ? code.state === "ok" : true;
 	useEffect(() => {
 		if (memoReady || !formReady) return;
-		const m = readFormMemo<Memo>(memoKey);
+		const m = readFormMemo<Memo>(memoKey, Date.now(), memoBasis);
 		if (m) {
 			restore(m);
 			setGoalText(m.goalText ?? ""); setGoalMetric(m.goalMetric ?? ""); if (m.goalLimit) setGoalLimit(m.goalLimit);
@@ -526,7 +531,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	}, [memoReady, formReady, memoKey]); // eslint-disable-line react-hooks/exhaustive-deps
 	useEffect(() => {
 		if (!memoReady || change === "describe") return;
-		writeFormMemo<Memo>(memoKey, { ...live, goalText, goalMetric, goalLimit, tab, seen: [...seen], chatNotes });
+		writeFormMemo<Memo>(memoKey, { ...live, goalText, goalMetric, goalLimit, tab, seen: [...seen], chatNotes }, Date.now(), memoBasis);
 	}, [memoReady, memoKey, change, dagText, codeText, data, compute, feedback, rows, goalText, goalMetric, goalLimit, tab, seen, chatNotes]); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// A chat draft can be a VARIANT (draft_workflow `parent`, 2026-12-03): the
@@ -927,14 +932,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		if (k === "workflow") return wfTitle(st.use);
 		return inputLabel(st.use);
 	};
-	const stepSaid = (st: Stage): string | undefined => {
-		const k = stageKind(st);
-		const reads = Object.keys(st.inputs);
-		const r = reads.length ? `reads ${reads.slice(0, 3).join(", ")}${reads.length > 3 ? "…" : ""}` : "";
-		if (k === "service") return r || undefined;
-		const what = k === "op" ? opLabel(String(st.op?.op ?? "")) : k === "python" ? "Python" : k === "graph" ? "step graph" : "another workflow";
-		return [what, r].filter(Boolean).join(" · ");
-	};
+	const stepSaid = (st: Stage): string | undefined => stepReadsWords(st, opLabel(String(st.op?.op ?? "")));
 	const stepOutputs = (st: Stage): string[] => {
 		const k = stageKind(st);
 		if (k === "service") return serviceOf(st.module, services)?.metrics.map((m) => m.name) ?? [];
@@ -1169,11 +1167,15 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		if (picked.k === "data") return <div className="space-y-4" data-dag-panel="data">{panelHead("Data", "Optional. What each run reads — none is fine; a step can fetch its own.")}{tabBody("data")}</div>;
 		if (picked.k === "inputs") return (
 			<div className="space-y-4" data-dag-panel="inputs">
-				{panelHead("Inputs", "Optional. What every run starts from: Run uses these values, and a version of an experiment can set its own.")}
+				{panelHead("Inputs", "Optional. What every run starts from: Run uses these values, and a version of an experiment can set its own. Each service says what it takes and its default; a list comes from the settings it declares.")}
 				{stages.length > 0 && (
 					<section className="space-y-4" aria-label="The steps' inputs">
 						{(rows[0]?.inputs ?? []).map((r, k) => {
-							const about = [...stages.map((st) => serviceOf(st.module, services)), ...feedback.map((f) => serviceOf(f.module, services))].flatMap((x) => x?.inputs ?? []).find((x) => x.name === r.key)?.words;
+							const wfServices = [...stages.map((st) => serviceOf(st.module, services)), ...feedback.map((f) => serviceOf(f.module, services))];
+							const about = wfServices.flatMap((x) => x?.inputs ?? []).find((x) => x.name === r.key)?.words;
+							const origin = r.key ? inputOrigin(r.key, wfServices) : undefined;
+							const inner = r.key ? innerKnobs(r.key, wfServices) : [];
+							const setVal = (val: string) => setRows((rs) => rs.map((x, i) => (i ? x : { ...x, inputs: x.inputs.map((y, j) => (j === k ? { ...y, value: val } : y)) })));
 							const readers = !r.key ? [] : stages.filter((st) => Object.values(st.inputs).some((v) => typeof v === "string" && new RegExp(`args\\.${r.key}\\b`).test(v))).map((st) => serviceOf(st.module, services)?.title ?? st.use);
 							return (
 								<div key={k} className="space-y-1" data-chain-input={r.key}>
@@ -1184,8 +1186,11 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 										<span className="shrink-0 text-nano text-ink-600" title={readers.length ? `Read by ${readers.join(", ")}` : undefined}>{readers.length ? `read by ${readers.length === 1 ? readers[0] : `${readers.length} steps`}` : "not read yet"}</span>
 										<button type="button" onClick={() => removeInput(k)} aria-label={`Remove the input ${r.key}`} className="shrink-0 rounded p-1 text-ink-600 hover:text-brick-700" data-remove-input><Trash2 className="h-3.5 w-3.5" /></button>
 									</div>
-									<input id={`ci-${k}`} value={r.value} onChange={(e) => setRows((rs) => rs.map((x, i) => (i ? x : { ...x, inputs: x.inputs.map((y, j) => (j === k ? { ...y, value: e.target.value } : y)) })))} className={cn(fieldCls, "py-1.5 font-mono")} />
+									{inner.length
+										? <OverridesField id={`ci-${k}`} value={r.value} onChange={setVal} knobs={inner} className={cn(fieldCls, "py-1.5")} />
+										: <InputValueField id={`ci-${k}`} value={r.value} onChange={setVal} choices={inputChoices(r.key, wfServices)} className={cn(fieldCls, "py-1.5 font-mono")} />}
 									{about && <p className="text-micro leading-relaxed text-ink-600">{about}</p>}
+									{origin && <p className="text-micro leading-relaxed text-ink-600" data-input-origin>{origin}</p>}
 								</div>
 							);
 						})}
@@ -1823,13 +1828,18 @@ function MeasureInputsEditor({ feedback, services, onChange, skip = [] }: { feed
 								const si = svc?.inputs.find((i) => i.name === name);
 								const v = (f.inputs ?? {})[name];
 								if (typeof v === "string" && v.includes("{{")) return null;
+								const setVal = (val: string) => onChange(feedback.map((x, j) => (j === k ? { ...x, inputs: setMeasureInput(x.inputs ?? {}, name, val, si?.start ?? v) } : x)));
+								const unset = si ? `its default${si.start !== "" && si.start != null ? ` (${text(si.start)})` : ""}` : "its default";
+								const inner = innerKnobs(name, [svc]);
 								return (
 									<div key={name} className="grid gap-1 sm:grid-cols-[10rem_1fr] sm:items-start">
 										<label htmlFor={`mi-${k}-${name}`} className="pt-1.5 font-mono text-caption text-ink-800">{name}</label>
 										<div className="min-w-0 space-y-0.5">
-											<input id={`mi-${k}-${name}`} value={text(v)} placeholder={si ? `its default${si.start !== "" && si.start != null ? ` (${text(si.start)})` : ""}` : "its default"}
-												onChange={(e) => onChange(feedback.map((x, j) => (j === k ? { ...x, inputs: setMeasureInput(x.inputs ?? {}, name, e.target.value, si?.start ?? v) } : x)))}
-												className={cn(fieldCls, "py-1 font-mono")} />
+											{inner.length
+												? <OverridesField id={`mi-${k}-${name}`} value={text(v) || "{}"} onChange={setVal} knobs={inner} className={cn(fieldCls, "py-1")} />
+												: inputChoices(name, [svc]).length
+													? <InputValueField id={`mi-${k}-${name}`} value={text(v)} onChange={setVal} choices={inputChoices(name, [svc])} unset={unset} className={cn(fieldCls, "py-1 font-mono")} />
+													: <input id={`mi-${k}-${name}`} value={text(v)} placeholder={unset} onChange={(e) => setVal(e.target.value)} className={cn(fieldCls, "py-1 font-mono")} />}
 											{si?.words && <p className="text-micro text-ink-600">{si.words}</p>}
 										</div>
 									</div>
