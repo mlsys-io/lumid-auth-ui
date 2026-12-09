@@ -18,7 +18,7 @@
 
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, ArrowRight, GitBranch, MessagesSquare, Pencil, Play, Plus, Scale, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, FlaskConical, GitBranch, MessagesSquare, Pencil, Play, Plus, Scale, Target, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { me, type MeCycleDetail, type MeCycleListItem, type MeExperiment, type MeWorkflowRow } from "@/api/me";
 import type { AppSpec, FeedbackStep, SpecNode, SpecWorkflow } from "@/lib/app-spec";
@@ -26,7 +26,7 @@ import { addNode, removeNode, renameNode, setWorkflowNode, addWorkflows } from "
 import { compareVerdict, runMetricValues, sideStats, type SideStats } from "@/lib/compare";
 import { workflowStatusLine, fmtAgo, fmtDuration, dirIdToSec } from "@/lib/activity";
 import { versionsOf, experimentLabel, shortStatus, workflowPress } from "@/lib/research-map";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { humanMetric, fmtMetricValue, measuredLine, runSaid } from "@/lib/run-answer";
 import { instrumentName } from "@/lib/measure";
 import { measurementSummaries, stageMeasuredOn } from "@/lib/measure-service";
@@ -156,7 +156,11 @@ export function PanelShell({ kicker, title, sub, onClose, onBack, backLabel, chi
 	useEffect(() => {
 		// A page has nothing to close, but a form in it still goes Back on Esc.
 		if (page && !onBack) return;
-		const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape") (onBack ?? onClose)(); };
+		// Esc in an open menu or list closes only that (it used to close the panel too).
+		const onKey = (ev: KeyboardEvent) => {
+			if (ev.key !== "Escape" || ev.defaultPrevented || document.querySelector('[role="menu"], [role="listbox"]')) return;
+			(onBack ?? onClose)();
+		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, [onClose, onBack, page]);
@@ -259,8 +263,6 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	const ownExps = exps.filter((e) => (e.dispatch?.loop || e.loops?.[0]) === wf.id);
 	const press = workflowPress(ownExps);
 	const toneCls = status.tone === "ok" ? "text-gold-700" : status.tone === "failing" ? "text-brick-700" : "text-ink-600";
-	// The quiet verbs (New experiment · New variant) — one style, used by the row.
-	const verbQuiet = "inline-flex h-8 flex-shrink-0 items-center gap-1 rounded-md px-2 text-caption text-ink-700 hover:bg-ink-100 hover:text-ink-900 disabled:opacity-40";
 	const scheduledAny = wf.run !== "manual";
 	// Edit: a step graph or Python workflow edits in the New workflow canvas (same
 	// tabs, opened on `tab`); a chain or skills list — and the standalone page,
@@ -291,52 +293,59 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				<span className={cn("h-1.5 w-1.5 rounded-full", running ? "bg-lagoon-500 animate-lumen-breathe" : status.tone === "ok" ? "bg-gold-500" : status.tone === "failing" ? "bg-brick-500" : "bg-ink-400")} />
 				{running ? "Running now" : status.text}
 			</div>
-			{/* The verbs, in plain sight: run it, try values of one input (a new
-			    experiment), or make a changed copy (a new variant). Nothing new runs
-			    until you press Run. Edit and Delete live in the header instead
-			    (2026-12-03, operator: "edit and delete can go left to the chat
-			    button, and no label") — one accent verb here, two quiet ones. */}
-			<div className="flex flex-wrap items-center gap-1.5">
-				{press.versions ? (
-					// It feeds experiments: the press that counts runs versions of one
-					// (the experiment's own Run button, priced there).
-					ownExps.length === 1 ? (
-						<Button size="sm" variant="accent" onClick={() => onSelect(`exp:${ownExps[0].id}`)} title={`Open ${experimentLabel(ownExps[0])} to run its versions`}>
-							<Play className="h-3.5 w-3.5" />{press.label}
-						</Button>
-					) : (
-						<DropdownMenu>
-							<DropdownMenuTrigger asChild>
-								<Button size="sm" variant="accent"><Play className="h-3.5 w-3.5" />{press.label}</Button>
-							</DropdownMenuTrigger>
-							<DropdownMenuContent align="start" className="w-72">
+			{/* Two verbs (2026-12-09, operator: "the workflow panel - still need to simplify
+			    and text and layout"): Run ▾ — the press that counts (its experiments'
+			    versions, or one run) with the rarer presses in its menu — and New ▾ (an
+			    experiment or a version). Four verbs used to wrap over three lines and cut
+			    "Run versions of…". Edit · Delete · Ask stay beside the title (2026-12-03). */}
+			<div className="flex flex-wrap items-center gap-1.5" data-wf-verbs>
+				{press.versions || (editable && scheduledAny) ? (
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<Button size="sm" variant="accent" disabled={busy} data-run-menu>
+								<Play className="h-3.5 w-3.5" />{running ? "Running…" : press.versions ? press.label : "Run"}<ChevronDown className="h-3.5 w-3.5 opacity-80" aria-hidden />
+							</Button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="start" className="w-72">
+							{press.versions && <>
+								<p className="px-2 pb-1 pt-1.5 text-micro text-ink-600">Run the versions of an experiment</p>
 								{ownExps.map((e) => (
 									<DropdownMenuItem key={e.id} onSelect={() => onSelect(`exp:${e.id}`)} className="flex flex-col items-start gap-0">
 										<span className="text-caption text-ink-900">{experimentLabel(e)}</span>
 										<span className="text-micro text-ink-600">{shortStatus(e).text}</span>
 									</DropdownMenuItem>
 								))}
-							</DropdownMenuContent>
-						</DropdownMenu>
-					)
-				) : null}
-				<Button size="sm" variant={press.versions ? "ghost" : "accent"} onClick={runNow} disabled={busy || running} aria-label={`${press.plainLabel}: ${wfLabel(wf)}`} title={press.plainTitle}>
-					<Play className="h-3.5 w-3.5" />{running ? "Running…" : press.plainLabel}
-				</Button>
-				{/* Secondary + quiet: the two "make something" verbs, text on hover-free
-				    buttons rather than four equal boxes under the title. */}
-				<span className="mx-0.5 h-4 w-px bg-ink-200" aria-hidden />
-				<button type="button" onClick={onTrySetups} title="Change one setting — each value becomes a version, compared on one number"
-					className={verbQuiet}>
-					<Plus className="h-3.5 w-3.5" />New experiment
-				</button>
-				<button type="button" onClick={onMakeVariant} disabled={!editable} title={editable ? "A new version of this workflow: its steps, data, compute or feedback changed" : "Install your own copy to change it"}
-					className={verbQuiet}>
-					<GitBranch className="h-3.5 w-3.5" />New version
-				</button>
-				{editable && scheduledAny && (
-					<span className="ml-auto"><MoreVerbs app={app} wf={wf} row={row} /></span>
+								<DropdownMenuSeparator />
+							</>}
+							<DropdownMenuItem onSelect={() => runNow()} disabled={busy || running} className="flex flex-col items-start gap-0" aria-label={`${press.plainLabel}: ${wfLabel(wf)}`}>
+								<span className="text-caption text-ink-900">{press.versions ? press.plainLabel : "Run it now"}</span>
+								<span className="text-micro text-ink-600">{press.plainTitle}</span>
+							</DropdownMenuItem>
+							{editable && scheduledAny && <ScheduleItem app={app} wf={wf} row={row} />}
+						</DropdownMenuContent>
+					</DropdownMenu>
+				) : (
+					<Button size="sm" variant="accent" onClick={runNow} disabled={busy || running} aria-label={`Run: ${wfLabel(wf)}`} title={press.plainTitle}>
+						<Play className="h-3.5 w-3.5" />{running ? "Running…" : "Run"}
+					</Button>
 				)}
+				<DropdownMenu>
+					<DropdownMenuTrigger asChild>
+						<Button size="sm" variant="secondary" disabled={!editable} title={editable ? "A new experiment or a new version of this workflow" : "Install your own copy to change it"} data-new-menu>
+							<Plus className="h-3.5 w-3.5" />New<ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden />
+						</Button>
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="start" className="w-72">
+						<DropdownMenuItem onSelect={onTrySetups} className="flex items-start gap-2">
+							<FlaskConical className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-plum-600" aria-hidden />
+							<span className="flex flex-col"><span className="text-caption text-ink-900">Experiment</span><span className="text-micro text-ink-600">Try values of one setting; each value is a version, compared on one number</span></span>
+						</DropdownMenuItem>
+						<DropdownMenuItem onSelect={onMakeVariant} className="flex items-start gap-2">
+							<GitBranch className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-plum-600" aria-hidden />
+							<span className="flex flex-col"><span className="text-caption text-ink-900">Version of this workflow</span><span className="text-micro text-ink-600">A copy with its steps, data, compute or measurement changed</span></span>
+						</DropdownMenuItem>
+					</DropdownMenuContent>
+				</DropdownMenu>
 			</div>
 		</div>
 	);
@@ -455,11 +464,10 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	);
 }
 
-// ── ⋯ : Pause / Resume (only where a schedule exists) ──────────────────────
+// ── Run ▾ : Pause / Resume (only where a schedule exists) ─────────────────
 
-/** The one verb left over: pause or resume the schedule (2026-12-03: Edit and
- *  Delete moved to the header beside the chat button). */
-function MoreVerbs({ app, wf, row }: { app: string; wf: SpecWorkflow; row?: MeWorkflowRow }) {
+/** Pause or resume the schedule, as an item of the Run menu (2026-12-09). */
+function ScheduleItem({ app, wf, row }: { app: string; wf: SpecWorkflow; row?: MeWorkflowRow }) {
 	const paused = row?.enabled === false;
 	const toggle = async () => {
 		try {
@@ -468,10 +476,12 @@ function MoreVerbs({ app, wf, row }: { app: string; wf: SpecWorkflow; row?: MeWo
 			toast.success(paused ? `${wfLabel(wf)} runs on its schedule again` : `${wfLabel(wf)} paused — it runs only when you press Run`);
 		} catch (e) { toast.error("Couldn't change it", { description: String((e as Error).message || e) }); }
 	};
-	const quiet = "inline-flex h-8 items-center gap-1 rounded-md px-2 text-caption text-ink-700 hover:bg-ink-100 hover:text-ink-900";
-	return <>
-		<button type="button" onClick={toggle} className={quiet}>{paused ? "Resume schedule" : "Pause schedule"}</button>
-	</>;
+	return (
+		<DropdownMenuItem onSelect={() => void toggle()} className="flex flex-col items-start gap-0">
+			<span className="text-caption text-ink-900">{paused ? "Resume its schedule" : "Pause its schedule"}</span>
+			<span className="text-micro text-ink-600">{paused ? "It runs on its schedule again" : "It runs only when you press Run"}</span>
+		</DropdownMenuItem>
+	);
 }
 
 // ── Summary ───────────────────────────────────────────────────────────────
@@ -508,71 +518,86 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 	const found = feedbackSteps(wf).flatMap((st) => st.metrics.map((m) => ({ m, l: metricLine(m.name, latest?.[m.name], m.target, m.better) }))).filter((x) => x.l.has);
 	const parent = wf.parent ? spec.workflows.find((w) => w.id === wf.parent) : undefined;
 	const cost = row?.cost_cents_mtd ? `$${(row.cost_cents_mtd / 100).toFixed(2)} this month` : null;
-	// Sakana-style five lines; a line with nothing to say is left out.
-	const lines: Array<[string, React.ReactNode]> = [];
 	// A workflow a service measures (or whose steps are services) shows how it's built.
 	const strip = wf.feedback.some((f) => f.module?.trim()) || chainStages(wf.steps).some((x) => x.module);
-	// The workflow's goal leads, as on New workflow / Edit.
-	lines.push(["Goal", wf.goal?.statement
-		? <span className="line-clamp-3" title={wf.goal.statement}>{wf.goal.statement}</span>
-		: onEditGoal ? <button type="button" onClick={onEditGoal} className="text-left text-ink-600 hover:underline">None yet — add one</button> : <span className="text-ink-600">None yet</span>]);
-	if (wf.about) lines.push(["Asks", <span className="line-clamp-3" title={wf.about}>{wf.about}</span>]);
-	for (const m of measures) lines.push(["Measured by", (
-		<span className="space-y-0.5" data-measured-by>
-			<span className="block text-ink-900" title={m.module}>{m.by}</span>
-			<span className="block font-mono text-micro text-ink-700" title="What it's called with — Edit → Goal to change">{m.calledWith}</span>
-			{m.gate && <span className="block text-micro text-ink-600">Go on only if <span className="font-mono">{m.gate}</span></span>}
-		</span>
-	)]);
+	const goal = wf.goal?.statement;
 	// No metrics, but the run said something (2026-12-01: Summary read "recorded
 	// no results" beside an umbrella answer): say what it said.
 	const saidNow = found.length ? [] : runSaid(latestDetail);
-	lines.push(["Found", saidNow.length && !found.length ? (
-		<span className="space-y-0.5" data-summary-said>
+	const ownExpsHere = exps.filter((e) => (e.dispatch?.loop || e.loops?.[0]) === wf.id);
+	const results = found.length ? (
+		// The numbers as a grid of small tiles: name over value (2026-12-09 — the
+		// label column of a two-column list left the values a narrow strip).
+		<div className="grid grid-cols-2 gap-1.5" data-found>
+			{found.slice(0, 6).map(({ m, l }) => (
+				<div key={m.name} className="min-w-0 rounded-md border border-ink-100 bg-muted/40 px-2 py-1.5">
+					<div className="truncate text-micro text-ink-600" title={l.label}>{l.label}</div>
+					<div className="font-mono text-body tabular-nums text-ink-900">{l.value}</div>
+					{l.target && <div className={cn("text-nano", l.met === true ? "text-gold-700" : l.met === false ? "text-brick-700" : "text-ink-600")}>{l.met === true ? "meets" : l.met === false ? "misses" : "aim"} {m.better === "lower" ? "≤" : "≥"} {l.target}</div>}
+				</div>
+			))}
+		</div>
+	) : saidNow.length ? (
+		<div className="space-y-1 text-caption" data-summary-said>
 			{saidNow.slice(0, 2).map((p) => (
-				<span key={p.name} className="block text-ink-900">
+				<p key={p.name} className="text-ink-900">
 					{p.text != null ? <>&ldquo;{p.text.split("\n")[0].slice(0, 160)}&rdquo;</> : (p.fields ?? []).slice(0, 3).map((f) => `${f.label} ${f.value}`).join(" · ")}
 					<span className="ml-1 font-mono text-nano text-ink-600">{p.name}</span>
-				</span>
+				</p>
 			))}
-		</span>
-	) : found.length ? (
-		<span className="space-y-0.5">
-			{found.slice(0, 4).map(({ m, l }) => (
-				<span key={m.name} className="flex flex-wrap items-baseline gap-x-1.5">
-					<span className="text-ink-700">{l.label}</span>
-					<span className="font-mono tabular-nums text-ink-900">{l.value}</span>
-					{l.target && <span className={cn("text-micro", l.met === true ? "text-gold-700" : l.met === false ? "text-brick-700" : "text-ink-600")}>{l.met === true ? "meets" : l.met === false ? "misses" : "aim"} {m.better === "lower" ? "≤" : "≥"} {l.target}</span>}
-				</span>
-			))}
-		</span>
-	) : cycles === null || loadingLatest ? <span className="text-ink-600">Reading its runs…</span> : cycles.length === 0 ? <span className="text-ink-600">{workflowPress(exps.filter((e) => (e.dispatch?.loop || e.loops?.[0]) === wf.id)).versions ? "No results yet: run versions of its experiment to get the first." : "No results yet: press Run to get the first."}</span> : <span className="text-ink-600">{workflowPress(exps.filter((e) => (e.dispatch?.loop || e.loops?.[0]) === wf.id)).found}</span>]);
-	if (measured) lines.push(["Measured", <span className={measured.measured ? "text-ink-800" : "text-ember-700"}>{measured.text.replace(/^Measured on:?\s*/i, "")}</span>]);
-	if (cost) lines.push(["Cost", cost]);
-	if (parent) lines.push(["Built from", <button type="button" onClick={() => onSelect(`wf:${parent.id}`)} className="text-left text-ink-900 hover:underline">A version of {wfLabel(parent)}</button>]);
+		</div>
+	) : (
+		<p className="text-caption text-ink-600">{cycles === null || loadingLatest ? "Reading its runs…"
+			: cycles.length === 0 ? (workflowPress(ownExpsHere).versions ? "No results yet: run versions of its experiment to get the first." : "No results yet: press Run to get the first.")
+			: workflowPress(ownExpsHere).found}</p>
+	);
+	const under = exps.length && variants.length ? "Experiments and versions" : exps.length ? (exps.length === 1 ? "Its experiment" : "Its experiments") : "Its versions";
 	return (
-		<div className="space-y-3.5">
-			{/* What it's for, then how it's built (its steps, the measurement last), then what it found. */}
-			{[lines.filter(([k]) => k === "Goal" || k === "Asks"), "strip", lines.filter(([k]) => k !== "Goal" && k !== "Asks" && !(strip && (k === "Measured by" || k === "Measured")))].map((part, i) => (
-				part === "strip" ? (strip ? <StepStrip key="strip" app={app} wf={wf} detail={latestDetail} onEdit={onEditSteps} /> : null) : (part as typeof lines).length ? (
-					<dl key={i} className="grid grid-cols-[5.5rem_1fr] gap-x-2 gap-y-1.5 text-caption">
-						{(part as typeof lines).map(([k, v]) => (<Fragment key={k}><dt className="text-ink-600">{k}</dt><dd className="min-w-0 text-ink-900">{v}</dd></Fragment>))}
-					</dl>
-				) : null
-			))}
+		<div className="space-y-4">
+			{/* What it asks and what it aims for, as plain text — no label column. */}
+			{(wf.about || goal || onEditGoal) && (
+				<div className="space-y-1.5 text-caption" data-wf-about>
+					{wf.about && <p className="line-clamp-3 leading-relaxed text-ink-800" title={wf.about}>{wf.about}</p>}
+					{goal ? (
+						<p className="flex items-start gap-1.5 text-ink-900" data-wf-goal><Target className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-gold-700" aria-label="Goal" /><span className="line-clamp-2" title={goal}>{goal}</span></p>
+					) : onEditGoal ? (
+						<button type="button" onClick={onEditGoal} className="inline-flex items-center gap-1.5 text-ink-600 hover:text-ink-900 hover:underline" data-wf-goal><Target className="h-3.5 w-3.5" aria-hidden />Add a goal</button>
+					) : null}
+				</div>
+			)}
+			{/* What it found leads: the answer before how it's built (Novix: answer first). */}
+			<section aria-label="Latest results" className="space-y-1.5">
+				<h3 className="eyebrow">Latest results</h3>
+				{results}
+				{!strip && measured && <p className={cn("text-micro", measured.measured ? "text-ink-600" : "text-ember-700")}>Measured on {measured.text.replace(/^Measured on:?\s*/i, "")}</p>}
+				{!strip && measures.map((m) => (
+					<p key={m.by + m.calledWith} className="text-micro text-ink-600" data-measured-by>
+						Measured by <span className="text-ink-800" title={m.module}>{m.by}</span>
+						{m.calledWith && <> with <span className="font-mono text-ink-700" title="What it's called with — Edit to change">{m.calledWith}</span></>}
+						{m.gate && <> · goes on only if <span className="font-mono">{m.gate}</span></>}
+					</p>
+				))}
+				{(cost || parent) && (
+					<p className="text-micro text-ink-600">
+						{cost}{cost && parent ? " · " : ""}
+						{parent && <button type="button" onClick={() => onSelect(`wf:${parent.id}`)} className="hover:text-ink-900 hover:underline">a version of {wfLabel(parent)}</button>}
+					</p>
+				)}
+			</section>
+			{strip && <StepStrip app={app} wf={wf} detail={latestDetail} onEdit={onEditSteps} />}
 			{(exps.length > 0 || variants.length > 0) && (
-				<section aria-label="Under it" className="space-y-1">
-					<h3 className="eyebrow">Under it</h3>
+				<section aria-label={under} className="space-y-1">
+					<h3 className="eyebrow">{under}</h3>
 					{exps.map((e) => (
 						<button key={e.id} type="button" onClick={() => onSelect(`exp:${e.id}`)} className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-caption hover:bg-ink-50">
-							<span className="h-2 w-2 rounded-full bg-plum-500" /><span className="text-ink-900">{experimentLabel(e)}</span>
-							<span className="ml-auto text-micro text-ink-600">{versionsOf(e).length} versions</span>
+							<span className="h-2 w-2 flex-shrink-0 rounded-full bg-plum-500" /><span className="min-w-0 truncate text-ink-900">{experimentLabel(e)}</span>
+							<span className="ml-auto flex-shrink-0 text-micro text-ink-600">{versionsOf(e).length} versions</span>
 						</button>
 					))}
 					{variants.map((v) => (
 						<button key={v.id} type="button" onClick={() => onSelect(`wf:${v.id}`)} className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-caption hover:bg-ink-50">
-							<GitBranch className="h-3 w-3 text-plum-600" /><span className="text-ink-900">{wfLabel(v)}</span>
-							<span className="ml-auto text-micro text-ink-600">version</span>
+							<GitBranch className="h-3 w-3 flex-shrink-0 text-plum-600" /><span className="min-w-0 truncate text-ink-900">{wfLabel(v)}</span>
+							<span className="ml-auto flex-shrink-0 text-micro text-ink-600">version</span>
 						</button>
 					))}
 				</section>
@@ -749,32 +774,42 @@ function RunsView({ app, wf, cycles, canMore, onMore, onChanged }: {
 	};
 	return (
 		<div className="space-y-2">
-			<ul className="space-y-1" aria-label={`Runs of ${wfLabel(wf)}`}>
+			{inFlight.length > 0 && <ul className="space-y-1" aria-label="Pressed, not finished">
 				{inFlight.map((c) => <InFlightRun key={`live-${c.ts}`} row={c} onCancel={cancel} cancelling={busy === "cancel"} />)}
+			</ul>}
+			{/* One list, rows divided by a hairline (2026-12-09: a bordered card per run
+			    made 40 runs read as 40 boxes). */}
+			<ul className="divide-y divide-ink-100 overflow-hidden rounded-lg border border-ink-100" aria-label={`Runs of ${wfLabel(wf)}`}>
 				{ordered.filter((c) => !c.in_flight).map((c) => {
 					const sec = dirIdToSec(c.ts);
 					const v = keyValue(c);
 					const label = c.running ? "Running" : c.ok ? "Succeeded" : c.ok === false ? "Failed" : "Ended";
+					// What tells this run apart: its version, else the inputs it ran with ("city=Singapore").
+					const what = c.branch_label || (c.args ? inputsWords(c.args) : "");
 					const isOpen = open === c.ts;
 					return (
-						<li key={c.ts} className={cn("rounded-lg border", isOpen ? "border-plum-200" : c.running ? "border-lagoon-200" : "border-ink-100")}>
-							<div className="flex items-center gap-2 px-2 py-1.5 text-caption">
+						<li key={c.ts} className={cn(isOpen ? "bg-plum-50/40" : c.running ? "bg-lagoon-50/40" : "hover:bg-ink-50/60")}>
+							<div className="flex items-start gap-2 px-2 py-1.5 text-caption">
 								{!c.running ? (
 									<input type="checkbox" checked={picked.includes(c.ts)} onChange={() => pick(c.ts)} aria-label={`Compare the run from ${sec ? fmtAgo(sec) : c.ts}`}
-										className="h-3.5 w-3.5 flex-shrink-0 accent-plum-700" />
+										className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 accent-plum-700" />
 								) : <span className="w-3.5 flex-shrink-0" />}
+								{/* Two lines (2026-12-09): what it ran with on top, whole; how it went
+								    under it. One line truncated the version to "sta…". */}
 								<button type="button" onClick={() => setOpen(isOpen ? null : c.ts)} aria-expanded={isOpen}
-									className="flex min-w-0 flex-1 items-center gap-2 text-left hover:underline decoration-ink-300">
-									<span className={cn("h-2 w-2 flex-shrink-0 rounded-[2px]", c.running ? "bg-lagoon-500 animate-lumen-breathe" : c.ok ? "bg-gold-500" : "bg-brick-500")} />
-									<span className={cn("font-medium", c.running ? "text-lagoon-700" : c.ok ? "text-ink-900" : "text-brick-700")}>{label}</span>
-									<span className="whitespace-nowrap text-ink-600">{sec ? fmtAgo(sec) : c.ts}</span>
-									{c.duration_s ? <span className="whitespace-nowrap text-micro text-ink-600">· {fmtDuration(c.duration_s)}</span> : null}
-									{c.branch_label && <span className="truncate text-micro text-plum-700">{c.branch_label}</span>}
-									{/* The inputs it ran with (2026-12-01): "city=Singapore". */}
-									{c.args && <span className="min-w-0 truncate font-mono text-micro text-ink-700" title={inputsWords(c.args, 12)} data-run-inputs-line>{inputsWords(c.args)}</span>}
-									{c.reused && <span className="rounded-full bg-plum-50 px-1.5 text-micro text-plum-700" title={c.measured_on || "Answered by an identical earlier measurement"}>reused</span>}
+									className="group min-w-0 flex-1 text-left" data-run-row>
+									<span className="flex items-center gap-1.5">
+										<span className={cn("h-2 w-2 flex-shrink-0 rounded-[2px]", c.running ? "bg-lagoon-500 animate-lumen-breathe" : c.ok ? "bg-gold-500" : "bg-brick-500")} />
+										<span className={cn("min-w-0 truncate group-hover:underline decoration-ink-300", what ? "text-ink-900" : c.running ? "font-medium text-lagoon-700" : c.ok ? "font-medium text-ink-900" : "font-medium text-brick-700", what && c.args && !c.branch_label && "font-mono text-micro")}
+											title={c.args ? inputsWords(c.args, 12) : what || undefined} data-run-inputs-line={c.args ? "" : undefined}>{what || label}</span>
+										{c.reused && <span className="flex-shrink-0 rounded-full bg-plum-50 px-1.5 text-nano text-plum-700" title={c.measured_on || "Answered by an identical earlier measurement"}>reused</span>}
+									</span>
+									<span className="mt-0.5 block truncate pl-3.5 text-micro text-ink-600">
+										{what && <span className={cn(c.running ? "text-lagoon-700" : c.ok ? "text-ink-700" : "text-brick-700")}>{label} · </span>}
+										{sec ? fmtAgo(sec) : c.ts}{c.duration_s ? ` · took ${fmtDuration(c.duration_s)}` : ""}
+									</span>
 								</button>
-								{v != null && <span className="flex-shrink-0 font-mono text-micro tabular-nums text-ink-800">{mVal(typeof c.key_metric === "object" ? c.key_metric?.name ?? "" : "", v)}</span>}
+								{v != null && <span className="flex-shrink-0 self-start pt-px font-mono text-caption tabular-nums text-ink-900">{mVal(typeof c.key_metric === "object" ? c.key_metric?.name ?? "" : "", v)}</span>}
 								{c.running && (
 									<button type="button" onClick={cancel} disabled={busy === "cancel"}
 										className="flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-brick-300 hover:text-brick-700 disabled:opacity-50">Cancel</button>

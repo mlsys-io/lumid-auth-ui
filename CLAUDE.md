@@ -292,6 +292,22 @@ step are dropped and said). The goal's metric and limit live on the **Measure** 
 Chain workflows show a note instead of a compute picker, because the runtime ignores `compute.site/gpu` for chains.
 In the editor, clicking a selected node keeps it selected (`toggleSelect={false}`). Check: `qlab/r93.mjs`.
 
+**The map's workflow panel, simplified (2026-12-09**, operator: "the workflow panel - still need to simplify and text and
+layout"). The panel has **two verbs**:
+- **Run ▾**: its experiments' versions, then "Run once, outside its experiments", then Pause/Resume its schedule. With
+  no experiments and no schedule it is a plain Run.
+- **New ▾**: Experiment · Version of this workflow.
+
+Before, four verbs wrapped over three lines and cut "Run versions of…". The body runs in this order:
+1. What it asks, as plain text, with the goal on a target line or "Add a goal".
+2. **Latest results** as a 2-column tile grid. Measured on / by, cost and "a version of X" follow as micro lines.
+3. How it's built.
+4. Its experiments / versions.
+5. Runs: one hairline-divided list. Each row has two lines: what it ran with (version or inputs), then
+   status · when · how long.
+
+Esc inside an open menu no longer closes the panel. Check: `qlab/r95.mjs`.
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on
