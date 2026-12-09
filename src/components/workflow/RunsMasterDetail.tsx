@@ -14,7 +14,7 @@
 // (cycle list, cycle detail, trajectory) and the URL.
 
 import { useRunContext, versionWords } from "@/hooks/useRunContext";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { AuthContext } from "@/hooks/useAuth";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, GitCompare, Loader2, Play, RefreshCw, ScrollText, FileJson, Layers, XCircle } from "lucide-react";
@@ -24,6 +24,8 @@ import AskAbout from "@/components/AskAbout";
 import RunAnswerCard from "@/components/workflow/RunAnswerCard";
 import RunTimeline from "@/components/workflow/RunTimeline";
 import { timelineWorthShowing } from "@/lib/run-timeline";
+import { runStepGraph } from "@/lib/run-graph";
+import { dagRanks, dagServiceId, workflowDag } from "@/lib/workflow-dag";
 import { stepFailed, stepHeld, stepFiltered, stepLabel, stepLine, humanMetric, runAnswer, runSaid, runMark, runStepsShown, type RunSaidPart } from "@/lib/run-answer";
 import { triageFailure } from "@/lib/failure-triage";
 import StepInspectorPanel from "@/components/workflow/StepInspectorPanel";
@@ -34,6 +36,9 @@ import { runPath, compareHref, type RunPane } from "@/lib/run-routes";
 import { TONES } from "@/lib/tones";
 import { inputsWords } from "@/lib/workflow-inputs";
 import { cn } from "@/lib/utils";
+
+// xyflow lives in the canvas chunk: only a run that branched pays for it.
+const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
 
 // ── time ──────────────────────────────────────────────────────────────────
 /** Cycle-dir id "20260928T075005Z" → Date (null when it is not one). */
@@ -397,6 +402,13 @@ export function RunDetail({
 		? (() => { const i = steps.findIndex((x) => stepFailed(x)); return i >= 0 ? stepIdOf(steps[i], i) : null; })()
 		: three && steps.length === 1 ? stepIdOf(steps[0], 0) : null;
 	const openStep = step === "none" ? null : (step ?? defaultStep);
+	// A run that branched (a step graph, LumidOS #217) draws its steps as they ran:
+	// each node from its own row, links from its needs (2026-12-09).
+	const graphSteps = runStepGraph((detail?.summary as Record<string, unknown> | undefined)?.stages);
+	const runGraph = graphSteps ? workflowDag({ data: [], inputs: [], measures: [], bare: true, services: graphSteps }, "TB") : null;
+	const stepIds = new Set(steps.map((st, i) => stepIdOf(st, i)));
+	// A node opens its step below only when the run listed that step by the same id.
+	const graphClicks = !!graphSteps?.some((g) => stepIds.has(g.use));
 
 	return (
 		<div ref={rootRef} data-cols={cols} className={cn("rounded-xl border border-ink-200 bg-card min-w-0",
@@ -523,6 +535,24 @@ export function RunDetail({
 				</div>
 			) : (
 				<div className="p-2 min-w-0">
+					{runGraph && (
+						<section aria-label="How the steps ran" className="pb-3 mb-2 border-b border-ink-100 space-y-1.5" data-run-graph>
+							<div className="flex items-baseline gap-2 px-1">
+								<h3 className="text-micro uppercase tracking-wide font-semibold text-ink-600">How the steps ran</h3>
+								<span className="text-micro text-ink-600">{[`${graphSteps!.length} steps`, ...(["failed", "skipped"] as const).map((k) => { const n = graphSteps!.filter((g) => g.status === k).length; return n ? `${n} ${k}` : ""; })].filter(Boolean).join(" · ")}</span>
+							</div>
+							<Suspense fallback={<p className="px-1 text-caption text-ink-600">Drawing it…</p>}>
+								<div className="overflow-hidden rounded-lg border border-ink-200">
+									<WorkflowDagCanvas compact height={Math.min(460, 24 + dagRanks(runGraph) * 92)} graph={runGraph}
+										selection={openStep ? dagServiceId(openStep) : null}
+										onSelect={graphClicks ? (id) => {
+											const use = id?.startsWith(dagServiceId("")) ? id.slice(dagServiceId("").length) : null;
+											if (use && stepIds.has(use)) onQuery({ step: use, pane: "output" });
+										} : undefined} />
+								</div>
+							</Suspense>
+						</section>
+					)}
 					{/* The runner's own step timeline (events), when it reported one
 					    worth more than the single command step listed below. */}
 					{timelineWorthShowing(detail?.events) && (

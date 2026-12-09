@@ -43,6 +43,8 @@ export interface DagParts {
 	measures: Array<{ step: string; title: string; said?: string; status?: WfNode["status"] }>;
 	/** Offer the dashed "Add a step" / "Measure each run" nodes (the editor, not the panel). */
 	placeholders?: boolean;
+	/** Steps only, no Data / Inputs pills (the run page draws what ran). */
+	bare?: boolean;
 }
 
 // One port in, one out: the canvas draws an edge only between handles, so a
@@ -90,9 +92,11 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 	const start = ran ? { status: "declared" as const } : {};
 	// Optional parts with nothing in them draw dashed (WfNodeCard's pill).
 	const none = { params: { empty: true } };
-	nodes.push(node(DAG_DATA, "data", "Data", p.data.length ? p.data.join(", ") : "optional · none", { ...start, ...(p.data.length ? {} : none) }));
-	nodes.push(node(DAG_INPUTS, "inputs", "Inputs", inputsSubtitle(p.inputs, 1), { ...start, ...(p.inputs.length ? {} : none) }));
-	const sources = [DAG_DATA, DAG_INPUTS];
+	if (!p.bare) {
+		nodes.push(node(DAG_DATA, "data", "Data", p.data.length ? p.data.join(", ") : "optional · none", { ...start, ...(p.data.length ? {} : none) }));
+		nodes.push(node(DAG_INPUTS, "inputs", "Inputs", inputsSubtitle(p.inputs, 1), { ...start, ...(p.inputs.length ? {} : none) }));
+	}
+	const sources = p.bare ? [] : [DAG_DATA, DAG_INPUTS];
 	// The steps: entries (fed by Data + Inputs) and exits (feed the measurement).
 	let entries: string[] = [], exits: string[] = [];
 	const drawnOps = (p.drawn?.nodes ?? []).filter((n) => n.kind.family !== "io" && !n.synthetic);

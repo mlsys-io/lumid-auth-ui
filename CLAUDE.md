@@ -335,7 +335,10 @@ graph (`steps.workflows` nodes: `module` · `op` · `python` · `dag` · `use`, 
   After the fields come `NodeWires`, **Runs after** (fan-in; nodes that run after it are disabled) and **When it
   runs** (time limit, tries, Stop / Skip what depends on it / Carry on).
 - **How it's built and the StepStrip** draw the branches, and a run's row note says "skipped: X failed" or "2nd try".
-  The run page does not draw branches yet.
+- **The run page draws a branched run** as "How the steps ran" (`lib/run-graph.ts runStepGraph`; `workflowDag` with
+  `bare`, so there are no Data/Inputs pills). It is built from the run's own `summary.stages` rows, not the spec as it is
+  now. A plain chain keeps the list alone. A node says why it was skipped or failed, its tries, and its numbers or answer.
+  Check: `qlab/r97.mjs` (the scratch run's rows swapped into a real run page; writes blocked).
 
 Check: `qlab/r96.mjs` (local, writes blocked). The live check on a scratch app (`qlab/think/steps34_scratch8.py`)
 covered:
