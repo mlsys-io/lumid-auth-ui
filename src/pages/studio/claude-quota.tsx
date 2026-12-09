@@ -536,10 +536,13 @@ function fmtTps(v: number): string {
 	return v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` : v >= 10 ? v.toFixed(0) : v.toFixed(1);
 }
 
-// SoC exit IPs (office + field-box relays). Plain words for what SoC said, so the
+// SoC exit IPs (home + office nginx, field-box relays). Plain words for what SoC said, so the
 // panel answers "which boxes are working" without reading proxy logs.
 function socExitWhere(e: SocRelayExit): string {
-	return e.relay ? 'field box' : 'office (NUS)';
+	if (e.relay) return 'field box';
+	if (e.name === 'office') return 'office (NUS)';
+	if (e.name === 'home') return 'home';
+	return 'on-prem nginx';
 }
 function socExitReason(r?: string): string {
 	if (!r) return '';
