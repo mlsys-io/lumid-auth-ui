@@ -55,7 +55,7 @@ import type { WfInput } from "@/lib/workflow-inputs";
 import type { Stage } from "@/lib/service-steps";
 const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
 import { addServiceSteps, andWords, dropArg, removeStage, renameArg, serviceOf, suggestedSteps, wireOf, wireValue, type StepPlace } from "@/lib/service-steps";
-import { addNode, afterMeasure, ancestors, askIsEmpty, asRunSummary, changeKind, connect, descendants, disconnect, freeId, graphProblems, parentsOf, refsIn, renameNode, setNeeds, settingsWords, stageKind, withNeeds, stepReadsWords } from "@/lib/step-graph";
+import { readParentsIfEmpty, addNode, afterMeasure, ancestors, askIsEmpty, asRunSummary, changeKind, connect, descendants, disconnect, freeId, graphProblems, parentsOf, refsIn, renameNode, setNeeds, settingsWords, stageKind, withNeeds, stepReadsWords } from "@/lib/step-graph";
 import { AskFields, KIND_WORDS, kindIcon, NodeWires, OpFields, opLabel, RunsAfter, StepTypePicker, WhenItRuns, type StepChoice, type Upstream } from "@/components/research/StepNodePanel";
 import { LUMILAKE_REGISTRY, seedParams } from "@/workflow/registry/lumilake";
 import { inputLabel } from "@/lib/modules";
@@ -1004,6 +1004,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		setPicking(null);
 		if (added) setSel(dagServiceId(added));
 	};
+	const measureTitle = (step: string) => measureSteps.find((m) => m.step === step)?.title;
 	const OP_IDS: Record<string, string> = { LLMChatOp: "ask", LLMVisionOp: "look", LLMCompletionOp: "complete", ClassificationOp: "classify", EmbeddingOp: "embed", ImageGenerationOp: "image", DataRetrievalOp: "query" };
 	// What a picked type becomes: its fields (and a new file for Python / a step graph).
 	const kindFields = (c: Exclude<StepChoice, { k: "service" } | { k: "workflow" } | { k: "summary" }>, id: string): Partial<Stage> => {
@@ -1020,7 +1021,8 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		const keep = c.k === "service" ? (n: string) => c.svc.inputs.some((i) => i.name === n) : () => true;
 		const to = c.k === "service" ? { module: c.svc.ref } : c.k === "workflow" ? {} : kindFields(c, id);
 		const r = changeKind(stages, id, to, keep);
-		const next = c.k === "workflow" ? renameNode(r.stages, id, c.id) : r.stages;
+		const typed = c.k === "op" ? readParentsIfEmpty(r.stages, id, stepTitle, measureTitle) : r.stages;
+		const next = c.k === "workflow" ? renameNode(typed, id, c.id) : typed;
 		setStages(next);
 		if (r.dropped.length) toast.info("Changed its type", { description: `${r.dropped.join(", ")} didn't carry over to the new type.` });
 		setPicking(null);
@@ -1045,7 +1047,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		if (c.k === "workflow" && base.some((x) => x.use === c.id)) { toast.error(`${c.id} is already a step here`); return; }
 		const id = c.k === "workflow" ? c.id : freeId(base, c.k === "op" ? OP_IDS[c.op] ?? "ask" : c.k === "python" ? "code" : "graph");
 		const node: Stage = { use: id, inputs: {}, ...(c.k === "workflow" ? {} : kindFields(c, id)) };
-		setStages(addNode(base, node, after(base, at)));
+		const placed = addNode(base, node, after(base, at));
+		// A new chat step reads what it follows (shown in "What it reads", editable).
+		setStages(c.k === "op" ? readParentsIfEmpty(placed, id, stepTitle, measureTitle) : placed);
 		if (change !== "steps") setChange("steps");
 		setPicking(null);
 		setSel(dagServiceId(id));

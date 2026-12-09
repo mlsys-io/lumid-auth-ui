@@ -3,7 +3,7 @@ import { inputsNode, setMeasureInput } from "./workflow-graph";
 import { dagPick, dagRanks, workflowDag, DAG_DATA, DAG_INPUTS, DAG_ADD, DAG_MEASURE_NEW } from "./workflow-dag";
 import { innerKnobs, inputChoices, inputOrigin, valueWords, type MeasureService } from "./measure-service";
 import { dropArg, fixStepRefs, moveStage, placeLastAfter, removeStage, renameArg, wireOf, wireValue, type Stage } from "./service-steps";
-import { addNode, afterMeasure, ancestors, askIsEmpty, askParts, asRunSummary, changeKind, connect, disconnect, fixStepRefs as fixGraphRefs, graphProblems, isBranched, refsIn, removeNode, renameNode, setNeeds, settingsWords, sinks, toSpecNodes, topo, withNeeds } from "./step-graph";
+import { addNode, afterMeasure, ancestors, askIsEmpty, askParts, asRunSummary, parentsReads, readParentsIfEmpty, changeKind, connect, disconnect, fixStepRefs as fixGraphRefs, graphProblems, isBranched, refsIn, removeNode, renameNode, setNeeds, settingsWords, sinks, toSpecNodes, topo, withNeeds } from "./step-graph";
 import { chainStages, measureStepId } from "./app-spec";
 import { runStepGraph } from "./run-graph";
 import { inputNameProblem, inputsWords, kindOf, measurementInputs, readGraphInputs, runArgs, undeclaredReads, writeGraphInputs } from "./workflow-inputs";
@@ -364,6 +364,26 @@ const SUM_STAGES = (): Stage[] => [
 	{ use: "hardware", inputs: {}, module: "o/mlsys-research.hardware", needs: ["workload"] },
 	{ use: "ask", inputs: {}, op: { op: "LLMChatOp", messages: [{ role: "user", content: "" }] }, needs: ["hardware"] },
 ];
+check("a new Ask step reads the steps it follows", () => {
+	const s = SUM_STAGES();
+	const t = (st: Stage) => ({ workload: "Workload", hardware: "Hardware" } as Record<string, string>)[st.use] ?? st.use;
+	eq(parentsReads(s, "ask", t), "Hardware: {{ steps.hardware }}");
+	const out = readParentsIfEmpty(s, "ask", t);
+	const ask = out.find((x) => x.use === "ask")!;
+	eq(askParts(ask), { what: "", reads: "Hardware: {{ steps.hardware }}" });
+	eq((ask.op!.messages as Array<{ role: string; content: string }>), [{ role: "user", content: "prompt" }]);
+	ok(!askIsEmpty(ask), "it has something to go on");
+	eq(graphProblems(out, ["simulate"]), [], "saves");
+	// Two parents, one of them the measurement (named by its own title).
+	const both = setNeeds(s, "ask", ["workload", "simulate"]).stages;
+	eq(parentsReads(both, "ask", t, (m) => (m === "simulate" ? "Simulate a design" : undefined)), "Workload: {{ steps.workload }}\nSimulate a design: {{ steps.simulate }}");
+	// What the person wrote is never replaced.
+	const written = out.map((x) => (x.use === "ask" ? { ...x, inputs: { prompt: "my own words" } } : x));
+	eq(readParentsIfEmpty(written, "ask", t), written);
+	// A first step follows nothing: nothing to read, nothing changed.
+	const lone: Stage[] = [{ use: "ask", inputs: {}, op: { op: "LLMChatOp" } }];
+	eq(readParentsIfEmpty(lone, "ask", t), lone);
+});
 check("summary: the operator's empty Ask step is said, and filling it makes a run summary after the measurement", () => {
 	const s = SUM_STAGES();
 	ok(askIsEmpty(s[2]), "an Ask with an empty message is empty");
