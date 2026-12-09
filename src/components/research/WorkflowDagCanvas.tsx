@@ -10,7 +10,7 @@ export default function WorkflowDagCanvas({ graph, selection, onSelect, height =
 }) {
 	return (
 		<WorkflowCanvas graph={graph} mode={onSelect ? "view" : "showcase"} selection={selection ?? null} onSelectionChange={onSelect}
-			height={height} density={compact ? "compact" : "comfortable"} overlay={overlay} focusDim={focusDim}
+			height={height} density={compact ? "compact" : "comfortable"} overlay={overlay} focusDim={focusDim} toggleSelect={focusDim !== false}
 			chrome={{ minimap: false, controls: !!onSelect, background: true, diagnostics: false }}
 			className={className ?? "h-full bg-card"} />
 	);

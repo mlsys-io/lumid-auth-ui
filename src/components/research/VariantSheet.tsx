@@ -18,6 +18,7 @@
 // offers the chat as a link on its first step — so the body then drops the
 // "Describe it" card and says, before saving, exactly what will be created.
 
+import { historyKeys, useEditHistory } from "@/lib/use-edit-history";
 import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clearFormMemo, formMemoKey, readFormMemo, writeFormMemo } from "@/lib/form-memo";
 import { ArrowLeft, Check, Code2, Gauge, GitBranch, Loader2, MessagesSquare, Plus, Redo2, Shuffle, Sparkles, Trash2, Undo2, Workflow as WorkflowIcon } from "lucide-react";
@@ -52,7 +53,7 @@ import { parseLumilake } from "@/workflow/adapters/lumilake";
 import type { WfInput } from "@/lib/workflow-inputs";
 import type { Stage } from "@/lib/service-steps";
 const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
-import { addServiceSteps, andWords, serviceOf, suggestedSteps } from "@/lib/service-steps";
+import { addServiceSteps, andWords, dropArg, moveStage, placeLastAfter, removeStage, renameArg, serviceOf, suggestedSteps, wireOf, wireValue } from "@/lib/service-steps";
 import {
 	BLANK_CODE, BLANK_DAG, EMPTY_STEPS_WORDS, buildVariants, dagIsEmpty, codePath, createdToast, createsSentence, dagPath, describePrompt, draftChatPrompt, draftSnapshotText, syncDataSteps, type DataStepSource, idProblem, inputRowsFrom,
 	inputValue, measurementFor, newWorkflowName, saveErrorWords, suggestId, type ChangeKind, type InputRow, type Placement, type VariantRow,
@@ -443,35 +444,27 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 
 	// ── The chat's whole drafts (draft_workflow), n8n-style ──
 	// Applied straight into the tabs; the state before is kept so one press undoes it.
-	type Snap = { change: ChangeKind; dagText: string; codeText: string; data: string[]; compute: { site?: string; gpu?: string }; feedback: FeedbackStep[]; rows: VariantRow[] };
+	type Snap = { change: ChangeKind; dagText: string; codeText: string; data: string[]; compute: { site?: string; gpu?: string }; feedback: FeedbackStep[]; rows: VariantRow[];
+		stages?: Stage[]; goalText?: string; goalMetric?: string; goalLimit?: typeof goalLimit };
 	const [chatNotes, setChatNotes] = useState<{ title: string; problems: string[] } | null>(null);
-	const live = { change, dagText, codeText, data, compute, feedback, rows };
+	const live: Snap = { change, dagText, codeText, data, compute, feedback, rows, stages, goalText, goalMetric, goalLimit };
 	const liveRef = useRef(live);
 	liveRef.current = live;
 	const restore = (b: Snap) => {
 		setChange(b.change); setDag({ state: "ok", text: b.dagText }); setDagText(b.dagText); setStepsVersion((v) => v + 1);
 		setCodeText(b.codeText); setData(b.data); setCompute(b.compute); setFeedbackForm(b.feedback); setRows(b.rows);
+		if (b.stages) setStages(b.stages);
+		if (b.goalText !== undefined) setGoalText(b.goalText);
+		if (b.goalMetric !== undefined) setGoalMetric(b.goalMetric);
+		if (b.goalLimit) setGoalLimit(b.goalLimit);
 	};
-	// Undo / Redo for the chat's changes (operator 2026-11-30: "need a button for
-	// undo … and redo"): each applied draft is one step; the step graph keeps its
-	// own Undo/Redo for hand edits.
-	const [past, setPast] = useState<Snap[]>([]);
-	const [future, setFuture] = useState<Snap[]>([]);
-	const undoChat = () => {
-		if (!past.length) return;
-		const prev = past[past.length - 1];
-		setFuture((f) => [...f, { ...liveRef.current }]);
-		setPast((p) => p.slice(0, -1));
-		restore(prev);
-		if (past.length === 1) setChatNotes(null);
-	};
-	const redoChat = () => {
-		if (!future.length) return;
-		const next = future[future.length - 1];
-		setPast((p) => [...p, { ...liveRef.current }]);
-		setFuture((f) => f.slice(0, -1));
-		restore(next);
-	};
+	// Undo / Redo for EVERY change (2026-12-08, operator: "add a node in workflow,
+	// should have revert and redo"; it was the chat's drafts only since 11-30): a
+	// step added, moved or removed, an input renamed, a wire changed, a value typed
+	// (settled), the measurement, goal, data and compute — lib/use-edit-history.
+	// The step graph's own full-screen editor keeps its own Undo/Redo too.
+	const history = useEditHistory(live, restore, { enabled: !parent });
+	const onHistoryKeys = historyKeys(history);
 	// ── Survives a refresh (lib/form-memo, 2026-12-01: "refresh … progress lost") ──
 	// Restored once the steps have loaded (Edit and a variant read theirs from the
 	// app first, and that read must not overwrite what was typed); then every
@@ -517,9 +510,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		setMemoReady(true);
 		const variantOf = !edit && d.parent ? spec.workflows.find((w) => w.id === d.parent) : undefined;
 		setDraftParent(variantOf ? variantOf.id : null);
-		const before: Snap = { ...liveRef.current };
-		setPast((p) => [...p, before]);
-		setFuture([]);
+		history.arm();
 		setChange("steps"); setDag({ state: "ok", text: d.steps_yaml }); setDagText(d.steps_yaml); setStepsVersion((v) => v + 1);
 		if (d.data) setData(d.data);
 		if (d.compute) setCompute(d.compute);
@@ -592,8 +583,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			if (piece.kind === "unknown") { toast.info(piece.why); return; }
 			if (piece.kind === "code" && !isAdmin) { toast.info("That's Python code — only admins can save code. Ask the chat for a step graph instead."); return; }
 			// One Undo step per "Use in the form", like a whole chat draft.
-			setPast((p) => [...p, { ...liveRef.current }]);
-			setFuture([]);
+			history.arm();
 			if (piece.kind === "code") {
 				setCode({ state: "ok", text: piece.text }); setCodeText(piece.text); setChange("code"); pick("how");
 				toast.success("The chat's code is in the Steps tab — check it, then Create.");
@@ -648,6 +638,32 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	};
 
 	// One tab's body (the tabbed form), or one part of the workflow (the DAG's side panel).
+	// How a run is judged against the goal: its progress number and a limit. On the
+	// Measure node in the DAG editor (2026-12-08, "Outputs & judging on Measure"),
+	// in the Goal tab otherwise.
+	const judging = () => !allMetrics.some((m) => m.name.trim()) ? null : (
+		// One column in the side panel: two there overflowed it (2026-12-08, seen live).
+							<div className={cn("grid gap-3", !dagMode && "sm:grid-cols-2")}>
+								<Field label="Which number shows progress toward the goal?" optional htmlFor="wf-goal-metric">
+									<select id="wf-goal-metric" value={goalMetric} onChange={(e) => setGoalMetric(e.target.value)} className={fieldCls}>
+										<option value="">— none —</option>
+										{allMetrics.filter((m) => m.name.trim()).map((m) => <option key={m.name} value={m.name}>{m.name} ({m.better} is better)</option>)}
+									</select>
+								</Field>
+								<Field label="A limit it must stay within" optional htmlFor="wf-goal-limit">
+									<div className="flex min-w-0 items-center gap-2">
+										<select id="wf-goal-limit" value={goalLimit.metric} onChange={(e) => setGoalLimit({ ...goalLimit, metric: e.target.value })} className={cn(fieldCls, "min-w-0 flex-1")}>
+											<option value="">— none —</option>
+											{allMetrics.filter((m) => m.name.trim()).map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
+										</select>
+										<select value={goalLimit.op} onChange={(e) => setGoalLimit({ ...goalLimit, op: e.target.value as GoalLimit["op"] })} className={cn(fieldCls, "w-auto shrink-0")} aria-label="Limit">
+											<option value="<=">≤</option><option value=">=">≥</option><option value="<">&lt;</option><option value=">">&gt;</option>
+										</select>
+										<input value={goalLimit.value} onChange={(e) => setGoalLimit({ ...goalLimit, value: e.target.value })} inputMode="decimal" placeholder="value" className={cn(fieldCls, "w-24 shrink-0")} aria-label="Limit value" />
+									</div>
+								</Field>
+							</div>
+	);
 	const tabBody = (tab: Tab) => (<>
 				{tab === "how" && (
 					<>
@@ -753,8 +769,10 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				{tab === "compute" && (
 					<section aria-label="Compute" className="space-y-3">
 						<p className="text-caption text-ink-600">{parent ? `Starts from where ${wfName(parent)} runs.` : "Where each run goes. The app's default is fine to start with."}</p>
-						<ComputePicker value={compute} onChange={(c) => setCompute(Object.fromEntries(Object.entries(c).filter(([, v]) => v)) as typeof compute)} inheritedLabel={spec.compute.site ? `App default (${spec.compute.site})` : "App default"}
-							auto={parent ? undefined : { on: gpuAuto, gpu: guess.gpu, why: guess.why }} onAuto={setGpuAuto} narrow={dagMode} />
+						{dagMode && stages.length > 0 ? (
+							<p className="rounded-lg border border-ink-200 bg-ink-50 px-3 py-2 text-caption text-ink-700" data-compute-services>Each service step runs where its service runs, so a site or GPU set here would not apply to them. A step graph or a Python step uses this.</p>
+						) : <ComputePicker value={compute} onChange={(c) => setCompute(Object.fromEntries(Object.entries(c).filter(([, v]) => v)) as typeof compute)} inheritedLabel={spec.compute.site ? `App default (${spec.compute.site})` : "App default"}
+							auto={parent ? undefined : { on: gpuAuto, gpu: guess.gpu, why: guess.why }} onAuto={setGpuAuto} narrow={dagMode} />}
 					</section>
 				)}
 				{tab === "feedback" && !parent && (
@@ -768,29 +786,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 							hint={<>The numbers its steps report, by name — a step that returns <span className="font-mono">{"{\"rain_prob\": 0.7}"}</span> reports <span className="font-mono">rain_prob</span> — and which way is better. Or <span className="font-medium text-ink-800">Measure with a service</span>: a service (like the MLSys simulator) measures each run after its steps and reports its own numbers. Not sure yet? Leave it; the chat can propose them with the steps.</>}>
 							<FeedbackEditor value={feedback} onChange={setFeedbackForm} measure={measureFrom} />
 						</Field>}
-						{allMetrics.some((m) => m.name.trim()) && (
-							// One column in the side panel: two there overflowed it (2026-12-08, seen live).
-							<div className={cn("grid gap-3", !dagMode && "sm:grid-cols-2")}>
-								<Field label="Which number shows progress toward the goal?" optional htmlFor="wf-goal-metric">
-									<select id="wf-goal-metric" value={goalMetric} onChange={(e) => setGoalMetric(e.target.value)} className={fieldCls}>
-										<option value="">— none —</option>
-										{allMetrics.filter((m) => m.name.trim()).map((m) => <option key={m.name} value={m.name}>{m.name} ({m.better} is better)</option>)}
-									</select>
-								</Field>
-								<Field label="A limit it must stay within" optional htmlFor="wf-goal-limit">
-									<div className="flex min-w-0 items-center gap-2">
-										<select id="wf-goal-limit" value={goalLimit.metric} onChange={(e) => setGoalLimit({ ...goalLimit, metric: e.target.value })} className={cn(fieldCls, "min-w-0 flex-1")}>
-											<option value="">— none —</option>
-											{allMetrics.filter((m) => m.name.trim()).map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
-										</select>
-										<select value={goalLimit.op} onChange={(e) => setGoalLimit({ ...goalLimit, op: e.target.value as GoalLimit["op"] })} className={cn(fieldCls, "w-auto shrink-0")} aria-label="Limit">
-											<option value="<=">≤</option><option value=">=">≥</option><option value="<">&lt;</option><option value=">">&gt;</option>
-										</select>
-										<input value={goalLimit.value} onChange={(e) => setGoalLimit({ ...goalLimit, value: e.target.value })} inputMode="decimal" placeholder="value" className={cn(fieldCls, "w-24 shrink-0")} aria-label="Limit value" />
-									</div>
-								</Field>
-							</div>
-						)}
+						{!dagMode && judging()}
 					</section>
 				)}
 				{tab === "feedback" && parent && (
@@ -911,11 +907,16 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const addServicesHere = (list: MeasureService[]) => {
 		if (change === "steps" && stepCount > 0) { toast.error("These steps are a drawn graph", { description: "Service steps go in a workflow of their own — or remove the drawn steps first." }); return; }
 		const a = addServiceSteps({ stages, inputs: (rows[0]?.inputs ?? []).filter((r) => r.key.trim()).map((r) => ({ name: r.key.trim(), value: r.value })), feedback }, list, services);
-		setStages(a.stages);
+		// Added from a step's panel: it goes right after that step (2026-12-08, "edit the graph freely").
+		const added = a.stages[a.stages.length - 1].use;
+		const after = picked?.k === "service" && list.length === 1 ? picked.use : null;
+		const placed = after ? placeLastAfter(a.stages, after) : { stages: a.stages, dropped: [] };
+		setStages(placed.stages);
+		if (placed.dropped.length) toast.info("Some inputs went back to their defaults", { description: `${placed.dropped.join(", ")} read a step that now comes after them.` });
 		setRows((rs) => rs.map((r, i) => (i ? r : { ...r, inputs: a.inputs.map((x) => ({ key: x.name, value: x.value })) })));
 		if (a.feedback) setFeedbackForm(a.feedback);
 		if (change !== "steps") setChange("steps");
-		setSel(dagServiceId(a.stages[a.stages.length - 1].use));
+		setSel(dagServiceId(added));
 	};
 	const sideLink = "inline-flex items-center gap-1 text-caption font-medium text-gold-700 hover:underline";
 	// Where a service step's input comes from, in words: "from Inputs", "Workload's input_tokens_p99".
@@ -982,6 +983,31 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			<div className="px-2"><button type="button" className={sideLink} onClick={buildFromPlan} data-build-from-plan><Sparkles className="h-3.5 w-3.5" />Let the chat build them</button></div>
 		</div>
 	);
+	// ── The Inputs node and the steps, editable (2026-12-08, operator: "Inputs is not configurable?") ──
+	const inRows = rows[0]?.inputs ?? [];
+	const setInRows = (f: (xs: InputRow[]) => InputRow[]) => setRows((rs) => rs.map((x, i) => (i ? x : { ...x, inputs: f(x.inputs) })));
+	const said = (what: string, dropped: string[]) => { if (dropped.length) toast.info(what, { description: `${dropped.join(", ")} now use${dropped.length === 1 ? "s" : ""} its own default.` }); };
+	const renameInput = (k: number, to: string) => {
+		const from = inRows[k]?.key.trim() ?? "", t = to.trim();
+		if (t === from) return;
+		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(t)) { toast.error("An input's name is letters, digits and _", { description: "It must start with a letter or _ — e.g. batch_size." }); return; }
+		if (inRows.some((y, j) => j !== k && y.key.trim() === t)) { toast.error(`There is already an input called ${t}`); return; }
+		if (from) { const r = renameArg(stages, feedback, from, t); setStages(r.stages); setFeedbackForm(r.feedback); }
+		setInRows((xs) => xs.map((y, j) => (j === k ? { ...y, key: t } : y)));
+	};
+	const removeInput = (k: number) => {
+		const name = inRows[k]?.key.trim() ?? "";
+		if (name) { const r = dropArg(stages, feedback, name); setStages(r.stages); setFeedbackForm(r.feedback); said(`Removed the input ${name}`, r.dropped); }
+		setInRows((xs) => xs.filter((_, j) => j !== k));
+	};
+	const setWire = (use: string, name: string, v: unknown) => setStages((ss) => ss.map((x) => {
+		if (x.use !== use) return x;
+		const inputs = { ...x.inputs };
+		if (v === undefined) delete inputs[name]; else inputs[name] = v;
+		return { ...x, inputs };
+	}));
+	const stepAct = (r: { stages: Stage[]; dropped: string[] }, what: string) => { setStages(r.stages); said(what, r.dropped); };
+
 	const sidePanel = (() => {
 		if (!picked) return (
 			<div className="space-y-5" data-dag-panel="workflow">
@@ -999,18 +1025,23 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 					<section className="space-y-4" aria-label="The steps' inputs">
 						{(rows[0]?.inputs ?? []).map((r, k) => {
 							const about = [...stages.map((st) => serviceOf(st.module, services)), ...feedback.map((f) => serviceOf(f.module, services))].flatMap((x) => x?.inputs ?? []).find((x) => x.name === r.key)?.words;
-							const readers = stages.filter((st) => Object.values(st.inputs).some((v) => typeof v === "string" && new RegExp(`args\\.${r.key}\\b`).test(v))).map((st) => serviceOf(st.module, services)?.title ?? st.use);
+							const readers = !r.key ? [] : stages.filter((st) => Object.values(st.inputs).some((v) => typeof v === "string" && new RegExp(`args\\.${r.key}\\b`).test(v))).map((st) => serviceOf(st.module, services)?.title ?? st.use);
 							return (
 								<div key={k} className="space-y-1" data-chain-input={r.key}>
-									<div className="flex items-baseline justify-between gap-3">
-										<label htmlFor={`ci-${k}`} className="font-mono text-caption font-medium text-ink-900">{r.key}</label>
-										{readers.length > 0 && <span className="min-w-0 truncate text-nano text-ink-600" title={`Read by ${readers.join(", ")}`}>read by {readers.join(", ")}</span>}
+									<div className="flex items-center gap-2">
+										<input key={`${k}:${r.key}`} defaultValue={r.key} aria-label="Input name" placeholder="its name, e.g. batch_size" spellCheck={false} autoFocus={!r.key}
+											onBlur={(e) => renameInput(k, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+											className={cn("min-w-0 flex-1 rounded border bg-transparent px-1 py-0.5 -ml-1 font-mono text-caption font-medium text-ink-900 hover:border-ink-200 focus:border-gold-500 focus:outline-none", r.key ? "border-transparent" : "border-ink-200")} data-input-name />
+										<span className="shrink-0 text-nano text-ink-600" title={readers.length ? `Read by ${readers.join(", ")}` : undefined}>{readers.length ? `read by ${readers.length === 1 ? readers[0] : `${readers.length} steps`}` : "not read yet"}</span>
+										<button type="button" onClick={() => removeInput(k)} aria-label={`Remove the input ${r.key}`} className="shrink-0 rounded p-1 text-ink-600 hover:text-brick-700" data-remove-input><Trash2 className="h-3.5 w-3.5" /></button>
 									</div>
 									<input id={`ci-${k}`} value={r.value} onChange={(e) => setRows((rs) => rs.map((x, i) => (i ? x : { ...x, inputs: x.inputs.map((y, j) => (j === k ? { ...y, value: e.target.value } : y)) })))} className={cn(fieldCls, "py-1.5 font-mono")} />
 									{about && <p className="text-micro leading-relaxed text-ink-600">{about}</p>}
 								</div>
 							);
 						})}
+						<button type="button" onClick={() => setInRows((xs) => [...xs, { key: "", value: "" }])} className={sideLink} data-add-input><Plus className="h-3.5 w-3.5" />Add an input</button>
+						<p className="text-micro text-ink-600">A step reads an input when its wiring says so — pick a step to wire it.</p>
 					</section>
 				)}
 				{!stages.length && tabBody("inputs")}
@@ -1025,20 +1056,58 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			return (
 				<div className="space-y-4" data-dag-panel="service">
 					{panelHead(svc?.title ?? picked.use, svc?.about || (svc ? `A service from ${svc.by}.` : undefined))}
-					{st && Object.keys(st.inputs).length > 0 && (
-						<section className="space-y-1.5" aria-label="What it reads">
-							<h4 className="eyebrow">It reads</h4>
-							<dl className="divide-y divide-ink-100 rounded-lg border border-ink-200">
-								{Object.entries(st.inputs).map(([k, v]) => (
-									<div key={k} className="flex items-baseline justify-between gap-3 px-3 py-1.5" data-wire={k}>
-										<dt className="min-w-0 break-all font-mono text-micro text-ink-900">{k}</dt>
-										<dd className="shrink-0 text-right text-micro text-ink-600">{wireFrom(v)}</dd>
-									</div>
-								))}
-							</dl>
-						</section>
+					{st && (() => {
+						const at = stages.findIndex((x) => x.use === st.use);
+						const names = [...new Set([...(svc?.inputs.map((x) => x.name) ?? []), ...Object.keys(st.inputs)])];
+						const earlier = stages.slice(0, at).map((x) => ({ use: x.use, title: serviceOf(x.module, services)?.title ?? x.use, metrics: serviceOf(x.module, services)?.metrics.map((m) => m.name) ?? [] }));
+						const argNames = inRows.map((r) => r.key.trim()).filter(Boolean);
+						return (
+							<section className="space-y-2" aria-label="Its inputs" data-wiring>
+								<h4 className="eyebrow">Its inputs — where each comes from</h4>
+								{names.length === 0 && <p className="text-micro text-ink-600">This service takes no inputs.</p>}
+								{names.map((name) => {
+									const w = wireOf(st.inputs[name]);
+									const def = svc?.inputs.find((x) => x.name === name);
+									const val = w.k === "default" ? "default" : w.k === "input" ? `input:${w.name}` : w.k === "step" ? `step:${w.step}:${w.metric}` : "fixed";
+									const pick = (v: string) => {
+										if (v === "default") setWire(st.use, name, undefined);
+										else if (v === "fixed") setWire(st.use, name, def?.start ?? "");
+										else if (v === "new") { setInRows((xs) => [...xs, { key: name, value: def?.start == null ? "" : typeof def.start === "object" ? JSON.stringify(def.start) : String(def.start) }]); setWire(st.use, name, `{{ args.${name} }}`); }
+										else if (v.startsWith("input:")) setWire(st.use, name, wireValue({ k: "input", name: v.slice(6) }));
+										else { const [, step, metric] = v.split(":"); setWire(st.use, name, wireValue({ k: "step", step, metric })); }
+									};
+									return (
+										<div key={name} className="space-y-1 rounded-lg border border-ink-200 px-3 py-2" data-wire={name}>
+											<div className="flex items-center justify-between gap-2">
+												<span className="min-w-0 truncate font-mono text-micro text-ink-900" title={def?.words}>{name}</span>
+												<select value={val} onChange={(e) => pick(e.target.value)} aria-label={`Where ${name} comes from`}
+													className="max-w-[60%] rounded-md border border-ink-200 bg-card px-2 py-1 text-micro text-ink-800 focus:border-gold-500 focus:outline-none">
+													<option value="default">Its own default{def?.start !== undefined ? ` (${typeof def.start === "object" ? JSON.stringify(def.start) : String(def.start)})` : ""}</option>
+													{argNames.length > 0 && <optgroup label="A workflow input">{argNames.map((n) => <option key={n} value={`input:${n}`}>Input · {n}</option>)}</optgroup>}
+													{!argNames.includes(name) && <option value="new">New input “{name}”</option>}
+													{earlier.some((e) => e.metrics.length) && <optgroup label="An earlier step's number">{earlier.flatMap((e) => e.metrics.map((m) => <option key={`${e.use}:${m}`} value={`step:${e.use}:${m}`}>{e.title} · {m}</option>))}</optgroup>}
+													{w.k === "step" && !earlier.some((e) => e.use === w.step && e.metrics.includes(w.metric)) && <option value={val}>{w.step} · {w.metric}</option>}
+													<option value="fixed">A fixed value</option>
+												</select>
+											</div>
+											{w.k === "fixed" && (
+												<input defaultValue={w.value} key={`${st.use}:${name}:fixed`} onBlur={(e) => setWire(st.use, name, wireValue({ k: "fixed", value: e.target.value }, def?.start))}
+													aria-label={`${name}: fixed value`} spellCheck={false} className={cn(fieldCls, "py-1 font-mono text-micro")} />
+											)}
+											{def?.words && <p className="line-clamp-2 text-nano text-ink-600">{def.words}</p>}
+										</div>
+									);
+								})}
+							</section>
+						);
+					})()}
+					{st && (
+						<div className="flex flex-wrap items-center gap-x-4 gap-y-1" data-step-actions>
+							<button type="button" disabled={stages[0]?.use === st.use} onClick={() => stepAct(moveStage(stages, st.use, -1), "Moved it up")} className="inline-flex items-center gap-1 text-caption text-ink-700 hover:text-ink-900 disabled:opacity-40" data-move-up>↑ Move up</button>
+							<button type="button" disabled={last} onClick={() => stepAct(moveStage(stages, st.use, 1), "Moved it down")} className="inline-flex items-center gap-1 text-caption text-ink-700 hover:text-ink-900 disabled:opacity-40" data-move-down>↓ Move down</button>
+							<button type="button" onClick={() => { stepAct(removeStage(stages, st.use), "Removed the step"); setSel(null); }} className="ml-auto inline-flex items-center gap-1 text-caption text-ink-600 hover:text-brick-700" data-remove-step><Trash2 className="h-3.5 w-3.5" />Remove</button>
+						</div>
 					)}
-					{last && <button type="button" onClick={() => { setStages(stages.slice(0, -1)); setSel(null); }} className="inline-flex items-center gap-1 text-caption text-ink-600 hover:text-brick-700" data-remove-step><Trash2 className="h-3.5 w-3.5" />Remove this step</button>}
 					<div className="space-y-2 border-t border-ink-100 pt-4"><h4 className="text-caption font-medium text-ink-900">Add a step after it</h4>{addStepOptions}</div>
 				</div>
 			);
@@ -1054,6 +1123,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			<div className="space-y-4" data-dag-panel="measure">
 				{panelHead(picked.k === "measure-new" ? "Measure each run" : "How a run is judged", "Optional. A service that measures each run after its steps — or the numbers the steps report, and which way is better.")}
 				<FeedbackEditor value={feedback} onChange={(f) => { setFeedbackForm(f); if (picked.k === "measure-new" && f.length) setSel(dagMeasureId(f[0].step)); }} measure={measureFrom} services={services} narrow />
+				{judging() && <section className="space-y-3 border-t border-ink-100 pt-4" data-judging><h4 className="eyebrow">Judging against the goal</h4>{judging()}</section>}
 			</div>
 		);
 	})();
@@ -1062,19 +1132,20 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	return (
 		<>
 			{dagMode && dagGraph ? (
-				<div className="flex min-h-0 flex-1 flex-col md:flex-row" data-workflow-dag>
+				<div className="flex min-h-0 flex-1 flex-col md:flex-row" data-workflow-dag
+					onPointerDownCapture={history.arm} onKeyDownCapture={history.arm} onKeyDown={onHistoryKeys}>
 					<div className="relative min-h-[20rem] min-w-0 flex-1 border-b border-ink-100 md:border-b-0 md:border-r">
 						<Suspense fallback={<p className="p-3 text-caption text-ink-600">Drawing the workflow…</p>}>
 							<WorkflowDagCanvas graph={dagGraph} selection={sel} onSelect={setSel} compact focusDim={false} />
 						</Suspense>
-						<div className="pointer-events-none absolute left-3 top-2 flex flex-wrap items-center gap-2">
+						<div className="pointer-events-none absolute inset-x-3 top-2 flex flex-wrap items-center justify-between gap-2">
 							<span className="pointer-events-auto"><AskChatLink onClick={askAboutDraft}>Ask the chat about this draft</AskChatLink></span>
-							{(past.length > 0 || future.length > 0) && (
-								<span className="pointer-events-auto flex items-center gap-1" role="group" aria-label="The chat's changes">
-									<Button type="button" variant="ghost" size="sm" onClick={undoChat} disabled={!past.length || busy} data-undo-chat><Undo2 className="h-3.5 w-3.5" />Undo</Button>
-									<Button type="button" variant="ghost" size="sm" onClick={redoChat} disabled={!future.length || busy} data-redo-chat><Redo2 className="h-3.5 w-3.5" />Redo</Button>
-								</span>
-							)}
+							<span className="pointer-events-auto flex items-center gap-0.5 rounded-lg border border-ink-200 bg-card p-0.5 shadow-e1" role="group" aria-label="Undo and redo">
+								<Button type="button" variant="ghost" size="sm" className="h-7 px-2" onClick={history.undo} disabled={!history.canUndo || busy} data-undo
+									title="Undo the last change (⌘Z)" aria-label="Undo"><Undo2 className="h-3.5 w-3.5" /></Button>
+								<Button type="button" variant="ghost" size="sm" className="h-7 px-2" onClick={history.redo} disabled={!history.canRedo || busy} data-redo
+									title="Redo (⇧⌘Z)" aria-label="Redo"><Redo2 className="h-3.5 w-3.5" /></Button>
+							</span>
 						</div>
 					</div>
 					<aside ref={sideRef} aria-label={picked ? "The selected node" : "The workflow"} className="min-h-0 w-full shrink-0 overflow-y-auto px-5 py-4 md:w-[24rem]" data-dag-side>
@@ -1104,14 +1175,14 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			) : <>
 			{!describing && <FormTabs tabs={tabs} active={tab} onPick={pick} aside={!parent && (
 				<div className="flex items-center gap-3">
-					{(past.length > 0 || future.length > 0) && (
-						<span className="flex items-center gap-1" role="group" aria-label="The chat's changes">
-							<Button type="button" variant="ghost" size="sm" onClick={undoChat} disabled={!past.length || busy} data-undo-chat
-								title={past.length ? "Put the form back as it was before the chat's last change" : "Nothing to undo"}>
+					{(history.canUndo || history.canRedo) && (
+						<span className="flex items-center gap-1" role="group" aria-label="Undo and redo">
+							<Button type="button" variant="ghost" size="sm" onClick={history.undo} disabled={!history.canUndo || busy} data-undo-chat data-undo
+								title={history.canUndo ? "Undo the last change" : "Nothing to undo"}>
 								<Undo2 className="h-3.5 w-3.5" />Undo
 							</Button>
-							<Button type="button" variant="ghost" size="sm" onClick={redoChat} disabled={!future.length || busy} data-redo-chat
-								title={future.length ? "Bring the chat's change back" : "Nothing to redo"}>
+							<Button type="button" variant="ghost" size="sm" onClick={history.redo} disabled={!history.canRedo || busy} data-redo-chat data-redo
+								title={history.canRedo ? "Redo" : "Nothing to redo"}>
 								<Redo2 className="h-3.5 w-3.5" />Redo
 							</Button>
 						</span>

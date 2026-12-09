@@ -64,6 +64,9 @@ export interface WorkflowCanvasProps {
 	/** Dim what isn't next to the selected node (default). Off where a click
 	 *  only opens a panel — fading the rest read as "those are disabled". */
 	focusDim?: boolean;
+	/** Clicking the selected node again deselects it (default). Off in an editor,
+	 *  where a second click on the node being edited closed its panel. */
+	toggleSelect?: boolean;
 }
 
 const nodeTypes = { wf: WfNodeCard, band: StageBand, bandlabel: StageLabel };
@@ -72,7 +75,7 @@ const edgeTypes = { wf: WfEdge };
 function WorkflowCanvasInner({
 	graph, overlay, mode = "view", density = "comfortable", height: heightProp,
 	selection, onSelectionChange, onNodeDoubleClick, chrome, className, emptyState,
-	onEdit, canConnect = false, onInsertBetween, onAppend, runs, focusDim = true,
+	onEdit, canConnect = false, onInsertBetween, onAppend, runs, focusDim = true, toggleSelect = true,
 }: WorkflowCanvasProps) {
 	const showcase = mode === "showcase";
 	const editing = mode === "edit";
@@ -322,7 +325,7 @@ function WorkflowCanvasInner({
 				} : undefined}
 				onNodeClick={showcase ? undefined : (_e, n) => {
 					if (n.type !== "wf") return;
-					onSelectionChange?.(selection === n.id ? null : n.id);
+					onSelectionChange?.(toggleSelect && selection === n.id ? null : n.id);
 				}}
 				onNodeDoubleClick={showcase ? undefined : (_e, n) => {
 					const found = g.nodes.find((x) => x.id === n.id);
