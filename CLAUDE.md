@@ -514,6 +514,11 @@ Files on machines (sandbox-control `/api/storage` per site, empty rows left out)
 it reads (spec `data:` — dataset repos, `table:<schema>.<name>` Data Warehouse tables, folders) and what it keeps.
 The workflow Data tab lists a table the app reads as "Table". Words: `lib/storage-words.ts` (tested). Check:
 `qlab/r132.mjs` (`/me/storage` mocked, writes blocked).
+**Retention, a dry run (Phase 4b).** An app's `storage: {keep_runs, keep_trash}` (default 90 / 30 days; an install
+may override it) comes back per app as `apps[].retention`, with what a cleanup WOULD remove (kept runs and each
+workflow's newest run never count), and summed as `cleanup` (`removal: "off"`). This app's data says it under What it
+keeps (`retentionLine`, `cleanupLine`); Your storage adds one line (`cleanupSummary`). There is no Empty trash or
+cleanup button: nothing is removed until the operator turns removal on.
 
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it

@@ -3,12 +3,14 @@
 // it keeps on Lumid (its runs, data, state, code and trash, with sizes from
 // identity /me/storage?app=, measured by the scheduler every few hours).
 // Nothing here removes anything: cleanup stays off until the operator turns it on.
+// Under it, how long the app keeps runs and trash (spec `storage:`, services 4b)
+// and what a cleanup WOULD remove (the scheduler's dry run).
 // Words: lib/storage-words.ts (tested).
 import { useEffect, useState } from "react";
 import { Database, FolderOpen, HardDrive, Table2 } from "lucide-react";
 import { me } from "@/api/me";
 import { ManageSection } from "./ManageSection";
-import { appKeepsRows, asStorage, measuredWords, quotaLine, readsRows, type MeStorage } from "@/lib/storage-words";
+import { appKeepsRows, asStorage, cleanupLine, measuredWords, quotaLine, readsRows, retentionLine, type MeStorage } from "@/lib/storage-words";
 import { cn } from "@/lib/utils";
 
 const READ_ICON = { table: Table2, dataset: Database, folder: FolderOpen } as const;
@@ -74,6 +76,12 @@ export default function AppDataSection({ app, spec }: { app: string; spec: Recor
 								<p className="text-caption text-ink-600">
 									{view.partial ? "At least these sizes (a large app is measured in part) · " : ""}{measuredWords(view.as_of)}
 								</p>
+								{mine?.retention && (
+									<div className="space-y-0.5 border-t border-ink-100 pt-1.5" data-app-retention>
+										<p className="text-caption text-ink-800">{retentionLine(mine.retention)}</p>
+										<p className="text-caption text-ink-600" data-app-cleanup>{cleanupLine(mine.retention)}</p>
+									</div>
+								)}
 								{quota && <p className={cn("text-caption font-medium", QUOTA_TONE[quota.level])}>All your apps: {quota.text}</p>}
 							</>
 						)}
