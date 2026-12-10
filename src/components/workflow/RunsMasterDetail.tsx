@@ -352,7 +352,8 @@ export function RunDetail({
 	// run, or that a gate stopped, is not "Succeeded").
 	const info = detail?.running || listRow?.running
 		? runStatus("running")
-		: cycleStatus({ ok: detail?.ok ?? listRow?.ok, running: false, outcome: answer.tone === "not_run" || answer.tone === "stopped" || answer.tone === "cancelled" ? answer.tone : null });
+		: cycleStatus({ ok: detail?.ok ?? listRow?.ok, running: false, raw: answer.skip ? answer.headline : undefined,
+			outcome: answer.skip ? "skipped" : answer.tone === "not_run" || answer.tone === "stopped" || answer.tone === "cancelled" ? answer.tone : null });
 	const failed = info.status === "failed";
 	const chatCtaInCard = answer.tone === "failed" && !!triageFailure(answer.raw || answer.sentence, app, loop).cta?.ask;
 	// The keep/discard marks are said in the header, not listed as steps.

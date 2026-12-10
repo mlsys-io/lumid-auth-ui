@@ -9,6 +9,7 @@
 // name in `summary.assets_used.metric.name`. Everything here turns those into
 // words a reader can use without knowing the app.
 
+import { skipKind, skipSentence, SKIP_LABEL, type SkipKind } from "./run-skip";
 import type { MeCycleDetail, MeCycleStep } from "@/api/me";
 import { plainCause, fmtDuration, dirIdToSec } from "@/lib/activity";
 
@@ -443,6 +444,8 @@ export interface RunAnswer {
 	raw?: string;
 	/** When a run that didn't run can be tried again, in words. */
 	retry?: string;
+	/** It never started for lack of room (storage quota, memory): a skip, not a failure. */
+	skip?: SkipKind;
 }
 
 const QUIET_OUTCOMES = new Set(["ran", "no_change", "awaiting_review", "no_setup", "ok", "succeeded"]);
@@ -454,6 +457,11 @@ export function runAnswer(d: MeCycleDetail | null, opts: { ok?: boolean; running
 	const dur = fmtDuration(opts.durationS ?? (typeof s.duration_s === "number" ? s.duration_s : undefined));
 	const m = flatMetrics(d);
 	if (running) return { tone: "running", headline: "Running", sentence: "" };
+	// Never started for lack of room — over the storage quota (`skipped_storage`)
+	// or no memory free (`skipped_memory`). The record says ok: false, but the
+	// workflow didn't fail: say "Skipped: storage full" and the reason, word for word.
+	const skip = skipKind(s.outcome) ?? (s.skipped === true || s.status === "skipped" ? skipKind(s.reason, s.error) : null) ?? skipKind(s.error);
+	if (skip) return { tone: "not_run", headline: SKIP_LABEL[skip], sentence: skipSentence(skip, s.error, s.reason), skip };
 	if (ok === false) {
 		// Known to have failed (from the runs list) but the run itself hasn't
 		// loaded: say nothing about the reason yet rather than "none recorded".

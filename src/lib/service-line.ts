@@ -3,7 +3,8 @@
 // Two tiers: services an app offers (Backtest from Quant Research; Simulator
 // and Sandbox measurement from MLSys Research) wait in ONE line each — your
 // quota first, then first come, first served. Lumid platform services
-// (Fleet, Data Warehouse, LLM) keep their own systems and are shown as links.
+// (Fleet, Data Warehouse, LLM) keep their own systems and are shown as links;
+// the LLM row also says how busy its pool is (`line`, batch 2).
 // Every sentence on the Services page comes from here, so it is tested.
 
 export interface ServiceYou {
@@ -61,9 +62,24 @@ export interface ServiceDetail extends ServiceSummary {
 	recent?: Array<{ status: string; seconds: number; settled_at: string }>;
 }
 
+/** A platform service's own line, when identity can read it (batch 2: the LLM
+ *  pool via the SoC relay's /line — capacity = slots across the keys, busy =
+ *  requests in flight, waiting = requests queued first come, first served). */
+export interface PlatformLine {
+	capacity: number;
+	busy: number;
+	waiting: number;
+	words?: string;
+}
+
+/** A platform row; `line` is left out when identity couldn't read it. */
+export interface PlatformServiceSummary extends ServiceSummary {
+	line?: PlatformLine;
+}
+
 export interface ServicesList {
 	apps: ServiceSummary[];
-	platform: ServiceSummary[];
+	platform: PlatformServiceSummary[];
 	line_on: boolean;
 }
 
@@ -159,6 +175,32 @@ export function serviceStatusLine(s: ServiceSummary): string {
 	const eta = aboutDuration(s.eta_s);
 	if (waiting > 0 && eta) parts.push(`a new one waits ${eta}`);
 	return parts.join(" · ");
+}
+
+/** A platform service's own line in the same words as an app service's:
+ *  "131 of 144 busy · 7 waiting", "Free · 144 at a time". null when there is
+ *  none (the row then shows nothing extra); identity's own words only when
+ *  its numbers are not there. */
+export function platformLineWords(s: Partial<ServiceSummary> & { line?: unknown }): string | null {
+	const l = s.line;
+	if (!l || typeof l !== "object" || Array.isArray(l)) return null;
+	const { capacity, busy, waiting, words } = l as Partial<PlatformLine>;
+	const n = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+	if (!n(capacity) || !n(busy) || capacity! <= 0) return typeof words === "string" && words.trim() ? words.trim().charAt(0).toUpperCase() + words.trim().slice(1) : null;
+	const w = n(waiting) ? waiting! : 0;
+	if (busy === 0 && w === 0) return `Free · ${capacity} at a time`;
+	const parts = [`${busy} of ${capacity} busy`];
+	if (w > 0) parts.push(`${w} waiting`);
+	return parts.join(" · ");
+}
+
+/** The platform line's state, for its tone and icon (as serviceState). */
+export function platformLineState(s: Partial<ServiceSummary> & { line?: unknown }): ServiceState | null {
+	const l = s.line as Partial<PlatformLine> | undefined;
+	if (!l || typeof l !== "object" || Array.isArray(l) || typeof l.capacity !== "number" || typeof l.busy !== "number") return null;
+	if (l.busy === 0 && !(l.waiting && l.waiting > 0)) return "free";
+	if (l.capacity > 0 && l.busy >= l.capacity) return "full";
+	return "busy";
 }
 
 /** "1 at a time per person · 50 a day · up to 10 waiting". */

@@ -519,6 +519,17 @@ may override it) comes back per app as `apps[].retention`, with what a cleanup W
 workflow's newest run never count), and summed as `cleanup` (`removal: "off"`). This app's data says it under What it
 keeps (`retentionLine`, `cleanupLine`); Your storage adds one line (`cleanupSummary`). There is no Empty trash or
 cleanup button: nothing is removed until the operator turns removal on.
+**Services batch 2 (2026-12-11; identity #290).** A module offered on a Lumid executor lists as `kind: "service"`
+(MLSys Research's Simulate) and is offered like a module (`lib/modules isMeasurable`). The LLM platform card says its
+pool's line when identity can read it (`line: {capacity, busy, waiting}` → `platformLineWords`: "131 of 144 busy · 7
+waiting"; nothing when absent). `/me/storage` `quota_source` → "(your quota, set by the operator)" / "(the default
+quota)"; at or over 100% the quota line says new runs won't start. Admins get **Set quota** on Your storage
+(`StorageQuotaDialog`: Email + Look up, Quota GB, empty = default; `GET/PATCH /api/v1/admin/storage-quota`). A Run now
+refused with `data: {status: "not_started", reason}` (409 storage, 429 too often) shows the reason as the error's
+message, and a 429 of that shape no longer arms the session-wide /me cooldown. A run that never started for lack of
+room (`skipped_storage`, `skipped_memory`, or identity's "Not started: your apps use …") is "Skipped: storage full" /
+"Skipped: no memory free" with its reason on the run page, the app band and run rows, never a failure
+(`lib/run-skip.ts`, tested).
 
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it

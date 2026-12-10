@@ -6,6 +6,7 @@
 import type { MeRunRow, MeWorkflowRow } from "@/api/me";
 import { loopOfRun, plainCause } from "@/lib/activity";
 import { humanId } from "@/lib/research-map";
+import { skipKind, skipSentence, SKIP_LABEL } from "@/lib/run-skip";
 import { compareHref, parseScheduledRunId } from "@/lib/run-routes";
 
 /** The workflow's title when the app gives one, else its id in words. */
@@ -21,6 +22,9 @@ export function runRowName(r: MeRunRow, title?: string | null): string {
 export function runRowDetail(r: MeRunRow): string {
 	const t = (r.reason || "").trim();
 	if (!t) return "";
+	// Never started for lack of room: "Skipped: storage full — <the reason>", whatever the row's state.
+	const skip = skipKind(t);
+	if (skip) return /^[a-z0-9]+(_[a-z0-9]+)*$/.test(t) ? SKIP_LABEL[skip] : `${SKIP_LABEL[skip]} — ${skipSentence(skip, t)}`;
 	if (r.state === "failed") return plainCause(t);
 	if (/^[a-z0-9]+(_[a-z0-9]+)+$/.test(t)) return humanId(t);
 	return t;

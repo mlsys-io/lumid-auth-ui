@@ -32,6 +32,20 @@ check("services: own modules first, then public ones; instruments, private and r
 	eq(measureServices("my-lab", null), []);
 });
 
+check("Simulate offered on a Lumid executor (kind service) is still a service to measure with", () => {
+	const exec: ModuleListItem[] = [
+		{ name: "mlsys-simulator", kind: "instrument" },
+		{ name: "owner-1/mlsys-research.simulate", kind: "service", executor: "mlsys-simulator", setup: { job: "design" }, public: true, owner: "owner-1",
+			app: "mlsys-research", app_title: "MLSys Research", title: "Simulate a design", share: "global", inputs: { task: "exercise id (default 9.2)" },
+			metrics: [{ name: "goodput_tok_s", better: "higher" }] },
+		{ name: "owner-1/mlsys-research.broken", kind: "service", public: true, owner: "owner-1", refused: "no such executor" },
+	];
+	const s = measureServices("my-lab", exec);
+	eq(s.map((x) => [x.name, x.ref, x.by]), [["owner-1/mlsys-research.simulate", "owner-1/mlsys-research.simulate", "MLSys Research"]]);
+	eq(serviceFeedback(s[0])[0].metrics, [{ name: "goodput_tok_s", better: "higher" }]);
+	eq(measureServices("mlsys-research", [{ name: "mlsys-research.simulate", kind: "service", executor: "mlsys-simulator" }]).map((x) => [x.ref, x.by]), [["simulate", "this app"]], "the app's own service");
+});
+
 check("feedback comes from the service's declared metrics, never invented", () => {
 	const [, sim] = measureServices("my-lab", listing);
 	eq(serviceFeedback(sim), [{ step: "measure", service: "owner-1/mlsys-research.simulate", metrics: [{ name: "goodput_tok_s", better: "higher" }, { name: "ttft_ms_p99", better: "lower" }] }]);
