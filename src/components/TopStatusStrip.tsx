@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import {
 	ChevronRight,
 	Sparkles, Inbox as InboxIcon,
-	Store, Brain, Settings, Shield, Activity as ActivityIcon, Boxes, ListChecks, LayoutDashboard, Gauge,
+	Store, Brain, Settings, Shield, Activity as ActivityIcon, Boxes, ListChecks, LayoutDashboard,
 } from "lucide-react";
 import { appTitle } from "@/components/workflow/AppCard";
 import AppSwitcher from "@/components/studio/AppSwitcher";
@@ -97,14 +97,6 @@ const PAGE_META: Array<{
 		icon: Store,
 		title: "Studies",
 		subtitle: "Questions your apps are answering, across every app.",
-		iconTone: "text-gold-600",
-	},
-	{
-		pattern: /^\/studio\/services/,
-		ownHeader: true,
-		icon: Gauge,
-		title: "Services",
-		subtitle: "How busy each shared service is, your place in line and your quota.",
 		iconTone: "text-gold-600",
 	},
 	{

@@ -754,7 +754,7 @@ function InFlightRun({ row, onCancel, cancelling, lineWords }: { row: MeCycleLis
 			{/* Where its measurement stands in a shared service's line (Services, 2026-12-10). */}
 			{lineWords && (
 				<p className="border-t border-lagoon-100 px-2.5 py-1.5 text-micro text-ink-800" data-run-line>
-					{lineWords} · <Link to="/studio/services" className="text-lagoon-700 underline-offset-2 hover:underline">Services</Link>
+					{lineWords} · <Link to="/studio/research-fleet/services" className="text-lagoon-700 underline-offset-2 hover:underline">Services</Link>
 				</p>
 			)}
 		</li>

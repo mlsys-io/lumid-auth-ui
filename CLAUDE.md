@@ -275,6 +275,8 @@ like logs, agent traces"):
   timeline shows only when the Steps list has fewer than two rows (it repeated them, each "done").
 - **Back from a version.** The version and family panels have the ← arrow the other panels have
   (`data-back-to-experiment`), and Esc goes back too; "of <experiment>" is plain text now.
+  The **experiment** panel has one too (`data-back-to-workflow`, "Back to GPU check"): it and Esc go back to the panel of
+  the workflow the experiment belongs to, when the map draws that workflow; otherwise Esc closes. Check: `qlab/r129.mjs`.
 - **One fold, "How it evolved, and what it cost".** Both folds drew best-so-far (against versions tried, and against
   spend); the panel now draws it once and says the spend in words (`ExperimentSpend chart={false}` →
   `ProgressPerSpend wordsOnly`). The version list under the chart went too: the answer table already lists them.
@@ -443,7 +445,7 @@ unclear how can I summarize the outputs using this LLM").
 
 Check: `qlab/r103.mjs` (GPU check, writes blocked).
 
-**Services (2026-12-10, operator-approved).** `/studio/services` (sidebar row after Research Fleet) answers
+**Services (2026-12-10, operator-approved).** A tab of **Research Fleet**, `/studio/research-fleet/services` (operator, the same day: "services page should be merged into research fleet page as a tab"; there is no sidebar row, `/studio/services` redirects to the tab, and the page draws no header of its own under Research Fleet's), answers
 "how busy is each shared service, where am I in line, what's my quota?". Two groups:
 - **From apps**: services an app offers (Backtest from Quant Research; Simulator and Sandbox measurement from
   MLSys Research). Each has ONE line in identity (`/me/services*`, identity v0.5.594): your quota first, then first

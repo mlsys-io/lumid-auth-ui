@@ -1,4 +1,5 @@
-// Services (2026-12-10, operator-approved). Two groups:
+// Services (2026-12-10, operator-approved) — a tab of Research Fleet
+// (/studio/research-fleet/services; /studio/services redirects). Two groups:
 //   From apps — services a marketplace app offers (Backtest from Quant
 //     Research; Simulator and Sandbox measurement from MLSys Research). Each
 //     has ONE line: your quota first, then first come, first served. Its
@@ -9,7 +10,6 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, ChevronDown, Pause, Play, SlidersHorizontal, X } from "lucide-react";
 import { me } from "@/api/me";
-import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/error-state";
@@ -53,9 +53,11 @@ export default function ServicesPage() {
 
 	return (
 		<div className="space-y-8 pb-10" data-page="services">
-			<PageHeader className="pt-2" title="Services"
-				subtitle="Shared services your apps measure with. Each has a limited supply: your quota first, then first come, first served."
-				actions={mineSummary(mine) ? <span className="text-meta text-ink-700" data-mine-summary>{mineSummary(mine)}</span> : undefined} />
+			{/* A tab of Research Fleet (2026-12-10): the page's header is Research Fleet's, so no title of its own. */}
+			<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+				<p className="min-w-0 flex-1 text-meta text-ink-700">Shared services your apps measure with. Each has a limited supply: your quota first, then first come, first served.</p>
+				{mineSummary(mine) && <span className="text-meta font-medium text-ink-800" data-mine-summary>{mineSummary(mine)}</span>}
+			</div>
 
 			{error != null && !list ? (
 				<ErrorState error={error} what="the services" onRetry={() => void load()} />

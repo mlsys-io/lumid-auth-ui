@@ -170,7 +170,7 @@ function SetupDialog({ use, row, bare, mutate, onClose }: {
 function OffersSection({ app, offers, rows, onChanged }: { app: string; offers: ServiceOffer[]; rows: CatalogRow[] | null; onChanged: () => void }) {
 	return (
 		<ManageSection icon={<Store className="h-3.5 w-3.5" />} title="Services it offers" data-services-offers
-			hint={<>Shared with everyone who installs an app that uses them, one line each: each person&apos;s quota first, then first come, first served. <Link to="/studio/services" className="font-medium text-gold-700 hover:underline">All services</Link></>}>
+			hint={<>Shared with everyone who installs an app that uses them, one line each: each person&apos;s quota first, then first come, first served. <Link to="/studio/research-fleet/services" className="font-medium text-gold-700 hover:underline">All services</Link></>}>
 			<ul className="divide-y divide-ink-100 rounded-lg border border-ink-200">
 				{offers.map((o) => <OfferRow key={o.id} offer={o} row={offerRow(app, o, rows)} onChanged={onChanged} />)}
 			</ul>
