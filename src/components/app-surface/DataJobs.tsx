@@ -234,7 +234,9 @@ function JobDrawer({ jobId, onClose, onChanged }: { jobId: string | null; onClos
 							<p className="rounded-lg border border-brick-200/70 bg-brick-50 px-3 py-2 text-meta text-brick-700">{job.error}</p>
 						)}
 						{job.status === "planned" && (
-							<p className="text-meta text-ink-600">Accepted and waiting for its runtime to pick it up.</p>
+							<p className="text-meta text-ink-600" data-testid="data-job-line">
+								{job.line_words || "Accepted and waiting for its runtime to pick it up."}
+							</p>
 						)}
 						<div>
 							<h3 className="eyebrow mb-1.5">Data it reads</h3>

@@ -44,6 +44,13 @@ check("job: sources null → []; spec name and error message pulled out", () => 
 	eq(j.sources, []);
 	eq(j.name, "join");
 	eq(j.error, "worker died");
+	eq(j.line_words, "");
+});
+check("job: a waiting job's place in the hub's line", () => {
+	const j = normalizeJob({ job_id: "j", status: "planned",
+		line: { position: 2, held: "full", words: "#2 in line for Data jobs · home hub · all slots are in use" } })!;
+	eq(j.line_words, "#2 in line for Data jobs · home hub · all slots are in use");
+	eq(normalizeJob({ job_id: "j", line: null })!.line_words, "");
 });
 
 // ── sources: the real service shape (definition.ref, hub) ──
