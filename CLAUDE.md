@@ -500,6 +500,10 @@ writes blocked).
 dialog says where it stands (`lib/sandbox-line.ts`, tested in `service-line.test.ts`) and sends the same create again
 every ~10 s; **Stop waiting** (or closing the dialog) stops it and cancels the line item. The line fails open: lum.id
 unreachable = the create goes on as before. A create nobody repeats within 90 s leaves the line.
+**Data job lines (2026-12-10, Phase 5 step 3).** `warehouse-jobs.home` draws the same way: the lum.id/data hub runs
+its own line (a job over its turn stays `planned`) and reports it to identity, so busy / waiting / the line and Cancel
+come for free. A waiting job's detail in the Data Warehouse Jobs tab says the hub's words (`line.words` →
+`Job.line_words`, `data-testid="data-job-line"`) instead of "Accepted and waiting for its runtime".
 
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it

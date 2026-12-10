@@ -115,6 +115,8 @@ export interface Job {
 	est_bytes: number | null;
 	sources: JobSourceRow[];
 	spec: unknown;
+	/** A waiting job's place in the hub's line, in words ("#2 in line for Data jobs · home hub"). */
+	line_words: string;
 }
 
 export interface JobEvent {
@@ -276,6 +278,7 @@ export function normalizeJob(v: unknown): Job | null {
 			};
 		}),
 		spec: o.spec ?? null,
+		line_words: str(obj(o.line).words),
 	};
 }
 
