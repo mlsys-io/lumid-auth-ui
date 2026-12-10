@@ -37,7 +37,7 @@ export function roundTicks(lo: number, hi: number): number[] {
 
 const H = 200, PAD_R = 16, PAD_T = 12, PAD_B = 30;
 
-export default function ProgressPerSpend({ steps, rows, metric, higherIsBetter, label, usage }: {
+export default function ProgressPerSpend({ steps, rows, metric, higherIsBetter, label, usage, wordsOnly = false }: {
 	steps: EvidenceStepSpec[];
 	rows: MeExperimentRow[] | null;
 	metric: string;
@@ -45,12 +45,16 @@ export default function ProgressPerSpend({ steps, rows, metric, higherIsBetter, 
 	label: (v: string) => string;
 	/** The app's /me/usage: a bill there (model calls) puts the axis in dollars. */
 	usage?: MeUsage | null;
+	/** Its one sentence, no chart: the map panel draws best-so-far once, over the
+	 *  versions tried, and says the spend in words under it. */
+	wordsOnly?: boolean;
 }) {
 	const p = useMemo(() => (rows ? progressPerSpend({ steps, rows, metric, higherIsBetter, usage }) : null), [rows, steps, metric, higherIsBetter, usage]);
 	const wrap = useRef<HTMLDivElement>(null);
 	const W = useMeasuredWidth(wrap, 560);
 	const [hover, setHover] = useState<number | null>(null);
 	if (!p || !p.points.some((q) => q.value != null)) return null;
+	if (wordsOnly) return <p className="text-micro text-ink-700" data-testid="progress-per-spend">{progressWords(p, label)}</p>;
 	const fmt = (v: number) => fmtMetricValue(v, p.metricUnit, p.metric);
 	const vals = p.points.map((q) => q.value).filter((v): v is number => v != null);
 	let v0 = Math.min(...vals), v1 = Math.max(...vals);

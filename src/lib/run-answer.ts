@@ -386,8 +386,29 @@ export function rawStepError(st: MeCycleStep): string | undefined {
 	return st.error || (typeof inner?.error === "string" ? inner.error : undefined);
 }
 
-/** One line under the step name: the failure in words, or what it said. */
-export function stepLine(st: MeCycleStep): string {
+/** What the run's own stage row says about one step (`summary.stages`, matched by
+ *  its `loop` id): a model step's written `result`, and a service's `measured_on`.
+ *  The step rows themselves carry only "done" for these (2026-12-10, operator: "I
+ *  can't see the output of the Ask step. It's only 'done' now"). */
+export function stageNote(stages: unknown, id: string): { written?: string; measuredOn?: string } {
+	if (!Array.isArray(stages)) return {};
+	const r = stages.find((x) => x && typeof x === "object" && (x as Record<string, unknown>).loop === id) as Record<string, unknown> | undefined;
+	if (!r) return {};
+	const outs = r.outputs && typeof r.outputs === "object" ? (r.outputs as Record<string, unknown>) : {};
+	const written = typeof outs.result === "string" && outs.result.trim() ? outs.result.trim() : undefined;
+	const measuredOn = typeof r.measured_on === "string" && r.measured_on.trim() ? r.measured_on.trim() : undefined;
+	return { ...(written ? { written } : {}), ...(measuredOn ? { measuredOn } : {}) };
+}
+
+/** Written text's first line, its markdown marks dropped ("*   **Design Check:** …" → "Design Check: …"). */
+export function firstLineOf(text: string, max = 160): string {
+	const line = text.split("\n").map((l) => l.replace(/^\s*(?:[-*+]|\d+[.)]|#+)\s+/, "").replace(/\*\*|__|`/g, "").trim()).find(Boolean) ?? "";
+	return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
+
+/** One line under the step name: the failure in words, or what it said. `note`
+ *  (stageNote) speaks for a step whose own row only says "done". */
+export function stepLine(st: MeCycleStep, note: { written?: string; measuredOn?: string } = {}): string {
 	if (stepHeld(st)) return "Held (not run)";
 	if (stepFiltered(st)) {
 		const said = st.output_summary || String(((st.output as Record<string, unknown> | undefined)?.out as Record<string, unknown> | undefined)?.outcome ?? "");
@@ -398,9 +419,11 @@ export function stepLine(st: MeCycleStep): string {
 	const inner = out?.out as Record<string, unknown> | undefined;
 	const err = st.error || (typeof inner?.error === "string" ? inner.error : undefined);
 	if (stepFailed(st)) return plainCause(err || (typeof inner?.outcome === "string" ? inner.outcome : "") || "");
-	if (st.output_summary) return st.output_summary.slice(0, 160);
+	if (note.written) return firstLineOf(note.written);
+	if (st.output_summary && !/^\s*done\s*$/i.test(st.output_summary)) return st.output_summary.slice(0, 160);
 	const said = inner?.summary ?? (inner?.outcome !== "ran" ? inner?.outcome : undefined);
 	if (typeof said === "string" && said) return plainCause(said);
+	if (note.measuredOn) return note.measuredOn;
 	return ""; // the step's status chip already says it succeeded
 }
 

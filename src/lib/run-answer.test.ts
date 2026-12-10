@@ -1,8 +1,8 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 // Fixtures are trimmed copies of real lum.id cycles (2026-11-24).
-import type { MeCycleDetail } from "@/api/me";
+import type { MeCycleStep, MeCycleDetail } from "@/api/me";
 import { liveRunLine } from "@/lib/run-live";
-import { stepOutputLines, jobOutputs, saidParts, runSaid, runMark, runStepsShown, gateReasonWords, stepFiltered, userStopped, humanMetric, fmtMetricValue, primaryMetricKey, runMetrics, stepFailed, stepLabel, stepLine, runAnswer, vsUsual, runOutputs, runLimits, measuredOn, measuredLine, runFiles,
+import { stageNote, firstLineOf, stepOutputLines, jobOutputs, saidParts, runSaid, runMark, runStepsShown, gateReasonWords, stepFiltered, userStopped, humanMetric, fmtMetricValue, primaryMetricKey, runMetrics, stepFailed, stepLabel, stepLine, runAnswer, vsUsual, runOutputs, runLimits, measuredOn, measuredLine, runFiles,
 	notRun, retryWords, retryAtSec, runEndSec, gateStop, gateMissing, stepHeld, runGate, gateBasis, gateWords, meetsOp, runExperiment, primaryHigherIsBetter, isMeasuredRun,
 	isFlagKey, isCountKey, beforeAfter, notApplied, sameVersionRuns } from "./run-answer";
 import { RUN_NOT_MEASURED, RUN_GPU_ENERGY, RUN_GATE_STOPPED, RUN_CALIBRATE_TOO_FEW, RUN_PAGE_CONTEXT } from "@/dev/run-page-fixtures";
@@ -299,6 +299,21 @@ check("a gate that said no is a stop, not a success", () => {
 	eq([a.tone, a.headline, a.sentence], ["stopped", "Stopped at Bar backtest", "Didn't pass its gate: Sharpe is phase (average) 0.3349 < 0.5, trades 11 < 30; Robustness not run"]);
 	const st = d.steps![0];
 	eq([stepFiltered(st), stepLine(st)], [true, "Didn't pass its gate: Sharpe is phase (average) 0.3349 < 0.5, trades 11 < 30"]);
+});
+check("a step whose row only says done speaks from the run's stage row (My Serving Lab Ask, 2026-12-10)", () => {
+	const stages = [
+		{ loop: "simulate", status: "done", measured_on: "MLSys simulator 1.24.0 · task 9.2", outputs: { goodput_tok_s: 22.4 } },
+		{ loop: "ask", status: "done", outputs: { result: "*   **Design Check:** The baseline fits 10 of 32 requests.\n*   **Next:** try chunked prefill." } },
+	];
+	const ask = { step_id: "ask", ok: true, output_summary: "done" } as unknown as MeCycleStep;
+	const sim = { step_id: "simulate", ok: true, output_summary: "done" } as unknown as MeCycleStep;
+	eq(stepLine(ask, stageNote(stages, "ask")), "Design Check: The baseline fits 10 of 32 requests.");
+	eq(stepLine(sim, stageNote(stages, "simulate")), "MLSys simulator 1.24.0 · task 9.2");
+	eq(stepLine(sim), "", "\"done\" alone says nothing the chip doesn't");
+	eq(stageNote(stages, "nope"), {});
+	eq(stageNote(undefined, "ask"), {});
+	eq(firstLineOf("\n\n## Heading here\nmore"), "Heading here");
+	eq(firstLineOf("x".repeat(200), 10), "xxxxxxxxx…");
 });
 check("a run stopped by hand is cancelled, not failed", () => {
 	eq([userStopped("user_stopped"), userStopped("stopped by user"), userStopped("user stopped the server")], [true, true, false]);

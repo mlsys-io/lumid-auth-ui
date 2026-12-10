@@ -48,11 +48,12 @@ export default function FamilyPanel({ app, e, f, spec, specText, style, onClose,
 	} }));
 	return (
 		<PanelShell kicker="Versions" title={f.name} label={`Versions: ${f.name}`} style={style} onClose={onClose}
+			onBack={onBack} backLabel={`Back to ${experimentLabel(e)}`}
 			actions={<button type="button" onClick={ask} aria-label="Ask about it" title="Ask the chat which value works best"
 				className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900"><MessagesSquare className="h-3.5 w-3.5" /></button>}
 			sub={<>
 				<div className="text-caption text-ink-700">{familyLine(f)}</div>
-				<button type="button" onClick={onBack} className="text-caption text-ink-700 hover:text-ink-900 hover:underline">of {experimentLabel(e)} ›</button>
+				<div className="text-caption text-ink-700">of {experimentLabel(e)}</div>
 				<div className={cn("flex items-start gap-1.5 text-caption font-medium leading-snug", TONE_TEXT[st.tone])}>
 					<span className={cn("mt-[0.4em] h-1.5 w-1.5 flex-shrink-0 rounded-full", TONES[st.tone].dot)} />{st.text}
 				</div>

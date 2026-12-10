@@ -26,7 +26,7 @@ import RunTimeline from "@/components/workflow/RunTimeline";
 import { timelineWorthShowing } from "@/lib/run-timeline";
 import { runStepGraph } from "@/lib/run-graph";
 import { dagRanks, dagServiceId, workflowDag } from "@/lib/workflow-dag";
-import { stepFailed, stepHeld, stepFiltered, stepLabel, stepLine, humanMetric, runAnswer, runSaid, runMark, runStepsShown, type RunSaidPart } from "@/lib/run-answer";
+import { stageNote, stepFailed, stepHeld, stepFiltered, stepLabel, stepLine, humanMetric, runAnswer, runSaid, runMark, runStepsShown, type RunSaidPart } from "@/lib/run-answer";
 import { triageFailure } from "@/lib/failure-triage";
 import StepInspectorPanel from "@/components/workflow/StepInspectorPanel";
 import TrajectoryLogView from "@/components/workflow/TrajectoryLogView";
@@ -274,6 +274,8 @@ export function RunsTable({
 	);
 }
 
+const StepMarkdown = lazy(() => import("@/components/app-surface/LumidMarkdown").then((m) => ({ default: m.LumidMarkdown })));
+
 // ── the selected run ──────────────────────────────────────────────────────
 /** One line that says what a step did, from whatever the step recorded. */
 export function stepSummary(st: MeCycleStep): string {
@@ -404,7 +406,8 @@ export function RunDetail({
 	const openStep = step === "none" ? null : (step ?? defaultStep);
 	// A run that branched (a step graph, LumidOS #217) draws its steps as they ran:
 	// each node from its own row, links from its needs (2026-12-09).
-	const graphSteps = runStepGraph((detail?.summary as Record<string, unknown> | undefined)?.stages);
+	const runStages = (detail?.summary as Record<string, unknown> | undefined)?.stages;
+	const graphSteps = runStepGraph(runStages);
 	const runGraph = graphSteps ? workflowDag({ data: [], inputs: [], measures: [], bare: true, services: graphSteps }, "TB") : null;
 	const stepIds = new Set(steps.map((st, i) => stepIdOf(st, i)));
 	// A node opens its step below only when the run listed that step by the same id.
@@ -555,7 +558,9 @@ export function RunDetail({
 					)}
 					{/* The runner's own step timeline (events), when it reported one
 					    worth more than the single command step listed below. */}
-					{timelineWorthShowing(detail?.events) && (
+					{/* Only when it says more than the Steps list below: with two or more steps
+					    it repeated them, each "done" (2026-12-10, My Serving Lab). */}
+					{timelineWorthShowing(detail?.events) && steps.length < 2 && (
 						<div className="pb-3 mb-2 border-b border-ink-100">
 							<RunTimeline events={detail!.events!} app={loop} running={!!(detail?.running || listRow?.running)} />
 						</div>
@@ -579,7 +584,8 @@ export function RunDetail({
 								const id = stepIdOf(st, i);
 								const open = openStep === id;
 								const sInfo = stepHeld(st) ? runStatus("not_run") : stepFiltered(st) ? runStatus("gated") : stepFailed(st) ? runStatus("failed") : runStatus("succeeded");
-								const line = stepLine(st);
+								const note = stageNote(runStages, id);
+								const line = stepLine(st, note);
 								return (
 									<li key={`${id}-${i}`} className={cn("rounded-lg border", open ? "border-gold-300" : "border-ink-200")}>
 										<button type="button" aria-expanded={open}
@@ -604,6 +610,14 @@ export function RunDetail({
 														<ScrollText className="w-3 h-3" /> Log
 													</button>
 												</div>
+												{pane !== "log" && note.written && (
+													// What a model step wrote, in full: its row carries no output of its own.
+													<div className="rounded-lg border border-ink-100 bg-card px-3 py-2 text-caption text-ink-800" data-step-written>
+														<Suspense fallback={<p className="whitespace-pre-wrap">{note.written}</p>}>
+															<StepMarkdown source={note.written.length > 20_000 ? `${note.written.slice(0, 20_000)}\n…` : note.written} />
+														</Suspense>
+													</div>
+												)}
 												{pane === "log" ? (
 													<div className="h-[420px]">
 														<TrajectoryLogView app={app} loop={loop} ts={runId} onBack={() => onQuery({ pane: "output" })} backLabel="Output" />

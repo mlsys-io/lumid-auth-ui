@@ -48,7 +48,7 @@ import { usePanelEnter } from "@/hooks/usePanelEnter";
 import HoldoutLine from "@/components/research/HoldoutLine";
 import { cellWords, evidenceOf, versionProgress, experimentSteps } from "@/lib/evidence";
 import YourCall from "@/components/research/YourCall";
-import WorkflowPanel, { NodePanel, CompareView, wfLabel, type CompareSide, type PanelView } from "@/components/research/WorkflowPanel";
+import WorkflowPanel, { NodePanel, CompareView, RunsView, useCycles, wfLabel, type CompareSide, type PanelView } from "@/components/research/WorkflowPanel";
 import TrySetups from "@/components/research/TrySetups";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import type { SpecNode, SpecWorkflow } from "@/lib/app-spec";
@@ -687,7 +687,7 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 				baseline={typeof e.baseline === "string" ? e.baseline : (e.baseline as { arm?: string } | null)?.arm ?? null}
 				metric={metric || undefined} metricLabel={m?.label} higherIsBetter={!(e.higher_is_better === false || e.metric?.higher_is_better === false)} />
 			{/* What it cost, was it worth it, does the cheap step predict the next (MLSys session, PR 324). */}
-			<ExperimentSpend app={app} e={e} steps={steps} rows={expRows ?? undefined} />
+			<ExperimentSpend app={app} e={e} steps={steps} rows={expRows ?? undefined} chart={!panel} />
 			{/* Which step may read held-out data, who has, and how many trials (MLSys session, PR 329). */}
 			<HoldoutLine specText={specText ?? ""} workflow={experimentLoop(e)} steps={steps.map((x) => x.step)} rows={expRows} label={(v) => humanId(v)} />
 		</>
@@ -837,10 +837,13 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 					{nextWords && <p className="text-caption leading-relaxed text-ink-700" data-next-step>{nextWords}</p>}
 					{/* The rest, one plain list: each row opens in place (remembered per browser). */}
 					<div className="divide-y divide-ink-100 border-y border-ink-100" data-exp-more>
-						{(chart || chain) && <Fold id="evolved" title="How it evolved" hint={evolution?.chain.length ? `${evolution.chain.length} version${evolution.chain.length === 1 ? "" : "s"} over time` : undefined}>{chart}{chain}</Fold>}
+						{/* ONE fold for progress and cost (2026-12-10, operator: "how it evolved and cost
+						    and evidence - I don't see much difference … consolidate"). Both drew best so
+						    far, once against versions tried and once against spend, and the version list
+						    repeated the answer table. Now: the chart once, then the spend in words. */}
+						<Fold id="evolved" title="How it evolved, and what it cost" hint={evolution?.chain.length ? `${evolution.chain.length} version${evolution.chain.length === 1 ? "" : "s"}` : undefined}>{chart}{!chart && chain}{costs}</Fold>
 						{/* The step-by-step grid only says more than the answer when there are steps to tell apart. */}
 						{steps.length > 1 && <Fold id="steps" title="Each step" hint={`${steps.length} steps`}>{evidence}</Fold>}
-						<Fold id="cost" title="Cost and evidence" hint="what it cost, what predicts what">{costs}</Fold>
 						<Fold id="compare" title="Compare versions" hint="pick two or more"><PickVersions app={app} e={e} bare /></Fold>
 						{callOpen && <Fold id="call" title="Your call" hint="which version will win?"><YourCall app={app} e={e} bare /></Fold>}
 						{(m || done || target != null || (e.hypothesis && e.hypothesis !== q)) && <Fold id="about" title="What it tests" hint={m ? `${m.label}, ${hib ? "higher" : "lower"} is better` : undefined}>{aboutList}</Fold>}
@@ -896,27 +899,46 @@ function VersionPanel({ app, e, version, style, onClose, onBack, onCompare }: {
 	const { graph: vGraph } = useAppGraph(app);
 	const vSteps = useMemo(() => (vGraph ? experimentSteps(vGraph.spec, e, vGraph.text) : []), [vGraph, e]);
 	const vRows = useExperimentRows(app, e.id);
+	// This version's own runs, each opening to its answer, its steps and its log
+	// (2026-12-10, operator: "the version panel should show more details, like logs,
+	// agent traces, and other observabilities"). A run names its version in
+	// branch_label and its experiment in args.study.
+	const vLoop = experimentLoop(e);
+	const vWf = vGraph?.spec.workflows.find((w) => w.id === vLoop);
+	const [vLimit, setVLimit] = useState(100);
+	const { cycles: loopRuns, reload: reloadRuns } = useCycles(app, vWf ? vLoop : null, vLimit);
+	const vRuns = useMemo(() => loopRuns && loopRuns.filter((c) => c.branch_label === version && (!c.args?.study || c.args.study === e.id)), [loopRuns, version, e.id]);
 	const stepLines = useMemo(() => {
 		if (vSteps.length < 2 || !vRows) return [];
 		const ev = evidenceOf({ steps: vSteps, rows: vRows, metric, higherIsBetter: !(e.higher_is_better === false || e.metric?.higher_is_better === false), versions: [{ id: version }] });
 		const cells = ev.cells.get(version);
 		return cells ? ev.steps.map((st) => cellWords(cells.get(st.step)!, st)) : [];
 	}, [vSteps, vRows, metric, e, version]);
+	// Esc goes back to the experiment, as the arrow does (2026-12-10, operator: "the
+	// version panel has no way to go back to the experiment panel" — the only way was
+	// an "of <experiment> ›" line that didn't read as one).
 	useEffect(() => {
-		const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape") onClose(); };
+		const onKey = (ev: KeyboardEvent) => {
+			if (ev.key !== "Escape" || ev.defaultPrevented || document.querySelector('[role="menu"], [role="listbox"]')) return;
+			onBack();
+		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [onClose]);
+	}, [onBack]);
 	return (
 		<div role="dialog" aria-label={`Version: ${v?.label ?? humanId(version)}`} style={style}
 			className={cn("absolute right-3 top-12 z-[6100] flex flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3", enter)}>
 			<div className="space-y-1 border-b border-ink-100 px-3.5 pb-2.5 pt-3">
-				<div className="flex items-center gap-1">
+				<div className="flex items-center gap-2">
+					<button type="button" onClick={onBack} aria-label={`Back to ${experimentLabel(e)}`} title={`Back to ${experimentLabel(e)} (Esc)`} data-back-to-experiment
+						className="-ml-1 inline-flex h-6 items-center rounded-md px-1 text-ink-700 hover:bg-ink-100 hover:text-ink-900">
+						<ArrowLeft className="h-3.5 w-3.5" />
+					</button>
 					<span className="eyebrow text-plum-700">Version</span>
 					<button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)" className="ml-auto inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-600 hover:bg-ink-100"><X className="h-3.5 w-3.5" /></button>
 				</div>
 				<div className="text-title font-semibold leading-snug text-ink-900">{v?.label ?? humanId(version)}</div>
-				<button type="button" onClick={onBack} className="text-caption text-ink-700 hover:text-ink-900 hover:underline">of {experimentLabel(e)} ›</button>
+				<div className="text-caption text-ink-700">of {experimentLabel(e)}</div>
 				{v && <div className="flex items-center gap-1.5"><span className={cn("rounded-full border px-1.5 text-nano font-medium", TAG_CLS[v.tag] ?? TAG_CLS.current)}>{v.tag}</span><span className="text-caption text-ink-700">{v.line}</span></div>}
 			</div>
 			<div className="scrollbar-hide min-h-0 flex-1 space-y-3 overflow-y-auto px-3.5 py-3">
@@ -941,6 +963,13 @@ function VersionPanel({ app, e, version, style, onClose, onBack, onCompare }: {
 						<dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-caption">
 							{settings.map(([k, x]) => (<Fragment key={k}><dt className="text-ink-600">{k}</dt><dd className="min-w-0 truncate font-mono text-micro text-ink-900" title={x}>{x}</dd></Fragment>))}
 						</dl>
+					</section>
+				)}
+				{vWf && (
+					<section aria-label="Its runs" className="space-y-1.5" data-version-runs>
+						<h3 className="eyebrow">Its runs{vRuns?.length ? ` · ${vRuns.length}` : ""}</h3>
+						<RunsView app={app} wf={vWf} cycles={vRuns} canMore={(loopRuns?.length ?? 0) >= vLimit} onMore={() => setVLimit((l) => l + 100)}
+							onChanged={() => void reloadRuns()} empty="No runs of this version yet." />
 					</section>
 				)}
 			</div>
