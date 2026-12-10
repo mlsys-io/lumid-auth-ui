@@ -571,6 +571,9 @@ export async function deleteDatasetFile(site: string, name: string, path: string
 
 export interface CreateSandboxRequest {
 	name: string;
+	/** Wait in the site's GPU line (identity Phase 5): a create that is not admitted yet comes back
+	 *  202 {status: "waiting"} instead of a refusal, and is sent again (lib/sandbox-line). */
+	wait_in_line?: boolean;
 	/** Ids from dataSourcesForSite(). Attaching injects env only — no mount. */
 	data_sources?: string[];
 	/** Container ports to publish publicly. At most `max_per_sandbox` from the pool. */
@@ -770,7 +773,7 @@ export async function listAllSandboxesForSite(site: string): Promise<AdminSandbo
 	return (r.data?.sandboxes ?? []).map((b) => ({ ...b, site }));
 }
 
-export async function createSandbox(site: string, req: CreateSandboxRequest): Promise<Sandbox & { gpu_note?: string; docker_note?: string }> {
+export async function createSandbox(site: string, req: CreateSandboxRequest): Promise<(Sandbox & { gpu_note?: string; docker_note?: string }) | import("../lib/sandbox-line").SandboxWaiting> {
 	return (await sbx.post(sbxUrl(site, "/api/sandboxes"), req)).data;
 }
 

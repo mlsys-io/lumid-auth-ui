@@ -5,6 +5,7 @@ import {
 	forHowLong, heldWords, queueRowWords, queueByService, queueSummary, itemPlaceWords, versionLines, hasLine,
 	type MyServiceItem, type QueueItem, type ServiceDetail, type ServiceSummary, type VersionQueueRow,
 } from "./service-line";
+import { retryDelayMs, sandboxWaiting, sandboxWaitingWords } from "./sandbox-line";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -242,6 +243,19 @@ check("versions in a line: by the run that asked, else the one live version, nev
 	// Several items of one run: waiting ones first.
 	const two = [mItem({ key: "x", run_id: at("T8"), line: { ...mItem({}).line, admitted: true, title: "Simulator" } }), mItem({ key: "y", run_id: at("T8") })];
 	eq(versionLines(two, [], "my-serving-lab", "mc", [run("T8", "v8")]).get("v8"), "#2 in line for Sandbox measurement · running on Simulator");
+});
+
+check("a waiting GPU sandbox create: read, paced and said", () => {
+	eq(sandboxWaiting({ name: "box", status: "running" }), null, "a created sandbox is not waiting");
+	eq(sandboxWaiting(null), null, "nothing is not waiting");
+	const w = sandboxWaiting({ status: "waiting", words: "#2 in line for GPU sandboxes · office", retry_after_s: 10, key: "sbx-1" });
+	ok(w !== null && w.key === "sbx-1", "the 202 body is read");
+	eq(retryDelayMs(w!), 10000);
+	eq(retryDelayMs({ status: "waiting", retry_after_s: 1 }), 5000, "never faster than 5 s");
+	eq(retryDelayMs({ status: "waiting", retry_after_s: 600 }), 30000, "never slower than 30 s");
+	eq(retryDelayMs({ status: "waiting" }), 10000, "10 s when the site doesn't say");
+	ok(sandboxWaitingWords(w!, "office").startsWith("#2 in line for GPU sandboxes · office. Keep this open"), "the line's own words first");
+	ok(sandboxWaitingWords({ status: "waiting", line: { position: 3 } }, "home").startsWith("#3 in line for a GPU at home."), "a position alone");
 });
 
 export function run(): number {
