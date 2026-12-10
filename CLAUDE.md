@@ -443,6 +443,19 @@ unclear how can I summarize the outputs using this LLM").
 
 Check: `qlab/r103.mjs` (GPU check, writes blocked).
 
+**Services (2026-12-10, operator-approved).** `/studio/services` (sidebar row after Research Fleet) answers
+"how busy is each shared service, where am I in line, what's my quota?". Two groups:
+- **From apps**: services an app offers (Backtest from Quant Research; Simulator and Sandbox measurement from
+  MLSys Research). Each has ONE line in identity (`/me/services*`, identity v0.5.594): your quota first, then first
+  come, first served. A card shows busy / waiting / the wait in words, your share and the limits. **The line**
+  opens the line (yours named, others "another person"), the default setup and what it takes. Its owner and the
+  operator get **Limits** and **Pause** / **Resume** (`ServiceControls.tsx`, the one form format); Cancel is yours,
+  or anyone's for them.
+- **Lumid platform**: Fleet, Data Warehouse, LLM — their own systems, linked; Fleet shows today's GPU measurements.
+
+Words come from `lib/service-line.ts` (tested). Check: `qlab/r126.mjs` (local, writes blocked; `MOCK=1` draws a busy
+line). Each run's place in line inside its app is Phase 2.
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on
