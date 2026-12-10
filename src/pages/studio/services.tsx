@@ -4,7 +4,8 @@
 //     Research; Simulator and Sandbox measurement from MLSys Research). Each
 //     has ONE line: your quota first, then first come, first served. Its
 //     owner and the operator change its limits, pause it, cancel items.
-//   Lumid platform — Fleet, Data Warehouse, LLM: their own systems, linked.
+//   Lumid platform — the Fleet GPU lines per site (identity Phase 5) as service cards, then
+//   Fleet, Data Warehouse, LLM: their own systems, linked.
 // Above them, "Waiting and running now": every item in every app service's
 // line, one row each (GET /me/services/queue) — yours with the run and
 // Cancel, anyone else's as "another person". Read every 10 s while the tab is
@@ -24,7 +25,7 @@ import { gpuTodayLine } from "@/lib/research-usage";
 import { plainCause } from "@/lib/activity";
 import type { MeUsage } from "@/lib/spend";
 import {
-	PLATFORM_LINKS, dailyUsedUp, limitsWords, mineSummary, myItemWords, offeredBy, queueByService, queueRowWords, queueSummary,
+	PLATFORM_LINKS, dailyUsedUp, hasLine, limitsWords, mineSummary, myItemWords, offeredBy, queueByService, queueRowWords, queueSummary,
 	serviceState, serviceStatusLine, youLine,
 	type MyServiceItem, type QueueItem, type ServiceQueue, type ServiceState, type ServiceSummary, type ServicesList,
 } from "@/lib/service-line";
@@ -78,8 +79,8 @@ export default function ServicesPage() {
 						</p>
 					)}
 					{queue
-						? <QueueView items={queue.items} services={list.apps} onChanged={changed} />
-						: mine.length > 0 && <YourItems items={mine} services={list.apps} onChanged={changed} />}
+						? <QueueView items={queue.items} services={[...list.apps, ...list.platform.filter(hasLine)]} onChanged={changed} />
+						: mine.length > 0 && <YourItems items={mine} services={[...list.apps, ...list.platform.filter(hasLine)]} onChanged={changed} />}
 
 					<section className="space-y-3" aria-labelledby="svc-apps">
 						<div>
@@ -94,10 +95,15 @@ export default function ServicesPage() {
 					<section className="space-y-3" aria-labelledby="svc-platform">
 						<div>
 							<h2 id="svc-platform" className="font-display text-h3 text-ink-900">Lumid platform</h2>
-							<p className="text-meta text-ink-600">Run by Lumid. Each keeps its own line; app services run on them.</p>
+							<p className="text-meta text-ink-600">Run by Lumid. GPU jobs wait in one line per site, like the app services; the others keep their own systems. App services run on them.</p>
 						</div>
+						{list.platform.some(hasLine) && (
+							<ul className="space-y-3">
+								{list.platform.filter(hasLine).map((s) => <AppServiceCard key={s.id} service={s} refreshKey={tick} onChanged={changed} />)}
+							</ul>
+						)}
 						<ul className="grid gap-3 sm:grid-cols-3">
-							{list.platform.map((s) => <PlatformCard key={s.id} service={s} usage={usage} />)}
+							{list.platform.filter((s) => !hasLine(s)).map((s) => <PlatformCard key={s.id} service={s} usage={usage} />)}
 						</ul>
 					</section>
 				</>

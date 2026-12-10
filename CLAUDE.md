@@ -476,8 +476,8 @@ Simulator, from MLSys Research". Before install it lists **Services it uses**, e
 app's values filled, the service's defaults as hints, blank = the app's value or the default) and your quota from
 `/me/services`; Install sends `services: {<alias>: {setup}}` with only the fields the person changed
 (`installOverrides`). A card with `update` shows "Update available · v0.10.6 → v0.10.8" beside Get updates (Manage),
-in the strip after the app's name (`AppUpdateLink`, linking to Manage) and as an "Update" pill on its sidebar row
-(full words in its label). After Publish, Manage lists what it registered and the files it left out
+in the strip after the app's name (`AppUpdateLink`, linking to Manage) and as a small arrow-up icon on its sidebar row
+(full words in its tooltip and label; a word pill beside the counts cut the name to one letter). After Publish, Manage lists what it registered and the files it left out
 (`publishServicesWords`); nothing new is drawn when both are empty. Research Fleet → Services opens on **Waiting and
 running now** (`GET /me/services/queue`, every 10 s while visible): one row per item across every app service,
 yours with the run and Cancel, anyone else's as "another person", why it's held; it replaces "Yours, in a line now",
@@ -488,6 +488,12 @@ measurement names the run that asked for it (`run_id`; LumidOS for feedback step
 so it is that run's version when the run names this experiment (`args.study`) or names none and ran one of its versions;
 a run not listed yet falls back to the workflow's one live queue request being this experiment's — never guessed. Words: `lib/marketplace-services.ts`, `lib/service-line.ts` (both tested). Check: `qlab/r130.mjs` (identity
 contract mocked, writes blocked).
+**Fleet GPU lines (2026-12-10, identity Phase 5).** Identity gives the platform a line per site for GPU jobs sent to
+`/me/fleet/jobs` (`fleet-gpu.office`, `fleet-gpu.home`; your quota first, then first come, first served). A platform row
+with a supply (`hasLine`: tier app, or a `capacity`) is drawn with the app services' card (busy, waiting, your share,
+the operator's Limits / Pause / Resume, the line) at the top of **Lumid platform**; Fleet, Data Warehouse and LLM keep
+their linked cards. Their items appear in **Waiting and running now** like any other. Check: `qlab/r131.mjs` (mocked,
+writes blocked).
 
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it

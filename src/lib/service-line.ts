@@ -128,6 +128,13 @@ export function offeredBy(s: ServiceSummary): string | null {
 	return s.owner_app ? `from ${appTitleOf(s.owner_app)}` : null;
 }
 
+/** A service whose work waits in a line: every app service, and the platform
+ *  ones identity gives a supply (Fleet GPUs per site, identity Phase 5). The
+ *  other platform services keep their own systems and are only linked. */
+export function hasLine(s: ServiceSummary): boolean {
+	return s.tier === "app" || typeof s.capacity === "number";
+}
+
 export type ServiceState = "paused" | "free" | "busy" | "full";
 
 /** How the service is doing right now, for its tone and icon. */
