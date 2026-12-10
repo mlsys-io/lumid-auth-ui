@@ -8,7 +8,7 @@
 // Words come from lib/service-line.ts. A source that isn't there is left out.
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, ChevronDown, Pause, Play, SlidersHorizontal, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronDown, Pause, Play, SlidersHorizontal, X } from "lucide-react";
 import { me } from "@/api/me";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -206,7 +206,7 @@ function PlatformCard({ service: s, usage }: { service: ServiceSummary; usage: M
 			{link && (
 				link.external
 					? <a href={link.to} className="mt-auto inline-flex items-center gap-1 text-caption font-medium text-gold-700 hover:underline">{link.label}<ArrowUpRight className="h-3 w-3" aria-hidden /></a>
-					: <Link to={link.to} className="mt-auto inline-flex items-center gap-1 text-caption font-medium text-gold-700 hover:underline">{link.label}<ArrowUpRight className="h-3 w-3" aria-hidden /></Link>
+					: <Link to={link.to} className="mt-auto inline-flex items-center gap-1 text-caption font-medium text-gold-700 hover:underline">{link.label}<ArrowRight className="h-3 w-3" aria-hidden /></Link>
 			)}
 		</li>
 	);
