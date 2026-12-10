@@ -2,7 +2,8 @@
 import {
 	aboutDuration, appTitleOf, fieldLabel, canCancel, dailyUsedUp, limitsWords, lineEntryWords, mineSummary, myItemWords, numberField,
 	itemsOfWorkflow, offeredBy, patchProblem, runLineWords, serviceState, serviceStatusLine, setupRows, typicalWords, youLine,
-	type MyServiceItem, type ServiceDetail, type ServiceSummary,
+	forHowLong, heldWords, queueRowWords, queueByService, queueSummary, itemPlaceWords, versionLines,
+	type MyServiceItem, type QueueItem, type ServiceDetail, type ServiceSummary, type VersionQueueRow,
 } from "./service-line";
 
 type Check = { name: string; run: () => void };
@@ -141,6 +142,86 @@ check("the limits form is checked as identity checks it", () => {
 	eq(numberField(""), undefined);
 	eq(numberField(" 4 "), 4);
 	ok(Number.isNaN(numberField("four") as number), "text is not a number");
+});
+
+// ── The queue (GET /me/services/queue) ──
+const NOW = Date.parse("2026-12-10T10:00:00Z");
+const Q_RUN: QueueItem = { service_id: "mlsys-research.sandbox_measure", service_title: "Sandbox measurement", offered_by_app: "mlsys-research",
+	state: "running", since: "2026-12-10T09:56:00Z", mine: true, app: "my-serving-lab", workflow: "gpu_check", run_id: "scheduled:my-serving-lab:gpu_check:20261210T0955", key: "k1" };
+const Q_OTHER: QueueItem = { service_id: "mlsys-research.sandbox_measure", service_title: "Sandbox measurement", offered_by_app: "mlsys-research",
+	state: "waiting", position: 1, since: "2026-12-10T09:59:30Z", mine: false };
+const Q_HELD: QueueItem = { service_id: "mlsys-research.sandbox_measure", service_title: "Sandbox measurement", offered_by_app: "mlsys-research",
+	state: "waiting", position: 2, since: "2026-12-10T08:00:00Z", mine: true, held: "your_quota", app: "my-serving-lab", workflow: "gpu_check", key: "k2" };
+const Q_PAUSED: QueueItem = { service_id: "quant-research.backtest", service_title: "Backtest", offered_by_app: "quant-research",
+	state: "waiting", position: 1, since: "2026-12-10T09:30:00Z", mine: false, held: "paused", words: "#1 in line; paused: tape rebuild" };
+
+check("how long a queue row has been there", () => {
+	eq(forHowLong("2026-12-10T09:59:30Z", NOW), "for under a minute");
+	eq(forHowLong("2026-12-10T09:56:00Z", NOW), "for 4 min");
+	eq(forHowLong("2026-12-10T08:00:00Z", NOW), "for 2 h");
+	eq(forHowLong("not a time", NOW), null);
+});
+
+check("why a row is held, in words", () => {
+	eq(heldWords(Q_HELD), "waiting for your earlier one");
+	eq(heldWords({ ...Q_HELD, mine: false }), "waiting for their earlier one");
+	eq(heldWords(Q_PAUSED), "paused: tape rebuild");
+	eq(heldWords({ ...Q_PAUSED, words: undefined }), "paused");
+	eq(heldWords({ ...Q_PAUSED, held: "service_full" }), "service full");
+	eq(heldWords(Q_OTHER), null);
+});
+
+check("a queue row: place, whose, since, held", () => {
+	eq(queueRowWords(Q_RUN, NOW), { place: "Running", who: "Yours · My Serving Lab › GPU Check", since: "for 4 min", held: null });
+	eq(queueRowWords(Q_OTHER, NOW), { place: "#1 in line", who: "Another person", since: "for under a minute", held: null });
+	eq(queueRowWords(Q_HELD, NOW).held, "waiting for your earlier one");
+	eq(queueRowWords({ ...Q_RUN, held: "paused" }, NOW).held, null, "a running row is never held");
+	eq(queueRowWords({ ...Q_RUN, app: undefined, workflow: undefined }, NOW).who, "Yours");
+});
+
+check("the queue groups by service in server order, and sums up", () => {
+	const g = queueByService([Q_RUN, Q_OTHER, Q_HELD, Q_PAUSED]);
+	eq(g.map((x) => [x.title, x.from, x.items.length]), [["Sandbox measurement", "from MLSys Research", 3], ["Backtest", "from Quant Research", 1]]);
+	eq(queueSummary([Q_RUN, Q_OTHER, Q_HELD, Q_PAUSED]), "1 running · 3 waiting · 2 yours");
+	eq(queueSummary([Q_OTHER]), "0 running · 1 waiting");
+	eq(queueSummary([]), "Nothing is waiting or running in a service's line right now.");
+});
+
+// ── An experiment's versions in a line ──
+const mItem = (over: Partial<MyServiceItem>): MyServiceItem => ({
+	key: "k", service: "mlsys-research.sandbox_measure", title: "Sandbox measurement", status: "waiting",
+	app: "my-serving-lab", workflow: "gpu_check", run_id: "scheduled:my-serving-lab:gpu_check:20261210T0955",
+	line: { service: "mlsys-research.sandbox_measure", title: "Sandbox measurement", position: 2, ahead: 1, capacity: 1, busy: 1, waiting: 2, admitted: false },
+	arrived_at: "2026-12-10T09:55:00Z", ...over,
+});
+const qRow = (req: string, v: string, state = "running", exp = "mc"): VersionQueueRow => ({ req_id: req, loop: "gpu_check", experiment_id: exp, state, branch_label: v });
+
+check("a measurement's place in words", () => {
+	eq(itemPlaceWords(mItem({})), "#2 in line for Sandbox measurement");
+	eq(itemPlaceWords(mItem({ line: { ...mItem({}).line, admitted: true } })), "running on Sandbox measurement");
+});
+
+check("versions in a line: by req_id, else the one live version, never a guess", () => {
+	const items = [mItem({ key: "a", req_id: "r8" }), mItem({ key: "b", req_id: "r16", line: { ...mItem({}).line, admitted: true } })];
+	const rows = [qRow("r8", "max_concurrency=8", "queued"), qRow("r16", "max_concurrency=16")];
+	eq([...versionLines(items, rows, "my-serving-lab", "mc")], [
+		["max_concurrency=8", "#2 in line for Sandbox measurement"], ["max_concurrency=16", "running on Sandbox measurement"]]);
+	// No req_id: one live version on the workflow → it is that version's.
+	eq([...versionLines([mItem({})], [qRow("r8", "max_concurrency=8")], "my-serving-lab", "mc")], [["max_concurrency=8", "#2 in line for Sandbox measurement"]]);
+	// No req_id and two live versions → said nowhere.
+	eq(versionLines([mItem({})], rows, "my-serving-lab", "mc").size, 0);
+	// Finished rows, other experiments and other workflows don't count.
+	eq(versionLines([mItem({})], [qRow("r8", "max_concurrency=8", "done")], "my-serving-lab", "mc").size, 0);
+	eq(versionLines([mItem({})], [qRow("r8", "max_concurrency=8", "running", "other")], "my-serving-lab", "mc").size, 0);
+	eq(versionLines([mItem({ run_id: "scheduled:my-serving-lab:other_wf:x" })], [qRow("r8", "v")], "my-serving-lab", "mc").size, 0);
+	// No req_id and the workflow's one live request is another experiment's → said nowhere.
+	eq(versionLines([mItem({})], [qRow("r8", "v8"), qRow("r9", "w", "queued", "other")], "my-serving-lab", "mc").size, 0);
+	// An experiment spanning two workflows: each item goes by its own workflow.
+	const other = { ...qRow("r2", "v2"), loop: "stress" };
+	eq([...versionLines([mItem({ run_id: "scheduled:my-serving-lab:stress:1" })], [qRow("r8", "v8"), other], "my-serving-lab", "mc")], [["v2", "#2 in line for Sandbox measurement"]]);
+	// Several items of one version: waiting ones first.
+	const two = [mItem({ key: "x", req_id: "r8", line: { ...mItem({}).line, admitted: true, title: "Simulator" } }), mItem({ key: "y", req_id: "r8" })];
+	eq(versionLines(two, [qRow("r8", "v8")], "my-serving-lab", "mc").get("v8"), "#2 in line for Sandbox measurement · running on Simulator");
 });
 
 export function run(): number {

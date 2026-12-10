@@ -38,6 +38,9 @@ export interface ServiceSummary {
 	eta_s?: number;
 	you?: ServiceYou;
 	can_manage?: boolean;
+	/** "<owner_sub>/<app>" — the app that offers it (identity v0.5.597). */
+	offered_by?: string;
+	aliases?: string[];
 }
 
 export interface ServiceLineEntry {
@@ -90,6 +93,9 @@ export interface MyServiceItem {
 	line: LineInfo;
 	arrived_at: string;
 	words?: string;
+	/** The scheduler queue request this measurement serves (LUMID_QUEUE_REQ_ID),
+	 *  when identity knows it — ties a measurement to an experiment's version. */
+	req_id?: string;
 }
 
 export interface ServicePatch {
@@ -268,4 +274,134 @@ export function runLineWords(items: MyServiceItem[]): string | null {
 	const waiting = items.filter((it) => !it.line.admitted).map(myItemWords);
 	const running = items.filter((it) => it.line.admitted).map(myItemWords);
 	return [...waiting, ...running].join(" · ");
+}
+
+
+// ── The queue: every wait across the app services (Research Fleet → Services) ──
+
+/** One row of GET /me/services/queue. app / workflow / run_id / key are on
+ *  your own rows only; another person's row says only that it is someone's. */
+export interface QueueItem {
+	service_id: string;
+	service_title: string;
+	offered_by_app?: string;
+	state: "running" | "waiting";
+	/** 1-based place within its service's line (waiting rows only). */
+	position?: number;
+	since: string;
+	mine: boolean;
+	held?: string;
+	words?: string;
+	app?: string;
+	workflow?: string;
+	run_id?: string;
+	key?: string;
+}
+
+export interface ServiceQueue { items: QueueItem[]; as_of?: string }
+
+/** "for 4 min", "for 2 h", "for under a minute" — how long a row has been where it is. */
+export function forHowLong(since: string, now: number): string | null {
+	const t = Date.parse(since);
+	if (!Number.isFinite(t)) return null;
+	const s = Math.max(0, (now - t) / 1000);
+	if (s < 60) return "for under a minute";
+	const min = Math.floor(s / 60);
+	if (min < 90) return `for ${min} min`;
+	return `for ${Math.round(min / 6) / 10} h`;
+}
+
+/** Why a waiting row is held, in words; null when it is simply in line. */
+export function heldWords(it: Pick<QueueItem, "held" | "words" | "mine">): string | null {
+	if (!it.held) return null;
+	if (it.held === "your_quota") return it.mine ? "waiting for your earlier one" : "waiting for their earlier one";
+	if (it.held === "paused") {
+		const m = /paused[^:]*:\s*(.+)$/i.exec(it.words ?? "");
+		return m ? `paused: ${m[1].trim()}` : "paused";
+	}
+	return it.held.replace(/_/g, " ");
+}
+
+/** One queue row in words: where it is, whose it is, for how long, and why it's held. */
+export function queueRowWords(it: QueueItem, now: number): { place: string; who: string; since: string | null; held: string | null } {
+	const place = it.state === "running" ? "Running" : `#${it.position ?? "?"} in line`;
+	const where = [appTitleOf(it.app), appTitleOf(it.workflow)].filter(Boolean).join(" › ");
+	const who = it.mine ? (where ? `Yours · ${where}` : "Yours") : "Another person";
+	return { place, who, since: forHowLong(it.since, now), held: it.state === "waiting" ? heldWords(it) : null };
+}
+
+/** The queue grouped by service, in the order identity sends it (catalog
+ *  order; running first, then waiting by place). */
+export function queueByService(items: QueueItem[]): Array<{ id: string; title: string; from: string | null; items: QueueItem[] }> {
+	const out: Array<{ id: string; title: string; from: string | null; items: QueueItem[] }> = [];
+	for (const it of items) {
+		let g = out.find((x) => x.id === it.service_id);
+		if (!g) {
+			g = { id: it.service_id, title: it.service_title, from: it.offered_by_app ? `from ${appTitleOf(it.offered_by_app)}` : null, items: [] };
+			out.push(g);
+		}
+		g.items.push(it);
+	}
+	return out;
+}
+
+/** The queue's one-line summary: "3 running · 5 waiting", or the empty sentence. */
+export function queueSummary(items: QueueItem[]): string {
+	if (!items.length) return "Nothing is waiting or running in a service's line right now.";
+	const running = items.filter((i) => i.state === "running").length;
+	const waiting = items.length - running;
+	const yours = items.filter((i) => i.mine).length;
+	const parts = [`${running} running`, `${waiting} waiting`];
+	if (yours) parts.push(`${yours} yours`);
+	return parts.join(" · ");
+}
+
+// ── An experiment's versions in a line (the experiment panel) ──
+
+/** A scheduler queue row as the experiment panel reads it (/me/apps/:app/queue). */
+export interface VersionQueueRow {
+	req_id: string;
+	loop: string;
+	experiment_id?: string | null;
+	state: string;
+	branch_label?: string | null;
+	variant_id?: string | null;
+}
+
+const LIVE_STATE = /^(queued|pending|waiting|running|claimed|dispatched|started|in_progress)$/i;
+
+/** "running on Sandbox measurement" / "#2 in line for Sandbox measurement". */
+export function itemPlaceWords(it: MyServiceItem): string {
+	return it.line.admitted ? `running on ${it.line.title}` : `#${it.line.position ?? "?"} in line for ${it.line.title}`;
+}
+
+/** Each in-flight version of an experiment → where its measurements stand.
+ *  A measurement belongs to a version through the queue request it serves
+ *  (`req_id`); without that, only when the app's queue has ONE live request on
+ *  that workflow — and it is this experiment's — can its measurements be said
+ *  to be that version's. Anything else is left unsaid, never guessed. `rows`
+ *  is the app's whole queue (an experiment can span workflows). Waiting first. */
+export function versionLines(items: MyServiceItem[], rows: VersionQueueRow[], app: string, experimentId: string): Map<string, string> {
+	const liveAll = rows.filter((r) => LIVE_STATE.test(r.state || ""));
+	const versionOf = (r: VersionQueueRow) => r.variant_id || r.branch_label || "";
+	const ours = liveAll.filter((r) => r.experiment_id === experimentId);
+	const byReq = new Map(ours.map((r) => [r.req_id, versionOf(r)]));
+	const onlyOn = (wf: string): string | null => {
+		const on = liveAll.filter((r) => r.loop === wf);
+		return on.length === 1 && on[0].experiment_id === experimentId ? versionOf(on[0]) || null : null;
+	};
+	const per = new Map<string, MyServiceItem[]>();
+	for (const wf of new Set(ours.map((r) => r.loop))) {
+		for (const it of itemsOfWorkflow(items, app, wf)) {
+			const v = it.req_id ? byReq.get(it.req_id) : onlyOn(wf);
+			if (!v) continue;
+			per.set(v, [...(per.get(v) ?? []), it]);
+		}
+	}
+	const out = new Map<string, string>();
+	for (const [v, its] of per) {
+		const ordered = [...its.filter((i) => !i.line.admitted), ...its.filter((i) => i.line.admitted)];
+		out.set(v, ordered.map(itemPlaceWords).join(" · "));
+	}
+	return out;
 }

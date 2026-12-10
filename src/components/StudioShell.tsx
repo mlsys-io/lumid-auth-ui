@@ -48,6 +48,7 @@ import { useStudioRefetch } from '@/hooks/useStudioRefetch';
 import { useIsNarrow } from '@/hooks/useIsNarrow';
 import { useCollapse } from '@/hooks/useCollapse';
 import { formatRelative } from '@/lib/relative-time';
+import { updateAvailableWords } from '@/lib/marketplace-services';
 // StudioShell is now the single shell — it also hosts the /dashboard/* pages
 // (admin, quant, lumilake, lqt, product). The ported Runmesh admin pages need
 // these providers + the numeric-id bridge that AppLayout used to supply.
@@ -543,6 +544,10 @@ function AppFolder({
 					{running && !installing && <StatusDot tone="running" pulse title="A workflow is running now" />}
 					{installing && <Loader2 className="w-3 h-3 flex-shrink-0 animate-spin text-muted-foreground" />}
 					{failed && <AlertCircle className="w-3 h-3 flex-shrink-0 text-brick-600" />}
+					{item.update && !installing && (
+						<span data-app-update title={updateAvailableWords(item.update) ?? undefined} aria-label={updateAvailableWords(item.update) ?? undefined}
+							className="flex-shrink-0 inline-flex h-[18px] items-center px-1.5 rounded-full bg-gold-50 text-gold-800 text-micro font-medium">Update</span>
+					)}
 					{badge != null && badge > 0 && (
 						<span title={`${badge} awaiting you`} className="flex-shrink-0 inline-flex min-w-[18px] h-[18px] items-center justify-center px-1 rounded-full bg-gold-100 text-gold-800 text-micro font-semibold tabular-nums">{badge}</span>
 					)}

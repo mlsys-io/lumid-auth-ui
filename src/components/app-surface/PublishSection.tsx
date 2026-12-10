@@ -11,6 +11,7 @@ import { me, waitForIntent } from "@/api/me";
 import { Button } from "@/components/ui/button";
 import { plainCause } from "@/lib/activity";
 import { publishedWords, publishPlanWords, type Visibility } from "@/lib/new-app";
+import { publishServicesWords } from "@/lib/marketplace-services";
 import { cn } from "@/lib/utils";
 
 export default function PublishSection({ app, summary: specSummary, visibility: specVisibility, forkOf, readOnly }: {
@@ -26,7 +27,7 @@ export default function PublishSection({ app, summary: specSummary, visibility: 
 	const [visibility, setVisibility] = useState<Visibility>(specVisibility === "public" ? "public" : "private");
 	const [summary, setSummary] = useState(specSummary);
 	const [phase, setPhase] = useState<"idle" | "publishing">("idle");
-	const [outcome, setOutcome] = useState<{ ok: boolean; text: string; url?: string } | null>(null);
+	const [outcome, setOutcome] = useState<{ ok: boolean; text: string; url?: string; more?: string[] } | null>(null);
 	useEffect(() => { setSummary(specSummary); }, [specSummary]);
 	useEffect(() => { setVisibility(specVisibility === "public" ? "public" : "private"); }, [specVisibility]);
 	const firstTime = specVisibility ? false : null;
@@ -42,7 +43,9 @@ export default function PublishSection({ app, summary: specSummary, visibility: 
 		try {
 			const r = await me.publishApp(app, { summary: summary.trim(), visibility });
 			const done = await waitForIntent(r.intent_id, { timeoutMs: 180_000 });
-			setOutcome(publishedWords(done.result, visibility));
+			const words = publishedWords(done.result, visibility);
+			// What it registered as services and which files it left out (identity v0.5.597).
+			setOutcome(words.ok ? { ...words, more: publishServicesWords(done.result) } : words);
 		} catch (e) {
 			setOutcome({ ok: false, text: `It didn't publish: ${plainCause(String((e as Error)?.message ?? e))}` });
 		} finally { setPhase("idle"); }
@@ -92,6 +95,11 @@ export default function PublishSection({ app, summary: specSummary, visibility: 
 				<p role="status" className={cn("text-caption", outcome.ok ? "text-gold-700" : "text-brick-700")}>
 					{outcome.text}{outcome.url && <> <a href={outcome.url} target="_blank" rel="noreferrer" className="underline">Open it on xp.io</a></>}
 				</p>
+			)}
+			{outcome?.more && outcome.more.length > 0 && (
+				<ul className="space-y-0.5 text-caption text-ink-700" data-publish-services>
+					{outcome.more.map((l) => <li key={l}>{l}</li>)}
+				</ul>
 			)}
 		</section>
 	);

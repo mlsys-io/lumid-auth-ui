@@ -5,6 +5,10 @@
 //     has ONE line: your quota first, then first come, first served. Its
 //     owner and the operator change its limits, pause it, cancel items.
 //   Lumid platform — Fleet, Data Warehouse, LLM: their own systems, linked.
+// Above them, "Waiting and running now": every item in every app service's
+// line, one row each (GET /me/services/queue) — yours with the run and
+// Cancel, anyone else's as "another person". Read every 10 s while the tab is
+// visible. Until identity serves the queue, "Yours, in a line now" stands in.
 // Words come from lib/service-line.ts. A source that isn't there is left out.
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -20,8 +24,9 @@ import { gpuTodayLine } from "@/lib/research-usage";
 import { plainCause } from "@/lib/activity";
 import type { MeUsage } from "@/lib/spend";
 import {
-	PLATFORM_LINKS, dailyUsedUp, limitsWords, mineSummary, myItemWords, offeredBy, serviceState, serviceStatusLine, youLine,
-	type MyServiceItem, type ServiceState, type ServiceSummary, type ServicesList,
+	PLATFORM_LINKS, dailyUsedUp, limitsWords, mineSummary, myItemWords, offeredBy, queueByService, queueRowWords, queueSummary,
+	serviceState, serviceStatusLine, youLine,
+	type MyServiceItem, type QueueItem, type ServiceQueue, type ServiceState, type ServiceSummary, type ServicesList,
 } from "@/lib/service-line";
 import { cn } from "@/lib/utils";
 
@@ -31,14 +36,16 @@ const STATE_TONE: Record<ServiceState, ToneKey> = { free: "ok", busy: "running",
 export default function ServicesPage() {
 	const [list, setList] = useState<ServicesList | null>(null);
 	const [mine, setMine] = useState<MyServiceItem[]>([]);
+	const [queue, setQueue] = useState<ServiceQueue | null>(null);
 	const [usage, setUsage] = useState<MeUsage | null>(null);
 	const [error, setError] = useState<unknown>(null);
 	const [tick, setTick] = useState(0);
 
 	const load = useCallback(async () => {
-		const [l, m] = await Promise.allSettled([me.services(), me.servicesMine()]);
+		const [l, m, q] = await Promise.allSettled([me.services(), me.servicesMine(), me.servicesQueue()]);
 		if (l.status === "fulfilled") { setList(l.value); setError(null); } else setError(l.reason);
 		if (m.status === "fulfilled") setMine(m.value.items ?? []);
+		if (q.status === "fulfilled") setQueue({ items: q.value?.items ?? [], as_of: q.value?.as_of });
 	}, []);
 
 	useEffect(() => {
@@ -70,7 +77,9 @@ export default function ServicesPage() {
 							The line is switched off: each measurement goes straight to its service, as before.
 						</p>
 					)}
-					{mine.length > 0 && <YourItems items={mine} services={list.apps} onChanged={changed} />}
+					{queue
+						? <QueueView items={queue.items} services={list.apps} onChanged={changed} />
+						: mine.length > 0 && <YourItems items={mine} services={list.apps} onChanged={changed} />}
 
 					<section className="space-y-3" aria-labelledby="svc-apps">
 						<div>
@@ -123,6 +132,66 @@ function YourItems({ items, services, onChanged }: { items: MyServiceItem[]; ser
 			</ul>
 			{cancel && (
 				<CancelItemDialog service={svc ?? { id: cancel.service, tier: "app", title: cancel.title }} itemKey={cancel.key} yours
+					onClose={() => setCancel(null)} onDone={onChanged} />
+			)}
+		</section>
+	);
+}
+
+/** Every wait across the app services, always open: one row per item, grouped
+ *  by service in identity's order (running first, then waiting by place). */
+function QueueView({ items, services, onChanged }: { items: QueueItem[]; services: ServiceSummary[]; onChanged: () => void }) {
+	const [cancel, setCancel] = useState<QueueItem | null>(null);
+	const svc = cancel ? services.find((s) => s.id === cancel.service_id) : undefined;
+	const now = Date.now();
+	const groups = queueByService(items);
+	return (
+		<section className="space-y-2" aria-labelledby="svc-queue" data-queue>
+			<div className="flex flex-wrap items-baseline gap-x-3">
+				<h2 id="svc-queue" className="font-display text-h3 text-ink-900">Waiting and running now</h2>
+				{items.length > 0 && <span className="text-meta text-ink-700" data-queue-summary>{queueSummary(items)}</span>}
+			</div>
+			{items.length === 0 ? (
+				<p className="rounded-xl border border-dashed border-ink-200 px-4 py-3 text-meta text-ink-600" data-queue-empty>{queueSummary(items)}</p>
+			) : (
+				<div className="divide-y divide-ink-100 rounded-xl border border-ink-200 bg-card">
+					{groups.map((g) => (
+						<div key={g.id} className="px-4 py-2.5" data-queue-service={g.id}>
+							<div className="flex flex-wrap items-baseline gap-x-2 pb-1">
+								<h3 className="text-meta font-semibold text-ink-900">{g.title}</h3>
+								{g.from && <span className="text-caption text-ink-600">{g.from}</span>}
+							</div>
+							<ul className="space-y-1">
+								{g.items.map((it, i) => {
+									const w = queueRowWords(it, now);
+									return (
+										<li key={it.key ?? `${g.id}-${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-meta" data-queue-row={it.state} data-mine={it.mine || undefined}>
+											<span className={cn("w-24 flex-shrink-0 font-medium tabular-nums", it.state === "running" ? "text-lagoon-700" : "text-ink-900")}>{w.place}</span>
+											<span className={cn("min-w-0 truncate", it.mine ? "font-medium text-ink-900" : "text-ink-600")}>{w.who}</span>
+											{w.since && <span className="text-caption text-ink-600">{w.since}</span>}
+											{w.held && <span className="text-caption font-medium text-ember-700" data-held>{w.held}</span>}
+											{it.mine && (
+												<span className="ml-auto flex items-center gap-2">
+													{it.run_id && (
+														<Link to={`/studio/runs/${encodeURIComponent(it.run_id)}`} className="text-caption font-medium text-gold-700 hover:underline">The run</Link>
+													)}
+													{it.key && (
+														<Button variant="ghost" size="sm" className="h-7 px-2 text-caption" onClick={() => setCancel(it)}>
+															<X className="h-3.5 w-3.5" aria-hidden />Cancel
+														</Button>
+													)}
+												</span>
+											)}
+										</li>
+									);
+								})}
+							</ul>
+						</div>
+					))}
+				</div>
+			)}
+			{cancel?.key && (
+				<CancelItemDialog service={svc ?? { id: cancel.service_id, tier: "app", title: cancel.service_title }} itemKey={cancel.key} yours
 					onClose={() => setCancel(null)} onDone={onChanged} />
 			)}
 		</section>

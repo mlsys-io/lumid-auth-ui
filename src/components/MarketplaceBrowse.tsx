@@ -41,6 +41,11 @@ import { parse as parseYaml } from "yaml";
 import { resolveSpecPath } from "@/lib/manifestPaths";
 import { clippedSummary, installFacts, installLines } from "@/lib/marketplace-words";
 import { createPortal } from "react-dom";
+import { InstallServiceSetups, MarketServicesLines, useMarketServices } from "@/components/marketplace/MarketServices";
+import { installFields, installOverrides } from "@/lib/marketplace-services";
+import type { SetupField } from "@/lib/app-services";
+
+type ServiceOverrides = Record<string, { setup: Record<string, unknown> }>;
 
 // ── Hidden-for-users catalog entries ──────────────────────────────
 // Product decision 2026-09-28: Quant Research is the SINGLE quant path for
@@ -270,16 +275,20 @@ export default function MarketplaceBrowse() {
 	const requireLogin = () => navigate(`/auth/login?return_to=${encodeURIComponent(window.location.pathname)}`);
 	const guardedAction = (a: PendingAction) => { if (isPublic) { requireLogin(); return; } setAction(a); };
 
-	const install = async (label: string, name: string, ownerSub?: string, sidebarConfig?: { show: boolean; label: string; section: string }, as?: string) => {
+	const install = async (label: string, name: string, ownerSub?: string, sidebarConfig?: { show: boolean; label: string; section: string }, as?: string, services?: ServiceOverrides) => {
 		if (isPublic) { requireLogin(); return; }
 		const slug = ownerSub ? `${ownerSub}/${name}` : name;
 		setStatuses((m) => ({ ...m, [name]: { state: "installing" } }));
 		try {
-			const resp = await me.installApp(slug, "local", as, sidebarConfig ? {
-				sidebar_show: sidebarConfig.show,
-				sidebar_label: sidebarConfig.label,
-				sidebar_section: sidebarConfig.section,
-			} : undefined);
+			const opts = {
+				...(sidebarConfig ? {
+					sidebar_show: sidebarConfig.show,
+					sidebar_label: sidebarConfig.label,
+					sidebar_section: sidebarConfig.section,
+				} : {}),
+				...(services ? { services } : {}),
+			};
+			const resp = await me.installApp(slug, "local", as, Object.keys(opts).length ? opts : undefined);
 			setStatuses((m) => ({ ...m, [name]: { state: "installing", intentId: resp.intent_id } }));
 			// Mark it so My Apps opens the generate+customize step once it lands.
 			markPendingCustomize(name);
@@ -434,7 +443,7 @@ export default function MarketplaceBrowse() {
 					status={statuses[detail.name] || { state: "idle" }}
 					installed={installedNames.has(detail.name)}
 					isPublic={isPublic}
-					onInstall={(cfg) => install(detail.display_name || detail.name, detail.name, detail.owner_sub, cfg)}
+					onInstall={(cfg, services) => install(detail.display_name || detail.name, detail.name, detail.owner_sub, cfg, undefined, services)}
 					onAction={(a) => { if (isPublic) { requireLogin(); return; } setAction(a); setDetail(null); }}
 					onOpen={openInstalled}
 					onClose={() => setDetail(null)}
@@ -832,7 +841,7 @@ function AppDetailDrawer({
 	status: InstallStatus;
 	installed: boolean;
 	isPublic?: boolean;
-	onInstall: (cfg: SidebarConfig) => void;
+	onInstall: (cfg: SidebarConfig, services?: ServiceOverrides) => void;
 	onAction: (a: PendingAction) => void;
 	onOpen: (name: string) => void;
 	onClose: () => void;
@@ -922,6 +931,28 @@ function AppDetailDrawer({
 
 	const isInstalling = status.state === "installing";
 	const isInstalled = installed || status.state === "installed";
+
+	// What it offers and uses (identity /me/marketplace/services), read once
+	// when the page opens; the setups of what it uses become fields below.
+	const { data: market, catalog } = useMarketServices(kindAction(app.kind) === "install" && !isPublic ? slug : null, !isInstalled);
+	const [svcInitial, setSvcInitial] = useState<Record<string, SetupField[]>>({});
+	const [svcFields, setSvcFields] = useState<Record<string, SetupField[]>>({});
+	const [svcProblem, setSvcProblem] = useState<string | null>(null);
+	useEffect(() => {
+		const init = Object.fromEntries((market?.uses ?? []).map((u) => [u.alias, installFields(u)]));
+		setSvcInitial(init);
+		setSvcFields(init);
+		setSvcProblem(null);
+	}, [market]);
+	const setSvcField = (alias: string, name: string, text: string) => {
+		setSvcProblem(null);
+		setSvcFields((m) => ({ ...m, [alias]: (m[alias] ?? []).map((f) => (f.name === name ? { ...f, text } : f)) }));
+	};
+	const doInstall = () => {
+		const { services, problem } = installOverrides(svcInitial, svcFields);
+		if (problem) { setSvcProblem(problem); return; }
+		onInstall(sidebar, services);
+	};
 	const isFailed = status.state === "failed";
 	const updated = app.updated_at ? relativeDays(new Date(app.updated_at * 1000)) : null;
 
@@ -989,6 +1020,8 @@ function AppDetailDrawer({
 							)}
 						</div>
 					)}
+
+					<MarketServicesLines data={market} />
 
 					<Link to={repoHref} onClick={onClose} className="inline-flex items-center gap-1 text-caption text-gold-700 hover:underline">
 						Browse files &amp; pull requests →
@@ -1093,6 +1126,10 @@ function AppDetailDrawer({
 						</div>
 					)}
 
+					{act === "install" && !isInstalled && market && (
+						<InstallServiceSetups uses={market.uses} catalog={catalog} fields={svcFields} onChange={setSvcField} />
+					)}
+
 					{/* Sidebar config — only meaningful for installable apps */}
 					{act === "install" && !isInstalled && (
 					<div className="rounded-lg border border-ink-200 bg-ink-50/60 p-3.5 space-y-2.5">
@@ -1162,7 +1199,8 @@ function AppDetailDrawer({
 						</button>
 					) : (
 						<>
-							<button onClick={() => onInstall(sidebar)} disabled={isInstalling} className={`w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${isInstalling ? "bg-ink-100 text-ink-600 cursor-not-allowed" : "bg-ink-900 text-white hover:bg-ink-700 active:scale-[0.98]"}`}>
+							{svcProblem && <p className="mb-2 text-caption text-brick-700" role="alert" data-install-problem>{svcProblem}</p>}
+							<button onClick={doInstall} disabled={isInstalling} className={`w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${isInstalling ? "bg-ink-100 text-ink-600 cursor-not-allowed" : "bg-ink-900 text-white hover:bg-ink-700 active:scale-[0.98]"}`}>
 								{isInstalling ? <><Loader2 className="w-4 h-4 animate-spin" /> Installing…</> : <><Plus className="w-4 h-4" /> Install {title}</>}
 							</button>
 							<div className="mt-2 space-y-0.5 text-center text-micro text-ink-600" data-install-words>
