@@ -105,6 +105,8 @@ export interface AppNavItem {
   // "installing" / "failed" surface in the rail so a Library install shows
   // progress in place instead of a row that silently never works.
   status?: "ready" | "installing" | "failed";
+  /** A newer published version than the one installed. */
+  update?: { from: string; to: string };
 }
 export interface AppNavSection {
   section: string;
@@ -158,6 +160,7 @@ export function useAppNav(): AppNavSection[] {
       order: sb?.order ?? 100,
       badge_source: sb?.badge_source,
       status: a.status,
+      update: a.update,
     });
   }
   return [...bySection.entries()]

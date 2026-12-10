@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom';
 import { useAppNav } from '@/components/useAppNav';
 import { StrandAvatar } from '@/components/illustrations/StrandAvatar';
 import { appTitle } from '@/components/workflow/AppCard';
+import { updateAvailableWords } from '@/lib/marketplace-services';
 
 export default function AppSwitcher({ app }: { app: string }) {
 	const appNav = useAppNav();
@@ -24,6 +25,22 @@ export default function AppSwitcher({ app }: { app: string }) {
 			    its Recent threads and its Library card. */}
 			<StrandAvatar slug={app} size={28} />
 			<span className="font-semibold text-body text-ink-900 truncate">{current?.label || appTitle(app)}</span>
+		</Link>
+	);
+}
+
+/** "Update available · v0.10.6 → v0.10.8" in the strip, after the app's name
+ *  and its ⋯ (outside their capped box, so the name keeps its width); it opens
+ *  Manage, where Get updates merges it. Nothing when there is nothing newer. */
+export function AppUpdateLink({ app }: { app: string }) {
+	const appNav = useAppNav();
+	const item = appNav.flatMap((s) => s.items).find((it) => it.app === app);
+	const update = updateAvailableWords(item?.update);
+	if (!update) return null;
+	return (
+		<Link to={`/studio/a/${encodeURIComponent(app)}/manage`} data-update-available title={update}
+			className="hidden lg:inline-block min-w-0 truncate rounded-full bg-gold-50 px-2 py-0.5 text-caption font-medium text-gold-800 hover:bg-gold-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
+			{update}
 		</Link>
 	);
 }

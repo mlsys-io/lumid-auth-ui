@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { estimateThrough } from "@/lib/run-through";
 import { pressWords } from "@/lib/spend";
 import { useAppUsage } from "@/components/research/SpendLine";
+import { useVersionLines } from "@/hooks/useVersionLines";
 import { answerOf, bestWords, cellValue, cellWords, evidenceOf, nextWords, stopReasons, runningVersions, stepFootWords, stepPassWords, type CellState, type Evidence, type EvidenceNext, type EvidenceStepSpec } from "@/lib/evidence";
 import { batchProgress, experimentLoop, humanId, versionsOf, type BatchProgress, experimentLabel} from "@/lib/research-map";
 import type { QueueRow } from "@/lib/compute";
@@ -45,8 +46,10 @@ function Mark({ state }: { state: CellState }) {
  *  panel is still too complex" → "One answer only"): the answer in one line,
  *  then one row per version — its number, a star on the best, a cross where it
  *  stopped (why in the tooltip). The step-by-step grid lives behind Details. */
-export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFailed }: {
+export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFailed, lines }: {
 	ev: Evidence; decided?: boolean;
+	/** Versions with a measurement in a service's line: "#2 in line for Sandbox measurement". */
+	lines?: ReadonlyMap<string, string>;
 	/** Versions whose latest run failed before a result, with its reason. */
 	runFailed?: ReadonlyMap<string, string>;
 	onPick?: (version: string) => void; picked?: string | null;
@@ -81,8 +84,13 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 									{r.mark === "best" && <Star className="h-3 w-3 flex-shrink-0 fill-gold-500 text-gold-600" aria-label="best" />}
 									{r.mark === "failed" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-brick-700"><X className="h-3 w-3" strokeWidth={3} aria-hidden />didn&apos;t pass</span>}
 									{r.mark === "run failed" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-brick-700"><X className="h-3 w-3" strokeWidth={3} aria-hidden />run failed</span>}
-									{r.mark === "running" && <span className="inline-flex flex-shrink-0 items-center gap-1 text-micro text-lagoon-700"><span className="h-2 w-2 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-hidden />running</span>}
+									{r.mark === "running" && !lines?.get(r.id) && <span className="inline-flex flex-shrink-0 items-center gap-1 text-micro text-lagoon-700"><span className="h-2 w-2 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-hidden />running</span>}
 								</span>
+								{lines?.get(r.id) && (
+									<span className="mt-0.5 flex items-center gap-1 text-micro text-lagoon-700" data-version-line>
+										<span className="h-2 w-2 flex-shrink-0 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-hidden />{lines.get(r.id)}
+									</span>
+								)}
 							</td>
 							<td className={cn("border-t border-ink-100 py-1 text-right font-mono tabular-nums", r.mark === "failed" || r.mark === "run failed" || r.mark === "not run" || r.earlier ? "text-ink-500" : "text-ink-900")}
 								title={r.earlier ? `at ${r.earlier}; not run at the last step yet` : undefined}>
@@ -349,6 +357,9 @@ export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion
 	}, [app, e.id]);
 	useEffect(() => load(), [load]);
 	useStudioRefetch(["experiments", "runs"], () => { load(); });
+	// While versions are in flight (compact panel only): each one's place in a service's line.
+	const loop = experimentLoop(e);
+	const lines = useVersionLines(app, e.id, loop ? [loop] : [], versionsOf(e).map((v) => v.id), !!compact && running.size > 0, setRunning);
 	const metric = e.metric?.name || e.metric_name;
 	const hib = !(e.higher_is_better === false || e.metric?.higher_is_better === false);
 	const ev = useMemo(() => rows && evidenceOf({
@@ -364,7 +375,7 @@ export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion
 	if (!ev || ev.steps.every((s) => s.runs === 0)) return null;
 	const done = !!e.status && /concluded|done|archived|closed/i.test(e.status);
 	if (compact) {
-		return <AnswerTable ev={ev} decided={!!e.criteria_met && e.comparable !== false} onPick={onPickVersion} picked={pickedVersion} foot={foot} runFailed={runFailed}
+		return <AnswerTable ev={ev} decided={!!e.criteria_met && e.comparable !== false} onPick={onPickVersion} picked={pickedVersion} foot={foot} runFailed={runFailed} lines={lines}
 			action={done ? null : <RunReady app={app} e={e} next={ev.next[0]} rows={rows} steps={steps} />} />;
 	}
 	return (

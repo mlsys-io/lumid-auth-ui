@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { updateWords } from "@/lib/app-update";
+import { updateAvailableWords } from "@/lib/marketplace-services";
 import { APP_NAV_INVALIDATE } from "@/components/useAppNav";
 import { me, MeApiError, waitForIntent } from "@/api/me";
 import { runNowOutcome, workflowPath } from "@/lib/run-routes";
@@ -171,7 +172,9 @@ export function ManageWorkflowRows({ loops, readOnly, saving, runningLoop, onMod
 }
 
 /** Get updates: merge the published version this app was installed from; the owner's edits stay. */
-function UpdateSection({ app, readOnly, onUpdated }: { app: string; readOnly: boolean; onUpdated: () => void }) {
+function UpdateSection({ app, readOnly, onUpdated, update }: { app: string; readOnly: boolean; onUpdated: () => void; update?: { from?: string; to?: string } | null }) {
+	const [merged, setMerged] = useState(false);
+	const available = merged ? null : updateAvailableWords(update);
 	const [busy, setBusy] = useState(false);
 	const [said, setSaid] = useState<string | null>(null);
 	const pull = async () => {
@@ -202,6 +205,7 @@ function UpdateSection({ app, readOnly, onUpdated }: { app: string; readOnly: bo
 			const w = updateWords(before, after, !(after?.sha && after.sha !== before?.sha));
 			setSaid(w.text);
 			if (w.changed) {
+				setMerged(true);
 				window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["apps", "workflows", "loops", "experiments"] } }));
 				window.dispatchEvent(new Event(APP_NAV_INVALIDATE));
 				onUpdated();
@@ -216,9 +220,12 @@ function UpdateSection({ app, readOnly, onUpdated }: { app: string; readOnly: bo
 		<ManageSection icon={<DownloadCloud className="h-3.5 w-3.5" />} title="Get updates"
 			hint="For an app installed from the Marketplace or someone else's app: merge in its latest version. Your own changes stay."
 			action={(
-				<Button size="sm" variant="secondary" disabled={readOnly || busy} onClick={() => void pull()}>
-					{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <DownloadCloud className="h-3.5 w-3.5" />}{busy ? "Getting updates…" : "Get updates"}
-				</Button>
+				<div className="flex flex-wrap items-center justify-end gap-2">
+					{available && <span className="text-caption font-medium text-gold-700" data-update-available>{available}</span>}
+					<Button size="sm" variant="secondary" disabled={readOnly || busy} onClick={() => void pull()}>
+						{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <DownloadCloud className="h-3.5 w-3.5" />}{busy ? "Getting updates…" : "Get updates"}
+					</Button>
+				</div>
 			)}>
 			{said && <p className="text-caption text-ink-800" role="status">{said}</p>}
 		</ManageSection>
@@ -231,6 +238,7 @@ export default function AppManagePanel() {
 	// Optimistic-lock token for config writes (see mutate()).
 	const [yamlSha, setYamlSha] = useState<string | undefined>(undefined);
 	const [tenant, setTenant] = useState<boolean | null>(null);
+	const [update, setUpdate] = useState<{ from?: string; to?: string } | null>(null);
 	const [loadErr, setLoadErr] = useState("");
 	const [saving, setSaving] = useState(false);
 	const [pickerOpen, setPickerOpen] = useState(false);
@@ -251,7 +259,11 @@ export default function AppManagePanel() {
 	useEffect(() => {
 		reload();
 		me.listApps()
-			.then((r) => setTenant(!!r.apps?.find((a) => a.name === app)?.tenant))
+			.then((r) => {
+				const card = r.apps?.find((a) => a.name === app);
+				setTenant(!!card?.tenant);
+				setUpdate(card?.update ?? null);
+			})
 			.catch(() => setTenant(null));
 	}, [app, reload]);
 
@@ -491,7 +503,7 @@ export default function AppManagePanel() {
 				forkOf={typeof js?.fork_of === "string" ? js.fork_of : undefined} readOnly={readOnly} />
 
 			{/* Get updates — moved here from the app menu (2026-11-30) */}
-			<UpdateSection app={app} readOnly={readOnly} onUpdated={reload} />
+			<UpdateSection app={app} readOnly={readOnly} onUpdated={reload} update={update} />
 
 			{/* The services this app uses (spec `services:`) and offers (modules on a Lumid
 			    executor, or with a supply) — each says how busy it is (2026-12-10, Phase 2). */}

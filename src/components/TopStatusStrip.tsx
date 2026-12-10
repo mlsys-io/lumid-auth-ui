@@ -22,7 +22,7 @@ import {
 	Store, Brain, Settings, Shield, Activity as ActivityIcon, Boxes, ListChecks, LayoutDashboard,
 } from "lucide-react";
 import { appTitle } from "@/components/workflow/AppCard";
-import AppSwitcher from "@/components/studio/AppSwitcher";
+import AppSwitcher, { AppUpdateLink } from "@/components/studio/AppSwitcher";
 
 // Per-route page identity. Subtitle is short — top-bar height is bounded.
 const PAGE_META: Array<{
@@ -256,12 +256,15 @@ export default function TopStatusStrip() {
 				// re-audit); the right side holds only the chat toggle there.
 				// A workflow page also puts the workflow's name and its Run controls in
 				// the strip: 62% there pushed "Run now" off a phone's edge (2026-11-28).
+<>
 				<div className={cn("flex items-center gap-1 flex-shrink-0 md:max-w-[34%]", /\/w\//.test(location.pathname) ? "max-w-[38%]" : "max-w-[62%]")}>
 					<span id="topstrip-ws-left" className="flex items-center" />
 					<AppSwitcher app={appSlug} />
 					{/* The app's "⋯" menu, right beside its name (portaled by the app page). */}
 					<span id="topstrip-app-menu" className="flex items-center flex-shrink-0" />
 				</div>
+				<AppUpdateLink app={appSlug} />
+				</>
 			) : meta?.ownHeader ? (
 			// The page carries its own title; keep only the trail (if any).
 			<div className="min-w-0">

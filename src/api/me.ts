@@ -212,6 +212,8 @@ export interface MeAppCard {
   status?: "ready" | "installing" | "failed";
   error?: string;
   ui?: MeAppUi;
+  /** A newer published version than the one installed (identity v0.5.597). */
+  update?: { from: string; to: string; slug?: string };
 }
 
 // Surface payload returned by me.appUI — either a markdown body to render,
@@ -386,7 +388,9 @@ export const me = {
       "DELETE",
       "/findata-sql/credential",
     ),
-  installApp: (slug: string, runtime: "local" | "cloud" = "local", as?: string, opts?: { sidebar_show?: boolean; sidebar_label?: string; sidebar_section?: string }) =>
+  // `services`: the person's own setup for services the app uses, by alias —
+  // only the fields they changed (identity v0.5.597).
+  installApp: (slug: string, runtime: "local" | "cloud" = "local", as?: string, opts?: { sidebar_show?: boolean; sidebar_label?: string; sidebar_section?: string; services?: Record<string, { setup: Record<string, unknown> }> }) =>
     call<{ intent_id: string; status: "pending" }>("POST", "/apps", { slug, runtime, as, ...opts }),
   uninstallApp: (app: string) =>
     call<{ intent_id: string; status: "pending" }>("DELETE", `/apps/${encodeURIComponent(app)}`),
@@ -697,6 +701,12 @@ export const me = {
     const qs = [q?.app ? `app=${encodeURIComponent(q.app)}` : "", q?.run_id ? `run_id=${encodeURIComponent(q.run_id)}` : ""].filter(Boolean).join("&");
     return call<{ items: import("@/lib/service-line").MyServiceItem[] }>("GET", `/services/mine${qs ? `?${qs}` : ""}`);
   },
+  // Every wait across the app services, one row each; others' rows say only
+  // that they are someone's (identity v0.5.597).
+  servicesQueue: () => call<import("@/lib/service-line").ServiceQueue>("GET", "/services/queue"),
+  // What a published app offers and uses (its Marketplace page, its install dialog).
+  marketplaceServices: (slug: string) =>
+    call<import("@/lib/marketplace-services").MarketServices>("GET", `/marketplace/services?slug=${encodeURIComponent(slug)}`),
   // Yours, or anyone's for the operator and the service's owner.
   cancelServiceItem: (key: string) =>
     call<{ key: string; status: string; cancelled_by?: string }>("POST", "/services/cancel", { key }),
@@ -1235,7 +1245,7 @@ export const me = {
     slug: string,
     runtime: "local" | "cloud" = "local",
     as?: string,
-    opts?: { sidebar_show?: boolean; sidebar_label?: string; sidebar_section?: string },
+    opts?: { sidebar_show?: boolean; sidebar_label?: string; sidebar_section?: string; services?: Record<string, { setup: Record<string, unknown> }> },
   ) => me.installApp(slug, runtime, as, opts),
   uninstallAgent: (agent: string) => me.uninstallApp(agent),
   updateAgent: (agent: string, dryRun = false) => me.updateApp(agent, dryRun),
