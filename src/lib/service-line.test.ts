@@ -2,7 +2,7 @@
 import {
 	aboutDuration, appTitleOf, fieldLabel, canCancel, dailyUsedUp, limitsWords, lineEntryWords, mineSummary, myItemWords, numberField,
 	itemsOfWorkflow, offeredBy, patchProblem, runLineWords, serviceState, serviceStatusLine, setupRows, typicalWords, youLine,
-	forHowLong, heldWords, queueRowWords, queueByService, queueSummary, itemPlaceWords, versionLines,
+	forHowLong, heldWords, queueRowWords, queueByService, queueSummary, itemPlaceWords, versionLines, hasLine,
 	type MyServiceItem, type QueueItem, type ServiceDetail, type ServiceSummary, type VersionQueueRow,
 } from "./service-line";
 
@@ -30,6 +30,14 @@ check("durations in words", () => {
 	eq(aboutDuration(7200), "about 2 h");
 	eq(aboutDuration(undefined), null);
 	eq(aboutDuration(-1), null);
+});
+
+check("which services have a line", () => {
+	eq(hasLine(BACKTEST), true);
+	// GET /me/services on identity Phase 5: a Fleet GPU line carries its supply; Fleet itself is only linked.
+	eq(hasLine({ id: "fleet-gpu.office", tier: "platform", title: "Fleet GPUs · office", executor: "fleet-gpu", capacity: 7, busy: 0, waiting: 0 }), true);
+	eq(hasLine({ id: "fleet", tier: "platform", title: "Fleet" }), false);
+	eq(offeredBy({ id: "fleet-gpu.home", tier: "platform", title: "Fleet GPUs · home", capacity: 5 }), null);
 });
 
 check("who offers it, by the app's name", () => {

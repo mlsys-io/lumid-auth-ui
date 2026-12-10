@@ -30,7 +30,7 @@ import {
 	Loader2,
 	AlertCircle,
 	AlertTriangle,
-	ShieldCheck, Receipt, LayoutGrid,} from 'lucide-react';
+	ShieldCheck, Receipt, LayoutGrid, ArrowUpCircle,} from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { cn } from '../lib/utils';
@@ -545,8 +545,10 @@ function AppFolder({
 					{installing && <Loader2 className="w-3 h-3 flex-shrink-0 animate-spin text-muted-foreground" />}
 					{failed && <AlertCircle className="w-3 h-3 flex-shrink-0 text-brick-600" />}
 					{item.update && !installing && (
+						// An icon, like the row's other marks: a word pill beside the counts cut the
+						// app's name to one letter (2026-12-10). The words are its tooltip and label.
 						<span data-app-update title={updateAvailableWords(item.update) ?? undefined} aria-label={updateAvailableWords(item.update) ?? undefined}
-							className="flex-shrink-0 inline-flex h-[18px] items-center px-1.5 rounded-full bg-gold-50 text-gold-800 text-micro font-medium">Update</span>
+							role="img" className="flex-shrink-0 inline-flex"><ArrowUpCircle className="w-3 h-3 text-gold-700" aria-hidden /></span>
 					)}
 					{badge != null && badge > 0 && (
 						<span title={`${badge} awaiting you`} className="flex-shrink-0 inline-flex min-w-[18px] h-[18px] items-center justify-center px-1 rounded-full bg-gold-100 text-gold-800 text-micro font-semibold tabular-nums">{badge}</span>
