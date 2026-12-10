@@ -626,6 +626,14 @@ const SOC_MODEL_COLORS = chart.slice(0, 4);
 function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string }) {
 	const live = usage.live || null;
 	const keyed = !!live && Array.isArray(live.busy_keys);
+	// Generating is a 5-min average (tok/s ÷ tok/s/stream) while Live is a snapshot, so after a
+	// drop in load the average can exceed Live, and a stream that is generating is by definition
+	// live. Never show more generating than live.
+	const genNow = (r: { model: string; agg_out_tps: number; stream_tps: number }) => {
+		const est = r.agg_out_tps / r.stream_tps;
+		const l = (live?.streams?.[r.model] ?? 0) as number;
+		return live ? Math.min(est, l) : est;
+	};
 	const liveOf = (m: string) => (live?.streams?.[m] ?? 0) as number;
 	// NORMALISE THE ARRAYS BEFORE ANY .map. Go serialises a nil slice as JSON
 	// `null`, not `[]`, and the server builds these from a query that returns no
@@ -709,7 +717,7 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 							<tr>
 								<th className="px-2 py-1 text-left font-medium">Model</th>
 								<th className="px-2 py-1 text-right font-medium" title="Requests in flight right now, including those still waiting for their first token (prefill or the provider's queue)">Live</th>
-								<th className="px-2 py-1 text-right font-medium" title="Streams producing tokens, averaged over the last 5 min = tok/s ÷ tok/s/stream. Live minus this is roughly how many are waiting for a first token.">Generating</th>
+								<th className="px-2 py-1 text-right font-medium" title="Streams producing tokens: last-5-min average (tok/s ÷ tok/s/stream), never more than Live. Live minus this is roughly how many are waiting for a first token.">Generating</th>
 								<th className="px-2 py-1 text-right font-medium" title="All output tokens in the last 5 min ÷ 300 s (an average, not right now)">tok/s</th>
 								<th className="px-2 py-1 text-right font-medium" title="How fast one stream decodes once it has started: output tokens ÷ time spent generating (excludes the wait for the first token)">tok/s/stream</th>
 								<th className="px-2 py-1 text-right font-medium" title="Average time to first token (streaming requests)">TTFT</th>
@@ -724,7 +732,7 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 										{r.errors > 0 && <span className="ml-1 text-brick-600">· {r.errors} err</span>}
 									</td>
 									<td className={`px-2 py-1 text-right ${liveOf(r.model) > 0 ? 'text-gold-700' : 'text-ink-600'}`}>{liveOf(r.model)}</td>
-									<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? `≈${(r.agg_out_tps / r.stream_tps).toFixed(r.agg_out_tps / r.stream_tps < 10 ? 1 : 0)}` : '—'}</td>
+									<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? `≈${genNow(r).toFixed(genNow(r) < 10 ? 1 : 0)}` : '—'}</td>
 									<td className="px-2 py-1 text-right font-medium text-ink-900">{r.agg_out_tps.toFixed(1)}</td>
 									<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? r.stream_tps.toFixed(1) : '—'}</td>
 									<td className="px-2 py-1 text-right text-ink-600">{r.avg_ttft_ms > 0 ? `${(r.avg_ttft_ms / 1000).toFixed(2)}s` : '—'}</td>
