@@ -358,7 +358,8 @@ export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion
 	useEffect(() => load(), [load]);
 	useStudioRefetch(["experiments", "runs"], () => { load(); });
 	// While versions are in flight (compact panel only): each one's place in a service's line.
-	const lines = useVersionLines(app, e.id, !!compact && running.size > 0, setRunning);
+	const loop = experimentLoop(e);
+	const lines = useVersionLines(app, e.id, loop ? [loop] : [], versionsOf(e).map((v) => v.id), !!compact && running.size > 0, setRunning);
 	const metric = e.metric?.name || e.metric_name;
 	const hib = !(e.higher_is_better === false || e.metric?.higher_is_better === false);
 	const ev = useMemo(() => rows && evidenceOf({

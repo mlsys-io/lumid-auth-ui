@@ -482,10 +482,11 @@ in the strip after the app's name (`AppUpdateLink`, linking to Manage) and as an
 running now** (`GET /me/services/queue`, every 10 s while visible): one row per item across every app service,
 yours with the run and Cancel, anyone else's as "another person", why it's held; it replaces "Yours, in a line now",
 which stays only as the fallback while identity doesn't serve the queue. The experiment panel's answer table says
-"#2 in line for Sandbox measurement" under a version while its runs are in flight (`useVersionLines`: `/me/services/mine`
-+ the app's queue, polled only while a version runs). A measurement is tied to a version by `req_id` (the queue
-request, `LUMID_QUEUE_REQ_ID`); without it, only when the workflow's one live request is this experiment's — never
-guessed. Words: `lib/marketplace-services.ts`, `lib/service-line.ts` (both tested). Check: `qlab/r130.mjs` (identity
+"#2 in line for Sandbox measurement" under a version while its runs are in flight (`useVersionLines`: all of `/me/services/mine` (never by app: a step may call another app's service, which labels
+the item with its own name), the app's queue and the workflow's in-flight runs, polled only while a version runs). A
+measurement names the run that asked for it (`run_id`; LumidOS for feedback steps, MLSys Research's helper from 0.8.8),
+so it is that run's version when the run names this experiment (`args.study`) or names none and ran one of its versions;
+a run not listed yet falls back to the workflow's one live queue request being this experiment's — never guessed. Words: `lib/marketplace-services.ts`, `lib/service-line.ts` (both tested). Check: `qlab/r130.mjs` (identity
 contract mocked, writes blocked).
 
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).

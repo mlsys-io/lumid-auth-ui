@@ -201,27 +201,39 @@ check("a measurement's place in words", () => {
 	eq(itemPlaceWords(mItem({ line: { ...mItem({}).line, admitted: true } })), "running on Sandbox measurement");
 });
 
-check("versions in a line: by req_id, else the one live version, never a guess", () => {
-	const items = [mItem({ key: "a", req_id: "r8" }), mItem({ key: "b", req_id: "r16", line: { ...mItem({}).line, admitted: true } })];
+check("versions in a line: by the run that asked, else the one live version, never a guess", () => {
+	const run = (ts: string, v: string, study: string | null = "mc") => ({ loop: "gpu_check", ts, branch_label: v, args: study ? { study } : {} });
+	const at = (ts: string) => `scheduled:my-serving-lab:gpu_check:${ts}`;
+	const items = [mItem({ key: "a", run_id: at("T8") }), mItem({ key: "b", run_id: at("T16"), line: { ...mItem({}).line, admitted: true } })];
 	const rows = [qRow("r8", "max_concurrency=8", "queued"), qRow("r16", "max_concurrency=16")];
-	eq([...versionLines(items, rows, "my-serving-lab", "mc")], [
+	const runs = [run("T8", "max_concurrency=8"), run("T16", "max_concurrency=16")];
+	eq([...versionLines(items, rows, "my-serving-lab", "mc", runs)], [
 		["max_concurrency=8", "#2 in line for Sandbox measurement"], ["max_concurrency=16", "running on Sandbox measurement"]]);
-	// No req_id: one live version on the workflow → it is that version's.
+	// Even with nothing in the app's queue (a run started with Run, not queued).
+	eq(versionLines(items, [], "my-serving-lab", "mc", runs).size, 2);
+	// A run of another experiment, or one naming none whose label isn't this experiment's, doesn't count.
+	eq(versionLines(items, [], "my-serving-lab", "mc", [run("T8", "max_concurrency=8", "other")]).size, 0);
+	eq(versionLines(items, [], "my-serving-lab", "mc", [run("T8", "max_concurrency=8", null)]).size, 0);
+	eq([...versionLines(items, [], "my-serving-lab", "mc", [run("T8", "max_concurrency=8", null)], new Set(["max_concurrency=8"]))],
+		[["max_concurrency=8", "#2 in line for Sandbox measurement"]]);
+	// A listed run that belongs elsewhere is never re-assigned by the fallback.
+	eq(versionLines([mItem({ run_id: at("T8") })], [qRow("r8", "max_concurrency=8")], "my-serving-lab", "mc", [run("T8", "x", "other")]).size, 0);
+	// Its run not listed yet: one live version on the workflow → it is that version's.
 	eq([...versionLines([mItem({})], [qRow("r8", "max_concurrency=8")], "my-serving-lab", "mc")], [["max_concurrency=8", "#2 in line for Sandbox measurement"]]);
-	// No req_id and two live versions → said nowhere.
+	// Not listed and two live versions → said nowhere.
 	eq(versionLines([mItem({})], rows, "my-serving-lab", "mc").size, 0);
 	// Finished rows, other experiments and other workflows don't count.
 	eq(versionLines([mItem({})], [qRow("r8", "max_concurrency=8", "done")], "my-serving-lab", "mc").size, 0);
 	eq(versionLines([mItem({})], [qRow("r8", "max_concurrency=8", "running", "other")], "my-serving-lab", "mc").size, 0);
 	eq(versionLines([mItem({ run_id: "scheduled:my-serving-lab:other_wf:x" })], [qRow("r8", "v")], "my-serving-lab", "mc").size, 0);
-	// No req_id and the workflow's one live request is another experiment's → said nowhere.
+	// Not listed and the workflow's one live request is another experiment's → said nowhere.
 	eq(versionLines([mItem({})], [qRow("r8", "v8"), qRow("r9", "w", "queued", "other")], "my-serving-lab", "mc").size, 0);
 	// An experiment spanning two workflows: each item goes by its own workflow.
 	const other = { ...qRow("r2", "v2"), loop: "stress" };
 	eq([...versionLines([mItem({ run_id: "scheduled:my-serving-lab:stress:1" })], [qRow("r8", "v8"), other], "my-serving-lab", "mc")], [["v2", "#2 in line for Sandbox measurement"]]);
-	// Several items of one version: waiting ones first.
-	const two = [mItem({ key: "x", req_id: "r8", line: { ...mItem({}).line, admitted: true, title: "Simulator" } }), mItem({ key: "y", req_id: "r8" })];
-	eq(versionLines(two, [qRow("r8", "v8")], "my-serving-lab", "mc").get("v8"), "#2 in line for Sandbox measurement · running on Simulator");
+	// Several items of one run: waiting ones first.
+	const two = [mItem({ key: "x", run_id: at("T8"), line: { ...mItem({}).line, admitted: true, title: "Simulator" } }), mItem({ key: "y", run_id: at("T8") })];
+	eq(versionLines(two, [], "my-serving-lab", "mc", [run("T8", "v8")]).get("v8"), "#2 in line for Sandbox measurement · running on Simulator");
 });
 
 export function run(): number {

@@ -93,9 +93,6 @@ export interface MyServiceItem {
 	line: LineInfo;
 	arrived_at: string;
 	words?: string;
-	/** The scheduler queue request this measurement serves (LUMID_QUEUE_REQ_ID),
-	 *  when identity knows it — ties a measurement to an experiment's version. */
-	req_id?: string;
 }
 
 export interface ServicePatch {
@@ -375,25 +372,45 @@ export function itemPlaceWords(it: MyServiceItem): string {
 	return it.line.admitted ? `running on ${it.line.title}` : `#${it.line.position ?? "?"} in line for ${it.line.title}`;
 }
 
+/** A run of the experiment's workflow as the runs list gives it (/me cycles):
+ *  its dir id, the version it ran (`branch_label`) and its inputs (`args.study`
+ *  names the experiment). */
+export interface VersionRun {
+	loop: string;
+	ts: string;
+	branch_label?: string | null;
+	args?: Record<string, unknown> | null;
+}
+
 /** Each in-flight version of an experiment → where its measurements stand.
- *  A measurement belongs to a version through the queue request it serves
- *  (`req_id`); without that, only when the app's queue has ONE live request on
- *  that workflow — and it is this experiment's — can its measurements be said
- *  to be that version's. Anything else is left unsaid, never guessed. `rows`
- *  is the app's whole queue (an experiment can span workflows). Waiting first. */
-export function versionLines(items: MyServiceItem[], rows: VersionQueueRow[], app: string, experimentId: string): Map<string, string> {
+ *  A measurement carries the run that asked for it (`run_id` =
+ *  `scheduled:<app>:<workflow>:<ts>`; LumidOS sets it for feedback steps, and
+ *  MLSys Research's helper sends it from 0.8.8), so it belongs to that run's
+ *  version when the run names this experiment (`args.study`) or names none and
+ *  ran one of its versions. A run the list doesn't show yet falls back to: the
+ *  app's queue has ONE live request on that workflow, and it is this
+ *  experiment's. Anything else is left unsaid, never guessed. `rows` is the
+ *  app's whole queue (an experiment can span workflows). Waiting first. */
+export function versionLines(items: MyServiceItem[], rows: VersionQueueRow[], app: string, experimentId: string,
+	runs: VersionRun[] = [], versionIds: ReadonlySet<string> = new Set()): Map<string, string> {
 	const liveAll = rows.filter((r) => LIVE_STATE.test(r.state || ""));
 	const versionOf = (r: VersionQueueRow) => r.variant_id || r.branch_label || "";
 	const ours = liveAll.filter((r) => r.experiment_id === experimentId);
-	const byReq = new Map(ours.map((r) => [r.req_id, versionOf(r)]));
+	const byRun = new Map<string, string>();
+	for (const r of runs) {
+		const v = r.branch_label || "";
+		const study = typeof r.args?.study === "string" ? r.args.study : "";
+		if (v && (study === experimentId || (!study && versionIds.has(v)))) byRun.set(`scheduled:${app}:${r.loop}:${r.ts}`, v);
+	}
 	const onlyOn = (wf: string): string | null => {
 		const on = liveAll.filter((r) => r.loop === wf);
 		return on.length === 1 && on[0].experiment_id === experimentId ? versionOf(on[0]) || null : null;
 	};
 	const per = new Map<string, MyServiceItem[]>();
-	for (const wf of new Set(ours.map((r) => r.loop))) {
+	const loops = new Set([...ours.map((r) => r.loop), ...runs.map((r) => r.loop)]);
+	for (const wf of loops) {
 		for (const it of itemsOfWorkflow(items, app, wf)) {
-			const v = it.req_id ? byReq.get(it.req_id) : onlyOn(wf);
+			const v = byRun.get(it.run_id ?? "") ?? (runs.some((r) => `scheduled:${app}:${r.loop}:${r.ts}` === it.run_id) ? null : onlyOn(wf));
 			if (!v) continue;
 			per.set(v, [...(per.get(v) ?? []), it]);
 		}
