@@ -454,7 +454,7 @@ Check: `qlab/r103.mjs` (GPU check, writes blocked).
 - **Lumid platform**: Fleet, Data Warehouse, LLM — their own systems, linked; Fleet shows today's GPU measurements.
 
 Words come from `lib/service-line.ts` (tested). Check: `qlab/r126.mjs` (local, writes blocked; `MOCK=1` draws a busy
-line). Each run's place in line inside its app is Phase 2.
+line). **A run in flight shows its place in line** (2026-12-10): the workflow panel's in-flight card reads `/me/services/mine` every 10 s (`useRunLine`) and keeps the items whose `run_id` starts `scheduled:<app>:<workflow>:` (`itemsOfWorkflow`; LumidOS labels a run's measurements with its own id), then says "#2 in line for Sandbox measurement · about 4 min" (`runLineWords`) with a link to Services. Check: `qlab/r127.mjs` (mocked line, writes blocked). A Python step that calls identity itself (MLSys `_mlab`) sends no run id yet, so its item doesn't show there.
 
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
