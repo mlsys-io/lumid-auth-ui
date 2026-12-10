@@ -1,0 +1,137 @@
+// Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
+import {
+	aboutDuration, appTitleOf, fieldLabel, canCancel, dailyUsedUp, limitsWords, lineEntryWords, mineSummary, myItemWords, numberField,
+	offeredBy, patchProblem, serviceState, serviceStatusLine, setupRows, typicalWords, youLine,
+	type MyServiceItem, type ServiceDetail, type ServiceSummary,
+} from "./service-line";
+
+type Check = { name: string; run: () => void };
+const checks: Check[] = [];
+const check = (name: string, run: () => void) => checks.push({ name, run });
+function eq(actual: unknown, expected: unknown, what = "") {
+	if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${what || "value"}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+function ok(cond: boolean, what: string) { if (!cond) throw new Error(what); }
+
+// GET /me/services on 2026-12-10, Backtest (trimmed).
+const BACKTEST: ServiceSummary = {
+	id: "quant-research.backtest", tier: "app", title: "Backtest", owner_app: "quant-research", executor: "lqt-backtest",
+	capacity: 2, busy: 0, waiting: 0, paused: false,
+	limits: { per_user_running: 1, per_user_daily: 50, per_user_line: 10 },
+	default_setup: { fill_model: "AtLimitOrMid", window: "the market's own recorded tape" },
+	you: { running: 0, waiting: 0, running_quota: 1, today: 1, daily_quota: 50 },
+	can_manage: true,
+};
+
+check("durations in words", () => {
+	eq(aboutDuration(27), "under a minute");
+	eq(aboutDuration(360), "about 6 min");
+	eq(aboutDuration(7200), "about 2 h");
+	eq(aboutDuration(undefined), null);
+	eq(aboutDuration(-1), null);
+});
+
+check("who offers it, by the app's name", () => {
+	eq(appTitleOf("quant-research"), "Quant Research");
+	eq(appTitleOf("mlsys-research"), "MLSys Research");
+	eq(appTitleOf("quant-research-kol"), "Quant Research KOL");
+	eq(offeredBy(BACKTEST), "from Quant Research");
+	eq(offeredBy({ id: "fleet", tier: "platform", title: "Fleet" }), null);
+});
+
+check("free, busy, full and paused", () => {
+	eq(serviceState(BACKTEST), "free");
+	eq(serviceStatusLine(BACKTEST), "Free · 2 at a time");
+	const busy = { ...BACKTEST, busy: 1 };
+	eq(serviceState(busy), "busy");
+	eq(serviceStatusLine(busy), "1 of 2 busy");
+	const full = { ...BACKTEST, busy: 2, waiting: 3, eta_s: 360 };
+	eq(serviceState(full), "full");
+	eq(serviceStatusLine(full), "2 of 2 busy · 3 waiting · a new one waits about 6 min");
+	eq(serviceStatusLine({ ...full, eta_s: undefined }), "2 of 2 busy · 3 waiting", "no ETA without samples");
+	const paused = { ...full, paused: true, paused_reason: "upgrading the worker" };
+	eq(serviceState(paused), "paused");
+	eq(serviceStatusLine(paused), "Paused: upgrading the worker");
+	eq(serviceStatusLine({ ...paused, paused_reason: undefined }), "Paused by its owner");
+	eq(serviceStatusLine({ ...BACKTEST, capacity: 0 }), "Takes no new work (its capacity is 0)");
+});
+
+check("limits and your share", () => {
+	eq(limitsWords(BACKTEST.limits), "1 at a time per person · 50 a day · up to 10 waiting");
+	eq(limitsWords({ per_user_running: 4, per_user_daily: 0, per_user_line: 0 }), "4 at a time per person · no daily limit");
+	eq(youLine(BACKTEST.you), "You: nothing running (up to 1 at a time) · 1 of 50 today");
+	eq(youLine({ running: 1, waiting: 2, running_quota: 1 }), "You: 1 running of 1 at a time · 2 waiting");
+	ok(!dailyUsedUp(BACKTEST.you), "1 of 50 is not used up");
+	ok(dailyUsedUp({ running: 0, waiting: 0, running_quota: 1, today: 50, daily_quota: 50 }), "50 of 50 is used up");
+	ok(!dailyUsedUp({ running: 0, waiting: 0, running_quota: 4 }), "no daily limit is never used up");
+});
+
+check("the line: yours named, others not", () => {
+	eq(lineEntryWords({ admitted: true, arrived_at: "", who: "another person" }), { place: "Running", who: "another person" });
+	eq(lineEntryWords({ admitted: false, arrived_at: "", position: 2, yours: true, app: "quant-research-kol", workflow: "kol_propose" }),
+		{ place: "#2", who: "yours · quant-research-kol › kol_propose" });
+	eq(lineEntryWords({ admitted: false, arrived_at: "", position: 1, yours: true }), { place: "#1", who: "yours" });
+});
+
+check("who may cancel a row", () => {
+	ok(canCancel({ admitted: false, arrived_at: "", yours: true, key: "k" }, false), "your own");
+	ok(canCancel({ admitted: false, arrived_at: "", key: "k" }, true), "a manager, anyone's");
+	ok(!canCancel({ admitted: false, arrived_at: "", key: "k" }, false), "not someone else's");
+	ok(!canCancel({ admitted: false, arrived_at: "", yours: true }, true), "no key, nothing to cancel");
+});
+
+check("your items say where they stand", () => {
+	const line = { service: "quant-research.backtest", title: "Backtest", ahead: 2, capacity: 2, busy: 2, waiting: 3, admitted: false, position: 3 };
+	const it: MyServiceItem = { key: "k", service: line.service, title: "Backtest", status: "queued", line, arrived_at: "" };
+	eq(myItemWords(it), "#3 in line for Backtest");
+	eq(myItemWords({ ...it, words: "#3 in line for Backtest · about 6 min" }), "#3 in line for Backtest · about 6 min", "identity's words win");
+	eq(myItemWords({ ...it, words: "waiting for your earlier Backtest run to finish (#2 in line)" }),
+		"Waiting for your earlier Backtest run to finish (#2 in line)", "as a sentence");
+	eq(myItemWords({ ...it, line: { ...line, admitted: true } }), "Running on Backtest");
+	eq(mineSummary([]), null);
+	eq(mineSummary([it, { ...it, line: { ...line, admitted: true } }]), "Yours: 1 running · 1 waiting");
+});
+
+check("a default setup as rows, never snake_case", () => {
+	eq(setupRows(BACKTEST.default_setup), [
+		{ label: "Fill model", value: "AtLimitOrMid" },
+		{ label: "Window", value: "the market's own recorded tape" },
+	]);
+	eq(setupRows({ queue_timeout_s: 900, site: "office" }), [
+		{ label: "Queue timeout seconds", value: "900" },
+		{ label: "Site", value: "office" },
+	]);
+	eq(setupRows(undefined), []);
+	eq(fieldLabel("window_secs"), "Window secs");
+	eq(fieldLabel("strategy"), "Strategy");
+});
+
+check("a typical run needs three finished ones", () => {
+	const d: ServiceDetail = { ...BACKTEST, typical_s: 27, recent: [{ status: "succeeded", seconds: 27, settled_at: "" }] };
+	eq(typicalWords(d), "Too few finished runs (1) to say how long one takes");
+	eq(typicalWords({ ...d, recent: [] }), null);
+	const three = Array(3).fill({ status: "succeeded", seconds: 120, settled_at: "" });
+	eq(typicalWords({ ...d, typical_s: 120, recent: three }), "Typical run: about 2 min (last 3)");
+});
+
+check("the limits form is checked as identity checks it", () => {
+	eq(patchProblem({ capacity: 2, per_user_running: 1, per_user_daily: 50, per_user_line: 10 }), null);
+	eq(patchProblem({ capacity: 0 }), null, "0 pauses intake without pausing");
+	ok(/0 to 64/.test(patchProblem({ capacity: 65 }) ?? ""), "capacity too high");
+	ok(/1 to 64/.test(patchProblem({ per_user_running: 0 }) ?? ""), "at least one at a time");
+	ok(/whole number/.test(patchProblem({ per_user_daily: 1.5 }) ?? ""), "whole numbers");
+	ok(/whole number/.test(patchProblem({ per_user_line: NaN }) ?? ""), "not a number");
+	ok(/300/.test(patchProblem({ paused_reason: "x".repeat(301) }) ?? ""), "reason length");
+	eq(numberField(""), undefined);
+	eq(numberField(" 4 "), 4);
+	ok(Number.isNaN(numberField("four") as number), "text is not a number");
+});
+
+export function run(): number {
+	let failed = 0;
+	for (const c of checks) {
+		try { c.run(); } catch (e) { failed++; console.error(`  ✗ service-line: ${c.name}\n    ${(e as Error).message}`); }
+	}
+	return failed;
+}
+export const caseCount = checks.length;

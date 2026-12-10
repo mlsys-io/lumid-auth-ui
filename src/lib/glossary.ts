@@ -39,6 +39,7 @@ export const NOUNS = {
 	// compute
 	"compute graph": "a FlowMesh or Lumilake DAG built on the canvas; may contain Python steps",
 	job: "a compute graph run on Research Fleet",
+	service: "something shared that apps measure with (Backtest, Simulator, Sandbox measurement), offered by an app; or a Lumid platform service (Fleet, Data Warehouse, LLM)",
 	site: "home, office, cloud or vast",
 } as const;
 

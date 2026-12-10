@@ -87,6 +87,7 @@ const ExploreMarketplace = lazy(() => import("./pages/explore"));
 const StudioLibraryTabs = lazy(() => import("./pages/studio/library-tabs"));
 const StudioNotFound    = lazy(() => import("./pages/studio/not-found"));
 const StudioData        = lazy(() => import("./pages/studio/data"));
+const StudioServices    = lazy(() => import("./pages/studio/services"));
 const StudioRepo = lazy(() => import("./pages/studio/repo"));
 const PublicShell = lazy(() => import("./components/PublicShell"));
 
@@ -944,6 +945,7 @@ export default function App() {
                 allowlisted data-app's declared endpoints. Renders the native
                 components directly — no /me/apps/:app/ui round-trip. */}
             <Route path="data-warehouse"               element={<StudioData />} />
+            <Route path="services"                     element={<StudioServices />} />
             {/* Old paths, renamed 2026-09-13. Splat-preserving so
                 /studio/compute/jobs and /studio/compute/sandboxes survive. */}
             <Route path="compute/*"                    element={<ComputeToResearchFleetRedirect />} />

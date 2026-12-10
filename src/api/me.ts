@@ -687,6 +687,22 @@ export const me = {
     call<import("@/lib/modules").MeasureReply>("POST", "/measure", body),
   measureResult: (key: string) =>
     call<import("@/lib/modules").MeasureReply>("GET", `/measure/${encodeURIComponent(key)}`),
+  // Services and their lines (identity /me/services*, 2026-12-10): app
+  // services wait in one line each (your quota, then first come, first
+  // served); platform services are listed with what they are.
+  services: () => call<import("@/lib/service-line").ServicesList>("GET", "/services"),
+  serviceDetail: (id: string) =>
+    call<import("@/lib/service-line").ServiceDetail>("GET", `/services/detail?id=${encodeURIComponent(id)}`),
+  servicesMine: (q?: { app?: string; run_id?: string }) => {
+    const qs = [q?.app ? `app=${encodeURIComponent(q.app)}` : "", q?.run_id ? `run_id=${encodeURIComponent(q.run_id)}` : ""].filter(Boolean).join("&");
+    return call<{ items: import("@/lib/service-line").MyServiceItem[] }>("GET", `/services/mine${qs ? `?${qs}` : ""}`);
+  },
+  // Yours, or anyone's for the operator and the service's owner.
+  cancelServiceItem: (key: string) =>
+    call<{ key: string; status: string; cancelled_by?: string }>("POST", "/services/cancel", { key }),
+  // Operator or the service's owner: capacity, per-person limits, pause.
+  patchService: (id: string, body: import("@/lib/service-line").ServicePatch) =>
+    call<import("@/lib/service-line").ServiceSummary>("PATCH", `/services?id=${encodeURIComponent(id)}`, body),
   // Usage metering (round 10): what this user's measurements used, against the
   // app's spec compute.budget (identity /me/usage). Device-seconds; $ notional.
   // Discard / restore an experiment's results (tombstones; nothing is deleted).

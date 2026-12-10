@@ -1,0 +1,211 @@
+// Services (2026-12-10, operator-approved). Two groups:
+//   From apps — services a marketplace app offers (Backtest from Quant
+//     Research; Simulator and Sandbox measurement from MLSys Research). Each
+//     has ONE line: your quota first, then first come, first served. Its
+//     owner and the operator change its limits, pause it, cancel items.
+//   Lumid platform — Fleet, Data Warehouse, LLM: their own systems, linked.
+// Words come from lib/service-line.ts. A source that isn't there is left out.
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowUpRight, ChevronDown, Pause, Play, SlidersHorizontal, X } from "lucide-react";
+import { me } from "@/api/me";
+import { PageHeader } from "@/components/ui/page-header";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ErrorState } from "@/components/ui/error-state";
+import { ServiceDetail } from "@/components/services/ServiceDetail";
+import { CancelItemDialog, LimitsDialog, PauseDialog } from "@/components/services/ServiceControls";
+import { TONES, type ToneKey } from "@/lib/tones";
+import { gpuTodayLine } from "@/lib/research-usage";
+import { plainCause } from "@/lib/activity";
+import type { MeUsage } from "@/lib/spend";
+import {
+	PLATFORM_LINKS, dailyUsedUp, limitsWords, mineSummary, myItemWords, offeredBy, serviceState, serviceStatusLine, youLine,
+	type MyServiceItem, type ServiceState, type ServiceSummary, type ServicesList,
+} from "@/lib/service-line";
+import { cn } from "@/lib/utils";
+
+const POLL_MS = 10_000;
+const STATE_TONE: Record<ServiceState, ToneKey> = { free: "ok", busy: "running", full: "running", paused: "attention" };
+
+export default function ServicesPage() {
+	const [list, setList] = useState<ServicesList | null>(null);
+	const [mine, setMine] = useState<MyServiceItem[]>([]);
+	const [usage, setUsage] = useState<MeUsage | null>(null);
+	const [error, setError] = useState<unknown>(null);
+	const [tick, setTick] = useState(0);
+
+	const load = useCallback(async () => {
+		const [l, m] = await Promise.allSettled([me.services(), me.servicesMine()]);
+		if (l.status === "fulfilled") { setList(l.value); setError(null); } else setError(l.reason);
+		if (m.status === "fulfilled") setMine(m.value.items ?? []);
+	}, []);
+
+	useEffect(() => {
+		void load();
+		// Today's GPU measurements across every app (the account cap): Fleet's quota line.
+		me.usage(undefined, { since: new Date(Date.now() - 86_400_000).toISOString() }).then(setUsage).catch(() => {});
+		const t = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, POLL_MS);
+		return () => window.clearInterval(t);
+	}, [load]);
+
+	const changed = () => { setTick((n) => n + 1); void load(); };
+
+	return (
+		<div className="space-y-8 pb-10" data-page="services">
+			<PageHeader className="pt-2" title="Services"
+				subtitle="Shared services your apps measure with. Each has a limited supply: your quota first, then first come, first served."
+				actions={mineSummary(mine) ? <span className="text-meta text-ink-700" data-mine-summary>{mineSummary(mine)}</span> : undefined} />
+
+			{error != null && !list ? (
+				<ErrorState error={error} what="the services" onRetry={() => void load()} />
+			) : !list ? (
+				<div className="space-y-3"><Skeleton className="h-24 w-full" /><Skeleton className="h-24 w-full" /></div>
+			) : (
+				<>
+					{!list.line_on && (
+						<p className="rounded-lg border border-ember-200 bg-ember-50 px-3 py-2 text-meta text-ember-700" role="status">
+							The line is switched off: each measurement goes straight to its service, as before.
+						</p>
+					)}
+					{mine.length > 0 && <YourItems items={mine} services={list.apps} onChanged={changed} />}
+
+					<section className="space-y-3" aria-labelledby="svc-apps">
+						<div>
+							<h2 id="svc-apps" className="font-display text-h3 text-ink-900">From apps</h2>
+							<p className="text-meta text-ink-600">Offered by apps in the Marketplace. Their owner and the operator set how many run at once.</p>
+						</div>
+						<ul className="space-y-3">
+							{list.apps.map((s) => <AppServiceCard key={s.id} service={s} refreshKey={tick} onChanged={changed} />)}
+						</ul>
+					</section>
+
+					<section className="space-y-3" aria-labelledby="svc-platform">
+						<div>
+							<h2 id="svc-platform" className="font-display text-h3 text-ink-900">Lumid platform</h2>
+							<p className="text-meta text-ink-600">Run by Lumid. Each keeps its own line; app services run on them.</p>
+						</div>
+						<ul className="grid gap-3 sm:grid-cols-3">
+							{list.platform.map((s) => <PlatformCard key={s.id} service={s} usage={usage} />)}
+						</ul>
+					</section>
+				</>
+			)}
+		</div>
+	);
+}
+
+function YourItems({ items, services, onChanged }: { items: MyServiceItem[]; services: ServiceSummary[]; onChanged: () => void }) {
+	const [cancel, setCancel] = useState<MyServiceItem | null>(null);
+	const svc = cancel ? services.find((s) => s.id === cancel.service) : undefined;
+	return (
+		<section className="space-y-2" aria-labelledby="svc-mine">
+			<h2 id="svc-mine" className="eyebrow text-ink-600">Yours, in a line now</h2>
+			<ul className="divide-y divide-ink-100 rounded-xl border border-ink-200 bg-card" data-your-items>
+				{items.map((it) => (
+					<li key={it.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
+						<span className={cn("text-meta font-medium", it.line.admitted ? "text-lagoon-700" : "text-ink-900")}>{myItemWords(it)}</span>
+						{(it.app || it.workflow) && (
+							<span className="min-w-0 truncate text-caption text-ink-600">{[it.app, it.workflow].filter(Boolean).join(" › ")}</span>
+						)}
+						<span className="ml-auto flex items-center gap-2">
+							{it.run_id && (
+								<Link to={`/studio/runs/${encodeURIComponent(it.run_id)}`} className="text-caption font-medium text-gold-700 hover:underline">The run</Link>
+							)}
+							<Button variant="ghost" size="sm" className="h-7 px-2 text-caption" onClick={() => setCancel(it)}>
+								<X className="h-3.5 w-3.5" aria-hidden />Cancel
+							</Button>
+						</span>
+					</li>
+				))}
+			</ul>
+			{cancel && (
+				<CancelItemDialog service={svc ?? { id: cancel.service, tier: "app", title: cancel.title }} itemKey={cancel.key} yours
+					onClose={() => setCancel(null)} onDone={onChanged} />
+			)}
+		</section>
+	);
+}
+
+function AppServiceCard({ service: s, refreshKey, onChanged }: { service: ServiceSummary; refreshKey: number; onChanged: () => void }) {
+	const [open, setOpen] = useState(false);
+	const [dialog, setDialog] = useState<"limits" | "pause" | null>(null);
+	const [resuming, setResuming] = useState(false);
+	const [resumeError, setResumeError] = useState<string | null>(null);
+	const state = serviceState(s);
+	const tone = TONES[STATE_TONE[state]];
+	const you = youLine(s.you);
+	const limits = limitsWords(s.limits);
+
+	const resume = async () => {
+		setResuming(true); setResumeError(null);
+		try { await me.patchService(s.id, { paused: false }); onChanged(); }
+		catch (e) { setResumeError(plainCause(String((e as Error)?.message ?? e))); }
+		finally { setResuming(false); }
+	};
+
+	return (
+		<li className="rounded-xl border border-ink-200 bg-card shadow-e1" data-service={s.id} data-state={state}>
+			<div className="flex flex-wrap items-start gap-3 px-4 py-3">
+				<tone.Icon className={cn("mt-1 h-4 w-4 flex-shrink-0", tone.icon)} aria-hidden />
+				<div className="min-w-0 flex-1 space-y-0.5">
+					<div className="flex flex-wrap items-baseline gap-x-2">
+						<h3 className="text-title font-semibold text-ink-900">{s.title}</h3>
+						{offeredBy(s) && <span className="text-caption text-ink-600">{offeredBy(s)}</span>}
+					</div>
+					<p className={cn("text-meta font-medium", tone.text)} data-status-line>{serviceStatusLine(s)}</p>
+					{you && <p className={cn("text-meta", dailyUsedUp(s.you) ? "text-ember-700" : "text-ink-700")}>{you}</p>}
+					{limits && <p className="text-caption text-ink-600">{limits}</p>}
+					{resumeError && <p className="text-caption text-brick-700" role="alert">Couldn't resume it: {resumeError}</p>}
+				</div>
+				<div className="flex flex-wrap items-center gap-1.5">
+					{s.can_manage && (
+						<>
+							<Button variant="secondary" size="sm" onClick={() => setDialog("limits")}>
+								<SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />Limits
+							</Button>
+							{s.paused ? (
+								<Button variant="secondary" size="sm" disabled={resuming} onClick={() => void resume()}>
+									<Play className="h-3.5 w-3.5" aria-hidden />Resume
+								</Button>
+							) : (
+								<Button variant="secondary" size="sm" onClick={() => setDialog("pause")}>
+									<Pause className="h-3.5 w-3.5" aria-hidden />Pause
+								</Button>
+							)}
+						</>
+					)}
+					<Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+						{open ? "Hide the line" : "The line"}
+						<ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")} aria-hidden />
+					</Button>
+				</div>
+			</div>
+			{s.about && open && <p className="border-t border-ink-100 px-4 pt-3 text-meta text-ink-700">{s.about}</p>}
+			{open && (
+				<div className="px-4 pb-4 pt-3">
+					<ServiceDetail service={s} refreshKey={refreshKey} onChanged={onChanged} />
+				</div>
+			)}
+			{dialog === "limits" && <LimitsDialog service={s} onClose={() => setDialog(null)} onSaved={onChanged} />}
+			{dialog === "pause" && <PauseDialog service={s} onClose={() => setDialog(null)} onSaved={onChanged} />}
+		</li>
+	);
+}
+
+function PlatformCard({ service: s, usage }: { service: ServiceSummary; usage: MeUsage | null }) {
+	const link = PLATFORM_LINKS[s.id];
+	const quota = s.id === "fleet" ? gpuTodayLine(usage) : null;
+	return (
+		<li className="flex flex-col gap-2 rounded-xl border border-ink-200 bg-card px-4 py-3" data-platform={s.id}>
+			<h3 className="text-body font-semibold text-ink-900">{s.title}</h3>
+			{s.about && <p className="text-meta text-ink-700">{s.about}</p>}
+			{quota && <p className="text-caption text-ink-700">{quota}</p>}
+			{link && (
+				link.external
+					? <a href={link.to} className="mt-auto inline-flex items-center gap-1 text-caption font-medium text-gold-700 hover:underline">{link.label}<ArrowUpRight className="h-3 w-3" aria-hidden /></a>
+					: <Link to={link.to} className="mt-auto inline-flex items-center gap-1 text-caption font-medium text-gold-700 hover:underline">{link.label}<ArrowUpRight className="h-3 w-3" aria-hidden /></Link>
+			)}
+		</li>
+	);
+}
