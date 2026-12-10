@@ -704,6 +704,9 @@ export const me = {
   // Every wait across the app services, one row each; others' rows say only
   // that they are someone's (identity v0.5.597).
   servicesQueue: () => call<import("@/lib/service-line").ServiceQueue>("GET", "/services/queue"),
+  // Your storage: each app's size by kind, your quota (services 4a; warnings only).
+  // Read it through lib/storage-words asStorage: an older identity answers another shape.
+  storage: (app?: string) => call<unknown>("GET", app ? `/storage?app=${encodeURIComponent(app)}` : "/storage"),
   // What a published app offers and uses (its Marketplace page, its install dialog).
   marketplaceServices: (slug: string) =>
     call<import("@/lib/marketplace-services").MarketServices>("GET", `/marketplace/services?slug=${encodeURIComponent(slug)}`),
@@ -1340,6 +1343,8 @@ export interface MeDatasetRef {
   id?: string;
   repo?: string;
   version?: string;
+  /** A Data Warehouse table the app reads (`data: source: table:<schema>.<name>`; listed, never copied). */
+  table?: string;
 }
 
 // Goal-metric trajectory (GET /me/apps/:app/loops/:loop/metric-series).

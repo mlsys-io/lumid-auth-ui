@@ -11,10 +11,15 @@
 // Cancel, anyone else's as "another person". Read every 10 s while the tab is
 // visible. Until identity serves the queue, "Yours, in a line now" stands in.
 // Words come from lib/service-line.ts. A source that isn't there is left out.
+// Under Lumid platform, "Your storage" (services 4a): each app's size from
+// identity /me/storage (the scheduler measures them every few hours) with your
+// quota (a warning only), and your files on machines per site from
+// sandbox-control /api/storage. Words: lib/storage-words.ts, lib/storage-status.ts.
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, ArrowUpRight, ChevronDown, Pause, Play, SlidersHorizontal, X } from "lucide-react";
 import { me } from "@/api/me";
+import { getStorage, USER_SANDBOX_SITES } from "@/api/sandboxes";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/error-state";
@@ -24,6 +29,9 @@ import { TONES, type ToneKey } from "@/lib/tones";
 import { gpuTodayLine } from "@/lib/research-usage";
 import { plainCause } from "@/lib/activity";
 import type { MeUsage } from "@/lib/spend";
+import { appsSummary, asStorage, kindsLine, personalLine, quotaLine, type MeStorage } from "@/lib/storage-words";
+import { formatBytes, usageLine, usageTone, type StorageUsage } from "@/lib/storage-status";
+import { siteName } from "@/lib/fleet-view";
 import {
 	PLATFORM_LINKS, dailyUsedUp, hasLine, limitsWords, mineSummary, myItemWords, offeredBy, queueByService, queueRowWords, queueSummary,
 	serviceState, serviceStatusLine, youLine,
@@ -105,6 +113,7 @@ export default function ServicesPage() {
 						<ul className="grid gap-3 sm:grid-cols-3">
 							{list.platform.filter((s) => !hasLine(s)).map((s) => <PlatformCard key={s.id} service={s} usage={usage} />)}
 						</ul>
+						<YourStorage />
 					</section>
 				</>
 			)}
@@ -284,5 +293,78 @@ function PlatformCard({ service: s, usage }: { service: ServiceSummary; usage: M
 					: <Link to={link.to} className="mt-auto inline-flex items-center gap-1 text-caption font-medium text-gold-700 hover:underline">{link.label}<ArrowRight className="h-3 w-3" aria-hidden /></Link>
 			)}
 		</li>
+	);
+}
+
+const USAGE_TONE = { ok: "text-ink-700", attention: "text-ember-700", failing: "text-brick-700" } as const;
+const QUOTA_TONE: Record<"ok" | "near" | "over", string> = { ok: "text-ink-700", near: "text-ember-700", over: "text-brick-700" };
+
+/** Your storage across the platform: each app Lumid runs for you, and your files on
+ *  machines per site. Read once when the tab opens; a source that doesn't answer is left out. */
+function YourStorage() {
+	const [apps, setApps] = useState<MeStorage | null>(null);
+	const [files, setFiles] = useState<Array<{ site: string; rows: StorageUsage[] }>>([]);
+	useEffect(() => {
+		let live = true;
+		me.storage().then((v) => { if (live) setApps(asStorage(v)); }).catch(() => {});
+		Promise.allSettled(USER_SANDBOX_SITES.map(async (site) => ({ site, rows: ((await getStorage(site)).mine ?? []).filter((u) => u.used_bytes > 0) })))
+			.then((res) => {
+				if (!live) return;
+				setFiles(res.flatMap((r) => (r.status === "fulfilled" && r.value.rows.length > 0 ? [r.value] : [])));
+			});
+		return () => { live = false; };
+	}, []);
+	if (!apps && files.length === 0) return null;
+	const quota = quotaLine(apps?.quota);
+	const personal = personalLine(apps);
+	return (
+		<div className="space-y-2" data-your-storage>
+			<h3 className="eyebrow text-ink-600">Your storage</h3>
+			<div className="grid gap-3 md:grid-cols-2">
+				{apps && (
+					<div className="min-w-0 space-y-2 rounded-xl border border-ink-200 bg-card px-4 py-3" data-storage-apps>
+						<div className="space-y-0.5">
+							<h4 className="text-body font-semibold text-ink-900">Apps</h4>
+							<p className="text-meta text-ink-700">{appsSummary(apps)}</p>
+							{quota && <p className={cn("text-meta font-medium", QUOTA_TONE[quota.level])} data-storage-quota={quota.level}>{quota.text}</p>}
+						</div>
+						{apps.apps.length > 0 && (
+							<ul className="divide-y divide-ink-100">
+								{apps.apps.slice(0, 8).map((a) => (
+									<li key={a.app} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-1.5">
+										<Link to={`/studio/a/${encodeURIComponent(a.app)}/manage#storage`} className="min-w-0 truncate text-meta font-medium text-ink-900 hover:underline">{a.app}</Link>
+										<span className="text-meta tabular-nums text-ink-800">{formatBytes(a.bytes)}</span>
+										<span className="min-w-0 basis-full truncate text-caption text-ink-600 sm:basis-auto">{kindsLine(a)}</span>
+									</li>
+								))}
+							</ul>
+						)}
+						{apps.apps.length > 8 && <p className="text-caption text-ink-600">and {apps.apps.length - 8} more</p>}
+						{personal && <p className="text-caption text-ink-600">{personal}</p>}
+					</div>
+				)}
+				{files.length > 0 && (
+					<div className="min-w-0 space-y-2 rounded-xl border border-ink-200 bg-card px-4 py-3" data-storage-files>
+						<div className="space-y-0.5">
+							<h4 className="text-body font-semibold text-ink-900">Files on machines</h4>
+							<p className="text-meta text-ink-700">Your homes, sandbox homes and local disks, per site (empty ones left out).</p>
+						</div>
+						<ul className="space-y-2">
+							{files.map((f) => (
+								<li key={f.site} className="space-y-0.5">
+									<p className="text-caption font-semibold text-ink-800">{siteName(f.site)}</p>
+									<ul className="space-y-0.5">
+										{f.rows.map((u, i) => (
+											<li key={`${u.kind}-${u.machine}-${i}`} className={cn("text-meta", USAGE_TONE[usageTone(u.used_bytes, u.limit_bytes)])}>{usageLine(u)}</li>
+										))}
+									</ul>
+								</li>
+							))}
+						</ul>
+						<Link to="/studio/research-fleet/storage" className="inline-flex items-center gap-1 text-caption font-medium text-gold-700 hover:underline">Storage on each site<ArrowRight className="h-3 w-3" aria-hidden /></Link>
+					</div>
+				)}
+			</div>
+		</div>
 	);
 }
