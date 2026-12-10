@@ -12,6 +12,7 @@
 // Self-contained fixed drawer (right edge, resizable) so it needs no shell
 // layout surgery — it overlays the workspace, like a slide-in inspector.
 
+import { fleetJobState, isFleetId } from "@/lib/fleet-job-id";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Workflow as WorkflowIcon, X, Cpu, Clock, Hash } from 'lucide-react';
@@ -109,6 +110,8 @@ export function StudioWorkflowPanel() {
 		// `completed` is a BOOLEAN on a phase and a COUNT on batch_progress.
 		// The two are distinguished at render, not assumed away here.
 		progress?: Record<string, { completed?: boolean | number; eta_seconds?: number }>;
+		/** A fleet job still waiting in its site's GPU line: where it stands, in words. */
+		waiting?: string | null;
 	}>(null);
 	const [jobErr, setJobErr] = useState<string>("");
 	// The run's other jobs, and which one is being drawn.
@@ -125,7 +128,9 @@ export function StudioWorkflowPanel() {
 		// selection in place would poll one run while drawing another's graph.
 		setSel(wf?.job_id && wf?.site ? { job_id: wf.job_id, site: wf.site } : null);
 		setSibs([]);
-		if (!wf?.job_id || !wf?.site) return;
+		// A fleet id (LumidOS #228) has no siblings route: its run's other jobs are
+		// fleet jobs too, and computeJobSiblings only knows native Lumilake ids.
+		if (!wf?.job_id || !wf?.site || isFleetId(wf.job_id)) return;
 		let live = true;
 		(async () => {
 			try {
@@ -147,6 +152,18 @@ export function StudioWorkflowPanel() {
 		let fails = 0;
 		const tick = async () => {
 			try {
+				// A fleet id (`<site>:<fm|ll>:…`, what the chat's compute tools return
+				// since LumidOS #228) is read through Research Fleet, with its place in
+				// line while it waits; a native Lumilake id keeps the compute route.
+				if (isFleetId(id)) {
+					const { fleet } = await import("@/api/fleet");
+					const v = fleetJobState(await fleet.statusView(id));
+					if (!live) return;
+					setJob({ status: v.status, terminal: v.terminal, waiting: v.waiting });
+					setJobErr(""); fails = 0;
+					if (!v.terminal) timer = setTimeout(tick, 5000);
+					return;
+				}
 				const { me } = await import("@/api/me");
 				const r = await me.computeJob(site, id);
 				if (!live) return;
@@ -270,6 +287,9 @@ export function StudioWorkflowPanel() {
 										: "bg-ember-500 animate-pulse"}`} />
 									{job.status}
 								</span>
+							)}
+							{job?.waiting && (
+								<span className="text-ember-700" data-fleet-waiting>{job.waiting}</span>
 							)}
 						</div>
 					)}

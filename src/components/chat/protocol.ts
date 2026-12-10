@@ -3,6 +3,7 @@
 // queueSend/dispatchTurn duplication meant `route`/`usage` events were
 // handled on one path and silently dropped on the other).
 
+import { toolResultJob } from '@/lib/fleet-job-id';
 import type { ComposedDraft } from '../workflow/AssemblyCard';
 import { asChatDraft, deliverWorkflowDraft } from "@/lib/draft-bus";
 import { baseToolName, unwrapToolResult, type Message, type ToolCall } from './types';
@@ -356,7 +357,9 @@ export function handleEvent(
 				// who wants to look the run up later. The demo doc records four
 				// job ids all truncated with an ellipsis for exactly this reason.
 				const res = unwrapToolResult(evt.result) as Record<string, unknown> | undefined;
-				const jobId = res && typeof res.job_id === 'string' ? res.job_id : undefined;
+				// Since LumidOS #228 the tools return FLEET ids (`<site>:<fm|ll>:<native>`;
+				// run_workflow names it `workflow_id`), which carry their own site.
+				const { job_id: jobId, site } = toolResultJob(res);
 				// And the SITE, because a job id alone is not an address. Every
 				// Lumilake read route is /ll/<site>/-scoped and cloud/home/office
 				// are three separate services behind mesh-federator; asking the
@@ -364,7 +367,6 @@ export function handleEvent(
 				// job that never existed. Older tool builds omit it — then the
 				// panel simply does not poll, which is exactly what it did
 				// before, rather than guessing a site and polling the wrong one.
-				const site = res && typeof res.site === 'string' ? res.site : undefined;
 				window.dispatchEvent(new CustomEvent('studio:workflow-open', {
 					detail: {
 						workflow_yaml: wfYaml,

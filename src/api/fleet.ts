@@ -7,6 +7,7 @@
 // user; the browser never holds a FlowMesh or Lumilake credential.
 
 import { meRequest } from "./me";
+import type { FleetJobView } from "@/lib/fleet-job-id";
 
 export type FleetStatus = "queued" | "running" | "succeeded" | "failed" | "canceled";
 export type FleetFormat = "flowmesh" | "lumilake" | "auto";
@@ -88,6 +89,8 @@ export const fleet = {
 		return meRequest<{ jobs: FleetJob[] }>("GET", `/fleet/jobs${qs ? `?${qs}` : ""}`);
 	},
 	status: (id: string) => meRequest<FleetJobStatus>("GET", `/fleet/jobs/${encodeURIComponent(id)}`),
+	/** The light status view, with its place in the site's GPU line while it waits (lib/fleet-job-id). */
+	statusView: (id: string) => meRequest<FleetJobView>("GET", `/fleet/jobs/${encodeURIComponent(id)}?view=status`),
 	result: (id: string) =>
 		meRequest<FleetJobResult>("GET", `/fleet/jobs/${encodeURIComponent(id)}?view=result`),
 	logs: (id: string) =>
