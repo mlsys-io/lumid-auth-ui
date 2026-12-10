@@ -94,6 +94,28 @@ check("every refusal identity's tests pin is refused here, in its words", () => 
 	eq(checkModule(y(base)).module?.share, "you", "share defaults to you");
 });
 
+check("an offer on a Lumid executor: no image, a known executor; aliases are module names", () => {
+	const spec = `modules:
+  - id: backtest
+    executor: lqt-backtest
+    setup: {symbol: BTCUSD}
+    supply: {capacity: 2, per_user: {running: 1}}
+services:
+  bt: {use: quant-research.backtest}
+workflows:
+  - id: a
+    steps: {module: backtest}
+  - id: b
+    steps: {module: bt}
+`;
+	eq(specModulesProblem(spec), null);
+	eq(specModulesProblem(spec.replace("lqt-backtest", "my-gpu")), 'module backtest: executor is one of lqt-backtest, mlsys-simulator, mlsys-sandbox, not "my-gpu"');
+	eq(specModulesProblem(spec.replace("    setup:", "    run: python x.py\n    setup:")), "module backtest: a service on an executor has no image or run (lum.id runs lqt-backtest)");
+	eq(specModulesProblem(spec.replace("setup: {symbol: BTCUSD}", "setup: 3")), "module backtest: setup is a mapping of the service's inputs");
+	eq(specModulesProblem(spec.replace("module: bt}", "module: nope}")), 'workflow "b": steps.module "nope" is not a module of this app');
+	eq(moduleRows("qr", spec).length, 0, "an executor offer is listed under Services it offers, not as a module");
+});
+
 check("the save-time check covers ids, duplicates and workflow steps", () => {
 	eq(specModulesProblem(SPEC), 'module tagged: image "ghcr.io/acme/prompt-mod:latest" is not pinned by digest; write it as <repo>@sha256:<64 hex> (a tag can change under everyone who reuses its results)');
 	const fixed = SPEC.replace("image: ghcr.io/acme/prompt-mod:latest", `image: ${IMG}`);

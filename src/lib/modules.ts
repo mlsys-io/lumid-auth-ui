@@ -109,6 +109,32 @@ export interface CheckedModule {
 	inputs: Record<string, string>; limits: ModuleLimits; share: "you" | "everyone"; public: boolean; notes: string[];
 }
 
+/** The Lumid executors a module may offer instead of an image (Phase 2,
+ *  2026-12-10): lum.id runs them; their code is identity's. */
+export const MODULE_EXECUTORS = ["lqt-backtest", "mlsys-simulator", "mlsys-sandbox"] as const;
+
+/** A `modules:` entry that offers a Lumid executor (no image, no run). */
+export function isExecutorEntry(e: Obj | null | undefined): boolean {
+	return !!e && typeof e.executor === "string" && e.executor.trim() !== "";
+}
+
+/** identity's check of an executor entry: null, or the first problem in its words. */
+export function executorEntryProblem(e: Obj): string | null {
+	const id = str(e.id).trim();
+	if (!MODULE_ID_RE.test(id)) return `module ${q(id)}: id must be a short slug (lowercase letters, digits, _ or -)`;
+	const ex = str(e.executor).trim();
+	if (!(MODULE_EXECUTORS as readonly string[]).includes(ex)) return `module ${id}: executor is one of ${MODULE_EXECUTORS.join(", ")}, not ${q(ex)}`;
+	if (str(e.image).trim() || str(e.run).trim()) return `module ${id}: a service on an executor has no image or run (lum.id runs ${ex})`;
+	if (e.setup != null && !isObj(e.setup)) return `module ${id}: setup is a mapping of the service's inputs`;
+	if (e.supply != null && !isObj(e.supply)) return `module ${id}: supply is a mapping {capacity, per_user: {running, daily, line}}`;
+	return null;
+}
+
+/** The spec's `services:` aliases (names a step's module may use). */
+export function serviceAliases(d: Obj): Set<string> {
+	return new Set(isObj(d.services) ? Object.keys(d.services) : []);
+}
+
 /** identity's parseModuleEntry: the module, or the first problem in its words. */
 export function checkModule(e: Obj): { module?: CheckedModule; problem?: string } {
 	const id = str(e.id).trim();
@@ -183,10 +209,19 @@ export function specModulesProblem(text: string): string | null {
 	const d = specJS(text);
 	if (d.modules != null && !Array.isArray(d.modules)) return "modules must be a list";
 	const ids = new Set<string>();
+	const aliases = serviceAliases(d);
 	const entries = specModuleEntries(text);
 	for (let i = 0; i < entries.length; i++) {
 		const e = entries[i];
 		if (!e) return `modules[${i}] must be a mapping`;
+		if (isExecutorEntry(e)) {
+			const p = executorEntryProblem(e);
+			if (p) return p;
+			const id = str(e.id).trim();
+			if (ids.has(id)) return `module ${id} is declared twice`;
+			ids.add(id);
+			continue;
+		}
 		const c = checkModule(e);
 		if (c.problem) return c.problem;
 		if (ids.has(c.module!.id)) return `module ${c.module!.id} is declared twice`;
@@ -199,7 +234,7 @@ export function specModulesProblem(text: string): string | null {
 			if (!("module" in steps)) continue;
 			const wid = str(wm.id) || str(wm.name);
 			const mod = str(steps.module).trim();
-			if (mod.includes("/")) continue;
+			if (mod.includes("/") || aliases.has(mod)) continue;
 			if (!ids.has(mod)) return `workflow ${q(wid)}: steps.module ${q(mod)} is not a module of this app`;
 			for (const other of ["python", "dag", "skills", "workflows"]) {
 				if (other in steps) return `workflow ${q(wid)}: steps.module cannot be combined with steps.${other}`;
@@ -402,6 +437,8 @@ export function moduleRows(app: string, specText: string, listing?: ModuleListIt
 	const rows: ModuleRow[] = [];
 	const seen = new Set<string>();
 	specModuleEntries(specText).forEach((e, index) => {
+		// An offer on a Lumid executor is shown in Manage's "Services it offers".
+		if (isExecutorEntry(e)) { seen.add(str(e!.id).trim()); return; }
 		const raw = e ?? {};
 		const id = str(raw.id).trim();
 		const key = id || `#${index + 1}`;

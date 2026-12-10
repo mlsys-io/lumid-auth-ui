@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import {
 	aboutDuration, appTitleOf, fieldLabel, canCancel, dailyUsedUp, limitsWords, lineEntryWords, mineSummary, myItemWords, numberField,
-	offeredBy, patchProblem, serviceState, serviceStatusLine, setupRows, typicalWords, youLine,
+	itemsOfWorkflow, offeredBy, patchProblem, runLineWords, serviceState, serviceStatusLine, setupRows, typicalWords, youLine,
 	type MyServiceItem, type ServiceDetail, type ServiceSummary,
 } from "./service-line";
 
@@ -90,6 +90,22 @@ check("your items say where they stand", () => {
 	eq(myItemWords({ ...it, line: { ...line, admitted: true } }), "Running on Backtest");
 	eq(mineSummary([]), null);
 	eq(mineSummary([it, { ...it, line: { ...line, admitted: true } }]), "Yours: 1 running · 1 waiting");
+});
+
+check("a run in flight finds its own items and says where they stand", () => {
+	const line = { service: "mlsys-research.sandbox", title: "Sandbox measurement", ahead: 1, capacity: 1, busy: 1, waiting: 1, admitted: false, position: 2 };
+	const mk = (run_id: string, admitted = false): MyServiceItem => ({ key: run_id, service: line.service, title: line.title, status: admitted ? "running" : "queued", run_id, line: { ...line, admitted }, arrived_at: "" });
+	const items = [
+		mk("scheduled:my-serving-lab:gpu_check:20261210T050000Z"),
+		mk("scheduled:my-serving-lab:gpu_check_v2:20261210T050100Z"),
+		mk("scheduled:other:gpu_check:20261210T050200Z"),
+		mk(""),
+	];
+	eq(itemsOfWorkflow(items, "my-serving-lab", "gpu_check").map((i) => i.run_id), ["scheduled:my-serving-lab:gpu_check:20261210T050000Z"],
+		"same app, same workflow only (gpu_check_v2 is another workflow)");
+	eq(runLineWords([]), null);
+	eq(runLineWords([{ ...mk("r"), words: "#2 in line for Sandbox measurement · about 4 min" }, mk("s", true)]),
+		"#2 in line for Sandbox measurement · about 4 min · Running on Sandbox measurement", "waiting first");
 });
 
 check("a default setup as rows, never snake_case", () => {

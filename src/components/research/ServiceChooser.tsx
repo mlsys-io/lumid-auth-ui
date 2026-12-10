@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { plainCause } from "@/lib/activity";
 import { measureServices, serviceMetricWords, makeServiceChatPrompt, type MeasureService } from "@/lib/measure-service";
 import { fieldCls as field } from "@/components/ui/form-dialog";
+import { chooserBusyWords, groupByOffer, type CatalogRow } from "@/lib/app-services";
 
 type Save = (edit: (text: string) => string) => Promise<unknown>;
 
@@ -57,6 +58,14 @@ export function ServiceChooser({ app, appName, save, busy, onPick, onCancel, nar
 		toast.success("It's in the chat — press send. When the service is made, press Check again here.");
 		setDescribing(false); setWhat(""); setReports([]);
 	};
+	// How busy each shared service is (identity /me/services); unreachable → no busy line.
+	const [catalog, setCatalog] = useState<CatalogRow[] | null>(null);
+	useEffect(() => {
+		let live = true;
+		me.services().then((r) => { if (live) setCatalog(r.apps ?? []); }).catch(() => { if (live) setCatalog(null); });
+		return () => { live = false; };
+	}, [tick]);
+	const groups = useMemo(() => groupByOffer(services ?? [], appName), [services, appName]);
 	const ownIds = useMemo(() => (services ?? []).filter((x) => x.by === "this app").map((x) => x.name.slice(app.length + 1)), [services, app]);
 
 	return (
@@ -71,9 +80,9 @@ export function ServiceChooser({ app, appName, save, busy, onPick, onCancel, nar
 				<p className="text-caption text-brick-700">Couldn&apos;t read the services: {readError}{" "}
 					<button type="button" className="underline underline-offset-2" onClick={() => setTick((n) => n + 1)}>Try again</button></p>
 			) : (
-				[{ key: "own", title: `In ${appName}`, list: services.filter((x) => x.by === "this app"), empty: `${appName} offers no services yet — make one below.` },
-				 { key: "shared", title: "Shared by other apps", list: services.filter((x) => x.by !== "this app"), empty: "No other app shares a service yet." }].map((g) => (
-					<div key={g.key} className="space-y-1.5" data-service-group={g.key}>
+				[...groups.map((g) => ({ ...g, empty: g.key === "own" ? `${appName} offers no services yet — make one below.` : "" })),
+				 ...(groups.length === 1 ? [{ key: "shared", title: "From other apps", list: [] as typeof services, empty: "No other app shares a service yet." }] : [])].map((g) => (
+					<div key={g.key} className="space-y-1.5" data-service-group={g.key === "own" ? "own" : "shared"} data-offered-by={g.key.startsWith("from:") ? g.key.slice(5) : undefined}>
 						<h4 className="eyebrow">{g.title}</h4>
 						{!g.list.length ? <p className="text-micro text-ink-600">{g.empty}</p> : (
 							<div className={narrow ? "grid gap-2" : "grid gap-2 sm:grid-cols-2"}>
@@ -83,10 +92,12 @@ export function ServiceChooser({ app, appName, save, busy, onPick, onCancel, nar
 										<span className="flex items-baseline gap-2">
 											<Gauge className="h-4 w-4 shrink-0 self-center text-gold-700" aria-hidden />
 											<span className="min-w-0 text-meta font-medium text-ink-900">{s.title}</span>
-											{g.key === "shared" && <span className="ml-auto shrink-0 whitespace-nowrap text-micro text-ink-600">{narrow ? s.by : `from ${s.by}`}</span>}
 										</span>
 										{s.about && <span className={cn("mt-1 text-caption text-ink-700", narrow ? "line-clamp-3" : "block")}>{s.about}</span>}
 										<span className={cn("mt-1 text-micro text-ink-600", narrow ? "line-clamp-2" : "block")}>{serviceMetricWords(s.metrics)}</span>
+										{g.key !== "own" && chooserBusyWords(s.name, catalog) && (
+											<span className="mt-1 block text-micro font-medium text-lagoon-700" data-service-busy>{chooserBusyWords(s.name, catalog)}</span>
+										)}
 									</button>
 								))}
 							</div>

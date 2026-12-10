@@ -556,7 +556,7 @@ function Wrap({ panel, children }: { panel: boolean; children: React.ReactNode }
 	);
 }
 
-function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, onPickVersion, pickedVersion, spec, specText, onForm, onDelete }: {
+function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, style, onCompare, onPickVersion, pickedVersion, spec, specText, onForm, onDelete }: {
 	/** Delete it from the app (asks first); absent when the app can't be changed here. */
 	onDelete?: () => void;
 	/** The app's spec (and its text): the feedback steps of the experiment's workflow. */
@@ -570,6 +570,8 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	onForm?: (open: boolean) => void;
 	/** Shown over the map (a panel at its right edge) rather than under it. */
 	panel?: boolean; onClose?: () => void; style?: React.CSSProperties;
+	/** Back to the workflow it belongs to (the ← arrow and Esc), when the map draws that workflow. */
+	onBack?: () => void; backLabel?: string;
 }) {
 	const enter = usePanelEnter();
 	const st = experimentStatus(e);
@@ -657,10 +659,17 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 	// Esc closes the panel wherever focus is (the map keeps focus after a click).
 	useEffect(() => {
 		if (!panel) return;
-		const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape") { if (adding) setAdding(false); else onClose?.(); } };
+		// With a workflow to go back to, Esc goes back to it, as the arrow does (2026-12-10,
+		// operator: "experiment panel should also have a return button to its workflow parent").
+		const onKey = (ev: KeyboardEvent) => {
+			if (ev.key !== "Escape") return;
+			if (adding) { setAdding(false); return; }
+			if (onBack) { if (!ev.defaultPrevented && !document.querySelector('[role="menu"], [role="listbox"]')) onBack(); return; }
+			onClose?.();
+		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [panel, onClose, adding]);
+	}, [panel, onClose, onBack, adding]);
 	const loop = e.dispatch?.loop || e.loops?.[0];
 	const done = criteriaInWords(e.success_criteria);
 	// What the research is aiming for, when the experiment declares it.
@@ -698,6 +707,12 @@ function ExperimentDetail({ app, e, panel = false, onClose, style, onCompare, on
 		<>
 			{panel && (
 				<div className="flex items-center gap-1">
+					{onBack && (
+						<button type="button" onClick={onBack} aria-label={backLabel ?? "Back to its workflow"} title={`${backLabel ?? "Back to its workflow"} (Esc)`} data-back-to-workflow
+							className="-ml-1 mr-1 inline-flex h-6 items-center rounded-md px-1 text-ink-700 hover:bg-ink-100 hover:text-ink-900">
+							<ArrowLeft className="h-3.5 w-3.5" />
+						</button>
+					)}
 					<span className="eyebrow text-plum-700">Experiment</span>
 					<span className="ml-auto" />
 					{/* The same frame as a workflow's panel: its verbs beside its name. */}
@@ -1301,6 +1316,12 @@ export default function ResearchMap({ app }: { app: string }) {
 			onBack={() => onSelect(`exp:${selExp.id}`)} onCompare={() => setPicking(true)} />
 	) : selExp && selKind !== "fam" ? (
 		<ExperimentDetail key={selExp.id} app={app} e={selExp} panel onClose={close} style={panelStyle} spec={graph?.spec} specText={graph?.text} onForm={setFormOpen}
+			{...(() => {
+				// Back to the workflow it belongs to, when the map draws it (an experiment of a
+				// workflow hangs under that workflow; a shared or orphan one has no parent panel).
+				const pw = graph?.spec.workflows.find((w) => w.id === experimentLoop(selExp));
+				return pw ? { onBack: () => onSelect(`wf:${pw.id}`), backLabel: `Back to ${pw.title || loopLabel("", pw.id)}` } : {};
+			})()}
 			onDelete={editable ? () => void deleteExperiment(selExp) : undefined}
 			onCompare={selVersionSide ? () => setPicking(true) : undefined}
 			onPickVersion={(arm) => onSelect(`ver:${selExp.id}:${arm}`)} pickedVersion={selKind === "ver" ? selected!.split(":")[2] : null} />

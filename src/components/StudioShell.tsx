@@ -30,7 +30,7 @@ import {
 	Loader2,
 	AlertCircle,
 	AlertTriangle,
-	ShieldCheck, Receipt, LayoutGrid, Gauge,} from 'lucide-react';
+	ShieldCheck, Receipt, LayoutGrid,} from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { cn } from '../lib/utils';
@@ -176,10 +176,9 @@ const TOP_NAV: NavItem[] = [
 	// the path does not, and that is an accepted, documented gap rather than a
 	// rediscovered bug. Rename the path only together with redirects.
 	{ to: '/studio/research-fleet', label: 'Research Fleet', icon: Boxes, title: 'the GPU fleet — sites, nodes and workers across every mesh' },
-	// Services (2026-12-10, operator-approved): the shared services apps measure
-	// with (Backtest, Simulator, Sandbox measurement) and their lines — your
-	// quota first, then first come, first served — plus the platform services.
-	{ to: '/studio/services', label: 'Services', icon: Gauge, title: 'shared services: how busy each is, your place in line and your quota' },
+	// NO Services row: Services (the shared services apps measure with and their
+	// lines) is a tab of Research Fleet since 2026-12-10 (operator: "services page
+	// should be merged into research fleet page as a tab"); /studio/services redirects.
 	// NO Activity row: the Activity page (which was also the Inbox) was removed
 	// 2026-11-29 (operator: "isn't useful and is already covered") — each app's
 	// home shows its running/failing workflows and suggestions, the chat rail
@@ -209,7 +208,6 @@ const ROUTE_PREFETCH: Record<string, () => Promise<unknown>> = {
 	// The Apps row shares the workspace+apps chunks, which the fallback below
 	// already handles for /studio/apps* — no entry needed here.
 	"/studio/research-fleet": () => import("@/admin/fm/fleet-tab"),
-	"/studio/services": () => import("@/pages/studio/services"),
 	// /studio/portfolio is a REDIRECT into Manage apps now, so prefetching it
 	// would warm a chunk that route never renders. The component still ships —
 	// apps.tsx embeds it — and the apps chunk is prefetched by the fallback below.

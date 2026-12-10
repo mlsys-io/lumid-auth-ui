@@ -235,7 +235,7 @@ export function numberField(text: string): number | undefined {
 
 /** What a platform service links to, and the page's words for it. */
 export const PLATFORM_LINKS: Record<string, { to: string; label: string; external?: boolean }> = {
-	fleet: { to: "/studio/research-fleet", label: "Open Research Fleet" },
+	fleet: { to: "/studio/research-fleet", label: "See nodes & workers" },
 	"data-warehouse": { to: "/studio/data-warehouse", label: "Open Data Warehouse" },
 	llm: { to: "/code", label: "Open lum.id/code", external: true },
 };
@@ -249,4 +249,23 @@ export function mineSummary(items: MyServiceItem[]): string | null {
 	if (running) parts.push(`${running} running`);
 	if (waiting) parts.push(`${waiting} waiting`);
 	return `Yours: ${parts.join(" · ")}`;
+}
+
+/** One workflow's items in the lines: those its runs asked for. A run labels
+ *  its measurements with its own id, scheduled:<app>:<workflow>:<ts> (LumidOS
+ *  module_engine / sdk.ops.measure), so a run still in flight — which has no
+ *  run row yet — is found by that prefix. */
+export function itemsOfWorkflow(items: MyServiceItem[], app: string, workflow: string): MyServiceItem[] {
+	const prefix = `scheduled:${app}:${workflow}:`;
+	return items.filter((it) => (it.run_id ?? "").startsWith(prefix));
+}
+
+/** Under a run in flight: where its measurements stand, waiting first.
+ *  "#2 in line for Backtest · about 6 min", "Running on Sandbox measurement".
+ *  null when it has none in a line. */
+export function runLineWords(items: MyServiceItem[]): string | null {
+	if (!items.length) return null;
+	const waiting = items.filter((it) => !it.line.admitted).map(myItemWords);
+	const running = items.filter((it) => it.line.admitted).map(myItemWords);
+	return [...waiting, ...running].join(" · ");
 }

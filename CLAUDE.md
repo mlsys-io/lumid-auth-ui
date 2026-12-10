@@ -275,6 +275,8 @@ like logs, agent traces"):
   timeline shows only when the Steps list has fewer than two rows (it repeated them, each "done").
 - **Back from a version.** The version and family panels have the ← arrow the other panels have
   (`data-back-to-experiment`), and Esc goes back too; "of <experiment>" is plain text now.
+  The **experiment** panel has one too (`data-back-to-workflow`, "Back to GPU check"): it and Esc go back to the panel of
+  the workflow the experiment belongs to, when the map draws that workflow; otherwise Esc closes. Check: `qlab/r129.mjs`.
 - **One fold, "How it evolved, and what it cost".** Both folds drew best-so-far (against versions tried, and against
   spend); the panel now draws it once and says the spend in words (`ExperimentSpend chart={false}` →
   `ProgressPerSpend wordsOnly`). The version list under the chart went too: the answer table already lists them.
@@ -443,7 +445,7 @@ unclear how can I summarize the outputs using this LLM").
 
 Check: `qlab/r103.mjs` (GPU check, writes blocked).
 
-**Services (2026-12-10, operator-approved).** `/studio/services` (sidebar row after Research Fleet) answers
+**Services (2026-12-10, operator-approved).** A tab of **Research Fleet**, `/studio/research-fleet/services` (operator, the same day: "services page should be merged into research fleet page as a tab"; there is no sidebar row, `/studio/services` redirects to the tab, and the page draws no header of its own under Research Fleet's), answers
 "how busy is each shared service, where am I in line, what's my quota?". Two groups:
 - **From apps**: services an app offers (Backtest from Quant Research; Simulator and Sandbox measurement from
   MLSys Research). Each has ONE line in identity (`/me/services*`, identity v0.5.594): your quota first, then first
@@ -454,7 +456,18 @@ Check: `qlab/r103.mjs` (GPU check, writes blocked).
 - **Lumid platform**: Fleet, Data Warehouse, LLM — their own systems, linked; Fleet shows today's GPU measurements.
 
 Words come from `lib/service-line.ts` (tested). Check: `qlab/r126.mjs` (local, writes blocked; `MOCK=1` draws a busy
-line). Each run's place in line inside its app is Phase 2.
+line). **A run in flight shows its place in line** (2026-12-10): the workflow panel's in-flight card reads `/me/services/mine` every 10 s (`useRunLine`) and keeps the items whose `run_id` starts `scheduled:<app>:<workflow>:` (`itemsOfWorkflow`; LumidOS labels a run's measurements with its own id), then says "#2 in line for Sandbox measurement · about 4 min" (`runLineWords`) with a link to Services. Check: `qlab/r127.mjs` (mocked line, writes blocked). A Python step that calls identity itself (MLSys `_mlab`) sends no run id yet, so its item doesn't show there.
+
+**An app's services in Manage, and the chooser by offering app (2026-12-10, Phase 2).** Manage shows **Services this
+app uses** (the spec's `services: {<alias>: {use, setup?}}`: "backtest — Backtest, from Quant Research", its setup in
+words, **Setup** = the one form format: what the app sets, then the service's own defaults as hints, blank = the default
+applies; saved by Manage's comment-preserving spec edit) and **Services it offers** (`modules:` entries on a Lumid
+`executor:` or with a `supply:`, joined to `/me/services` rows of this app: busy, limits, and the owner's / operator's
+Limits / Pause / Resume). A section with nothing in it is not drawn. An executor entry is not listed again under the
+module panel, and the spec check (`lib/modules` `executorEntryProblem`, `serviceAliases`) mirrors identity's. The
+chooser groups shared services "From <app>" and adds each one's busy line when `/me/services` knows it
+(`catalogRowFor`: id, owner-qualified id, or an alias when identity lists them). Words: `lib/app-services.ts` (tested).
+Check: `qlab/r128.mjs` (mocked spec + catalog, writes blocked).
 
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it

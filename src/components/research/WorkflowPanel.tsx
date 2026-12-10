@@ -35,6 +35,8 @@ import { stepFacts, type StepFacts } from "@/lib/service-steps";
 import { isBranched, settingsWords, stageKind, stepReadsWords } from "@/lib/step-graph";
 import { opLabel } from "@/components/research/StepNodePanel";
 import { useMeasureServices } from "@/hooks/useMeasureServices";
+import { useRunLine } from "@/hooks/useRunLine";
+import { runLineWords } from "@/lib/service-line";
 import { chainStages } from "@/lib/app-spec";
 
 const mLabel = (name: string) => humanMetric(name).label;
@@ -727,7 +729,7 @@ export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWo
 
 /** A run pressed but not finished (identity's in-flight row): what it is doing
  *  now, from its fleet job's status, read every 4 s while it shows. */
-function InFlightRun({ row, onCancel, cancelling }: { row: MeCycleListItem; onCancel: () => void; cancelling: boolean }) {
+function InFlightRun({ row, onCancel, cancelling, lineWords }: { row: MeCycleListItem; onCancel: () => void; cancelling: boolean; lineWords?: string | null }) {
 	const [job, setJob] = useState<LiveJob | null>(null);
 	const jobId = row.job?.id;
 	useEffect(() => {
@@ -749,6 +751,12 @@ function InFlightRun({ row, onCancel, cancelling }: { row: MeCycleListItem; onCa
 					className="ml-auto flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-brick-300 hover:text-brick-700 disabled:opacity-50">Cancel</button>
 			</div>
 			<p className="border-t border-lagoon-100 px-2.5 py-1.5 text-micro text-ink-800" role="status">{liveRunLine(row, job)}</p>
+			{/* Where its measurement stands in a shared service's line (Services, 2026-12-10). */}
+			{lineWords && (
+				<p className="border-t border-lagoon-100 px-2.5 py-1.5 text-micro text-ink-800" data-run-line>
+					{lineWords} · <Link to="/studio/research-fleet/services" className="text-lagoon-700 underline-offset-2 hover:underline">Services</Link>
+				</p>
+			)}
 		</li>
 	);
 }
@@ -759,6 +767,9 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 	/** What to say with no runs (default "No runs yet. Press Run to start one."). */
 	empty?: string;
 }) {
+	// Where this workflow's in-flight runs wait in a service's line.
+	const lineItems = useRunLine(app, wf.id, !!cycles?.some((c) => c.in_flight));
+	const lineWords = runLineWords(lineItems);
 	const [open, setOpen] = useState<string | null>(null);
 	// The open run's log — its stage events and model exchanges — shown in place
 	// (2026-12-10, operator: "the version panel should show more details, like logs,
@@ -799,7 +810,7 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 	return (
 		<div className="space-y-2">
 			{inFlight.length > 0 && <ul className="space-y-1" aria-label="Pressed, not finished">
-				{inFlight.map((c) => <InFlightRun key={`live-${c.ts}`} row={c} onCancel={cancel} cancelling={busy === "cancel"} />)}
+				{inFlight.map((c, i) => <InFlightRun key={`live-${c.ts}`} row={c} onCancel={cancel} cancelling={busy === "cancel"} lineWords={i === 0 ? lineWords : null} />)}
 			</ul>}
 			{/* One list, rows divided by a hairline (2026-12-09: a bordered card per run
 			    made 40 runs read as 40 boxes). */}

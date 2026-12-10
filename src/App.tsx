@@ -3,7 +3,7 @@ import { Suspense, useEffect } from "react";
 // chunk its pod does not have. lazyWithReload retries, then reloads once.
 import { lazyWithReload as lazy } from "@/lib/lazy-with-reload";
 import { legacyCycleTarget, legacyWorkflowSlugTarget } from "@/lib/run-routes";
-import { Boxes, Code2, HardDrive, ListChecks, TerminalSquare } from "lucide-react";
+import { Boxes, Code2, Gauge, HardDrive, ListChecks, TerminalSquare } from "lucide-react";
 import { useStudioSurface } from "@/hooks/useStudioSurface";
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -786,6 +786,9 @@ export default function App() {
                     { to: "/studio/research-fleet/sandboxes", label: "Sandboxes", icon: TerminalSquare },
                     // Shared folders per cluster (everyone) + your own home / scratch / sandbox-home usage.
                     { to: "/studio/research-fleet/storage", label: "Storage", icon: HardDrive },
+                    // Shared services and their lines (2026-12-10; a tab here since the operator's
+                    // "services page should be merged into research fleet page as a tab").
+                    { to: "/studio/research-fleet/services", label: "Services", icon: Gauge },
                     // The fleet's HTTP API: every endpoint these tabs use, per site, copyable (2026-11-29).
                     { to: "/studio/research-fleet/api", label: "API", icon: Code2 },
                     // Billing is NOT a tab here. It is account/finance, not fleet
@@ -803,6 +806,7 @@ export default function App() {
               {/* GPUs became a section of Sandboxes (2026-11-29); old links land on it. */}
               <Route path="gpus" element={<Navigate to="/studio/research-fleet/sandboxes#gpus" replace />} />
               <Route path="storage" element={<FmStorageRoute />} />
+              <Route path="services" element={<StudioServices />} />
               <Route path="api" element={<FmApiRoute />} />
               {/* Absorbed into Fleet (vast) and Jobs (ssh, submit) on 2026-09-11.
                   Kept as redirects — these were linked from the tab strip and are
@@ -945,7 +949,8 @@ export default function App() {
                 allowlisted data-app's declared endpoints. Renders the native
                 components directly — no /me/apps/:app/ui round-trip. */}
             <Route path="data-warehouse"               element={<StudioData />} />
-            <Route path="services"                     element={<StudioServices />} />
+            {/* Services is a tab of Research Fleet (2026-12-10); the old page's address lands on it. */}
+            <Route path="services"                     element={<Navigate to="/studio/research-fleet/services" replace />} />
             {/* Old paths, renamed 2026-09-13. Splat-preserving so
                 /studio/compute/jobs and /studio/compute/sandboxes survive. */}
             <Route path="compute/*"                    element={<ComputeToResearchFleetRedirect />} />
