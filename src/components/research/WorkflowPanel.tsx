@@ -145,6 +145,8 @@ function useLatestDetail(app: string, loop: string, cycles: MeCycleListItem[] | 
 }
 
 
+const RunLog = lazy(() => import("@/components/workflow/TrajectoryLogView"));
+
 // ── shell ─────────────────────────────────────────────────────────────────
 
 export function PanelShell({ kicker, title, sub, onClose, onBack, backLabel, children, foot, actions, label, style, page = false }: {
@@ -751,11 +753,17 @@ function InFlightRun({ row, onCancel, cancelling }: { row: MeCycleListItem; onCa
 	);
 }
 
-function RunsView({ app, wf, cycles, canMore, onMore, onChanged }: {
+export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }: {
 	app: string; wf: SpecWorkflow; cycles: MeCycleListItem[] | null;
 	canMore: boolean; onMore: () => void; onChanged: () => void;
+	/** What to say with no runs (default "No runs yet. Press Run to start one."). */
+	empty?: string;
 }) {
 	const [open, setOpen] = useState<string | null>(null);
+	// The open run's log — its stage events and model exchanges — shown in place
+	// (2026-12-10, operator: "the version panel should show more details, like logs,
+	// agent traces, and other observabilities").
+	const [logOf, setLogOf] = useState<string | null>(null);
 	// null = reading; false = this run's detail can't be read here (some
 	// workflows keep only the run's row, not its folder).
 	const [detail, setDetail] = useState<MeCycleDetail | null | false>(null);
@@ -769,7 +777,7 @@ function RunsView({ app, wf, cycles, canMore, onMore, onChanged }: {
 		return () => { live = false; };
 	}, [app, wf.id, open]);
 	if (cycles === null) return <p className="text-caption text-ink-600" role="status">Reading its runs…</p>;
-	if (!cycles.length) return <p className="text-caption text-ink-600">No runs yet. Press Run to start one.</p>;
+	if (!cycles.length) return <p className="text-caption text-ink-600">{empty ?? "No runs yet. Press Run to start one."}</p>;
 	const ordered = [...cycles.filter((c) => c.running), ...cycles.filter((c) => !c.running)];
 	const inFlight = ordered.filter((c) => c.in_flight);
 	const pick = (ts: string) => setPicked((p) => (p.includes(ts) ? p.filter((x) => x !== ts) : p.length >= 5 ? p : [...p, ts]));
@@ -852,10 +860,21 @@ function RunsView({ app, wf, cycles, canMore, onMore, onChanged }: {
 											<button type="button" onClick={() => mark(c.ts, "discard")} disabled={busy === c.ts} title="What this run learned is dropped"
 												className="rounded-md border border-ink-200 px-2 py-0.5 text-micro text-ink-800 hover:bg-ink-50 disabled:opacity-50">Discard it</button>
 										</>}
+										{!c.running && (
+											<button type="button" onClick={() => setLogOf(logOf === c.ts ? null : c.ts)} aria-expanded={logOf === c.ts} data-run-log-toggle
+												className="rounded-md border border-ink-200 px-2 py-0.5 text-micro text-ink-800 hover:bg-ink-50">{logOf === c.ts ? "Hide its log" : "Its log"}</button>
+										)}
 										<Link to={runPath(app, wf.id, c.ts)} className="ml-auto inline-flex items-center gap-1 text-micro text-ink-700 hover:text-ink-900 hover:underline">
-											Open the full log <ArrowRight className="h-3 w-3" />
+											Open the run page <ArrowRight className="h-3 w-3" />
 										</Link>
 									</div>
+									{logOf === c.ts && (
+										<div className="h-80 overflow-hidden rounded-lg border border-ink-100" data-run-log>
+											<Suspense fallback={<p className="p-2 text-micro text-ink-600" role="status">Reading its log…</p>}>
+												<RunLog app={app} loop={wf.id} ts={c.ts} onBack={() => setLogOf(null)} backLabel="Hide" />
+											</Suspense>
+										</div>
+									)}
 								</div>
 							)}
 						</li>

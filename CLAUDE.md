@@ -265,6 +265,29 @@ experiment panel also flickers when selecting the node"). Measured with `qlab/r1
 - **An op / Python / graph step needs no dataset** (`experimentNeedsData`): an Ask step made every new experiment carry
   the app's unrelated first dataset.
 
+**A version's runs, a step's answer, one fold for progress (2026-12-10**, operator on My Serving Lab: "I can't see
+the output of the Ask step. It's only 'done'"; "the version panel has no way to go back to the experiment panel"; "how it
+evolved and cost and evidence — I don't see much difference, consolidate"; "the version panel should show more details,
+like logs, agent traces"):
+- **A step's row says what it did.** A step graph's step rows carry only "done"; `run-answer stageNote` reads the run's
+  own stage row (`summary.stages`, by id): a model step's written `result` (its first line on the row, in full when the
+  step is opened, `data-step-written`), else a service's `measured_on`. A bare "done" is never shown. The runner's
+  timeline shows only when the Steps list has fewer than two rows (it repeated them, each "done").
+- **Back from a version.** The version and family panels have the ← arrow the other panels have
+  (`data-back-to-experiment`), and Esc goes back too; "of <experiment>" is plain text now.
+- **One fold, "How it evolved, and what it cost".** Both folds drew best-so-far (against versions tried, and against
+  spend); the panel now draws it once and says the spend in words (`ExperimentSpend chart={false}` →
+  `ProgressPerSpend wordsOnly`). The version list under the chart went too: the answer table already lists them.
+- **A version's runs** (`VersionPanel`, `data-version-runs`): the workflow panel's `RunsView`, filtered to runs whose
+  `branch_label` is the version and whose `args.study` is the experiment. An open run shows its answer and numbers,
+  **Its log** (the run's log in place: stage rows and model turns, `TrajectoryLogView`) and **Open the run page**.
+  The log of a step-graph run is written by the runner (LumidOS: a row per step, a model step's prompt and answer);
+  older runs have none and say so.
+- **A kept run kept its steps** only after identity's fix: its dir held just `promoted.json`, which hid the run store's
+  steps (identity `onlyRunMarks`).
+
+Check: `qlab/r122.mjs` (local, writes blocked).
+
 **Suggested steps in one click (2026-12-07**, operator: "step 3 too complex"; "step 4 under compare,
 there is no GPU"). A module may declare `steps_before: [ids]` (identity v0.5.584 lists it). When a
 workflow's measurement names some, How it's built shows them as ONE dashed card, "<App> runs

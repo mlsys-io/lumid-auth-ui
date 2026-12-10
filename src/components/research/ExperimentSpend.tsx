@@ -23,12 +23,14 @@ import StepAgreement from "./StepAgreement";
 export { useExperimentRows } from "@/hooks/useExperimentRows";
 import { useExperimentRows } from "@/hooks/useExperimentRows";
 
-export default function ExperimentSpend({ app, e, steps, rows: given }: {
+export default function ExperimentSpend({ app, e, steps, rows: given, chart = true }: {
 	app: string;
 	e: MeExperiment;
 	steps: EvidenceStepSpec[];
 	/** Pass rows you already read; otherwise they are read here. */
 	rows?: MeExperimentRow[] | null;
+	/** false: the spend in words only (the map panel already charts best so far). */
+	chart?: boolean;
 }) {
 	const own = useExperimentRows(app, e.id);
 	// One /me/usage read for the chart's axis and the budget line; the spec's
@@ -43,8 +45,8 @@ export default function ExperimentSpend({ app, e, steps, rows: given }: {
 	const hib = !(e.higher_is_better === false || e.metric?.higher_is_better === false);
 	if (!rows || !rows.length) return <SpendLine usage={usage} instruments={instruments} className="pt-1" />;
 	return (
-		<div className="space-y-5" data-testid="experiment-spend">
-			{metric && <ProgressPerSpend steps={steps} rows={rows} metric={metric} higherIsBetter={hib} label={label} usage={usage} />}
+		<div className={chart ? "space-y-5" : "space-y-2"} data-testid="experiment-spend">
+			{metric && <ProgressPerSpend steps={steps} rows={rows} metric={metric} higherIsBetter={hib} label={label} usage={usage} wordsOnly={!chart} />}
 			<StepAgreement steps={steps} rows={rows} label={label} />
 			<SpendLine usage={usage} instruments={instruments} rows={rows} />
 			<DiscardedList app={app} experiment={e.id} rows={rows} label={label} />
