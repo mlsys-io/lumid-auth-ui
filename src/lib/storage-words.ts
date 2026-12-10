@@ -11,7 +11,21 @@
 import { formatBytes } from "./storage-status";
 
 export interface StorageSize { bytes: number; files: number }
-export interface AppStorage { app: string; bytes: number; files: number; kinds: Record<string, StorageSize> }
+/** One app's retention and what a cleanup WOULD remove under it (a dry run; services 4b). Null days = forever. */
+export interface AppRetention {
+	keep_runs_days: number | null;
+	keep_trash_days: number | null;
+	runs_source: string;
+	trash_source: string;
+	runs_n: number;
+	runs_bytes: number;
+	trash_n: number;
+	trash_bytes: number;
+	kept_runs: number;
+}
+export interface AppStorage { app: string; bytes: number; files: number; kinds: Record<string, StorageSize>; retention?: AppRetention }
+/** The dry run summed over your apps. Removal is "off" until the operator turns it on. */
+export interface StorageCleanup { runs_n: number; runs_bytes: number; trash_n: number; trash_bytes: number; removal: string }
 export interface StorageQuota { used_bytes: number; limit_bytes: number; fraction: number; level: "ok" | "near" | "over" }
 export interface MeStorage {
 	measured: boolean;
@@ -22,6 +36,7 @@ export interface MeStorage {
 	other: StorageSize;
 	total: StorageSize;
 	quota: StorageQuota;
+	cleanup?: StorageCleanup;
 }
 
 /** The answer, or null when it is not the per-app shape (an older identity
@@ -126,4 +141,42 @@ export function readsRows(spec: Record<string, unknown> | null | undefined): Rea
 		else if (typeof e.id === "string" && e.id) out.push({ kind: "dataset", name: e.id, title: `Dataset ${e.id}` });
 	}
 	return out;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+
+/** "for 90 days" · "for 12 weeks" · "forever". */
+function keepFor(days: number | null): string {
+	if (days == null) return "forever";
+	if (days % 7 === 0 && days >= 14) return `for ${days / 7} weeks`;
+	return `for ${days} days`;
+}
+
+const SOURCE_WORDS: Record<string, string> = { default: "Lumid's default", app: "set by the app", install: "set for your install" };
+
+/** "Keeps runs for 90 days (Lumid's default) · trash for 30 days (set by the app)". */
+export function retentionLine(r: AppRetention | undefined): string | null {
+	if (!r) return null;
+	const src = (s: string) => (SOURCE_WORDS[s] ? ` (${SOURCE_WORDS[s]})` : "");
+	return `Keeps runs ${keepFor(r.keep_runs_days)}${src(r.runs_source)} · trash ${keepFor(r.keep_trash_days)}${src(r.trash_source)}`;
+}
+
+/** What a cleanup would remove for one app, in words; never claims anything was removed. */
+export function cleanupLine(r: AppRetention | undefined): string | null {
+	if (!r) return null;
+	const parts: string[] = [];
+	if (r.runs_n > 0) parts.push(`${plural(r.runs_n, "run")} (${formatBytes(r.runs_bytes)})`);
+	if (r.trash_n > 0) parts.push(`${plural(r.trash_n, "trash entry", "trash entries")} (${formatBytes(r.trash_bytes)})`);
+	const kept = r.kept_runs > 0 ? ` Kept runs (${r.kept_runs.toLocaleString("en-US")}) and each workflow's newest run always stay.` : " Kept runs and each workflow's newest run always stay.";
+	if (parts.length === 0) return `Nothing is old enough to clean up.${kept}`;
+	return `A cleanup would remove ${parts.join(" and ")}. Cleanup is off: nothing has been removed.${kept}`;
+}
+
+/** Over all your apps: "If cleanup were on, it would free 1.3 GB (212 runs · 3 trash entries). It is off." */
+export function cleanupSummary(c: StorageCleanup | undefined): string | null {
+	if (!c) return null;
+	const bytes = (c.runs_bytes || 0) + (c.trash_bytes || 0);
+	if ((c.runs_n || 0) + (c.trash_n || 0) === 0) return null;
+	const parts = [c.runs_n > 0 ? plural(c.runs_n, "old run") : "", c.trash_n > 0 ? plural(c.trash_n, "trash entry", "trash entries") : ""].filter(Boolean);
+	return `If cleanup were on, it would free ${formatBytes(bytes)} (${parts.join(" · ")}). It is off; nothing has been removed.`;
 }

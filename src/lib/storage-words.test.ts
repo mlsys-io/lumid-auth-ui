@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { asStorage, appKeepsRows, appsSummary, kindsLine, measuredWords, personalLine, quotaLine, readsRows, type MeStorage } from "./storage-words";
+import { asStorage, appKeepsRows, cleanupLine, cleanupSummary, retentionLine, appsSummary, kindsLine, measuredWords, personalLine, quotaLine, readsRows, type MeStorage } from "./storage-words";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -77,6 +77,18 @@ check("an older identity's answer is not read as per-app sizes", () => {
 	eq(asStorage(null), null);
 	eq(asStorage(view)?.apps.length, 2);
 	eq(asStorage({ ...view, memory: undefined })?.memory, { bytes: 0, files: 0 });
+});
+
+check("retention and the dry run, in words", () => {
+	const r = { keep_runs_days: 90, keep_trash_days: null, runs_source: "default", trash_source: "app", runs_n: 2, runs_bytes: 200 * MB, trash_n: 1, trash_bytes: 60 * MB, kept_runs: 1 };
+	eq(retentionLine(r), "Keeps runs for 90 days (Lumid's default) · trash forever (set by the app)");
+	eq(retentionLine({ ...r, keep_runs_days: 84, runs_source: "install" })?.startsWith("Keeps runs for 12 weeks (set for your install)"), true);
+	eq(cleanupLine(r), "A cleanup would remove 2 runs (200 MB) and 1 trash entry (60.0 MB). Cleanup is off: nothing has been removed. Kept runs (1) and each workflow's newest run always stay.");
+	eq(cleanupLine({ ...r, runs_n: 0, trash_n: 0, kept_runs: 0 }), "Nothing is old enough to clean up. Kept runs and each workflow's newest run always stay.");
+	eq(retentionLine(undefined), null);
+	eq(cleanupSummary({ runs_n: 212, runs_bytes: GB, trash_n: 3, trash_bytes: 0.3 * GB, removal: "off" }), "If cleanup were on, it would free 1.3 GB (212 old runs · 3 trash entries). It is off; nothing has been removed.");
+	eq(cleanupSummary({ runs_n: 0, runs_bytes: 0, trash_n: 0, trash_bytes: 0, removal: "off" }), null);
+	eq(cleanupSummary(undefined), null);
 });
 
 export function run(): number {

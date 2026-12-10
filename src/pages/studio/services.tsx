@@ -29,7 +29,7 @@ import { TONES, type ToneKey } from "@/lib/tones";
 import { gpuTodayLine } from "@/lib/research-usage";
 import { plainCause } from "@/lib/activity";
 import type { MeUsage } from "@/lib/spend";
-import { appsSummary, asStorage, kindsLine, personalLine, quotaLine, type MeStorage } from "@/lib/storage-words";
+import { appsSummary, asStorage, cleanupSummary, kindsLine, personalLine, quotaLine, type MeStorage } from "@/lib/storage-words";
 import { formatBytes, usageLine, usageTone, type StorageUsage } from "@/lib/storage-status";
 import { siteName } from "@/lib/fleet-view";
 import {
@@ -341,6 +341,7 @@ function YourStorage() {
 						)}
 						{apps.apps.length > 8 && <p className="text-caption text-ink-600">and {apps.apps.length - 8} more</p>}
 						{personal && <p className="text-caption text-ink-600">{personal}</p>}
+						{cleanupSummary(apps.cleanup) && <p className="text-caption text-ink-600" data-storage-cleanup>{cleanupSummary(apps.cleanup)}</p>}
 					</div>
 				)}
 				{files.length > 0 && (
