@@ -33,6 +33,8 @@ import { loopLabel } from "@/lib/workflow-names";
 import { bearerHeader } from "@/api/session-bearer";
 import AppSecretsSection, { type ConfigField } from "./AppSecretsSection";
 import PublishSection from "./PublishSection";
+import { ManageSection } from "./ManageSection";
+import AppServicesSections from "./AppServicesSections";
 import ModulesPanel from "@/components/modules/ModulesPanel";
 import { newWorkflowPath } from "@/components/research/new-workflow";
 import {
@@ -168,23 +170,6 @@ export function ManageWorkflowRows({ loops, readOnly, saving, runningLoop, onMod
 	);
 }
 
-/** One part of Manage: a titled card with a one-line hint and its action on the right. */
-function ManageSection({ icon, title, hint, action, children }: { icon: ReactNode; title: string; hint?: ReactNode; action?: ReactNode; children: ReactNode }) {
-	return (
-		<section aria-label={title} className="space-y-2.5 rounded-xl border border-ink-200 bg-card p-4">
-			<div className="flex items-start gap-2">
-				<span className="mt-0.5 text-ink-600" aria-hidden>{icon}</span>
-				<div className="min-w-0 flex-1">
-					<h2 className="text-meta font-semibold text-ink-900">{title}</h2>
-					{hint && <p className="text-caption text-ink-600">{hint}</p>}
-				</div>
-				{action && <div className="flex-shrink-0">{action}</div>}
-			</div>
-			{children}
-		</section>
-	);
-}
-
 /** Get updates: merge the published version this app was installed from; the owner's edits stay. */
 function UpdateSection({ app, readOnly, onUpdated }: { app: string; readOnly: boolean; onUpdated: () => void }) {
 	const [busy, setBusy] = useState(false);
@@ -295,8 +280,8 @@ export default function AppManagePanel() {
 	// under an optimistic lock. The edits here are SEMANTIC (setIn/append),
 	// so a 409 (someone else saved since our read) is safe to resolve by
 	// re-reading the fresh yaml and reapplying the same mutation once.
-	const mutate = async (fn: (d: ReturnType<typeof parseDocument>) => void, okMsg: string) => {
-		if (!yamlText) return;
+	const mutate = async (fn: (d: ReturnType<typeof parseDocument>) => void, okMsg: string): Promise<boolean> => {
+		if (!yamlText) return false;
 		setSaving(true);
 		try {
 			const apply = async (text: string, sha: string | undefined, retry: boolean): Promise<void> => {
@@ -317,8 +302,10 @@ export default function AppManagePanel() {
 				}
 			};
 			await apply(yamlText, yamlSha, true);
+			return true;
 		} catch (e) {
 			toast.error(String((e as Error)?.message ?? e));
+			return false;
 		} finally {
 			setSaving(false);
 		}
@@ -505,6 +492,10 @@ export default function AppManagePanel() {
 
 			{/* Get updates — moved here from the app menu (2026-11-30) */}
 			<UpdateSection app={app} readOnly={readOnly} onUpdated={reload} />
+
+			{/* The services this app uses (spec `services:`) and offers (modules on a Lumid
+			    executor, or with a supply) — each says how busy it is (2026-12-10, Phase 2). */}
+			<AppServicesSections app={app} spec={js} readOnly={readOnly} saving={saving} mutate={mutate} />
 
 			{/* Services — the compute modules this app offers, always shown: making one is
 			    how an app gets a service for "Measure with a service" (2026-12-06). */}

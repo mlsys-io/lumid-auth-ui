@@ -456,6 +456,17 @@ Check: `qlab/r103.mjs` (GPU check, writes blocked).
 Words come from `lib/service-line.ts` (tested). Check: `qlab/r126.mjs` (local, writes blocked; `MOCK=1` draws a busy
 line). **A run in flight shows its place in line** (2026-12-10): the workflow panel's in-flight card reads `/me/services/mine` every 10 s (`useRunLine`) and keeps the items whose `run_id` starts `scheduled:<app>:<workflow>:` (`itemsOfWorkflow`; LumidOS labels a run's measurements with its own id), then says "#2 in line for Sandbox measurement · about 4 min" (`runLineWords`) with a link to Services. Check: `qlab/r127.mjs` (mocked line, writes blocked). A Python step that calls identity itself (MLSys `_mlab`) sends no run id yet, so its item doesn't show there.
 
+**An app's services in Manage, and the chooser by offering app (2026-12-10, Phase 2).** Manage shows **Services this
+app uses** (the spec's `services: {<alias>: {use, setup?}}`: "backtest — Backtest, from Quant Research", its setup in
+words, **Setup** = the one form format: what the app sets, then the service's own defaults as hints, blank = the default
+applies; saved by Manage's comment-preserving spec edit) and **Services it offers** (`modules:` entries on a Lumid
+`executor:` or with a `supply:`, joined to `/me/services` rows of this app: busy, limits, and the owner's / operator's
+Limits / Pause / Resume). A section with nothing in it is not drawn. An executor entry is not listed again under the
+module panel, and the spec check (`lib/modules` `executorEntryProblem`, `serviceAliases`) mirrors identity's. The
+chooser groups shared services "From <app>" and adds each one's busy line when `/me/services` knows it
+(`catalogRowFor`: id, owner-qualified id, or an alias when identity lists them). Words: `lib/app-services.ts` (tested).
+Check: `qlab/r128.mjs` (mocked spec + catalog, writes blocked).
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on
