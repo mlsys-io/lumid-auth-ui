@@ -494,6 +494,12 @@ with a supply (`hasLine`: tier app, or a `capacity`) is drawn with the app servi
 the operator's Limits / Pause / Resume, the line) at the top of **Lumid platform**; Fleet, Data Warehouse and LLM keep
 their linked cards. Their items appear in **Waiting and running now** like any other. Check: `qlab/r131.mjs` (mocked,
 writes blocked).
+**GPU sandbox lines (2026-12-10, identity Phase 5 step 2).** `sandbox-gpu.office` / `sandbox-gpu.home` draw the same way
+(busy = GPU sandboxes holding a card, as sandbox-control reports them). The Sandboxes page's create sends
+`wait_in_line: true` for a GPU box: a create that is not admitted yet comes back 202 `{status: "waiting", words, key}`, the
+dialog says where it stands (`lib/sandbox-line.ts`, tested in `service-line.test.ts`) and sends the same create again
+every ~10 s; **Stop waiting** (or closing the dialog) stops it and cancels the line item. The line fails open: lum.id
+unreachable = the create goes on as before. A create nobody repeats within 90 s leaves the line.
 
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it

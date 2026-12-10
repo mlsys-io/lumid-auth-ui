@@ -95,6 +95,8 @@ import UsernameCard from "./username-card";
 import PortsEditor from "./ports-editor";
 import { portNote } from "../../lib/username";
 import { machineName } from "../../lib/fleet-view";
+import { retryDelayMs, sandboxWaiting, sandboxWaitingWords, type SandboxWaiting } from "../../lib/sandbox-line";
+import { me } from "../../api/me";
 import { containerLine, endedLine, extendChoices, imageLine, saveDefaults } from "../../lib/sandbox-life";
 import { cacheLine, cacheRules, clearBlock, createHint, type DockerCacheInfo } from "../../lib/docker-cache";
 import { httpsUrl, inUseLine, poolLine, portsButtonLabel, portsNextStep, portsProblem } from "../../lib/ports";
@@ -255,6 +257,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	const sites = isAdmin ? SANDBOX_SITES : USER_SANDBOX_SITES;
 	const [target, setTarget] = useState(PUBLIC_SANDBOX_SITE);
 	const [busy, setBusy] = useState(false);
+	// A GPU create waiting its turn (the site's line): what it said, and whether to stop asking.
+	const [waiting, setWaiting] = useState<SandboxWaiting | null>(null);
+	const stopWaiting = useRef(false);
 	// The create form lives in a dialog. It has grown to eight controls, and as a
 	// permanently-open panel it pushed the thing people actually come here for --
 	// the list of their running sandboxes -- below the fold. Creating is
@@ -742,7 +747,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 			const chosen = image === CUSTOM_IMAGE ? customImage.trim() : image;
 			// Omit the field entirely when empty: sandbox-control reads "absent" as
 			// "use this site's default", and an empty string is not the same thing.
-			const created = await createSandbox(target, {
+			const req = {
 				name, gpu, ttl_hours: ttl,
 				// A Docker box omits `image` so the server picks its Docker-enabled image (a plain image has no dockerd).
 				image: docker ? undefined : chosen || undefined,
@@ -763,10 +768,30 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				// Blank boxes are not zeros. Filtered here so an untouched second
 				// field never becomes a request to publish port 0.
 				ports: wantedPorts.length ? wantedPorts : undefined,
-			});
+				// A GPU box waits in the site's line rather than being refused (the server ignores it elsewhere).
+				...(gpu > 0 ? { wait_in_line: true } : {}),
+			};
+			stopWaiting.current = false;
+			let created = await createSandbox(target, req);
+			let w = sandboxWaiting(created);
+			while (w && !stopWaiting.current) {
+				setWaiting(w);
+				await new Promise((ok) => setTimeout(ok, retryDelayMs(w!)));
+				if (stopWaiting.current) break;
+				created = await createSandbox(target, req);
+				w = sandboxWaiting(created);
+			}
+			setWaiting(null);
+			if (w) {
+				// Stopped while waiting: leave the line now rather than in 90 s.
+				if (w.key) { try { await me.cancelServiceItem(w.key); } catch { /* it leaves by itself */ } }
+				toast(`stopped waiting for a GPU on ${target}`);
+				return;
+			}
+			const made = created as Exclude<typeof created, SandboxWaiting>;
 			toast.success(`creating ${name} on ${target}`);
 			// NUS Docker box: whether it got the kept Docker cache, and if not why (in use by another box).
-			if (created?.docker_note) toast(created.docker_note, { duration: 12000 });
+			if (made?.docker_note) toast(made.docker_note, { duration: 12000 });
 			// Close only on SUCCESS. A failed create keeps the dialog open with the
 			// values still in it -- the common failures here (name taken, pool full,
 			// GPU refused) are ones you fix by changing one field, and dropping the
@@ -774,9 +799,13 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 			setCreateOpen(false);
 			boxes.refresh();
 		} catch (e: any) {
+			setWaiting(null);
 			toast.error(e?.response?.data?.detail ?? `could not create the sandbox on ${target}`);
 		} finally { setBusy(false); }
 	}
+	// Closing the dialog (or leaving the page) stops a waiting create.
+	useEffect(() => { if (!createOpen) stopWaiting.current = true; }, [createOpen]);
+	useEffect(() => () => { stopWaiting.current = true; }, []);
 
 	async function onWhy(r: ComputeShell) {
 		const k = `${r.site}/${r.name}`;
@@ -1227,9 +1256,16 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 						</select>
 					</label>
 							<Button onClick={onCreate} disabled={busy || !name || !!portsProblem(ports)}>
-								{busy ? "creating…" : "Create sandbox"}
+								{waiting ? "waiting for a GPU…" : busy ? "creating…" : "Create sandbox"}
 							</Button>
 						</div>
+						{waiting && (
+							<div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-lagoon-200 bg-lagoon-50 px-3 py-2 text-xs text-lagoon-800"
+								role="status" data-testid="gpu-line-waiting">
+								<span className="min-w-0 flex-1">{sandboxWaitingWords(waiting, target)}</span>
+								<Button size="sm" variant="secondary" onClick={() => { stopWaiting.current = true; }}>Stop waiting</Button>
+							</div>
+						)}
 					</div>
 					{/* WHERE YOUR FILES GO (operator 2026-11-30: "30 days scratch cleanup. make it clear on the sandbox page"). */}
 					<div className="mt-3 rounded-md border border-ink-200 bg-ink-50/60 px-3 py-2 text-xs text-ink-700" data-testid="files-note">
