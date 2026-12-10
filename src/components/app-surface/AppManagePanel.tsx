@@ -36,6 +36,7 @@ import AppSecretsSection, { type ConfigField } from "./AppSecretsSection";
 import PublishSection from "./PublishSection";
 import { ManageSection } from "./ManageSection";
 import AppServicesSections from "./AppServicesSections";
+import AppDataSection from "./AppDataSection";
 import ModulesPanel from "@/components/modules/ModulesPanel";
 import { newWorkflowPath } from "@/components/research/new-workflow";
 import {
@@ -514,6 +515,9 @@ export default function AppManagePanel() {
 			<div className="rounded-xl border border-ink-200 bg-card p-4 space-y-3" id="services" data-manage-services>
 				<ModulesPanel app={app} readOnly={readOnly} onSaved={reload} />
 			</div>
+
+			{/* This app's data — what it reads (spec `data:`), what it keeps, with sizes (services 4a) */}
+			<AppDataSection app={app} spec={js} />
 
 			{/* Advanced — folded: memory + datasets, the raw spec */}
 			<details className="rounded-xl border border-ink-200 bg-card px-4 py-3" data-manage-advanced>

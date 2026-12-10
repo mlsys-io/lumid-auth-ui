@@ -505,6 +505,16 @@ its own line (a job over its turn stays `planned`) and reports it to identity, s
 come for free. A waiting job's detail in the Data Warehouse Jobs tab says the hub's words (`line.words` →
 `Job.line_words`, `data-testid="data-job-line"`) instead of "Accepted and waiting for its runtime".
 
+**Storage, measured and shown (2026-12-10, Phase 4a).** Each scheduler shard measures the apps it keeps per person
+(slowly, every few hours) and pushes the sizes to identity; `GET /me/storage[?app=]` answers per app and kind (runs ·
+data · state · the app · trash), plus memory banks and other files, plus a storage quota that only **warns** (near /
+over; nothing is refused or removed). Read it through `lib/storage-words asStorage`: an older identity answered
+another shape (`apps` was a count). Services → Lumid platform → **Your storage**: Apps (sizes, the quota line) and
+Files on machines (sandbox-control `/api/storage` per site, empty rows left out). Manage → **This app's data**: what
+it reads (spec `data:` — dataset repos, `table:<schema>.<name>` Data Warehouse tables, folders) and what it keeps.
+The workflow Data tab lists a table the app reads as "Table". Words: `lib/storage-words.ts` (tested). Check:
+`qlab/r132.mjs` (`/me/storage` mocked, writes blocked).
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on

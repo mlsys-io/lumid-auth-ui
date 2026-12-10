@@ -1173,7 +1173,7 @@ function AssetVersionRow({ label, name, href, version, title, asOf }: {
 // them all rather than nothing: an unmatched id means the mount list is the
 // better answer, not that there is no data.
 function DatasetVersionBar({ datasets, fallbackRefs, scopeTo }: { datasets?: MeDatasetRef[]; fallbackRefs?: string[]; scopeTo?: string }) {
-	const all = (datasets || []).filter((d) => d.repo || d.id);
+	const all = (datasets || []).filter((d) => d.repo || d.id || d.table);
 	const scoped = scopeTo
 		? all.filter((d) => {
 			const repo = d.repo || d.id || "";
@@ -1198,6 +1198,9 @@ function DatasetVersionBar({ datasets, fallbackRefs, scopeTo }: { datasets?: MeD
 	return (
 		<div className="space-y-1">
 			{list.map((d, i) => {
+				if (d.table) {
+					return <AssetVersionRow key={i} label="Table" name={d.table} title={`A Data Warehouse table it reads: ${d.table}`} />;
+				}
 				const repo = d.repo || d.id || "";
 				const name = repo.split("/").pop() || repo;
 				return (
