@@ -25,6 +25,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/error-state";
 import { ServiceDetail } from "@/components/services/ServiceDetail";
 import { CancelItemDialog, LimitsDialog, PauseDialog } from "@/components/services/ServiceControls";
+import { StorageQuotaDialog } from "@/components/services/StorageQuotaDialog";
+import { useAuth } from "@/hooks/useAuth";
 import { TONES, type ToneKey } from "@/lib/tones";
 import { gpuTodayLine } from "@/lib/research-usage";
 import { plainCause } from "@/lib/activity";
@@ -33,9 +35,9 @@ import { appsSummary, asStorage, cleanupSummary, kindsLine, personalLine, quotaL
 import { formatBytes, usageLine, usageTone, type StorageUsage } from "@/lib/storage-status";
 import { siteName } from "@/lib/fleet-view";
 import {
-	PLATFORM_LINKS, dailyUsedUp, hasLine, limitsWords, mineSummary, myItemWords, offeredBy, queueByService, queueRowWords, queueSummary,
-	serviceState, serviceStatusLine, youLine,
-	type MyServiceItem, type QueueItem, type ServiceQueue, type ServiceState, type ServiceSummary, type ServicesList,
+	PLATFORM_LINKS, dailyUsedUp, hasLine, limitsWords, mineSummary, myItemWords, offeredBy, platformLineState, platformLineWords, queueByService,
+	queueRowWords, queueSummary, serviceState, serviceStatusLine, youLine,
+	type MyServiceItem, type PlatformServiceSummary, type QueueItem, type ServiceQueue, type ServiceState, type ServiceSummary, type ServicesList,
 } from "@/lib/service-line";
 import { cn } from "@/lib/utils";
 
@@ -279,13 +281,23 @@ function AppServiceCard({ service: s, refreshKey, onChanged }: { service: Servic
 	);
 }
 
-function PlatformCard({ service: s, usage }: { service: ServiceSummary; usage: MeUsage | null }) {
+function PlatformCard({ service: s, usage }: { service: PlatformServiceSummary; usage: MeUsage | null }) {
 	const link = PLATFORM_LINKS[s.id];
 	const quota = s.id === "fleet" ? gpuTodayLine(usage) : null;
+	// Its own line, when identity can read it (the LLM pool, batch 2); nothing otherwise.
+	const lineWords = platformLineWords(s);
+	const lineState = platformLineState(s);
+	const lineTone = lineState ? TONES[STATE_TONE[lineState]] : null;
 	return (
 		<li className="flex flex-col gap-2 rounded-xl border border-ink-200 bg-card px-4 py-3" data-platform={s.id}>
 			<h3 className="text-body font-semibold text-ink-900">{s.title}</h3>
 			{s.about && <p className="text-meta text-ink-700">{s.about}</p>}
+			{lineWords && (
+				<p className={cn("flex items-center gap-1.5 text-meta font-medium", lineTone?.text ?? "text-ink-700")} data-platform-line={lineState ?? undefined}>
+					{lineTone && <lineTone.Icon className={cn("h-3.5 w-3.5 flex-shrink-0", lineTone.icon)} aria-hidden />}
+					{lineWords}
+				</p>
+			)}
 			{quota && <p className="text-caption text-ink-700">{quota}</p>}
 			{link && (
 				link.external
@@ -304,6 +316,11 @@ const QUOTA_TONE: Record<"ok" | "near" | "over", string> = { ok: "text-ink-700",
 function YourStorage() {
 	const [apps, setApps] = useState<MeStorage | null>(null);
 	const [files, setFiles] = useState<Array<{ site: string; rows: StorageUsage[] }>>([]);
+	const [settingQuota, setSettingQuota] = useState(false);
+	const [reread, setReread] = useState(0);
+	const { user } = useAuth();
+	// The operator's "Set quota" (identity's admin route answers admins only; this only hides the button).
+	const operator = user?.role === "admin" || user?.role === "super_admin";
 	useEffect(() => {
 		let live = true;
 		me.storage().then((v) => { if (live) setApps(asStorage(v)); }).catch(() => {});
@@ -313,13 +330,21 @@ function YourStorage() {
 				setFiles(res.flatMap((r) => (r.status === "fulfilled" && r.value.rows.length > 0 ? [r.value] : [])));
 			});
 		return () => { live = false; };
-	}, []);
-	if (!apps && files.length === 0) return null;
-	const quota = quotaLine(apps?.quota);
+	}, [reread]);
+	if (!apps && files.length === 0 && !operator) return null;
+	const quota = quotaLine(apps?.quota, apps?.quota_source);
 	const personal = personalLine(apps);
 	return (
 		<div className="space-y-2" data-your-storage>
-			<h3 className="eyebrow text-ink-600">Your storage</h3>
+			<div className="flex flex-wrap items-center gap-2">
+				<h3 className="eyebrow flex-1 text-ink-600">Your storage</h3>
+				{operator && (
+					<Button variant="secondary" size="sm" onClick={() => setSettingQuota(true)} data-set-quota>
+						<SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />Set quota
+					</Button>
+				)}
+			</div>
+			{settingQuota && <StorageQuotaDialog onClose={() => setSettingQuota(false)} onSaved={() => setReread((n) => n + 1)} />}
 			<div className="grid gap-3 md:grid-cols-2">
 				{apps && (
 					<div className="min-w-0 space-y-2 rounded-xl border border-ink-200 bg-card px-4 py-3" data-storage-apps>

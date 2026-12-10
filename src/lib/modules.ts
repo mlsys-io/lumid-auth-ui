@@ -353,6 +353,15 @@ export function moduleIdFrom(title: string, taken: Iterable<string>): string {
 
 // ── the listing: GET /me/measure/instruments?app=<app>[&public=1] ───────────
 
+/** A listing entry a workflow can measure with: a module (an image the app
+ *  ships) or a service (a module offered on a Lumid executor — MLSys
+ *  Research's Simulate since batch 2, 2026-12-11 — which identity lists as
+ *  `kind: "service"`, with no image or limits of its own). Built-in
+ *  instruments (`mlsys-simulator`, …) take raw payloads and are neither. */
+export function isMeasurable(kind: string | undefined): boolean {
+	return kind === "module" || kind === "service";
+}
+
 export interface ModuleListItem {
 	name: string;
 	kind: string;
@@ -371,6 +380,9 @@ export interface ModuleListItem {
 	refused?: string;
 	/** The settings worth comparing (identity v0.5.582): without `in` an input, with `in` a key of that object input. */
 	knobs?: Array<{ name: string; title?: string; in?: string; values?: Array<string | number | boolean>; about?: string }>;
+	/** On a `kind: "service"` entry: the Lumid executor that runs it, and its default setup. */
+	executor?: string;
+	setup?: Record<string, unknown>;
 	/** Set on another owner's public module. */
 	owner?: string;
 	app?: string;
@@ -432,7 +444,7 @@ const inputRows = (inputs: Record<string, string> | undefined) =>
  */
 export function moduleRows(app: string, specText: string, listing?: ModuleListItem[] | null): ModuleRow[] {
 	const listed = new Map<string, ModuleListItem>();
-	for (const it of listing ?? []) if (it.kind === "module" && !it.owner && it.name.startsWith(`${app}.`)) listed.set(it.name.slice(app.length + 1), it);
+	for (const it of listing ?? []) if (isMeasurable(it.kind) && !it.owner && it.name.startsWith(`${app}.`)) listed.set(it.name.slice(app.length + 1), it);
 	const uses = moduleUses(specText);
 	const rows: ModuleRow[] = [];
 	const seen = new Set<string>();
@@ -495,7 +507,7 @@ export interface PublicModuleRow {
 
 export function publicModuleRows(listing?: ModuleListItem[] | null): PublicModuleRow[] {
 	return (listing ?? [])
-		.filter((it) => it.kind === "module" && it.public && !!it.owner && !it.refused)
+		.filter((it) => isMeasurable(it.kind) && it.public && !!it.owner && !it.refused)
 		.map((it) => {
 			const limits = listedLimits(it.limits);
 			const id = it.name.slice(it.name.lastIndexOf(".") + 1);

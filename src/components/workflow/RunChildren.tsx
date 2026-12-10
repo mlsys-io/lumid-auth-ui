@@ -14,18 +14,21 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Cpu, Loader2 } from "lucide-react";
 import { me, type MeRunComputeJob } from "@/api/me";
+import { fleet } from "@/api/fleet";
+import { fleetJobState, isFleetId } from "@/lib/fleet-job-id";
 import { fleetJobsPath, shortJobId } from "@/lib/fleet-provenance";
 import { cn } from "@/lib/utils";
 
 type JobState =
 	| { kind: "loading" }
-	| { kind: "ok"; status: string; workflows: Array<{ workflow_id: string; status?: string }> }
+	| { kind: "ok"; status: string; workflows: Array<{ workflow_id: string; status?: string }>; waiting?: string | null }
 	| { kind: "err"; why: string };
 
 function statusTone(s: string): string {
 	if (s === "completed") return "text-gold-700";
 	if (s === "failed") return "text-brick-700";
 	if (s === "cancelled") return "text-ink-600";
+	if (s === "waiting") return "text-ember-700";
 	return "text-lagoon-700";
 }
 
@@ -34,8 +37,13 @@ function JobRow({ job }: { job: MeRunComputeJob }) {
 	useEffect(() => {
 		let live = true;
 		setSt({ kind: "loading" });
-		me.computeJob(job.site, job.job_id)
-			.then((r) => { if (live) setSt({ kind: "ok", status: r.status || "unknown", workflows: Array.isArray(r.workflows) ? r.workflows : [] }); })
+		// A fleet id (`<site>:<fm|ll>:…`, LumidOS #228) reads through Research Fleet,
+		// with its place in line while it waits; a native Lumilake id keeps the compute route.
+		const read = isFleetId(job.job_id)
+			? fleet.statusView(job.job_id).then((v) => { const s = fleetJobState(v); return { status: s.status, workflows: [], waiting: s.waiting }; })
+			: me.computeJob(job.site, job.job_id).then((r) => ({ status: r.status || "unknown", workflows: Array.isArray(r.workflows) ? r.workflows : [], waiting: null }));
+		read
+			.then((r) => { if (live) setSt({ kind: "ok", ...r }); })
 			.catch((e) => { if (live) setSt({ kind: "err", why: String((e as Error)?.message || e).slice(0, 160) }); });
 		return () => { live = false; };
 	}, [job.site, job.job_id]);
@@ -57,7 +65,7 @@ function JobRow({ job }: { job: MeRunComputeJob }) {
 				) : st.kind === "err" ? (
 					<span className="text-ink-600" title={st.why}>status unavailable</span>
 				) : (
-					<span className={cn("font-medium", statusTone(st.status))}>{st.status}</span>
+					<span className={cn("font-medium", statusTone(st.status))} title={st.waiting ?? undefined}>{st.waiting ?? st.status}</span>
 				)}
 			</td>
 			<td className="px-1 py-1.5">

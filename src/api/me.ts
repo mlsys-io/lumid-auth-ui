@@ -12,6 +12,7 @@
 // We unwrap `.data` on success and throw on non-2xx or non-zero ret_code.
 
 import { toCycleId } from "@/lib/cycle-id";
+import { notStartedReason } from "@/lib/run-skip";
 
 export const ME_BASE =
   // Vite-inlined env. In prod (lum.id deploy) and xp.io/go deploy both
@@ -21,11 +22,14 @@ export const ME_BASE =
 export class MeApiError extends Error {
   ret_code: number;
   status: number;
-  constructor(status: number, ret_code: number, message: string) {
+  /** The answer's `data`, when it carried one (a refusal's `{status, reason, …}`). */
+  data?: unknown;
+  constructor(status: number, ret_code: number, message: string, data?: unknown) {
     super(message);
     this.name = "MeApiError";
     this.status = status;
     this.ret_code = ret_code;
+    if (data !== undefined) this.data = data;
   }
 }
 
@@ -153,6 +157,10 @@ async function doCall<T>(
   // (capped) and fail fast. We deliberately do NOT retry in-call — that's the
   // per-caller amplification that turned one trip into a sustained storm.
   if (r.status === 429) {
+    // A Run now refused for being pressed too often is about that workflow, not
+    // this session's rate: say identity's reason and don't cool every poller down.
+    const refused = await r.clone().json().then(notStartedReason, () => null);
+    if (refused) throw new MeApiError(429, 1429, refused, { status: "not_started", reason: refused });
     const ra = parseInt(r.headers.get("Retry-After") || "", 10);
     const waitMs = Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 60000) : 5000;
     cooldownUntil = Date.now() + waitMs;
@@ -165,7 +173,7 @@ async function doCall<T>(
     /* empty / non-JSON body */
   }
   if (!r.ok || (json.ret_code !== undefined && json.ret_code !== 0)) {
-    throw new MeApiError(r.status, json.ret_code ?? r.status, json.message ?? r.statusText);
+    throw new MeApiError(r.status, json.ret_code ?? r.status, notStartedReason(json) ?? json.message ?? r.statusText, json.data);
   }
   return (json.data ?? ({} as T));
 }

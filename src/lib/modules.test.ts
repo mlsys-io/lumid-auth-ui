@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { parse } from "yaml";
-import {
+import { isMeasurable,
 	addModule, blankModuleForm, checkModule, clampNoteWords, clampLimits, digestCommand, entryFromForm, estimateWords, formFromEntry, formProblems,
 	imageParts, inputGuess, inputLabel, inputTemplate, limitsPreview, limitsWords, moduleIdFrom, moduleRows, moduleUses,
 	parseMemoryMi, parseTryInputs, plainModuleWords, publicModuleRows, publicStatusWords, removeBlocker, removeModule,
@@ -190,6 +190,19 @@ check("public rows: other owners only, owner-qualified", () => {
 	eq(stepModuleRef("trace-lab", "trace-lab.prompt_stats"), "prompt_stats");
 	eq(stepModuleRef("trace-lab", "u-9/other-app.clean"), "u-9/other-app.clean");
 	eq(stepModuleRef("trace-lab", "u-9/trace-lab.x"), "u-9/trace-lab.x", "someone else's app of the same name stays qualified");
+});
+
+check("a service on a Lumid executor (kind service) lists like a module; built-in instruments don't", () => {
+	const svc: ModuleListItem = { name: "u-1/mlsys-research.simulate", kind: "service", executor: "mlsys-simulator", setup: { job: "design" },
+		public: true, owner: "u-1", app: "mlsys-research", app_title: "MLSys Research", title: "Simulate", share: "global", inputs: { task: "exercise id" } };
+	eq(isMeasurable("module"), true);
+	eq(isMeasurable("service"), true);
+	eq(isMeasurable("instrument"), false);
+	eq(isMeasurable(undefined), false);
+	const p = publicModuleRows([...LISTING, svc]);
+	eq(p.map((r) => [r.name, r.limitsText, r.share]), [["u-9/other-app.clean", "1 CPU · 512 MiB · stops after 1 min", "you"], ["u-1/mlsys-research.simulate", "", "everyone"]], "no limits of its own: none said");
+	const own: ModuleListItem = { name: "mlsys-research.simulate", kind: "service", executor: "mlsys-simulator", refused: "setup.job must be design" };
+	eq(moduleRows("mlsys-research", "", [own]).map((r) => [r.id, !!r.refused]), [["simulate", true]], "the app's own service still shows, with identity's refusal");
 });
 
 check("the public list's staleness is said, only when it matters", () => {

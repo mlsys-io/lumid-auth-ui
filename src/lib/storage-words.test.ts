@@ -1,5 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { asStorage, appKeepsRows, cleanupLine, cleanupSummary, retentionLine, appsSummary, kindsLine, measuredWords, personalLine, quotaLine, readsRows, type MeStorage } from "./storage-words";
+import { asStorage, appKeepsRows, cleanupLine, cleanupSummary, retentionLine, appsSummary, kindsLine, measuredWords, personalLine, quotaLine, readsRows, type MeStorage,
+	adminQuotaWords, looksLikeEmail, quotaGbText, quotaGbValue, quotaSourceWords, type AdminStorageQuota } from "./storage-words";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -28,13 +29,40 @@ check("measured words", () => {
 	eq(measuredWords("2026-12-10T08:00:00Z", NOW), "measured 2 h ago");
 	eq(measuredWords("2026-12-07T10:00:00Z", NOW), "measured 3 d ago");
 });
-check("quota line warns in words, never refuses", () => {
+check("quota line warns in words; at or over it, new runs won't start", () => {
 	eq(quotaLine(view.quota), { text: "2.5 GB of 20.0 GB", level: "ok" });
 	eq(quotaLine({ ...view.quota, used_bytes: 17 * GB, level: "near" })?.text, "17.0 GB of 20.0 GB — nearly at your storage quota");
 	eq(quotaLine({ ...view.quota, used_bytes: 21 * GB, level: "over" })?.level, "over");
-	eq(/Nothing is removed/.test(quotaLine({ ...view.quota, level: "over" })?.text ?? ""), true);
+	eq(quotaLine({ ...view.quota, used_bytes: 21 * GB, level: "over" })?.text, "21.0 GB of 20.0 GB. Over your storage quota: new runs won't start until you free space. Empty trash or remove old runs in Manage.");
+	eq(quotaLine({ ...view.quota, used_bytes: 20 * GB, level: "near" })?.level, "over", "at 100% exactly is over (runs are refused there)");
 	eq(quotaLine(undefined), null);
 	eq(quotaLine({ ...view.quota, limit_bytes: 0 }), null);
+	// Whose quota it is (identity's quota_source, batch 2); an older answer has none and says nothing.
+	eq(quotaLine(view.quota, "set")?.text, "2.5 GB of 20.0 GB (your quota, set by the operator)");
+	eq(quotaLine(view.quota, "default")?.text, "2.5 GB of 20.0 GB (the default quota)");
+	eq(quotaLine(view.quota, "something-new")?.text, "2.5 GB of 20.0 GB");
+	eq(quotaSourceWords(undefined), null);
+});
+
+check("the operator's Set quota: prefill, the GB field, the lookup in words", () => {
+	const q: AdminStorageQuota = { email: "b@example.com", sub: "u-b", quota_bytes: 50 * GB, quota_source: "set", used_bytes: 21.3 * GB, as_of: new Date(NOW - 2 * 3600_000).toISOString() };
+	eq(quotaGbText(q), "50");
+	eq(quotaGbText({ quota_bytes: 1.5 * GB, quota_source: "set" }), "1.5");
+	eq(quotaGbText({ ...q, quota_source: "default" }), "", "on the default: empty, so saving keeps the default");
+	eq(quotaGbText(null), "");
+	eq(quotaGbValue(""), { gb: null }, "empty = back to the default");
+	eq(quotaGbValue(" 25 "), { gb: 25 });
+	eq(quotaGbValue("1.5"), { gb: 1.5 }, "fractions are fine");
+	eq(quotaGbValue("10000"), { gb: 10000 });
+	eq("problem" in quotaGbValue("0.5"), true, "under 1 GB is refused, as identity does");
+	eq("problem" in quotaGbValue("0"), true);
+	eq("problem" in quotaGbValue("-3"), true);
+	eq("problem" in quotaGbValue("lots"), true);
+	eq("problem" in quotaGbValue("10001"), true);
+	eq(adminQuotaWords(q, NOW), "Uses 21.3 GB of 50.0 GB (set for them) · measured 2 h ago");
+	eq(adminQuotaWords({ ...q, quota_source: "default", quota_bytes: 20 * GB, as_of: null }, NOW), "Uses 21.3 GB of 20.0 GB (the default quota) · not measured yet");
+	eq(looksLikeEmail(" b@example.com "), true);
+	eq(looksLikeEmail("b example.com"), false);
 });
 check("apps summary", () => {
 	eq(appsSummary(view, NOW), "2.5 GB across 2 apps · measured 2 h ago");

@@ -7,6 +7,7 @@
 // is computed from /me/runs rows (lib/activity.ts) — on the cloud deployment
 // that is the only per-run source.
 
+import { skipKind, SKIP_LABEL } from "@/lib/run-skip";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertTriangle, ArrowRight } from "lucide-react";
@@ -224,6 +225,8 @@ function lastOutcome(wf: WorkflowActivity, now: number): { text: string; tone: s
 	if (!r) return { text: "No runs yet", tone: "text-ink-600" };
 	const when = ago(r.started_at, now);
 	const dur = r.duration_s ? ` · ${fmtDuration(r.duration_s)}` : "";
+	const skip = skipKind(r.reason);
+	if (skip) return { text: `${SKIP_LABEL[skip]} ${when}`, tone: "text-ember-700" };
 	if (didntRun(r)) return { text: `Didn't run ${when}`, tone: "text-ember-700" };
 	switch (r.state) {
 		case "succeeded": return { text: `Succeeded ${when}${dur}`, tone: "text-ink-700" };

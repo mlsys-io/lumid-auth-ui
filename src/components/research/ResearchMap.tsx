@@ -12,6 +12,7 @@
 // Lumid's clarity: readable cards with a status in words, no modes, no
 // counters. Wording lives in lib/research-map.ts. Phones get a list.
 
+import { skipKind } from "@/lib/run-skip";
 import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -515,7 +516,8 @@ function useFailedVersionRuns(app: string, loop: string): ReadonlyMap<string, st
 		me.listRuns({ since, limit: 100, state: "failed", workflow: `${app}:${loop}` }).then((r) => {
 			if (!live) return;
 			const out = new Map<string, string>();
-			for (const run of r.runs || []) if (run.version && run.app === app && !out.has(run.version)) out.set(run.version, run.reason || "");
+			// A run that never started for lack of room (storage quota) is not the version's failure.
+			for (const run of r.runs || []) if (run.version && run.app === app && !skipKind(run.reason) && !out.has(run.version)) out.set(run.version, run.reason || "");
 			setM(out);
 		}).catch(() => {});
 		return () => { live = false; };

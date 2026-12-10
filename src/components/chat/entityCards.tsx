@@ -11,6 +11,7 @@
 // Deep links reuse the same routes effects.ts::toolLink uses, so a
 // card row and the tool chip's "Open →" land in the same place.
 
+import { fleetWaitingWords } from '@/lib/fleet-job-id';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, CheckCircle2, Workflow as WorkflowIcon } from 'lucide-react';
 import { baseToolName, unwrapToolResult, type ToolCall } from './types';
@@ -92,8 +93,10 @@ function workflowResultCard(kind: 'halo' | 'run', r: Record<string, any>): React
 		const optMs = typeof r.optimization_seconds === 'number' ? Math.round(r.optimization_seconds * 1000) : undefined;
 		rows.push(<Row key="s"><span className="text-meta">Optimized · {workers} worker{workers === 1 ? '' : 's'}{nodes != null ? ` · ${nodes} node${nodes === 1 ? '' : 's'}` : ''}{optMs != null ? ` · ${optMs} ms` : ''}</span></Row>);
 	} else {
-		const st = String(r.status || '').toLowerCase() || 'submitted';
+		const wait = fleetWaitingWords({ id: String(r.workflow_id || r.id || ''), waiting: !!r.waiting, words: r.words, line: r.line });
+		const st = wait ? 'waiting' : String(r.status || '').toLowerCase() || 'submitted';
 		rows.push(<Row key="s"><span className="text-meta">Run {st}{r.workflow_id ? ` · ${String(r.workflow_id).slice(0, 14)}…` : ''}</span></Row>);
+		if (wait) rows.push(<Row key="w"><span className="text-caption text-ember-700">{wait}</span></Row>);
 	}
 	rows.push(
 		<Row key="o">
@@ -116,7 +119,7 @@ function jobTone(s: any): ToneKey {
 	if (['idle', 'completed', 'done', 'ok', 'succeeded'].includes(v)) return 'ok';
 	if (['busy', 'running', 'dispatched', 'pending', 'processing'].includes(v)) return 'running';
 	if (['failed', 'error'].includes(v)) return 'failing';
-	if (['cancelled', 'canceled', 'stale', 'stopping', 'stopped', 'not_ready'].includes(v)) return 'attention';
+	if (['cancelled', 'canceled', 'stale', 'stopping', 'stopped', 'not_ready', 'waiting'].includes(v)) return 'attention';
 	return 'idle';
 }
 
@@ -145,8 +148,10 @@ function lumilakeJobCard(r: Record<string, any>): React.ReactNode {
 	if (r?.error) {
 		return <Card title="Lumilake job" rows={[<Row key="e"><span className="text-brick-600 text-caption">{String(r.error).slice(0, 160)}</span></Row>]} />;
 	}
-	const status = String(r.status || '').toLowerCase();
 	const jid = r.job_id ? String(r.job_id) : '';
+	// A fleet job still waiting in its site's GPU line (LumidOS #228): say where it stands.
+	const wait = fleetWaitingWords({ id: jid, waiting: !!r.waiting, words: r.words, line: r.line });
+	const status = wait ? 'waiting' : String(r.status || '').toLowerCase();
 	const p = typeof r.percentage === 'number' ? r.percentage : undefined;
 	const rows: React.ReactNode[] = [
 		<Row key="s">
@@ -157,6 +162,7 @@ function lumilakeJobCard(r: Record<string, any>): React.ReactNode {
 			<span className="ml-auto text-micro text-muted-foreground">{fmtEta(r.eta_seconds)}</span>
 		</Row>,
 	];
+	if (wait) rows.push(<Row key="w"><span className="text-caption text-ember-700">{wait}</span></Row>);
 	const b = r.batches as Record<string, any> | undefined;
 	if (b && (b.total != null)) {
 		rows.push(<Row key="b"><span className="text-caption text-muted-foreground">batches: {b.completed ?? 0}/{b.total} done{b.running ? ` · ${b.running} running` : ''}{b.failed ? ` · ${b.failed} failed` : ''}</span></Row>);

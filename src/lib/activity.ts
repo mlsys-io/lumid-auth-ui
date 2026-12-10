@@ -12,6 +12,7 @@
 //   2. Is anything broken?         → failing[]  (a streak, not a run count)
 //   3. How is each workflow doing? → apps[].workflows[]
 
+import { skipKind } from "@/lib/run-skip";
 import type { MeRunRow, SparkRun } from "@/api/me";
 import { parseScheduledRunId } from "@/lib/run-routes";
 import { isVirtualScope } from "@/lib/chat-scopes";
@@ -89,8 +90,11 @@ export function loopOfRun(r: MeRunRow): string {
 // outcome into `reason`; an app reports these as its status/outcome.
 const DIDNT_RUN = /^(not[_ ]measured|not[_ ]run|didn'?t[_ ]run|refused|over[_ ]budget|daily[_ ]cap|no[_ ]worker)\b/i;
 
-/** A finished run that didn't do the work: it neither succeeded nor failed. */
+/** A finished run that didn't do the work: it neither succeeded nor failed.
+ *  A run that never started for lack of room (over the storage quota, no
+ *  memory free; lib/run-skip) is one too, even when its row says "failed". */
 export function didntRun(r: Pick<MeRunRow, "state" | "reason">): boolean {
+	if (r.state !== "running" && r.state !== "queued" && skipKind(r.reason)) return true;
 	return (r.state === "succeeded" || r.state === "skipped") && DIDNT_RUN.test((r.reason || "").trim());
 }
 
@@ -158,8 +162,8 @@ function summarise(key: string, app: string, loop: string, rowsNewestFirst: MeRu
 		let oldest = latestDecisive;
 		let brokeOnSuccess = false;
 		for (const r of finished) {
-			if (r.state === "failed") { count++; oldest = r; continue; }
 			if (r.state === "skipped" || r.state === "canceled" || didntRun(r)) continue;
+			if (r.state === "failed") { count++; oldest = r; continue; }
 			brokeOnSuccess = true;
 			break;
 		}

@@ -29,7 +29,7 @@ export default function AppDataSection({ app, spec }: { app: string; spec: Recor
 	const reads = readsRows(spec);
 	const mine = view?.apps.find((a) => a.app === app);
 	const keeps = appKeepsRows(mine);
-	const quota = quotaLine(view?.quota);
+	const quota = quotaLine(view?.quota, view?.quota_source);
 	if (reads.length === 0 && (failed || !view)) return null;
 
 	return (

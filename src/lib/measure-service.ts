@@ -6,11 +6,13 @@ import { humanMetric } from "./run-answer";
 // (`steps: {module, inputs}`); its top-level numbers become the run's metrics,
 // and the metrics the module declares fill the workflow's Feedback, so nothing
 // has to be guessed or coded. Listing: identity GET /me/measure/instruments
-// ?app=&public=1. Built-in instruments (mlsys-simulator, …) take raw payloads
-// and can't be a workflow step, so they are not offered here.
+// ?app=&public=1. A module offered on a Lumid executor is listed as
+// `kind: "service"` (Simulate, batch 2) and is offered the same way. Built-in
+// instruments (mlsys-simulator, …) take raw payloads and can't be a workflow
+// step, so they are not offered here.
 
 import type { FeedbackStep } from "./app-spec";
-import { inputGuess, inputLabel, stepModuleRef, type ModuleListItem } from "./modules";
+import { inputGuess, inputLabel, isMeasurable, stepModuleRef, type ModuleListItem } from "./modules";
 
 export interface ServiceInput { name: string; label: string; words: string; start: unknown }
 export interface ServiceMetric { name: string; better: "higher" | "lower"; about?: string }
@@ -41,7 +43,7 @@ export interface MeasureService {
 export function measureServices(app: string, listing?: ModuleListItem[] | null): MeasureService[] {
 	const out: MeasureService[] = [];
 	for (const it of listing ?? []) {
-		if (it.kind !== "module" || it.refused || !it.name) continue;
+		if (!isMeasurable(it.kind) || it.refused || !it.name) continue;
 		const own = !it.owner && it.name.startsWith(`${app}.`);
 		if (!own && !(it.public && it.owner)) continue;
 		const id = it.name.slice(it.name.lastIndexOf(".") + 1);

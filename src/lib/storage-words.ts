@@ -4,8 +4,8 @@
 // Source: identity GET /me/storage. Each scheduler shard measures the apps it
 // keeps for you (slowly, every few hours) and pushes the sizes; the answer is
 // per app and per kind, plus your memory banks and other files, plus your
-// storage quota. Phase 4a only warns about the quota: nothing is refused or
-// removed. Files on machines (Fleet) come from sandbox-control per site and
+// storage quota. At or over the quota, new app runs are refused (batch 2);
+// nothing is removed. Files on machines (Fleet) come from sandbox-control per site and
 // keep their own words (storage-status.ts).
 
 import { formatBytes } from "./storage-status";
@@ -36,8 +36,11 @@ export interface MeStorage {
 	other: StorageSize;
 	total: StorageSize;
 	quota: StorageQuota;
+	/** Whose number the quota is: Lumid's default, or one the operator set for you (batch 2). */
+	quota_source?: QuotaSource;
 	cleanup?: StorageCleanup;
 }
+export type QuotaSource = "default" | "set";
 
 /** The answer, or null when it is not the per-app shape (an older identity
  *  answered {used_bytes, apps: <count>} from a tree it could not see). */
@@ -60,7 +63,7 @@ export const STORAGE_KINDS: Array<{ kind: string; label: string; about: string }
 const KIND_LABEL: Record<string, string> = Object.fromEntries(STORAGE_KINDS.map((k) => [k.kind, k.label]));
 
 /** "measured 2 h ago", or that it has not been measured yet. */
-export function measuredWords(iso: string | undefined, now = Date.now()): string {
+export function measuredWords(iso: string | null | undefined, now = Date.now()): string {
 	if (!iso) return "not measured yet";
 	const t = Date.parse(iso);
 	if (!Number.isFinite(t)) return "not measured yet";
@@ -71,11 +74,23 @@ export function measuredWords(iso: string | undefined, now = Date.now()): string
 	return `measured ${Math.floor(s / 86400)} d ago`;
 }
 
+/** Whose quota it is, in words (identity's `quota_source`; older answers have none). */
+export function quotaSourceWords(source: QuotaSource | string | undefined): string | null {
+	if (source === "set") return "your quota, set by the operator";
+	if (source === "default") return "the default quota";
+	return null;
+}
+
+/** At or over the quota, new app runs are refused (scheduled ones are filed
+ *  "Skipped: storage full"), so the warning says so (batch 2, 2026-12-11). */
+export const OVER_QUOTA_WORDS = "Over your storage quota: new runs won't start until you free space. Empty trash or remove old runs in Manage.";
+
 /** The quota in one line; the warning is part of the words, never colour alone. */
-export function quotaLine(q: StorageQuota | undefined): { text: string; level: StorageQuota["level"] } | null {
+export function quotaLine(q: StorageQuota | undefined, source?: QuotaSource | string): { text: string; level: StorageQuota["level"] } | null {
 	if (!q || !(q.limit_bytes > 0)) return null;
-	const base = `${formatBytes(q.used_bytes)} of ${formatBytes(q.limit_bytes)}`;
-	if (q.level === "over") return { text: `${base} — over your storage quota. Nothing is removed; clear old runs or trash.`, level: "over" };
+	const whose = quotaSourceWords(source);
+	const base = `${formatBytes(q.used_bytes)} of ${formatBytes(q.limit_bytes)}${whose ? ` (${whose})` : ""}`;
+	if (q.level === "over" || q.used_bytes >= q.limit_bytes) return { text: `${base}. ${OVER_QUOTA_WORDS}`, level: "over" };
 	if (q.level === "near") return { text: `${base} — nearly at your storage quota`, level: "near" };
 	return { text: base, level: "ok" };
 }
@@ -179,4 +194,47 @@ export function cleanupSummary(c: StorageCleanup | undefined): string | null {
 	if ((c.runs_n || 0) + (c.trash_n || 0) === 0) return null;
 	const parts = [c.runs_n > 0 ? plural(c.runs_n, "old run") : "", c.trash_n > 0 ? plural(c.trash_n, "trash entry", "trash entries") : ""].filter(Boolean);
 	return `If cleanup were on, it would free ${formatBytes(bytes)} (${parts.join(" · ")}). It is off; nothing has been removed.`;
+}
+
+// ── The operator's "Set quota" (batch 2): GET/PATCH /api/v1/admin/storage-quota ──
+
+/** One person's quota as the operator reads it. */
+export interface AdminStorageQuota {
+	email: string;
+	sub: string;
+	quota_bytes: number;
+	quota_source: QuotaSource;
+	used_bytes: number;
+	/** When their apps were last measured; null when never. */
+	as_of?: string | null;
+}
+
+const GIB = 1024 ** 3;
+
+/** The form's starting text: the set quota in GB, or empty when they have the default. */
+export function quotaGbText(q: Pick<AdminStorageQuota, "quota_bytes" | "quota_source"> | null | undefined): string {
+	if (!q || q.quota_source !== "set" || !(q.quota_bytes > 0)) return "";
+	return String(Math.round((q.quota_bytes / GIB) * 100) / 100);
+}
+
+/** The form's GB text as the PATCH value: empty = back to the default (null);
+ *  else 1 to 10000 GB, fractions allowed (identity's range), or the problem in words. */
+export function quotaGbValue(text: string): { gb: number | null } | { problem: string } {
+	const t = text.trim();
+	if (t === "") return { gb: null };
+	const n = Number(t);
+	if (!Number.isFinite(n) || n < 1 || n > 10000) return { problem: "Quota is from 1 to 10000 GB (fractions are fine), or empty for the default." };
+	return { gb: n };
+}
+
+/** "Uses 4.2 GB of 20.0 GB (the default quota) · measured 2 h ago" for the person looked up. */
+export function adminQuotaWords(q: AdminStorageQuota, now = Date.now()): string {
+	const whose = q.quota_source === "set" ? "set for them" : q.quota_source === "default" ? "the default quota" : null;
+	const of = q.quota_bytes > 0 ? ` of ${formatBytes(q.quota_bytes)}${whose ? ` (${whose})` : ""}` : "";
+	return `Uses ${formatBytes(q.used_bytes)}${of} · ${measuredWords(q.as_of, now)}`;
+}
+
+/** A plain email check before asking: something@something. */
+export function looksLikeEmail(text: string): boolean {
+	return /^[^\s@]+@[^\s@]+$/.test(text.trim());
 }

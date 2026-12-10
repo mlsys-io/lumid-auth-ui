@@ -2,7 +2,7 @@
 import {
 	aboutDuration, appTitleOf, fieldLabel, canCancel, dailyUsedUp, limitsWords, lineEntryWords, mineSummary, myItemWords, numberField,
 	itemsOfWorkflow, offeredBy, patchProblem, runLineWords, serviceState, serviceStatusLine, setupRows, typicalWords, youLine,
-	forHowLong, heldWords, queueRowWords, queueByService, queueSummary, itemPlaceWords, versionLines, hasLine,
+	forHowLong, heldWords, queueRowWords, queueByService, queueSummary, itemPlaceWords, versionLines, hasLine, platformLineState, platformLineWords,
 	type MyServiceItem, type QueueItem, type ServiceDetail, type ServiceSummary, type VersionQueueRow,
 } from "./service-line";
 import { retryDelayMs, sandboxWaiting, sandboxWaitingWords } from "./sandbox-line";
@@ -243,6 +243,23 @@ check("versions in a line: by the run that asked, else the one live version, nev
 	// Several items of one run: waiting ones first.
 	const two = [mItem({ key: "x", run_id: at("T8"), line: { ...mItem({}).line, admitted: true, title: "Simulator" } }), mItem({ key: "y", run_id: at("T8") })];
 	eq(versionLines(two, [], "my-serving-lab", "mc", [run("T8", "v8")]).get("v8"), "#2 in line for Sandbox measurement · running on Simulator");
+});
+
+check("the LLM platform row's own line: busy, waiting, or nothing at all", () => {
+	const llm = { id: "llm", tier: "platform" as const, title: "LLM" };
+	eq(platformLineWords({ ...llm, line: { capacity: 144, busy: 131, waiting: 7 } }), "131 of 144 busy · 7 waiting");
+	eq(platformLineWords({ ...llm, line: { capacity: 144, busy: 131, waiting: 0 } }), "131 of 144 busy");
+	eq(platformLineWords({ ...llm, line: { capacity: 144, busy: 0, waiting: 0 } }), "Free · 144 at a time", "as an app service says it");
+	eq(platformLineWords({ ...llm, line: { capacity: 144, busy: 144, waiting: 30 } }), "144 of 144 busy · 30 waiting");
+	eq(platformLineWords(llm), null, "no line (unreachable): nothing extra");
+	eq(platformLineWords({ ...llm, line: [] }), null, "a detail's line entries are not a platform line");
+	eq(platformLineWords({ ...llm, line: { words: "pool busy" } }), "Pool busy", "identity's words only without numbers");
+	eq(platformLineWords({ ...llm, line: { capacity: 0, busy: 0, waiting: 0 } }), null);
+	eq(platformLineState({ ...llm, line: { capacity: 144, busy: 0, waiting: 0 } }), "free");
+	eq(platformLineState({ ...llm, line: { capacity: 144, busy: 131, waiting: 7 } }), "busy");
+	eq(platformLineState({ ...llm, line: { capacity: 144, busy: 144, waiting: 7 } }), "full");
+	eq(platformLineState(llm), null);
+	eq(hasLine({ ...llm, line: { capacity: 144, busy: 1, waiting: 0 } } as never), false, "it stays a linked card, not a line card");
 });
 
 check("a waiting GPU sandbox create: read, paced and said", () => {
