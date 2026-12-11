@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { chatGreeting } from "./chat-greeting";
+import { chatGreeting, oneAsk } from "./chat-greeting";
 import { COMPUTE_KEY, DATA_KEY, LIBRARY_KEY } from "./chat-scopes";
 
 type Check = { name: string; run: () => void };
@@ -29,6 +29,15 @@ check("no example reads like a command that runs something by itself", () => {
 	for (const s of ["mlsys-research", DATA_KEY, COMPUTE_KEY, LIBRARY_KEY]) {
 		for (const ex of chatGreeting(s, "App").examples) ok(!/^(run|start|install|delete)\b/i.test(ex), ex);
 	}
+});
+
+check("the empty composer offers ONE good question, picked at random from the app's pool", () => {
+	const g = chatGreeting("mlsys-research", "MLSys Research");
+	ok(g.asks.length >= 5, "a pool to pick from");
+	eq(oneAsk(g, 0), g.asks[0]);
+	eq(oneAsk(g, 0.9999), g.asks[g.asks.length - 1]);
+	eq(oneAsk(chatGreeting(DATA_KEY, ""), 0.5), chatGreeting(DATA_KEY, "").examples[1], "falls back to the examples");
+	for (const a of g.asks) ok(!/^(run|start|install|delete)\b/i.test(a) && a.endsWith("?"), a);
 });
 
 export function run(): number {

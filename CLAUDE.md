@@ -544,18 +544,23 @@ app you are in always keeps a row. Check: `qlab/r136.mjs` (panel), `qlab/r137.mj
 **One tabbed panel on top of the chat, the selected app's (2026-12-11**, operator: "the Try asking in the chatbox, the
 running job panel, the goals / best results / needs you / this week cards should be consolidated in the same area on the
 top of the chatbox" → "too busy; the chatbox area should be at least half height" → "consolidated" → "best results and
-goals should compress" → "specific to the selected app" → "you may use tabs to organize"). On an app's workspace the chat
-rail's top (`rail/RailTop.tsx`) is ONE panel: a row of tabs, one area under it, at most half the rail (40% once a
-conversation starts, `lib/rail-top useDockedChatHasMessages`). Tabs: **● Running N** (`RunningNow bare onlyApp`: only
-this app's runs and data jobs, plus its queue's running requests the runs feed doesn't list yet (`QueueRunTile`); fleet
-jobs name no app and stay on the global panels; shown only while something runs) · **the app's summary tiles, one tab
-each** in the app's `dashboard:` order (Goals · Best results · Needs you N · This week · a pinned metric; ResearchDashboard
-`inRail` portals the tabs into `#rail-tile-tabs` and the chosen tile, frameless (`TileBare`), into `#rail-summary-slot`;
-Goals / Best results are one line per item, `compact`) · **Ask** (example asks + spend note; only while the chat is empty —
-the empty chat no longer draws `DockedGreeting` there, `ChatRail greetingInTop`). Customize sits at the right end of the
-tab row (`#rail-tab-aside`). The tab is kept per browser (`lib/rail-top setRailTab`, `studio-rail:tab`); a run starting
-while on Ask brings Running forward. Rail closed, or a phone (< 1024 px): the tiles stay above the map as before.
-Check: `qlab/r140.mjs` (local, writes blocked).
+goals should compress" → "specific to the selected app" → "you may use tabs to organize" → "needs visual and functional
+optimization; 'this week' nodes are not clickable; 'ask' tab is not useful, absorb those text into the chatbox itself
+(randomly generate one good question)"). On an app's workspace the chat rail's top (`rail/RailTop.tsx`) is ONE panel: a
+segmented row of tabs, one area under it, at most half the rail (40% once a conversation starts,
+`lib/rail-top useDockedChatHasMessages`). Tabs: **● Running N** (`RunningNow bare onlyApp`: only this app's runs and data
+jobs, plus its queue's running requests the runs feed doesn't list yet (`QueueRunTile`); fleet jobs name no app and stay
+on the global panels; shown only while something runs) · **the app's summary tiles, one tab each** in the app's
+`dashboard:` order (Goals · Best results · Needs you N · This week · a pinned metric; ResearchDashboard `inRail` portals
+the tabs into `#rail-tile-tabs` and the chosen tile, frameless (`TileBare`), into `#rail-summary-slot`; Goals / Best
+results are one row per item, `compact`; the research headline rides the Best results tab only). **This week's dots are
+links**, one per run (`data-week-dot`, tooltip "Succeeded · Real GPU run · 1 h ago"), and "N failed" opens the newest
+failed run (`weekSummary` `dots[].loop/at`, `lastFailed`). Customize is an icon at the right end of the tab row
+(`#rail-tab-aside`). **There is no Ask tab:** the empty chat's composer offers ONE good question, picked at random per
+chat from the app's pool (`chat-greeting asks` + `oneAsk`), as its placeholder; Tab on the empty box takes it
+(`StudioChat noGreeting`; the empty chat draws no `DockedGreeting` there). The tab is kept per browser (`lib/rail-top
+setRailTab`, `studio-rail:tab`; a kept "ask" falls through). Rail closed, or a phone (< 1024 px): the tiles stay above
+the map as before. Check: `qlab/r140.mjs`, `qlab/r142.mjs` (local, writes blocked).
 
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it

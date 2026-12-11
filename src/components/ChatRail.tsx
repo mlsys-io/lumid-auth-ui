@@ -64,7 +64,7 @@ export default function ChatRail({
 	/** Rendered above the chat, in the same column — e.g. <RunningNow />, so
 	 *  live work stays beside the conversation about it. */
 	top?: ReactNode;
-	/** The top stack carries the example asks (RailTop's Ask section), so the empty chat shows none of its own. */
+	/** No greeting block in the empty chat: its composer offers one good question instead (StudioChat `noGreeting`). */
 	greetingInTop?: boolean;
 	/** Open state before the person has ever toggled it on this surface. */
 	defaultOpen?: boolean;
