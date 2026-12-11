@@ -17,6 +17,7 @@
 
 import { useExperimentRows } from "@/hooks/useExperimentRows";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { Check, Play, Star, X } from "lucide-react";
 import { me, waitForIntent, type MeExperiment, type MeExperimentRow } from "@/api/me";
 import { askOrStash } from "@/components/chat/askBus";
@@ -46,8 +47,13 @@ function Mark({ state }: { state: CellState }) {
  *  panel is still too complex" → "One answer only"): the answer in one line,
  *  then one row per version — its number, a star on the best, a cross where it
  *  stopped (why in the tooltip). The step-by-step grid lives behind Details. */
-export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFailed, lines }: {
+/** Pick versions to compare, in the answer table itself (2026-12-11, operator: "results and compare don't need
+ *  two separate sections"): a tick per version with a result, and "Compare N" in the table's foot. */
+export type AnswerCompare = { ids: ReadonlySet<string>; picked: readonly string[]; onToggle: (id: string) => void; href: string | null };
+
+export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFailed, lines, compare }: {
 	ev: Evidence; decided?: boolean;
+	compare?: AnswerCompare;
 	/** Versions with a measurement in a service's line: "#2 in line for Sandbox measurement". */
 	lines?: ReadonlyMap<string, string>;
 	/** Versions whose latest run failed before a result, with its reason. */
@@ -59,6 +65,8 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 }) {
 	const a = answerOf(ev, decided, runFailed);
 	const broke = a.rows.filter((r) => r.mark === "run failed");
+	// Ticks only once two versions have something to compare.
+	const ticks = compare && a.rows.filter((r) => compare.ids.has(r.id)).length >= 2 ? compare : null;
 	return (
 		<section aria-label="The answer so far" className="space-y-2" data-answer="">
 			{a.lead && (
@@ -70,6 +78,7 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 			<table className="w-full border-separate border-spacing-0 text-caption">
 				<thead>
 					<tr className="text-micro text-ink-600">
+						{ticks && <th scope="col" className="w-5 pb-1"><span className="sr-only">Compare</span></th>}
 						<th scope="col" className="pb-1 text-left font-medium">{a.header}</th>
 						<th scope="col" className="pb-1 text-right font-medium">{a.metricLabel}{!a.higherIsBetter && <span className="font-normal"> (lower is better)</span>}</th>
 					</tr>
@@ -78,6 +87,14 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 					{a.rows.map((r) => (
 						<tr key={r.id} title={r.why} className={cn(onPick && "cursor-pointer hover:[&>*]:bg-ink-50", picked === r.id && "[&>*]:bg-plum-50")}
 							onClick={onPick ? () => onPick(r.id) : undefined} data-version={r.id} data-mark={r.mark}>
+							{ticks && (
+								<td className="border-t border-ink-100 py-1 pr-1 align-top" onClick={(ev) => ev.stopPropagation()}>
+									{ticks.ids.has(r.id) && (
+										<input type="checkbox" checked={ticks.picked.includes(r.id)} onChange={() => ticks.onToggle(r.id)}
+											aria-label={`Compare ${r.label}`} className="mt-0.5 h-3.5 w-3.5 cursor-pointer accent-plum-700" data-compare-tick={r.id} />
+									)}
+								</td>
+							)}
 							<td className="border-t border-ink-100 py-1 pr-2">
 								<span className="flex min-w-0 items-center gap-1.5">
 									<span className={cn("truncate", r.mark === "best" ? "font-semibold text-ink-900" : "text-ink-800")}>{r.label}</span>
@@ -109,6 +126,10 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 			<div className="flex items-center gap-2 text-micro text-ink-600">
 				<span>{a.foot}</span>
 				{foot && <span className="ml-auto">{foot}</span>}
+				{ticks && (ticks.href && ticks.picked.length >= 2 ? (
+					<Link to={ticks.href} data-compare-link
+						className="ml-auto rounded-md bg-plum-700 px-2 py-0.5 font-medium text-white hover:bg-plum-800">Compare {ticks.picked.length} →</Link>
+				) : <span className="ml-auto">tick two to compare</span>)}
 			</div>
 			{action}
 		</section>
@@ -332,7 +353,9 @@ function RunReady({ app, e, next, rows, steps }: { app: string; e: MeExperiment;
 
 /** The grid for one experiment: reads its results and the app's queue. Renders
  *  nothing until some result lands in a step. */
-export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion, pickedVersion, compact, foot, runFailed }: {
+export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion, pickedVersion, compact, foot, runFailed, compare }: {
+	/** Compact only: tick versions in the table to compare them. */
+	compare?: AnswerCompare;
 	/** Compact only: versions whose latest run failed before a result, with its reason. */
 	runFailed?: ReadonlyMap<string, string>;
 	/** One answer instead of the step-by-step grid (the experiment panel). */
@@ -375,7 +398,7 @@ export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion
 	if (!ev || ev.steps.every((s) => s.runs === 0)) return null;
 	const done = !!e.status && /concluded|done|archived|closed/i.test(e.status);
 	if (compact) {
-		return <AnswerTable ev={ev} decided={!!e.criteria_met && e.comparable !== false} onPick={onPickVersion} picked={pickedVersion} foot={foot} runFailed={runFailed} lines={lines}
+		return <AnswerTable ev={ev} decided={!!e.criteria_met && e.comparable !== false} onPick={onPickVersion} picked={pickedVersion} foot={foot} runFailed={runFailed} lines={lines} compare={compare}
 			action={done ? null : <RunReady app={app} e={e} next={ev.next[0]} rows={rows} steps={steps} />} />;
 	}
 	return (

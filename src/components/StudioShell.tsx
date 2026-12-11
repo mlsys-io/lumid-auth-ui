@@ -49,6 +49,8 @@ import { useIsNarrow } from '@/hooks/useIsNarrow';
 import { useCollapse } from '@/hooks/useCollapse';
 import { formatRelative } from '@/lib/relative-time';
 import { updateAvailableWords } from '@/lib/marketplace-services';
+import { moreAppsWords, openAppOf, splitSidebarApps } from '@/lib/sidebar-apps';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 // StudioShell is now the single shell — it also hosts the /dashboard/* pages
 // (admin, quant, lumilake, lqt, product). The ported Runmesh admin pages need
 // these providers + the numeric-id bridge that AppLayout used to supply.
@@ -651,6 +653,9 @@ export function StudioShell() {
 		return undefined;
 	}, [appNav]);
 	const location = useLocation();
+	// Your Apps: four rows, the rest in a menu; the open app always has a row.
+	const sidebarApps = splitSidebarApps(appNav.flatMap((s) => s.items), openAppOf(location.pathname));
+	const shellActivity = useShellActivity();
 	// Hosted /dashboard pages, app surfaces, and management need full width
 	// (admin tables, dataset explorers); core Studio pages stay narrow.
 	// Main page = the chat home (centered chat, height-locked). The app pages
@@ -957,7 +962,7 @@ export function StudioShell() {
 							    four-item list only offers to hide the thing you came for.
 							    The rail is for getting BACK to something, not browsing an
 							    inventory — the Library shows everything installed. */}
-							{[{ section: 'all', items: appNav.flatMap((s) => s.items).slice(0, 4) }].map((sec) => (
+							{[{ section: 'all', items: sidebarApps.shown }].map((sec) => (
 								<div key={sec.section}>
 									{/* No per-section label. The manifest's `ui.sidebar.section`
 									    ("Research", "Agents", …) split a handful of apps across
@@ -974,6 +979,29 @@ export function StudioShell() {
 									))}
 								</div>
 							))}
+							{/* More than four: the rest in one menu (2026-12-11, operator). The open app always keeps a row. */}
+							{sidebarApps.more.length > 0 && (
+								<DropdownMenu>
+									<DropdownMenuTrigger asChild>
+										<button type="button" data-more-apps
+											className="flex w-full items-center gap-2.5 rounded-lg py-1.5 pl-3 pr-2 text-left text-caption text-ink-700 hover:bg-ink-100/60 hover:text-ink-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
+											<LayoutGrid className="h-4 w-4 flex-shrink-0 text-ink-500" aria-hidden />
+											<span className="min-w-0 flex-1 truncate">{moreAppsWords(sidebarApps.more.length)}</span>
+											<ChevronDown className="h-3.5 w-3.5 flex-shrink-0 text-ink-500" aria-hidden />
+										</button>
+									</DropdownMenuTrigger>
+									<DropdownMenuContent side="top" align="start" className="max-h-[50vh] w-56 overflow-y-auto">
+										{sidebarApps.more.map((it) => (
+											<DropdownMenuItem key={it.app} data-more-app={it.app}
+												onSelect={() => navigate(`/studio/apps/${encodeURIComponent(it.app)}`)} className="gap-2.5">
+												<StrandAvatar slug={it.app} size={16} />
+												<span className="min-w-0 flex-1 truncate">{it.label}</span>
+												{shellActivity?.runningApps.includes(it.app) && <span className="h-2 w-2 flex-shrink-0 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-label="running" />}
+											</DropdownMenuItem>
+										))}
+									</DropdownMenuContent>
+								</DropdownMenu>
+							)}
 						</div>
 					)}
 				</div>

@@ -229,7 +229,9 @@ export function nextStepWords(e: MeExperiment, steps: string[],
 	 *  button beside it said "once more" (2026-11-28 re-audit). */
 	tried: string[] = [],
 	/** Versions whose latest run failed before recording anything (the runs feed). */
-	failedRuns: string[] = []): string {
+	failedRuns: string[] = [],
+	/** The answer table itself offers "Compare" (the experiment panel): no sentence telling you to. */
+	opts: { compareInline?: boolean } = {}): string {
 	const g = e.gate_progress || {};
 	const declared = (e.arms || []).map((a) => a.id);
 	const all = [...new Set([...declared, ...Object.keys(g), ...Object.keys(e.variants || {})])];
@@ -254,6 +256,7 @@ export function nextStepWords(e: MeExperiment, steps: string[],
 		if (done.length === 1) return waiting.length
 			? `1 version passed every step. Next: run the ${plural(waiting.length, "untried version")}, so there is something to compare it with.`
 			: `1 version passed every step. Next: add versions to compare it with, or take it further — a forward or real-world test.`;
+		if (opts.compareInline) return "";
 		return `${plural(done.length)} passed every step. Next: compare them, then take the best one further — a forward or real-world test.`;
 	}
 	if (held.length) {

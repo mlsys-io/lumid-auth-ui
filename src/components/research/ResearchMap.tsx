@@ -48,7 +48,6 @@ import ExperimentSpend, { useExperimentRows } from "@/components/research/Experi
 import { usePanelEnter } from "@/hooks/usePanelEnter";
 import HoldoutLine from "@/components/research/HoldoutLine";
 import { cellWords, evidenceOf, versionProgress, experimentSteps } from "@/lib/evidence";
-import YourCall from "@/components/research/YourCall";
 import WorkflowPanel, { NodePanel, CompareView, RunsView, useCycles, wfLabel, type CompareSide, type PanelView } from "@/components/research/WorkflowPanel";
 import TrySetups from "@/components/research/TrySetups";
 import { useAppGraph } from "@/hooks/useAppGraph";
@@ -57,7 +56,7 @@ import { chainStages, removeExperiment } from "@/lib/app-spec";
 import type { MeWorkflowRow } from "@/api/me";
 import { fmtAgo } from "@/lib/activity";
 import {
-	buildResearchTree, comparabilityNote, criteriaInWords, experimentStatus, humanId, mapSummary, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
+	buildResearchTree, comparabilityNote, experimentStatus, humanId, mapSummary, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
 	type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
 	shortStatus, rowStatus, triedVersions, experimentLoop, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver} from "@/lib/research-map";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
@@ -527,7 +526,6 @@ function useFailedVersionRuns(app: string, loop: string): ReadonlyMap<string, st
 	return m;
 }
 
-/** In the map panel, what the experiment tests folds away under one line. */
 /** One folded section of the experiment panel (2026-12-07, operator: "the
  *  experiment panel is too complex, optimize layout"): a one-line header until
  *  opened; open or shut is remembered per browser. Renders nothing when empty. */
@@ -543,18 +541,6 @@ function Fold({ id, title, hint, children }: { id: string; title: string; hint?:
 			</button>
 			{!shut && <div className="space-y-3 pb-3 pl-5">{children}</div>}
 		</section>
-	);
-}
-
-function Wrap({ panel, children }: { panel: boolean; children: React.ReactNode }) {
-	if (!panel) return <>{children}</>;
-	return (
-		<details className="group rounded-lg bg-muted/40 px-2.5 py-1.5">
-			<summary className="cursor-pointer list-none text-micro font-medium text-ink-700 hover:text-ink-900">
-				<span className="inline-block transition-transform group-open:rotate-90">›</span> What it tests, and when it&apos;s done
-			</summary>
-			<div className="pt-1.5">{children}</div>
-		</details>
 	);
 }
 
@@ -673,7 +659,6 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 		return () => window.removeEventListener("keydown", onKey);
 	}, [panel, onClose, onBack, adding]);
 	const loop = e.dispatch?.loop || e.loops?.[0];
-	const done = criteriaInWords(e.success_criteria);
 	// What the research is aiming for, when the experiment declares it.
 	const rawTarget = (e.metric as { target?: unknown } | undefined)?.target;
 	const target = typeof rawTarget === "number" && Number.isFinite(rawTarget) ? rawTarget : null;
@@ -684,13 +669,20 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 	// Its workflow's failed runs (the runs feed, newest first): a version whose
 	// latest run failed before any result is said as such, with the reason.
 	const runFailed = useFailedVersionRuns(app, panel && !e.shared ? experimentLoop(e) : "");
-	const nextWords = e.shared ? "" : nextStepWords(e, steps.map((x) => x.step), seriesData?.tried, [...runFailed.keys()]);
+	const nextWords = e.shared ? "" : nextStepWords(e, steps.map((x) => x.step), seriesData?.tried, [...runFailed.keys()], { compareInline: true });
 	const progress = useMemo(() => versionProgress(expRows, steps.map((x) => x.step)), [expRows, steps]);
 	const evidence = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />;
 	const hasResults = versions.some((v) => v.n > 0) || !!expRows?.length;
-	const answer = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} compact runFailed={runFailed} />;
-	// Your call is offered while two or more versions are still open.
-	const callOpen = versions.length >= 2 && !(e.status && /concluded|done|archived|closed/i.test(e.status));
+	// Results and compare are one table (2026-12-11): tick the versions with a result, then "Compare N".
+	const [picked, setPicked] = useState<string[]>([]);
+	const compare = useMemo(() => ({
+		ids: new Set(versions.filter((v) => v.n > 0).map((v) => v.id)),
+		picked,
+		onToggle: (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= 5 ? p : [...p, id])),
+		href: picked.length >= 2 ? compareHref(app, { versions: picked.map((version) => ({ exp: e.id, version })) }) : null,
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}), [versions.map((v) => `${v.id}:${v.n}`).join(","), picked, app, e.id]);
+	const answer = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} compact runFailed={runFailed} compare={compare} />;
 	const costs = (
 		<>
 			{/* Is a version really better than the baseline on the same items? Renders only when a step reports paired_delta (consulting session). */}
@@ -789,15 +781,6 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 			))}
 		</ul>
 	);
-	const aboutList = (
-			<dl className="grid gap-1 text-caption">
-				{e.hypothesis && e.hypothesis !== q && <div><dt className="inline text-ink-600">Expecting: </dt><dd className="inline text-ink-800">{e.hypothesis}</dd></div>}
-				{m && <div><dt className="inline text-ink-600">Measures: </dt><dd className="inline text-ink-800">{m.label}{m.unit ? ` (${m.unit})` : ""} — {hib ? "higher" : "lower"} is better</dd></div>}
-				{target != null && <div><dt className="inline text-ink-600">Aiming for: </dt><dd className="inline text-ink-800">{fmtMetricValue(target, m?.unit ?? "", metric || "")}{m ? ` ${m.label.toLowerCase()}` : ""}</dd></div>}
-				{done && <div><dt className="inline text-ink-600">Done when: </dt><dd className="inline text-ink-800">{done}</dd></div>}
-			</dl>
-	);
-	const about = <Wrap panel={panel}>{aboutList}</Wrap>;
 	const links = (
 		<>
 			{onCompare && (
@@ -861,9 +844,6 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 						<Fold id="evolved" title="How it evolved, and what it cost" hint={evolution?.chain.length ? `${evolution.chain.length} version${evolution.chain.length === 1 ? "" : "s"}` : undefined}>{chart}{!chart && chain}{costs}</Fold>
 						{/* The step-by-step grid only says more than the answer when there are steps to tell apart. */}
 						{steps.length > 1 && <Fold id="steps" title="Each step" hint={`${steps.length} steps`}>{evidence}</Fold>}
-						<Fold id="compare" title="Compare versions" hint="pick two or more"><PickVersions app={app} e={e} bare /></Fold>
-						{callOpen && <Fold id="call" title="Your call" hint="which version will win?"><YourCall app={app} e={e} bare /></Fold>}
-						{(m || done || target != null || (e.hypothesis && e.hypothesis !== q)) && <Fold id="about" title="What it tests" hint={m ? `${m.label}, ${hib ? "higher" : "lower"} is better` : undefined}>{aboutList}</Fold>}
 					</div>
 				</div>
 				<div className="space-y-1 border-t border-ink-100 bg-muted/30 px-3 py-2">
@@ -883,11 +863,9 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 		<div className="rounded-xl border border-ink-200 bg-card p-3 space-y-2.5 animate-lumen-rise">
 			{head}
 			{note && <div className="text-caption text-ink-700">{note}</div>}
-			{about}
 			{chart}
 			{grid}
 			{chain}
-			<YourCall app={app} e={e} />
 			<RunVersions app={app} e={e} tried={seriesData?.tried} />
 			<div className="flex items-center gap-2 flex-wrap pt-0.5">{addVersions}{links}</div>
 			{addSheet}
@@ -1000,31 +978,6 @@ function VersionPanel({ app, e, version, style, onClose, onBack, onCompare }: {
 
 /** Versions with results, each with a checkbox: two to five → Compare N. */
 /** `bare`: inside a fold that already says "Compare versions · pick two or more". */
-function PickVersions({ app, e, bare = false }: { app: string; e: MeExperiment; bare?: boolean }) {
-	const vs = versionsOf(e).filter((v) => v.n > 0);
-	const [picked, setPicked] = useState<string[]>([]);
-	if (vs.length < 2) return null;
-	const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= 5 ? p : [...p, id]));
-	return (
-		<section aria-label="Compare versions" className="space-y-1">
-			<div className={cn("flex items-center gap-2", bare && picked.length < 2 && "hidden")}>
-				{!bare && <h3 className="eyebrow">Compare versions</h3>}
-				{picked.length >= 2 ? (
-					<Link to={compareHref(app, { versions: picked.map((version) => ({ exp: e.id, version })) })}
-						className="ml-auto rounded-md bg-plum-700 px-2 py-0.5 text-micro font-medium text-white hover:bg-plum-800">Compare {picked.length}</Link>
-				) : <span className="ml-auto text-micro text-ink-600">pick two or more</span>}
-			</div>
-			{vs.map((v) => (
-				<label key={v.id} className="flex items-center gap-2 rounded-md px-1 py-0.5 text-caption hover:bg-ink-50">
-					<input type="checkbox" checked={picked.includes(v.id)} onChange={() => toggle(v.id)} className="h-3.5 w-3.5 accent-plum-700" />
-					<span className="min-w-0 truncate font-medium text-ink-900">{v.label}</span>
-					<span className="ml-auto truncate tabular-nums text-ink-600">{v.line}</span>
-				</label>
-			))}
-		</section>
-	);
-}
-
 // How far the approval card covers the map's foot before it is measured.
 // The experiment panel over the map: w-[22rem], 2xl:w-[26rem].
 const PANEL_PX = 352, PANEL_PX_2XL = 416;
