@@ -18,7 +18,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MessageSquare, Zap } from "lucide-react";
 import RunningNow from "@/components/RunningNow";
-import { RAIL_SUMMARY_ID } from "@/components/rail/RailSection";
+import { RAIL_SUMMARY_ID, RAIL_TAB_ASIDE_ID } from "@/components/rail/RailSection";
 import { chatGreeting } from "@/lib/chat-greeting";
 import { useDockedChatHasMessages } from "@/lib/rail-top";
 import { cn } from "@/lib/utils";
@@ -68,6 +68,7 @@ export default function RailTop({ app, scope, title }: {
 							{t.count != null && <span className="rounded bg-card px-1 font-mono text-nano tabular-nums text-ink-600">{t.count}</span>}
 						</button>
 					))}
+					{app && <span id={RAIL_TAB_ASIDE_ID} hidden={tab !== "summary"} className="ml-auto flex-shrink-0 pl-2" />}
 				</div>
 			)}
 			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2">
