@@ -45,7 +45,6 @@ import { instrumentName } from "@/lib/measure";
 import { budgetLeftWords, budgetMeter, specServices, usageLine, weekSpend, weekSpendWords, type MeUsage } from "@/lib/spend";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { useCollapse } from "@/hooks/useCollapse";
-import { RailHeading } from "@/components/rail/RailSection";
 import { goalChatPrompt } from "@/lib/variant-form";
 import { experimentSteps } from "@/lib/evidence";
 import { lastStepPoints, seriesFromRows, versionStepWords } from "@/lib/evolution";
@@ -157,27 +156,31 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 				return <BestTile key={k} app={app} best={b} spec={spec} onSelect={onSelect} title={e ? experimentLabel(e) : t.experiment} pinned />;
 	};
 	if (inRail) {
+		// The rail's Summary tab (RailTop) names it; here: the headline with Customize beside it, then the tiles.
 		if (!headline && !editable && tiles.length === 0) return null;
 		return (
 			<section aria-label="Summary" className="space-y-1.5" data-rail-summary>
-				<RailHeading label="Summary" collapsed={tilesHidden} onToggle={() => { setCustomizing(false); toggleTiles(); }}
-					aside={editable && !tilesHidden ? (
-						<button type="button" onClick={() => setCustomizing((v) => !v)} aria-expanded={customizing}
-							className="flex-shrink-0 whitespace-nowrap px-1 text-micro text-ink-600 hover:text-ink-900 hover:underline">
-							{customizing ? "Done" : "Customize"}
-						</button>
-					) : undefined} />
-				{!tilesHidden && headline && (
-					<button type="button" onClick={() => headline.select && onSelect(headline.select)} disabled={!headline.select} title={headline.text}
-						className={cn("block w-full px-1 text-left text-caption font-medium leading-snug",
-							headline.tone === "ok" ? "text-gold-800" : headline.tone === "failing" ? "text-brick-700" : "text-ink-900",
-							headline.select && "hover:underline")}>
-						{headline.tone === "ok" && <Sparkles className="mr-1 inline h-3.5 w-3.5 -translate-y-px text-gold-600" aria-hidden />}
-						{headline.text}
-					</button>
+				{(headline || editable) && (
+					<div className="flex items-baseline gap-2 px-0.5">
+						{headline ? (
+							<button type="button" onClick={() => headline.select && onSelect(headline.select)} disabled={!headline.select} title={headline.text}
+								className={cn("min-w-0 flex-1 truncate text-left text-caption font-medium",
+									headline.tone === "ok" ? "text-gold-800" : headline.tone === "failing" ? "text-brick-700" : "text-ink-900",
+									headline.select && "hover:underline")}>
+								{headline.tone === "ok" && <Sparkles className="mr-1 inline h-3.5 w-3.5 -translate-y-px text-gold-600" aria-hidden />}
+								{headline.text}
+							</button>
+						) : <span className="flex-1" />}
+						{editable && (
+							<button type="button" onClick={() => setCustomizing((v) => !v)} aria-expanded={customizing}
+								className="flex-shrink-0 whitespace-nowrap text-micro text-ink-600 hover:text-ink-900 hover:underline">
+								{customizing ? "Done" : "Customize"}
+							</button>
+						)}
+					</div>
 				)}
-				{!tilesHidden && customizing && <CustomizeTiles tiles={tilesNow} exps={exps} onChange={(t) => void saveTiles(t)} onClose={() => setCustomizing(false)} />}
-				{!tilesHidden && tiles.length > 0 && tileGrid("grid grid-cols-2 gap-2")}
+				{customizing && <CustomizeTiles tiles={tilesNow} exps={exps} onChange={(t) => void saveTiles(t)} onClose={() => setCustomizing(false)} />}
+				{tiles.length > 0 && tileGrid("grid grid-cols-2 gap-2")}
 			</section>
 		);
 	}
