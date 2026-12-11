@@ -26,8 +26,9 @@ type Tab = {
 };
 
 type Props = {
-	/** Title shown at the top of the section. */
-	title: string;
+	/** Title shown at the top of the section. Omit where the top strip already names the page
+	 *  (Management, 2026-12-11) — then only the tab strip is drawn. */
+	title?: string;
 	/** One-line description under the title. Optional. */
 	subtitle?: string;
 	/** Ordered tab list — first entry usually has `end: true` so the
@@ -51,12 +52,14 @@ export default function AdminSectionLayout({ title, subtitle, tabs }: Props) {
 	);
 	return (
 		<div>
-			<header className="mb-5">
-				<h1 className="text-h2 font-semibold text-ink-900">{title}</h1>
-				{subtitle && (
-					<p className="mt-1 text-sm text-ink-600">{subtitle}</p>
-				)}
-			</header>
+			{title && (
+				<header className="mb-5">
+					<h1 className="text-h2 font-semibold text-ink-900">{title}</h1>
+					{subtitle && (
+						<p className="mt-1 text-sm text-ink-600">{subtitle}</p>
+					)}
+				</header>
+			)}
 			{visible && visible.length > 0 && (
 			// On a phone the strip WRAPS (and drops the icons) rather than scrolling:
 			// a scrolled strip clipped its last tab (Research Fleet → Storage at

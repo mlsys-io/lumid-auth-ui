@@ -210,7 +210,7 @@ const ROUTE_PREFETCH: Record<string, () => Promise<unknown>> = {
 	// for FmSites, so Vite serves one chunk rather than duplicating it.
 	// The Apps row shares the workspace+apps chunks, which the fallback below
 	// already handles for /studio/apps* — no entry needed here.
-	"/studio/research-fleet": () => import("@/admin/fm/fleet-tab"),
+	"/studio/research-fleet": () => import("@/admin/fm/sandboxes-tab"),
 	// /studio/portfolio is a REDIRECT into Manage apps now, so prefetching it
 	// would warm a chunk that route never renders. The component still ships —
 	// apps.tsx embeds it — and the apps chunk is prefetched by the fallback below.

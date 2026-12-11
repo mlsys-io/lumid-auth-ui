@@ -107,7 +107,7 @@ function FleetTile({ job, now }: { job: FleetJob; now: number }) {
 	const running = job.status === "running";
 	const action = railAction(job);
 	return (
-		<Tile to="/studio/research-fleet/jobs" startedAt={started} now={now} live={running}
+		<Tile to="/studio/manage/jobs" startedAt={started} now={now} live={running}
 			label={`Research Fleet job ${job.name || job.id}: ${action}, ${fmtDuration(elapsed)}`}
 			title={<>{job.name || job.labels?.experiment || job.id.slice(0, 12)}<span className="font-normal text-ink-600"> · fleet job</span></>}
 			action={running ? <><span className="lumen-shine">{action}</span><WorkingDots /></> : <span>{action}</span>}

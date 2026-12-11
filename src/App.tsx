@@ -3,7 +3,7 @@ import { Suspense, useEffect } from "react";
 // chunk its pod does not have. lazyWithReload retries, then reloads once.
 import { lazyWithReload as lazy } from "@/lib/lazy-with-reload";
 import { legacyCycleTarget, legacyWorkflowSlugTarget } from "@/lib/run-routes";
-import { Boxes, Code2, Gauge, HardDrive, ListChecks, TerminalSquare } from "lucide-react";
+import { Code2, Gauge, HardDrive, LayoutDashboard, ListChecks, TerminalSquare } from "lucide-react";
 import { useStudioSurface } from "@/hooks/useStudioSurface";
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -229,9 +229,6 @@ const AppAdminSetup = lazy(() => import("./pages/app/admin-setup"));
 // Compute is the only admin section with a docked chat, so it wraps
 // AdminSectionLayout rather than every section growing a rail it does not want.
 const ComputeSection = lazy(() => import("./admin/fm/compute-section"));
-const FmFleetRoute = lazy(() =>
-  import("./admin/fm/routes").then((m) => ({ default: m.FleetRoute })),
-);
 // Through routes.tsx like Fleet and Jobs, not the bare tab: the tab needs to know
 // the caller's role to decide which sites to fan out to. It is still NOT gated —
 // home is readable by every signed-in user.
@@ -242,6 +239,11 @@ const FmStorageRoute = lazy(() =>
   import("./admin/fm/routes").then((m) => ({ default: m.StorageRoute })),
 );
 const FmApiRoute = lazy(() => import("./admin/fm/api-tab"));
+/** /studio/research-fleet/jobs moved to /studio/manage/jobs (2026-12-11); links keep their query. */
+function JobsMoved() {
+  const loc = useLocation();
+  return <Navigate to={`/studio/manage/jobs${loc.search}${loc.hash}`} replace />;
+}
 const FmJobsRoute = lazy(() =>
   import("./admin/fm/routes").then((m) => ({ default: m.JobsRoute })),
 );
@@ -758,7 +760,7 @@ export default function App() {
               element={
                 <ComputeSection
                   title="Research Fleet"
-                  subtitle="The federated GPU fleet behind lum.id/fm — sites, nodes and workers in one tree, plus jobs, shells and rented capacity."
+                  subtitle="The federated GPU fleet behind lum.id/fm — sandboxes, storage, shared services and the API."
                   // TWO tabs, down from five, because three of the five were not
                   // places:
                   //   Vast is a SITE — Fleet already lists its nodes and workers
@@ -771,15 +773,8 @@ export default function App() {
                   //     left. It is a button on Jobs that opens a dialog.
                   // Their routes are kept as redirects below.
                   tabs={[
-                    // "Nodes & workers", not "Fleet": the page is already titled Research Fleet.
-                    { to: "/studio/research-fleet", label: "Nodes & workers", end: true, icon: Boxes },
-                    // NOT requireAdmin. Access here is per worker/node, not per
-                    // surface: a user sees their own jobs and their own SSH
-                    // sessions on the fleet they can use, an admin sees all of it.
-                    // FlowMesh scopes rows by identity, so this needs no gate of
-                    // its own — hiding the tab would only hide a user's own work
-                    // from them.
-                    { to: "/studio/research-fleet/jobs", label: "Jobs", icon: ListChecks },
+                    // No "Nodes & workers" (2026-12-11, operator: "remove 'nodes & workers' from research fleet
+                    // page") and no Jobs ("move 'jobs' to management page"): Jobs is a tab of /studio/manage now.
                     // Not requireAdmin: home is the fleet anyone may use, and
                     // sandbox-control scopes everything to the caller (own
                     // namespace, own quota, own keys, own home).
@@ -800,8 +795,9 @@ export default function App() {
                 />
               }
             >
-              <Route index element={<FmFleetRoute />} />
-              <Route path="jobs" element={<FmJobsRoute />} />
+              {/* Nodes & workers went 2026-12-11; the section opens on Sandboxes. Jobs moved to Management. */}
+              <Route index element={<Navigate to="/studio/research-fleet/sandboxes" replace />} />
+              <Route path="jobs" element={<JobsMoved />} />
               <Route path="sandboxes" element={<FmSandboxesRoute />} />
               {/* GPUs became a section of Sandboxes (2026-11-29); old links land on it. */}
               <Route path="gpus" element={<Navigate to="/studio/research-fleet/sandboxes#gpus" replace />} />
@@ -811,8 +807,8 @@ export default function App() {
               {/* Absorbed into Fleet (vast) and Jobs (ssh, submit) on 2026-09-11.
                   Kept as redirects — these were linked from the tab strip and are
                   in people's history. */}
-              <Route path="ssh" element={<Navigate to="/studio/research-fleet/jobs" replace />} />
-              <Route path="submit" element={<Navigate to="/studio/research-fleet/jobs" replace />} />
+              <Route path="ssh" element={<Navigate to="/studio/manage/jobs" replace />} />
+              <Route path="submit" element={<Navigate to="/studio/manage/jobs" replace />} />
               <Route path="vast" element={<Navigate to="/studio/research-fleet" replace />} />
               {/* The three tabs Fleet replaced. Kept as redirects, not deleted:
                   they were linked from the admin strip for months. */}
@@ -931,7 +927,16 @@ export default function App() {
                 default AdminGuard fallback bounced them to the chat home — which
                 read as a broken page. A non-admin lands on the thing they CAN
                 manage: their apps (the sidebar's Your Apps; /studio/apps/all now redirects to Activity). */}
-            <Route path="manage" element={<AdminGuard fallback="/studio/apps"><AdminOverview /></AdminGuard>} />
+            {/* Management has two tabs (2026-12-11, operator: "move 'jobs' to management page"):
+                Overview (the operational snapshot) and Jobs (the fleet's jobs and SSH sessions, from
+                Research Fleet). Admin-only like the page, so a role=user no longer sees a Jobs page. */}
+            <Route path="manage" element={<AdminGuard fallback="/studio/apps"><AdminSectionLayout tabs={[
+              { to: "/studio/manage", label: "Overview", end: true, icon: LayoutDashboard },
+              { to: "/studio/manage/jobs", label: "Jobs", icon: ListChecks },
+            ]} /></AdminGuard>}>
+              <Route index element={<AdminOverview />} />
+              <Route path="jobs" element={<FmJobsRoute />} />
+            </Route>
             <Route path="admin-overview" element={<AdminGuard><AdminOverview /></AdminGuard>} />
             <Route path="admin/apps/:app/insights" element={<AdminGuard><AppInsights /></AdminGuard>} />
             {/* Sidebar consolidation 2026-05-25: skills merged into the

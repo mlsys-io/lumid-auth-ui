@@ -445,6 +445,12 @@ unclear how can I summarize the outputs using this LLM").
 
 Check: `qlab/r103.mjs` (GPU check, writes blocked).
 
+**Research Fleet's tabs (2026-12-11**, operator: "remove 'nodes & workers' from research fleet page, move 'jobs' to
+management page"): Sandboxes · Storage · Services · API; `/studio/research-fleet` opens Sandboxes. Jobs (the fleet's
+jobs, SSH sessions, Submit) is a tab of **Management** (`/studio/manage`: Overview · Jobs, `AdminSectionLayout` with no
+title — the top strip names the page); `/studio/research-fleet/jobs` (and `ssh`, `submit`) redirect there with their query
+(`fleetJobsPath`). Management is admin-only, so a role=user no longer has a Jobs page. Check: `qlab/r146.mjs`.
+
 **Services (2026-12-10, operator-approved).** A tab of **Research Fleet**, `/studio/research-fleet/services` (operator, the same day: "services page should be merged into research fleet page as a tab"; there is no sidebar row, `/studio/services` redirects to the tab, and the page draws no header of its own under Research Fleet's), answers
 "how busy is each shared service, where am I in line, what's my quota?". Two groups:
 - **From apps**: services an app offers (Backtest from Quant Research; Simulator and Sandbox measurement from
