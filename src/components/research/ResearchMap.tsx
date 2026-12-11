@@ -71,6 +71,8 @@ import { StrandAvatar } from "@/components/illustrations/StrandAvatar";
 import { TONES } from "@/lib/tones";
 import { Button } from "@/components/ui/button";
 import { useShellActivity } from "@/components/activity/useShellActivity";
+import { useRunsFeed } from "@/components/activity/hooks";
+import { experimentRunDots, type RunDot } from "@/lib/run-dots";
 import { useOncePerSession } from "@/components/activity/hooks";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
 import { cn } from "@/lib/utils";
@@ -265,6 +267,16 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	const shownMarks = useMemo(() => new Map([...marks].map(([k, v]) => [drawnOf(k), v] as const)), [marks, tree]);
 	const expById = useMemo(() => new Map(exps.map((e) => [e.id, e])), [exps]);
+	// Each experiment's runs as small dots around it (2026-12-11, operator: "the more runs,
+	// the more small dots around the experiment node"): the week's feed (the page's
+	// dashboard reads the same one) plus its recorded results; lib/run-dots.
+	const { runs: weekRuns } = useRunsFeed(7);
+	const runDotsBy = useMemo(() => new Map(exps.map((e) => [e.id, experimentRunDots(e, weekRuns, app)])), [exps, weekRuns, app]);
+	const evidence = useCallback((n: MapNode) => {
+		if (n.kind !== "experiment") return null;
+		const d = runDotsBy.get(n.ref);
+		return d && d.total > 0 ? { count: d.total, className: "", dots: d.dots.map((k) => ({ className: RUN_DOT_CLASS[k], live: k === "live" })) } : null;
+	}, [runDotsBy]);
 	const propById = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals]);
 	const wfById = useMemo(() => new Map(workflows.map((w) => [w.id, w])), [workflows]);
 	// The "+" leaf (2026-12-03, operator: "the '+' should be on an extended leaf
@@ -318,13 +330,14 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			if (!e) return n.ref;
 			const set = experimentSettings(e);
 			const tries = set.values.length ? `; tries ${set.setting ? `${set.setting.toLowerCase()} ` : ""}${set.values.map((v) => v.text).join(", ")}` : "";
-			return `${experimentLabel(e)}: ${experimentStatus(e).text}${tries}`;
+			const rd = runDotsBy.get(e.id);
+			return `${experimentLabel(e)}: ${experimentStatus(e).text}${tries}${rd && rd.total ? `; ${rd.words}` : ""}`;
 		}
 		if (n.kind === "version") { const v = versionOf(n.id); return v ? `${v.label}: ${v.tag}${v.tag !== "not run yet" ? `, ${v.line}` : ""}` : n.ref; }
 		if (n.kind === "family") { const f = tree.families.get(n.id); return f ? `${f.name}: ${f.sub} — ${familyStatus(f).text}` : n.ref; }
 		return `Suggested: ${humanId(n.ref)}`;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [app, mainCount, running, expById, versionOf, wfById, rows, childCount, groupById, tree]);
+	}, [app, mainCount, running, expById, versionOf, wfById, rows, childCount, groupById, tree, runDotsBy]);
 	// Each workflow's colour (sidebar bar = map branch = running box).
 	const colorOf = useWorkflowColors();
 	// ONE colour per branch (2026-11-27: "the balls and lines are inconsistent in
@@ -467,7 +480,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	}
 	return (
 		<div>
-			<Space3D nodes={drawn.nodes} edges={drawn.edges} renderDot={renderDot} describe={describe} edgeClass={edgeClass}
+			<Space3D nodes={drawn.nodes} edges={drawn.edges} renderDot={renderDot} describe={describe} edgeClass={edgeClass} evidence={evidence}
 				hoverCard={() => false}
 				selected={shown} lit={lit} grow={grow} order={order} height={height} insetRight={insetRight}
 				reselect={shown !== selected ? shown : null}
@@ -476,6 +489,9 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		</div>
 	);
 }
+
+/** A run dot's colour: done gold, failed brick, live lagoon (it breathes in Space3D). */
+const RUN_DOT_CLASS: Record<RunDot, string> = { done: "fill-gold-500", failed: "fill-brick-500", live: "fill-lagoon-500" };
 
 // ── what's selected, in words ─────────────────────────────────────────────
 

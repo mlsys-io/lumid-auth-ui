@@ -29,7 +29,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import type { MapEdge, MapNode } from "@/lib/research-map";
 import {
-	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, branchWidth, branchRoute3D, elbowRoute3D, midpointAlong, planRoutes, polylinePath, roundCorners, taperedRoute, TREE_X, HOME, PITCH_LIMIT, depthCue, dustField, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
+	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, branchWidth, branchRoute3D, elbowRoute3D, midpointAlong, planRoutes, polylinePath, roundCorners, taperedRoute, TREE_X, HOME, PITCH_LIMIT, depthCue, dustField, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
 	type Camera, BOB_UNITS, SWAY_UNITS, BoxGrid, declutterLabels, placeFallbacks, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem, type LabelMemory, type LabelMetrics,
 } from "@/lib/space3d";
 import { ancestorsOf, childrenOf, defaultCollapsed, TREE_COL } from "@/lib/research-tree";
@@ -63,7 +63,7 @@ export interface Space3DProps {
 	/** Evidence around a node: one faint particle per result (log-scaled,
 	 *  capped), coloured like the node's state — how much a version has been
 	 *  measured, seen at a glance. */
-	evidence?: (n: MapNode) => { count: number; className: string } | null;
+	evidence?: (n: MapNode) => { count: number; className: string; dots?: Array<{ className: string; live?: boolean }> } | null;
 	/** Pixels at the foot covered by something docked over the space (the
 	 *  approval card): the camera frames the space above it. */
 	insetBottom?: number;
@@ -288,12 +288,27 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	const nodeIndex = useMemo(() => new Map(nodes.map((n, i) => [n.id, i])), [nodes]);
 	// Particles: fixed offsets per node (seeded by its id, so they don't jump
 	// between renders), log-scaled to the node's result count, at most 28.
+	// With `dots` (an experiment's runs, 2026-12-11: "the more runs, the more small dots
+	// around the experiment node"), one dot per entry rides a slow orbit flat on the
+	// table around its node: up to 12 on an inner ring, the rest on an outer one turning
+	// the other way. Dots sit in the SVG under every node dot and label, so they never
+	// cover a name or another node.
 	const particles = useMemo(() => {
-		const out: Array<{ node: string; dx: number; dy: number; dz: number; className: string }> = [];
+		const out: Array<{ node: string; dx: number; dy: number; dz: number; className: string; orbit?: { r: number; th: number; w: number }; live?: boolean }> = [];
 		if (!evidence) return out;
 		for (const n of nodes) {
 			const ev = evidence(n);
 			if (!ev || ev.count <= 0) continue;
+			if (ev.dots) {
+				const inner = Math.min(12, ev.dots.length), outer = ev.dots.length - inner;
+				const phase = hash01(n.id, 31) * 2 * Math.PI;
+				ev.dots.forEach((d, j) => {
+					const ring = j < inner ? 0 : 1, k = ring ? j - inner : j, of = ring ? outer : inner;
+					out.push({ node: n.id, dx: 0, dy: 0, dz: 0, className: d.className, live: d.live,
+						orbit: { r: ring ? 30 : 21, th: phase + (ring ? Math.PI / of : 0) + (2 * Math.PI * k) / of, w: ring ? -2 * Math.PI / 90000 : 2 * Math.PI / 60000 } });
+				});
+				continue;
+			}
 			const k = Math.min(28, Math.round(4 * Math.log2(ev.count + 1)));
 			let h = 2166136261;
 			for (let i = 0; i < n.id.length; i++) h = Math.imul(h ^ n.id.charCodeAt(i), 16777619);
@@ -900,7 +915,9 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const c = particleEls.current[i];
 				const w = world.get(pt.node);
 				if (!c || !w) return;
-				const q0 = project({ x: w.x + pt.dx, y: w.y + pt.dy, z: w.z + pt.dz }, cam, W, H);
+				const th = pt.orbit ? pt.orbit.th + pt.orbit.w * t : 0;
+				const off = pt.orbit ? { dx: pt.orbit.r * Math.cos(th), dy: 0, dz: pt.orbit.r * Math.sin(th) } : pt;
+				const q0 = project({ x: w.x + off.dx, y: w.y + off.dy, z: w.z + off.dz }, cam, W, H);
 				// Ride the node's spring: offset by how far the node lags its target.
 				const tgt = project(w, cam, W, H), now = proj.get(pt.node);
 				const q = now ? { ...q0, x: q0.x + (now.x - tgt.x), y: q0.y + (now.y - tgt.y) } : q0;
@@ -908,6 +925,13 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const dimP = !!lit && !lit.has(pt.node);
 				const bornP = fadeByOrder && grow && !reduced ? Math.max(0, Math.min(1, (t - st.bornAt - (order?.get(pt.node) ?? 0) * 70 - 300) / 500)) : 1;
 				setA(c, "cx", q.x.toFixed(1)); setA(c, "cy", q.y.toFixed(1));
+				if (pt.orbit) {
+					// A run is a small dot, not a speck; a live one breathes.
+					const base = Math.min(2.8, Math.max(1.4, 2.1 * ui * q.scale / (FOCAL / DISTANCE)));
+					setA(c, "r", (base * (pt.live ? 1 + 0.35 * (0.5 + 0.5 * Math.sin(t / 380)) : 1)).toFixed(2));
+					setS(c, "opacity", String((q.visible ? (dimP ? 0.06 : 0.5 + 0.4 * cue.near) * bornP : 0).toFixed(3)));
+					return;
+				}
 				setA(c, "r", Math.min(1.6, Math.max(0.5, 0.9 * ui * q.scale / (FOCAL / DISTANCE))).toFixed(2));
 				setS(c, "opacity", String((q.visible ? (dimP ? 0.03 : 0.16 + 0.38 * cue.near) * bornP : 0).toFixed(3)));
 			});
