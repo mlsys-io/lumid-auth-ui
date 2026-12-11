@@ -74,6 +74,7 @@ import {
 	isSshTaskActive,
 	listSandboxesForSite,
 	listAllSandboxesForSite,
+	idleWorkerShells,
 	sandboxToShell,
 	sshCommandForSite,
 	sshTaskToShell,
@@ -85,7 +86,7 @@ import {
 	type Sandbox,
 	type AdminSandbox,
 } from "../../api/sandboxes";
-import { fanoutForSites, listTasksForSite, type FmFanout, type FmTask } from "../../api/fm";
+import { fanoutForSites, listTasksForSite, listWorkersForSite, type FmFanout, type FmTask, type FmWorker } from "../../api/fm";
 
 // Filtered server-side: an unfiltered task list is refused (see listTasksForSite).
 const SSH_TASKS = { task_type: "ssh" } as const;
@@ -149,6 +150,9 @@ function StatePill({ r }: { r: ComputeShell }) {
 	const s = r.state;
 	const tone =
 		s === "Running" || s === "RUNNING" || s === "DISPATCHED" ? "bg-gold-50 text-gold-700 border-gold-200"
+		// A free box is a POSITIVE state — this is the row you can rent — so it gets
+		// the "available" tone, not the grey unknown fallback it would otherwise hit.
+		: s === "IDLE" ? "bg-lagoon-50 text-lagoon-700 border-lagoon-200"
 		: s === "Queued" || s === "QUEUED" || s === "Pending" || s === "PENDING" ? "bg-ember-50 text-ember-700 border-ember-200"
 		: s === "Failed" || s === "FAILED" ? "bg-brick-50 text-brick-700 border-brick-200"
 		// Terminating is its own state, not a failure: the user asked for this and
@@ -499,14 +503,25 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 		() => (isAdmin ? fanoutForSites(SSH_TASK_SITES, (site) => listTasksForSite(site, SSH_TASKS)) : Promise.resolve(EMPTY)),
 		20_000,
 	);
+	// The boxes themselves, so an idle machine is still visible. A sandbox site
+	// gets this for free (the pod exists); an SSH-only site does not — see
+	// idleWorkerShells. Admin-only, same reason as the task list above.
+	const boxRoster = useFanout<FmWorker>(
+		() => (isAdmin ? fanoutForSites(SSH_TASK_SITES, listWorkersForSite) : Promise.resolve({ items: [], sites: [] })),
+		20_000,
+	);
 
 	const refresh = useCallback(() => {
 		boxes.refresh();
 		shells.refresh();
+		// The roster too: finishing a session frees a box, and that box's row comes
+		// from here — leave it out and a just-released machine stays hidden until
+		// the next poll, which is the exact gap this feature closes.
+		boxRoster.refresh();
 		// The admin table too: after a create or delete it would otherwise trail the list above by
 		// up to its 30s poll, showing a sandbox that is gone (or missing one that exists).
 		everyone.refresh();
-	}, [boxes, shells, everyone]);
+	}, [boxes, shells, everyone, boxRoster]);
 
 	const rows = useMemo(() => {
 		// A task list is history as well as state, so filter BEFORE mapping: only
@@ -515,19 +530,22 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 		const merged = [
 			...(boxes.data?.items ?? []).map(sandboxToShell),
 			...live.map(sshTaskToShell),
+			// Idle machines last: a live session is what someone is looking for, and
+			// a box already carrying one is dropped here rather than shown twice.
+			...idleWorkerShells(boxRoster.data?.items ?? [], live),
 		];
 		return merged.sort((a, b) => {
 			const d = Number(isLive(b)) - Number(isLive(a));
 			if (d !== 0) return d;
 			return (a.site + a.name).localeCompare(b.site + b.name);
 		});
-	}, [boxes.data, shells.data]);
+	}, [boxes.data, shells.data, boxRoster.data]);
 
 	// One strip over both sources: a site that did not answer must be VISIBLE as
 	// unanswered, or an empty table and a 403 look identical.
 	const siteStatus = useMemo(
-		() => [...(boxes.data?.sites ?? []), ...(shells.data?.sites ?? [])],
-		[boxes.data, shells.data],
+		() => [...(boxes.data?.sites ?? []), ...(shells.data?.sites ?? []), ...(boxRoster.data?.sites ?? [])],
+		[boxes.data, shells.data, boxRoster.data],
 	);
 
 	// Read from the site envelope, NOT from a row: someone with no sandboxes is exactly the

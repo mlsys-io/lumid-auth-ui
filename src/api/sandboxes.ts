@@ -26,7 +26,7 @@
 
 import axios, { AxiosError, type AxiosInstance } from "axios";
 import { getFlowmeshBearer } from "./flowmesh";
-import type { FmSshInfo, FmTask } from "./fm";
+import type { FmSshInfo, FmTask, FmWorker } from "./fm";
 
 const SBX_BASE = "/sbx";
 
@@ -970,6 +970,65 @@ export function sshTaskToShell(t: FmTask): ComputeShell {
 /** Only SSH tasks, only the ones this view should show. */
 export function sshTasksToShells(tasks: FmTask[]): ComputeShell[] {
 	return tasks.filter((t) => t.task_type === "ssh").map(sshTaskToShell);
+}
+
+// ---- Idle boxes (amd, 2026-12-12) ------------------------------------------
+// A sandbox site shows a box whether or not anyone is using it: the box is a
+// persistent object (a pod). An SSH-only site has no such object — a FlowMesh
+// SSH site is three machines and a task queue — so filtered to live tasks the
+// page showed NOTHING until someone opened a session and hid the boxes again
+// when it expired. This renders the machines themselves, from the worker
+// registry, and marks them free/busy.
+
+/** Worker states in which the box is up and taking no task. Anything else
+ *  (BUSY, OFFLINE, DRAINING…) is reported as-is rather than folded into "free",
+ *  which is the difference between "rent me" and "renting now". */
+const IDLE_WORKER_STATES = new Set(["IDLE"]);
+
+/** A box that is up but holding no session. `connect` is null on purpose: there
+ *  is no port to hand out until a session exists, and printing a command that
+ *  cannot work is worse than saying so (see the ssh-tab note on stale `null`). */
+export function workerToShell(w: FmWorker): ComputeShell {
+	const site = w.site ?? "vast";
+	const alias = w.alias || w.node_alias || w.id;
+	const gpuName = w.hardware?.gpu?.devices?.[0]?.name ?? null;
+	const cores = w.hardware?.cpu?.logical_cores ?? null;
+	const memGb = w.hardware?.memory?.total_bytes
+		? Math.round(w.hardware.memory.total_bytes / 1024 ** 3)
+		: null;
+	return {
+		key: `${site}:worker:${w.id}`,
+		site,
+		kind: "flowmesh-ssh",
+		name: alias,
+		// "IDLE" already reads as free next to a DISPATCHED session, and the pill
+		// gets its own muted tone. Do not invent a synonym the API does not use.
+		state: String(w.status),
+		connect: null,
+		expiresAt: null,
+		owner: null,
+		detail: [
+			IDLE_WORKER_STATES.has(String(w.status)) ? "free — no session open" : String(w.status).toLowerCase(),
+			gpuName,
+			cores ? `${cores} cores` : null,
+			memGb ? `${memGb} GiB` : null,
+		].filter(Boolean).join(" · "),
+		gpu: w.hardware?.gpu?.devices?.length || null,
+		node: alias,
+	};
+}
+
+/** Boxes with no live session, so the machine is still visible while unused.
+ *  A box already carrying a live SSH task is dropped: that task's own row is the
+ *  truth about it, and two rows for one machine is exactly the "two rows for one
+ *  fault" shape the scorecard notes warn about. */
+export function idleWorkerShells(workers: FmWorker[], liveTasks: FmTask[]): ComputeShell[] {
+	const busy = new Set(
+		liveTasks.filter(isSshTaskActive).map((t) => t.assigned_worker).filter(Boolean) as string[],
+	);
+	return workers
+		.filter((w) => !busy.has(w.id) && !busy.has(w.alias ?? "") && !busy.has(w.node_alias ?? ""))
+		.map(workerToShell);
 }
 
 // ---- Why a box is stuck or ended, and keeping one longer (sandbox-control 2026-11-29: B3 + B5) ----------------
