@@ -288,3 +288,54 @@ export function liveRunNear(ts: string, cycles: Array<{ ts: string; in_flight?: 
 	}
 	return best?.ts ?? null;
 }
+
+// ── live step progress (LumidOS run_progress.py → identity → /me/runs/measurements `steps`) ─────────
+
+export type LiveStepStatus = "pending" | "running" | "done" | "failed" | "skipped" | "filtered" | "held" | "reused";
+export interface LiveStep {
+	id: string;
+	status: LiveStepStatus;
+	started_at?: number;
+	ended_at?: number;
+	duration_s?: number;
+	attempts?: number;
+	kind?: string;
+	service?: string;
+	measured_on?: string;
+	reason?: string;
+	said?: string;
+	metrics?: Record<string, number>;
+}
+
+const STEP_WORDS: Record<LiveStepStatus, string> = {
+	pending: "Not started", running: "Running", done: "Done", failed: "Failed", skipped: "Skipped",
+	filtered: "Stopped by its gate", held: "Held", reused: "Reused an identical earlier result",
+};
+export const liveStepWord = (s: LiveStepStatus): string => STEP_WORDS[s] ?? s;
+
+/** How long a step ran, or has been running (seconds); null when it hasn't started. */
+export function liveStepSeconds(s: LiveStep, now = Date.now() / 1000): number | null {
+	if (s.status === "running") return s.started_at != null ? Math.max(0, now - s.started_at) : null;
+	if (s.duration_s != null) return s.duration_s;
+	if (s.started_at != null && s.ended_at != null) return Math.max(0, s.ended_at - s.started_at);
+	return null;
+}
+
+/** One line for where the run is: "Step 3 of 6 · gpu, running" / "5 of 6 steps done" / "" without steps. */
+export function liveStepsLine(steps: LiveStep[] | null | undefined): string {
+	if (!steps?.length) return "";
+	const n = steps.length;
+	const i = steps.findIndex((s) => s.status === "running");
+	if (i >= 0) return `Step ${i + 1} of ${n} · ${steps[i].id}, running`;
+	const failed = steps.find((s) => s.status === "failed");
+	if (failed) return `${failed.id} failed`;
+	const done = steps.filter((s) => s.status === "done" || s.status === "reused" || s.status === "filtered").length;
+	return done === n ? `All ${n} steps done` : `${done} of ${n} steps done`;
+}
+
+/** The steps as the run page reads them: unknown statuses dropped, at most 60. */
+export function asLiveSteps(raw: unknown): LiveStep[] {
+	if (!Array.isArray(raw)) return [];
+	return raw.filter((s): s is LiveStep => !!s && typeof s === "object" && typeof (s as LiveStep).id === "string"
+		&& (s as LiveStep).status in STEP_WORDS).slice(0, 60);
+}

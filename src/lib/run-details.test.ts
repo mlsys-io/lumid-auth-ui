@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import {
-	cleanLogMessage, cycleSeconds, everyNumber, finishedRunFor, liveRunNear, logEntriesOf, logTone, measurementName, measurementState, measurementTimes, mergeLog,
+	cleanLogMessage, cycleSeconds, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveStepsLine, liveStepWord, logEntriesOf, logTone, measurementName, measurementState, measurementTimes, mergeLog,
 	runFacts, servedWords, stageJobs, stageTimeline, usageTotals, type RunMeasurement,
 } from "./run-details";
 
@@ -130,6 +130,27 @@ check("a running tile finds the run in flight nearest its time", () => {
 	eq(liveRunNear("20261211T074700Z", cycles), "20261211T074641Z");
 	eq(liveRunNear("20261211T080400Z", cycles), "20261211T080500Z");
 	eq(liveRunNear("20261211T060000Z", cycles), null);
+});
+
+check("live steps: where the run is, in one line; how long each ran or has run", () => {
+	const steps = asLiveSteps([
+		{ id: "workload", status: "reused" },
+		{ id: "simulate", status: "done", started_at: 10, ended_at: 13.5 },
+		{ id: "gpu", status: "running", started_at: 20 },
+		{ id: "ask", status: "pending" },
+		{ id: "weird", status: "exploded" },
+		"nope",
+	]);
+	eq(steps.map((s) => s.id), ["workload", "simulate", "gpu", "ask"]);
+	eq(liveStepsLine(steps), "Step 3 of 4 · gpu, running");
+	eq(liveStepSeconds(steps[1]), 3.5);
+	eq(liveStepSeconds(steps[2], 80), 60);
+	eq(liveStepSeconds(steps[3]), null);
+	eq(liveStepsLine(asLiveSteps([{ id: "a", status: "done" }, { id: "b", status: "failed" }])), "b failed");
+	eq(liveStepsLine(asLiveSteps([{ id: "a", status: "done" }, { id: "b", status: "done" }])), "All 2 steps done");
+	eq(liveStepsLine(asLiveSteps([{ id: "a", status: "done" }, { id: "b", status: "pending" }])), "1 of 2 steps done");
+	eq(liveStepsLine([]), "");
+	eq(liveStepWord("filtered"), "Stopped by its gate");
 });
 
 export function run(): number {

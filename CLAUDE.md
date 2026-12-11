@@ -492,8 +492,12 @@ LATEST run stamped with the asked id. So the page never shows a record under a r
 measurements are found by app + workflow + press time; and once the run lands (`finishedRunFor`) the page opens it.
 Running tiles (`QueueRunTile`, which linked to the app page the rail was already on) and the workflow panel's in-flight
 card (**Details**) open `…/r/<ts>?live=1`; the page moves to the in-flight run nearest that time (`liveRunNear`) and
-never says "no run". Checks: `qlab/r147.mjs` (finished run), `qlab/r148.mjs` (live, mocked). The runner reports step
-numbers only at the end; live per-step progress would need LumidOS.
+never says "no run". Checks: `qlab/r147.mjs` (finished run), `qlab/r148.mjs` (live, mocked).
+**Live steps** (2026-12-11, operator: "yes, add live step progress in LumidOS"): the runner pushes a snapshot of all the
+run's steps as each starts and ends (LumidOS #229 `run_progress.py` → identity #294 `POST /internal/app-run-progress`,
+newest per run in Redis 6 h) and `/me/runs/measurements` returns it as `steps` / `current` / `steps_at`. While live, Run
+details draws **Its steps, as they go** (one row per step: status, how long it ran or has run, measured on / reason /
+three numbers, tries), and the in-flight card says "Step 3 of 6 · gpu, running" (`liveStepsLine`, polled every 10 s).
 
 **Services (2026-12-10, operator-approved).** A tab of **Research Fleet**, `/studio/research-fleet/services` (operator, the same day: "services page should be merged into research fleet page as a tab"; there is no sidebar row, `/studio/services` redirects to the tab, and the page draws no header of its own under Research Fleet's), answers
 "how busy is each shared service, where am I in line, what's my quota?". Two groups:
