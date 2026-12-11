@@ -68,6 +68,7 @@ function sessionRowsToMessages(rows: CycleLogRow[]): Message[] {
 }
 import { ChatHero } from './chat/ChatEmptyState';
 import { DockedGreeting } from './chat/DockedGreeting';
+import { chatGreeting, oneAsk } from '@/lib/chat-greeting';
 import { setDockedChatHasMessages } from '@/lib/rail-top';
 import { StudioWorkflowPanel } from './StudioWorkflowPanel';
 import { StrandMark } from '@/components/illustrations/StrandMark';
@@ -384,6 +385,12 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 	// last fallback, so it can never override a live workspace grounding.
 	const groundedAppRef = useRef<string>('');
 	const [messages, setMessages] = useState<Message[]>(() => loadTranscript(userSub, chatScope));
+	// With the greeting off (the app workspace's rail), the empty composer offers ONE good
+	// question, picked at random per chat (2026-12-11, operator: "absorb those text into the
+	// chatbox itself (randomly generate one good question)"); Tab on the empty box takes it.
+	const [askSeed] = useState(() => Math.random());
+	const askScope = docked && noGreeting ? (groundApp || routeApp) : '';
+	const suggestedAsk = askScope && messages.length === 0 ? oneAsk(chatGreeting(askScope, appTitle(askScope)), askSeed) : '';
 	// The rail's top stack (RailTop) fills the rail while this docked chat is empty.
 	useEffect(() => {
 		if (!docked) return;
@@ -2793,6 +2800,12 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 										return;
 									}
 								}
+								// Tab on the empty box takes the suggested question.
+								if (e.key === 'Tab' && !e.shiftKey && input === '' && suggestedAsk) {
+									e.preventDefault();
+									setInput(suggestedAsk);
+									return;
+								}
 								// Send: Enter (without modifiers) OR Cmd+Enter / Ctrl+Enter
 								// from anywhere. Shift+Enter inserts newline as usual.
 								if (e.key === 'Enter' && !e.shiftKey) {
@@ -2837,7 +2850,9 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 									? 'Drop to attach'
 									: streaming
 										? 'Type next message — sends when current turn finishes'
-										: composerPlaceholder
+										: suggestedAsk
+											? `${composerPlaceholder} e.g. “${suggestedAsk}” — Tab to use it`
+											: composerPlaceholder
 							}
 							rows={1}
 							className={[

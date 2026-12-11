@@ -31,11 +31,12 @@
 //     say less was used than the week's own rows show.
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronUp, CircleDot, Lightbulb, Pencil, Sparkles, Target, X } from "lucide-react";
+import { Link } from "react-router-dom";
+import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronUp, CircleDot, Lightbulb, Pencil, SlidersHorizontal, Sparkles, Target, X } from "lucide-react";
 import { me, type MeExperiment, type MeExperimentRow, type MeWorkflowRow } from "@/api/me";
 import type { Proposal } from "@/lib/research-map";
 import { humanId } from "@/lib/research-map";
+import { agoWords } from "@/lib/progress-dots";
 import { bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, goalStanding, goalTermsWords, phoneSummary, researchHeadline, weekSummary, type BestResult } from "@/lib/research-dashboard";
 import { useRunsFeed } from "@/components/activity/hooks";
 import { groupActivity } from "@/lib/activity";
@@ -176,6 +177,7 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 		const needsN = pending.length + failing.length;
 		const activeKey = tiles.some((t) => `tile:${tileKey(t)}` === railTab) ? railTab!.slice(5) : tiles[0] ? tileKey(tiles[0]) : null;
 		const active = tiles.find((t) => tileKey(t) === activeKey) ?? null;
+		const headlineTab = tiles.some((t) => t.tile === "best") ? "best" : tiles[0] ? tileKey(tiles[0]) : null;
 		return (
 			<section aria-label={active ? tabOf(active) : "Summary"} className="space-y-1.5" data-rail-summary>
 				{tileTabs && createPortal(<>{tiles.map((t) => (
@@ -187,10 +189,13 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 				{/* Customize sits at the right end of the rail's tab row, not on a line of its own. */}
 				{editable && tabAside && createPortal(
 					<button type="button" onClick={() => setCustomizing((v) => !v)} aria-expanded={customizing} data-rail-customize
-						className="whitespace-nowrap text-micro text-ink-600 hover:text-ink-900 hover:underline">
-						{customizing ? "Done" : "Customize"}
+						title={customizing ? "Done customizing" : "Customize: which tabs show"} aria-label={customizing ? "Done customizing" : "Customize which tabs show"}
+						className={cn("grid h-6 w-6 place-items-center rounded-md transition-colors", customizing ? "bg-ink-100 text-ink-900" : "text-ink-500 hover:bg-ink-50 hover:text-ink-900")}>
+						<SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
 					</button>, tabAside)}
-				{headline && (
+				{/* The headline ("X: collecting results") is about results: it rides the Best results tab
+				    (the first tab when there is none), not every tab. */}
+				{headline && active && tileKey(active) === headlineTab && (
 					<button type="button" onClick={() => headline.select && onSelect(headline.select)} disabled={!headline.select} title={headline.text}
 						className={cn("block w-full truncate px-0.5 text-left text-caption font-medium",
 							headline.tone === "ok" ? "text-gold-800" : headline.tone === "failing" ? "text-brick-700" : "text-ink-900",
@@ -312,20 +317,21 @@ function BestTile({ app, best, spec, onSelect, title, pinned, compact }: { app: 
 		return (
 			<Tile id={pinned ? "metric" : "best"} title={title}>
 				{!top ? <p className="text-micro text-ink-600">No leader yet — an experiment needs results from two versions.</p> : (
-					<ul className="space-y-0.5" data-best-compact>
+					<ul className="-mx-1.5" data-best-compact>
 						{shown.map((b, i) => (
 							<li key={b.select}>
 								<button type="button" onClick={() => onSelect(b.select)} title={`${b.experiment}: ${b.leader} ${b.standing}, ${b.valueText}`}
-									className="flex w-full items-baseline gap-1.5 rounded px-0.5 text-left text-micro hover:bg-ink-50">
-									<span className={cn("min-w-0 truncate", i === 0 ? "text-ink-900" : "text-ink-800")}>{b.experiment}</span>
-									<span className={cn("ml-auto flex-shrink-0 truncate font-mono tabular-nums", i === 0 ? "font-semibold text-ink-900" : "text-ink-700")}>
+									className="flex w-full items-baseline gap-2 rounded-md px-1.5 py-1 text-left text-caption hover:bg-ink-50">
+									<span className={cn("min-w-0 flex-1 truncate", i === 0 ? "font-medium text-ink-900" : "text-ink-800")}>{b.experiment}</span>
+									<span className="min-w-0 max-w-[45%] truncate text-micro text-ink-600">
 										{b.standing === "winning" && <CheckCircle2 className="mr-0.5 inline h-3 w-3 -translate-y-px text-gold-700" aria-label="wins" />}
-										{b.leader} · {b.valueText}
+										{b.leader}
 									</span>
+									<span className={cn("flex-shrink-0 font-mono text-micro tabular-nums", i === 0 ? "font-semibold text-ink-900" : "text-ink-800")}>{b.valueText}</span>
 								</button>
 							</li>
 						))}
-						{!pinned && best.length > 4 && <li className="px-0.5 text-nano text-ink-600">+{best.length - 4} more in the list view</li>}
+						{!pinned && best.length > 4 && <li className="px-1.5 pt-0.5 text-micro text-ink-600">+{best.length - 4} more in the list view</li>}
 					</ul>
 				)}
 			</Tile>
@@ -430,6 +436,8 @@ function useWeekRows(app: string, exps: MeExperiment[]): MeExperimentRow[] | nul
 	return rows;
 }
 
+const RUN_DOT_WORDS = { done: "Succeeded", failed: "Failed", running: "Running", skipped: "Skipped" } as const;
+
 function WeekTile({ app, exps, rows, usage, instruments }: { app: string; exps: MeExperiment[]; rows: Map<string, MeWorkflowRow>; usage: MeUsage | null; instruments: string[] }) {
 	// What the week's step rows used (each row carries its own metered usage),
 	// then the budget line where the app declares one. The old cents field only
@@ -445,7 +453,6 @@ function WeekTile({ app, exps, rows, usage, instruments }: { app: string; exps: 
 	const budget = meter ? usageLine(usage, (n) => instrumentName(n).replace(/^the /, ""), { instruments, atLeast }) : null;
 	const spend = week || budget ? null : usageLine(usage, (n) => instrumentName(n).replace(/^the /, ""), { instruments });
 	const { runs } = useRunsFeed(7);
-	const navigate = useNavigate();
 	const w = weekSummary(app, runs, rows);
 	return (
 		<Tile id="week">
@@ -453,14 +460,23 @@ function WeekTile({ app, exps, rows, usage, instruments }: { app: string; exps: 
 				<div className="flex items-baseline gap-1.5 text-caption">
 					<span className="font-semibold text-ink-900">{runs === null ? "…" : `${w.runs} run${w.runs === 1 ? "" : "s"}`}</span>
 					{w.running > 0 && <span className="text-lagoon-700"><CircleDot className="mr-0.5 inline h-3 w-3 -translate-y-px" aria-hidden />{w.running} running</span>}
-					{w.failed > 0 && <span className="text-brick-700">{w.failed} failed</span>}
+					{w.failed > 0 && (w.lastFailed
+						? <Link to={`/studio/runs/${encodeURIComponent(w.lastFailed)}`} title="Open the newest failed run" className="text-brick-700 hover:underline" data-week-failed>{w.failed} failed</Link>
+						: <span className="text-brick-700">{w.failed} failed</span>)}
 				</div>
 				{w.dots.length > 0 && (
-					<div className="flex min-w-0 flex-wrap items-center gap-[3px] overflow-hidden max-h-[19px]" aria-label={`The last ${w.dots.length} runs`}>
-						{w.dots.map((d) => (
-							<span key={d.id} title={d.state} className={cn("h-2 w-2 flex-shrink-0 rounded-sm",
-								d.state === "done" ? "bg-gold-500" : d.state === "failed" ? "bg-brick-500" : d.state === "running" ? "bg-lagoon-500 animate-lumen-breathe" : "border border-ink-300")} />
-						))}
+					// A dot is a run; each opens its run page (2026-12-11, operator: "'this week' nodes are not clickable").
+					<div className="flex min-w-0 flex-wrap items-center gap-1" aria-label={`The last ${w.dots.length} runs`}>
+						{w.dots.map((d) => {
+							const words = `${RUN_DOT_WORDS[d.state]} · ${rows.get(d.loop)?.title || humanId(d.loop)} · ${agoWords(d.at)}`;
+							return (
+								<Link key={d.id} to={`/studio/runs/${encodeURIComponent(d.id)}`} title={words} aria-label={words} data-week-dot={d.state}
+									className="group -m-0.5 rounded p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
+									<span className={cn("block h-2.5 w-2.5 rounded-sm transition-transform group-hover:scale-125",
+										d.state === "done" ? "bg-gold-500" : d.state === "failed" ? "bg-brick-500" : d.state === "running" ? "bg-lagoon-500 animate-lumen-breathe" : "border border-ink-300")} />
+								</Link>
+							);
+						})}
 					</div>
 				)}
 				{week && <div className="text-micro text-ink-800" data-testid="week-spend">{week}</div>}
@@ -484,22 +500,22 @@ function WorkflowGoalsTile({ workflows, exps, onSelect, compact }: { workflows: 
 	const withGoal = workflows.filter((w) => w.goal);
 	if (compact) return (
 		<Tile id="goal" title={withGoal.length > 1 ? "Goals" : "Goal"}>
-			<ul className="space-y-0.5" data-goals-compact>
+			<ul className="-mx-1.5" data-goals-compact>
 				{withGoal.slice(0, 4).map((w) => {
 					const st = goalStanding(w.goal, exps.filter((e) => (e.loops ?? []).includes(w.id)));
 					const standing = st ? `${st.valueText} ${st.reached ? "· target reached" : "best so far"}` : w.goal!.metric ? `no ${w.goal!.metric} yet` : "";
 					return (
 						<li key={w.id}>
 							<button type="button" onClick={() => onSelect(`wf:${w.id}`)} title={`${w.goal!.statement} — ${w.title || w.id}${standing ? ` · ${standing}` : ""}`}
-								className="flex w-full items-baseline gap-1.5 rounded px-0.5 text-left text-micro hover:bg-ink-50">
+								className="flex w-full items-baseline gap-2 rounded-md px-1.5 py-1 text-left text-caption hover:bg-ink-50">
 								<Target className="h-3 w-3 flex-shrink-0 translate-y-0.5 text-ember-700" aria-hidden />
-								<span className="min-w-0 truncate text-ink-900">{w.goal!.statement}</span>
-								<span className="ml-auto max-w-[40%] flex-shrink-0 truncate text-ink-600">{w.title || w.id}</span>
+								<span className="min-w-0 flex-1 truncate text-ink-900">{w.goal!.statement}</span>
+								<span className="max-w-[35%] flex-shrink-0 truncate text-micro text-ink-600">{w.title || w.id}</span>
 							</button>
 						</li>
 					);
 				})}
-				{withGoal.length > 4 && <li className="px-0.5 text-nano text-ink-600">+{withGoal.length - 4} more — open a workflow to see its goal</li>}
+				{withGoal.length > 4 && <li className="px-1.5 pt-0.5 text-micro text-ink-600">+{withGoal.length - 4} more — open a workflow to see its goal</li>}
 			</ul>
 		</Tile>
 	);

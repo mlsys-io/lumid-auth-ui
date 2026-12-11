@@ -59,6 +59,7 @@ check("failing workflows and the week", () => {
 	] as MeRunRow[];
 	const w = weekSummary("q", runs, rows, NOW);
 	eq([w.runs, w.failed, w.dots.map((d) => d.state), w.spendCents], [2, 1, ["done", "failed"], 110]);
+	eq([w.dots[1].id, w.dots[1].loop, w.dots[1].at, w.lastFailed], ["2", "bt", NOW - 1800, "2"], "a dot opens its run");
 	eq(dollars(410), "$4.10");
 });
 check("a top number a gate stopped is not a lead", () => {

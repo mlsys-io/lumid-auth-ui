@@ -101,7 +101,7 @@ export default function StudioWorkspace() {
 			{/* RIGHT — grounded chat (side panel, collapsible; auto-hidden on narrow,
 			    where it takes over full width when opened). */}
 			<ChatRail groundApp={app || APPS_KEY} greetingInTop
-				top={<RailTop app={app || undefined} scope={app || APPS_KEY} title={app ? appTitle(app) : ""} />} />
+				top={<RailTop app={app || undefined} />} />
 		</div>
 	);
 }
