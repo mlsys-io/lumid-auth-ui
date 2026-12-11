@@ -189,7 +189,7 @@ in the experiment's own colour** (same day, operator: "the dots are too regular 
 15–42 map units out, above and below the table, golden-angle azimuths jittered — no ring), drifts on its own clock
 (own amplitude, period, phase; never in step), and is projected like a node, so nearer dots are larger and stronger,
 farther ones smaller and fainter. **Drawn as small leaves** (same day, operator: "dots too big; make them look like
-leafs"): an SVG path (`RUN_LEAF_PATH`, about 6 px long at most, half the old dot's area) at its own seeded angle (`tilt`), swaying a little as
+leafs"): an SVG path (`RUN_LEAF_PATH`, about 8 px long at most; a bit bigger the same day, operator: "leaves a bit bigger") at its own seeded angle (`tilt`), swaying a little as
 it drifts (`sway`). Colour = the branch's swatch (`WfSwatch.fill` / `.line`); what a run did shows without colour
 (`runDotLook`): done filled, failed an outline leaf, running filled and breathing. At most 24
 (`RUN_DOTS_MAX`), each kind keeping its share, and the experiment's description says the real count ("100 runs: 98
@@ -618,7 +618,9 @@ workflow's tag on the map says them, and a kept `tile:goal` / `tile:best` falls 
 above the map (rail closed, phone) keep both — **Needs you rides inside This week** when the app shows both,
 2026-12-11 operator: '"needs you" merge with "this week"': one tab at the earlier place, the needs count on it, what needs
 you first (`data-rail-needs`), then the week; a kept `tile:needs` opens it; rail only, the cards above the map stay two; ResearchDashboard `inRail` portals
-the tabs into `#rail-tile-tabs` and the chosen tile, frameless (`TileBare`), into `#rail-summary-slot`; the research headline went with the Best results tab (it stays above the map when the rail is closed). **This week's dots are
+the tabs into `#rail-tile-tabs` and the chosen tile, frameless (`TileBare`), into `#rail-summary-slot`; the research headline went with the Best results tab (it stays above the map when the rail is closed). **This week's counts ride on its tab** (2026-12-11, operator: '"this week" chip merge with "112 runs 8 failed"':
+"This week · 112 runs · 8 failed", `data-rail-week-counts`; in the rail `WeekTile` starts at its dots; the cards above the
+map keep their counts line). The Customize panel has no "Tiles on this page" heading (operator, same day). **This week's dots are
 links**, one per run (`data-week-dot`, tooltip "Succeeded · Real GPU run · 1 h ago"), and "N failed" opens the newest
 failed run (`weekSummary` `dots[].loop/at`, `lastFailed`). Customize is an icon at the right end of the tab row
 (`#rail-tab-aside`). **There is no Ask tab:** the empty chat's composer offers ONE good question, picked at random per
