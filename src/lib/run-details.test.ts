@@ -1,0 +1,142 @@
+// Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
+import {
+	cleanLogMessage, cycleSeconds, everyNumber, finishedRunFor, liveRunNear, logEntriesOf, logTone, measurementName, measurementState, measurementTimes, mergeLog,
+	runFacts, servedWords, stageJobs, stageTimeline, usageTotals, type RunMeasurement,
+} from "./run-details";
+
+type Check = { name: string; run: () => void };
+const checks: Check[] = [];
+const check = (name: string, run: () => void) => checks.push({ name, run });
+function eq(actual: unknown, expected: unknown, what = "") {
+	if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${what || "value"}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+function ok(cond: boolean, what: string) { if (!cond) throw new Error(what); }
+
+check("a measurement is named by its service, else its instrument's last word", () => {
+	eq(measurementName({ title: "Sandbox measurement", instrument: "x/mlsys-research.sandbox" }), "Sandbox measurement");
+	eq(measurementName({ instrument: "a3f48236-ffe9/mlsys-research.compose" }), "Compose");
+	eq(measurementName({ instrument: "mlsys-simulator" }), "Mlsys simulator");
+	eq(measurementName({}), "A measurement");
+});
+
+check("state: waiting until admitted, then running, then done / failed", () => {
+	eq(measurementState({ status: "queued", admitted_at: null }), "waiting");
+	eq(measurementState({ status: "queued", admitted_at: "2026-12-11T07:00:00Z" }), "running");
+	eq(measurementState({ status: "running" }), "running");
+	eq(measurementState({ status: "succeeded" }), "done");
+	eq(measurementState({ status: "failed" }), "failed");
+	eq(measurementState({ status: "cancelled" }), "cancelled");
+});
+
+check("waited and ran, live and settled; a cached one did neither", () => {
+	const base = Date.parse("2026-12-11T07:00:00Z") / 1000;
+	const m: RunMeasurement = { key: "k", status: "succeeded", outcome: "fresh", asked_at: "2026-12-11T07:00:00Z", admitted_at: "2026-12-11T07:01:00Z", settled_at: "2026-12-11T07:11:00Z" };
+	eq(measurementTimes(m, base + 9999), { waited: 60, ran: 600 });
+	eq(measurementTimes({ ...m, status: "queued", admitted_at: null, settled_at: null }, base + 30), { waited: 30, ran: null });
+	eq(measurementTimes({ ...m, status: "running", settled_at: null }, base + 90), { waited: 60, ran: 30 });
+	eq(measurementTimes({ ...m, outcome: "cached" }), { waited: null, ran: null });
+	eq(servedWords("cached"), "from an earlier identical measurement");
+	eq(servedWords("joined"), "joined an identical one already running");
+	eq(servedWords(undefined), "");
+});
+
+check("usage totals leave cached measurements out", () => {
+	const t = usageTotals([
+		{ key: "a", status: "succeeded", outcome: "fresh", gpu_s: 600, cpu_s: 3, cost_usd: 0.02, tokens_in: 10, tokens_out: 5 },
+		{ key: "b", status: "succeeded", outcome: "cached", gpu_s: 600 },
+		{ key: "c", status: "succeeded", outcome: "fresh", cpu_s: 1.5 },
+	]);
+	eq(t, { gpu_s: 600, cpu_s: 4.5, cost_usd: 0.02, tokens: 15, measured: 2, cached: 1 });
+});
+
+check("a log line keeps the last frame of a progress bar; tones by level; merge by cursor", () => {
+	eq(cleanLogMessage("\rFetching:  0%|  | 0/13\rFetching: 46%|##| 6/13\r"), "Fetching: 46%|##| 6/13");
+	eq(cleanLogMessage("  plain  "), "plain");
+	eq([logTone("ERROR"), logTone("warning"), logTone("INFO"), logTone("debug"), logTone(undefined)], ["error", "warn", "info", "debug", "info"]);
+	const shown = [{ cursor: "1-0", message: "a" }, { cursor: "2-0", message: "b" }];
+	eq(mergeLog(shown, [{ cursor: "2-0", message: "b" }, { cursor: "3-0", message: "c" }]).map((e) => e.message), ["a", "b", "c"]);
+	eq(mergeLog(shown, [{ cursor: "3-0" }, { cursor: "4-0" }], 3).map((e) => e.cursor), ["2-0", "3-0", "4-0"]);
+});
+
+const STAGES = [
+	{ loop: "workload", status: "done", started_at: 100, ended_at: 100.1, outputs: { workload: "development" } },
+	{ loop: "gpu", status: "done", started_at: 100.4, ended_at: 735.6, outputs: {
+		measured_on: "NVIDIA GeForce RTX 5080 at office", power_w_avg: 187.9, power_w_idle: 34.12, energy_j: 2137, energy_j_per_tok: 1.5904,
+		vram_peak_gib: 12.47, kv_peak_gib: 3.491, image_tag: "v0.1.5", identity: { driver: "615.71.09", engine_args: ["--dtype", "bfloat16"] },
+		fleet_jobs: { prepare: "office:fm:wfl-88af912e-a144", measure: "office:fm:wfl-10d335fa-5271", bogus: "nope" },
+		api_key: "sk-should-not-show", output_tokens: 1344, design_text: "{\n \"schema\": 1\n}",
+	} },
+];
+
+check("timeline from stage times; none with a single timed stage", () => {
+	const t = stageTimeline(STAGES);
+	eq(t.map((b) => [b.id, Math.round(b.start * 10) / 10, Math.round(b.end * 10) / 10]), [["workload", 0, 0.1], ["gpu", 0.4, 635.6]]);
+	eq(stageTimeline([STAGES[0]]), []);
+	eq(stageTimeline(null), []);
+});
+
+check("facts: where it ran and what it used, from outputs and the run summary", () => {
+	const f = runFacts(STAGES, { duration_s: 637.855, peak_rss_gib: 0.094, memory_limit_gib: 3,
+		cost: { calls: 1, total_tokens: 900, by_model: { "qwen3.8-27b": { calls: 1, input_tokens: 800, output_tokens: 100, cost_usd: 0 } } } });
+	const by = Object.fromEntries(f.map((x) => [x.label, x.value]));
+	eq(by["Ran for"], "10 min 38 s");
+	eq(by["Run memory, peak"], "96 MiB of 3 GiB");
+	eq(by["Model calls"], "qwen3.8-27b: 1 call, 900 tokens");
+	eq(by["Measured on"], "NVIDIA GeForce RTX 5080 at office");
+	eq(by["Power, average"], "187.9 W");
+	eq(by["Energy per output token"], "1.590 J");
+	eq(by["GPU memory, peak"], "12.47 GiB");
+	eq(by["GPU driver"], "615.71.09");
+	eq(by["Engine arguments"], "--dtype bfloat16");
+	ok(f.find((x) => x.label === "Measured on")!.step === "gpu", "a fact names its step");
+});
+
+check("jobs from fleet_jobs; every number hides secrets and marks long values", () => {
+	eq(stageJobs(STAGES), [{ step: "gpu", role: "prepare", id: "office:fm:wfl-88af912e-a144" }, { step: "gpu", role: "measure", id: "office:fm:wfl-10d335fa-5271" }]);
+	const n = everyNumber(STAGES);
+	eq(n.map((g) => g.step), ["workload", "gpu"]);
+	const gpu = n[1].rows;
+	ok(!gpu.some((r) => r.key === "api_key"), "api_key hidden");
+	ok(gpu.some((r) => r.key === "output_tokens" && r.value === "1344"), "output_tokens is a number, not a secret");
+	ok(gpu.find((r) => r.key === "design_text")!.long === true, "multi-line is long");
+	eq(gpu.find((r) => r.key === "identity")!.value, JSON.stringify({ driver: "615.71.09", engine_args: ["--dtype", "bfloat16"] }));
+});
+
+check("log replies of every shape flatten to entries", () => {
+	const fm = { entries: [{ cursor: "1-0", event: { ts: "2026-12-11T07:00:00Z", level: "INFO", logger: "worker", message: "hi", node_id: "n1" } }] };
+	eq(logEntriesOf(fm), [{ cursor: "1-0", ts: "2026-12-11T07:00:00Z", level: "INFO", logger: "worker", message: "hi" }]);
+	eq(logEntriesOf({ id: "x", logs: fm }).length, 1);
+	eq(logEntriesOf({ entries: [{ cursor: "2", message: "flat", level: "WARN" }] })[0].message, "flat");
+	eq(logEntriesOf(null), []);
+	eq(logEntriesOf({ logs: "nope" }), []);
+});
+
+check("a run in flight becomes the earliest finished run after it, within 10 min", () => {
+	eq(cycleSeconds("20261211T074641Z"), Date.UTC(2026, 11, 11, 7, 46, 41) / 1000);
+	eq(cycleSeconds("nope"), null);
+	const cycles = [
+		{ ts: "20261211T074641Z", in_flight: true },
+		{ ts: "20261211T074643Z" },
+		{ ts: "20261211T075500Z" },
+		{ ts: "20261211T070000Z" },
+	];
+	eq(finishedRunFor("20261211T074641Z", cycles), "20261211T074643Z");
+	eq(finishedRunFor("20261211T074641Z", [{ ts: "20261211T074643Z", running: true }]), null);
+	eq(finishedRunFor("20261211T074641Z", [{ ts: "20261211T080000Z" }]), null);
+});
+
+check("a running tile finds the run in flight nearest its time", () => {
+	const cycles = [{ ts: "20261211T074641Z", in_flight: true }, { ts: "20261211T070000Z" }, { ts: "20261211T080500Z", running: true }];
+	eq(liveRunNear("20261211T074700Z", cycles), "20261211T074641Z");
+	eq(liveRunNear("20261211T080400Z", cycles), "20261211T080500Z");
+	eq(liveRunNear("20261211T060000Z", cycles), null);
+});
+
+export function run(): number {
+	let failed = 0;
+	for (const c of checks) {
+		try { c.run(); } catch (e) { failed++; console.error(`  ✗ run-details: ${c.name}\n    ${(e as Error).message}`); }
+	}
+	return failed;
+}
+export const caseCount = checks.length;
