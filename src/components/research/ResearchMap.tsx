@@ -356,8 +356,9 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		return out;
 	}, [tree, app, colorOf]);
 	const edgeClass = useCallback((e: MapEdge) => (branchOf.get(e.target) ?? branchOf.get(e.source))?.stroke, [branchOf]);
-	// An experiment's runs as dots scattered round it, in the experiment's own colour (2026-12-11, operator:
-	// "same color as the experiment node"): done filled, failed a hollow ring, running filled and breathing.
+	// An experiment's runs as small leaves scattered round it, in the experiment's own colour (2026-12-11, operator:
+	// "same color as the experiment node"; "make them look like leafs"): done filled, failed an outline, running
+	// filled and breathing.
 	const evidence = useCallback((n: MapNode) => {
 		if (n.kind !== "experiment") return null;
 		const d = runDotsBy.get(n.ref);
