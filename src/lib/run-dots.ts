@@ -50,8 +50,14 @@ export function experimentRunDots(e: ExpLike, runs: MeRunRow[] | null, app: stri
 // 3d space, scattered") ──────────────────────────────────────────────────────────────────────────────
 
 /** One dot's place around its node, in map units (x across, y up off the table, z into it), and its drift:
- *  each dot wanders by `amp` on its own `period` (ms) from its own `phase`, never in step with the others. */
-export interface DotPlace { dx: number; dy: number; dz: number; amp: number; period: number; phase: number }
+ *  each dot wanders by `amp` on its own `period` (ms) from its own `phase`, never in step with the others.
+ *  Each is drawn as a small leaf (2026-12-11, operator: "dots too big; make them look like leafs"): it rests
+ *  at its own angle `tilt` (radians) and sways by up to `sway` either side as it drifts. */
+export interface DotPlace { dx: number; dy: number; dz: number; amp: number; period: number; phase: number; tilt: number; sway: number }
+
+/** A leaf, tip to tip along x from -1 to 1, about 0.5 wide (a fuller belly behind the middle, a finer tip in
+ *  front) — drawn scaled to a few pixels, so no veins. */
+export const RUN_LEAF_PATH = "M-1 0C-0.55-0.62 0.35-0.5 1 0C0.35 0.5-0.55 0.62-1 0Z";
 
 /** The cloud's shell: no dot nearer the node than `R_MIN` (it would sit on the node's own dot), none past `R_MAX`. */
 export const CLOUD_R_MIN = 15;
@@ -84,13 +90,15 @@ export function runDotCloud(seed: string, n: number): DotPlace[] {
 			amp: 2 + rnd() * 3,
 			period: 2600 + rnd() * 3400,
 			phase: rnd() * 2 * Math.PI,
+			tilt: rnd() * 2 * Math.PI,
+			sway: 0.15 + rnd() * 0.25,
 		});
 	}
 	return out;
 }
 
-/** How a dot shows what its run did, beyond colour (every dot wears its experiment's colour): done is filled,
- *  failed is a hollow ring, running is filled and breathes. */
+/** How a leaf shows what its run did, beyond colour (every leaf wears its experiment's colour): done is filled,
+ *  failed is an outline, running is filled and breathes. */
 export function runDotLook(kind: RunDot): { hollow: boolean; breathe: boolean } {
 	return { hollow: kind === "failed", breathe: kind === "live" };
 }

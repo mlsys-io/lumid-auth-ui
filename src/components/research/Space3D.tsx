@@ -34,7 +34,7 @@ import {
 } from "@/lib/space3d";
 import { ancestorsOf, childrenOf, defaultCollapsed, TREE_COL } from "@/lib/research-tree";
 import { cn } from "@/lib/utils";
-import { runDotCloud, type DotPlace } from "@/lib/run-dots";
+import { RUN_LEAF_PATH, runDotCloud, type DotPlace } from "@/lib/run-dots";
 import { MouseHelp } from "@/components/research/MapHelp";
 
 
@@ -320,7 +320,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		}
 		return out;
 	}, [nodes, evidence]);
-	const particleEls = useRef<Array<SVGCircleElement | null>>([]);
+	const particleEls = useRef<Array<SVGGraphicsElement | null>>([]);
 	// The stage: floor, its rings and spokes, shadows, stems, dust.
 	const floor = useMemo(() => sceneFloor(finalPos), [finalPos]);
 	const dust = useMemo(() => dustField(Math.min(90, Math.round(floor.rim / 9)), floor.rim * 1.15, -floor.y - 120, floor.y), [floor]);
@@ -929,18 +929,18 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const cue = depthCue(q.scale, cam.zoom);
 				const dimP = !!lit && !lit.has(pt.node);
 				const bornP = fadeByOrder && grow && !reduced ? Math.max(0, Math.min(1, (t - st.bornAt - (order?.get(pt.node) ?? 0) * 70 - 300) / 500)) : 1;
-				setA(c, "cx", q.x.toFixed(1)); setA(c, "cy", q.y.toFixed(1));
 				if (cl) {
-					// A run is a small dot, not a speck: nearer ones larger and stronger, farther ones
-					// smaller and fainter (its own depth, not its node's); a live one breathes; a failed
-					// one is a ring.
-					const base = Math.min(3.6, Math.max(0.9, 2.2 * ui * q.scale / (FOCAL / DISTANCE)));
-					const r = base * (pt.live ? 1 + 0.35 * (0.5 + 0.5 * Math.sin(t / 380 + cl.phase)) : 1) * (pt.hollow ? 1.15 : 1);
-					setA(c, "r", r.toFixed(2));
-					if (pt.hollow) c.style.strokeWidth = Math.max(0.7, r * 0.38).toFixed(2);
-					setS(c, "opacity", String((q.visible ? (dimP ? 0.06 : 0.3 + 0.6 * cue.near) * bornP : 0).toFixed(3)));
+					// A run is a small leaf: nearer ones larger and stronger, farther ones smaller and fainter (its
+					// own depth, not its node's); each lies at its own angle and sways as it drifts; a live one
+					// breathes; a failed one is an outline.
+					const base = Math.min(3, Math.max(0.9, 1.8 * ui * q.scale / (FOCAL / DISTANCE)));
+					const s = base * (pt.live ? 1 + 0.3 * (0.5 + 0.5 * Math.sin(t / 380 + cl.phase)) : 1);
+					const a = (cl.tilt + (reduced ? 0 : cl.sway * Math.sin(t / (cl.period * 0.6) + cl.phase))) * 180 / Math.PI;
+					setA(c, "transform", `translate(${q.x.toFixed(1)} ${q.y.toFixed(1)}) rotate(${a.toFixed(1)}) scale(${s.toFixed(2)})`);
+					setS(c, "opacity", String((q.visible ? (dimP ? 0.06 : 0.35 + 0.55 * cue.near) * bornP : 0).toFixed(3)));
 					return;
 				}
+				setA(c, "cx", q.x.toFixed(1)); setA(c, "cy", q.y.toFixed(1));
 				setA(c, "r", Math.min(1.6, Math.max(0.5, 0.9 * ui * q.scale / (FOCAL / DISTANCE))).toFixed(2));
 				setS(c, "opacity", String((q.visible ? (dimP ? 0.03 : 0.16 + 0.38 * cue.near) * bornP : 0).toFixed(3)));
 			});
@@ -1335,7 +1335,10 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 						</g>
 					);
 				})}
-				{particles.map((pt, i) => (
+				{particles.map((pt, i) => pt.cloud ? (
+					<path key={`${pt.node}:${i}`} ref={(el) => { particleEls.current[i] = el; }} d={RUN_LEAF_PATH} className={pt.className}
+						vectorEffect={pt.hollow ? "non-scaling-stroke" : undefined} strokeWidth={pt.hollow ? 0.9 : undefined} style={{ opacity: 0 }} />
+				) : (
 					<circle key={`${pt.node}:${i}`} ref={(el) => { particleEls.current[i] = el; }} className={pt.className} style={{ opacity: 0 }} />
 				))}
 			</svg>

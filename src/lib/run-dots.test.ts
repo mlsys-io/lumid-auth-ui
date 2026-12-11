@@ -51,6 +51,9 @@ check("run dots: a scattered 3D cloud — stable per node, inside the shell, abo
 	if (new Set(flat).size < 12) throw new Error(`too regular: ${flat}`);
 	// Each drifts on its own clock.
 	if (new Set(a.map((p) => Math.round(p.period / 100))).size < 8) throw new Error("drift periods in step");
+	// Leaves lie every which way and sway a little (never a full turn).
+	if (new Set(a.map((p) => Math.round(p.tilt * 4))).size < 10) throw new Error("leaves all point one way");
+	if (a.some((p) => p.sway <= 0 || p.sway > 0.5)) throw new Error("sway out of range");
 	eq(runDotCloud("x", 0), []);
 	eq(runDotCloud("x", 5).length, 5);
 });
