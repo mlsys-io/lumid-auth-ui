@@ -47,6 +47,7 @@ export default function ChatRail({
 	enabled = true,
 	openKey = WS_CHAT_OPEN_KEY,
 	top,
+	greetingInTop = false,
 	defaultOpen = true,
 }: {
 	/** App slug (or virtual scope key) the conversation is grounded on. */
@@ -63,6 +64,8 @@ export default function ChatRail({
 	/** Rendered above the chat, in the same column — e.g. <RunningNow />, so
 	 *  live work stays beside the conversation about it. */
 	top?: ReactNode;
+	/** The top stack carries the example asks (RailTop's Ask section), so the empty chat shows none of its own. */
+	greetingInTop?: boolean;
 	/** Open state before the person has ever toggled it on this surface. */
 	defaultOpen?: boolean;
 }) {
@@ -226,7 +229,7 @@ export default function ChatRail({
 						{/* `empty:hidden`: when the panel renders nothing (nothing running) the
 						    wrapper and its separator go too. */}
 						{top && <div data-rail-top className="flex-shrink-0 -mx-3 px-3 mb-3 border-b border-ink-200 empty:hidden">{top}</div>}
-						<StudioChat docked groundApp={groundApp} />
+						<StudioChat docked groundApp={groundApp} noGreeting={greetingInTop} />
 					</div>
 				</div>
 			)}

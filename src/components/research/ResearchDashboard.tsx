@@ -45,6 +45,7 @@ import { instrumentName } from "@/lib/measure";
 import { budgetLeftWords, budgetMeter, specServices, usageLine, weekSpend, weekSpendWords, type MeUsage } from "@/lib/spend";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { useCollapse } from "@/hooks/useCollapse";
+import { RailHeading } from "@/components/rail/RailSection";
 import { goalChatPrompt } from "@/lib/variant-form";
 import { experimentSteps } from "@/lib/evidence";
 import { lastStepPoints, seriesFromRows, versionStepWords } from "@/lib/evolution";
@@ -65,8 +66,10 @@ function readSeen(app: string): Record<string, string> | undefined {
 	try { const v = localStorage.getItem(seenKey(app)); return v ? JSON.parse(v) : undefined; } catch { return undefined; }
 }
 
-export default function ResearchDashboard({ app, exps, pending, rows, label, onSelect }: {
+export default function ResearchDashboard({ app, exps, pending, rows, label, onSelect, inRail = false }: {
 	app: string;
+	/** Drawn as the chat rail's Summary section (2026-12-11): the rail's heading, tiles two to a row. */
+	inRail?: boolean;
 	exps: MeExperiment[];
 	pending: Proposal[];
 	rows: Map<string, MeWorkflowRow>;
@@ -130,6 +133,54 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 	// preference, kept in this browser for every app — not saved into the app
 	// (Customize is what changes which tiles an app has, for everyone).
 	const [tilesHidden, toggleTiles] = useCollapse("research-tiles-hidden", false);
+	// In the rail (two to a row) the tiles that hold lists — goals, best results, a pinned
+	// metric — take the whole row, or their values get cut off.
+	const wide = (t: DashTile) => inRail && (t.tile === "goal" || t.tile === "best" || t.tile === "metric");
+	const tileGrid = (cls: string) => (
+		<div id="research-tiles" className={cls}>
+			{tiles.map((t) => <div key={tileKey(t)} className={cn("flex min-w-0 flex-col [&>*]:flex-1", wide(t) && "col-span-2")}>{tileOf(t)}</div>)}
+		</div>
+	);
+	const tileOf = (t: DashTile) => {
+				const k = tileKey(t);
+				// Goals live on workflows (2026-11-30); an older app-level goal still shows until then.
+				if (t.tile === "goal") return spec?.workflows.some((w) => w.goal)
+					? <WorkflowGoalsTile key={k} workflows={spec.workflows} exps={exps} onSelect={onSelect} />
+					: <GoalTile key={k} app={app} goal={spec?.goal ?? null} exps={exps} editable={editable} onSelect={onSelect} />;
+				if (t.tile === "best") return <BestTile key={k} app={app} best={best} spec={spec} onSelect={onSelect} />;
+				if (t.tile === "needs") return <NeedsTile key={k} pending={pending} failing={failing} onSelect={onSelect} />;
+				if (t.tile === "week") return <WeekTile key={k} app={app} exps={exps} rows={rows} usage={usage} instruments={instruments} />;
+				if (t.tile === "data") return <Tile key={k} id="data"><DataCard app={app} editable={editable} frame="tile" /></Tile>;
+				if (t.tile !== "metric") return null;
+				const e = exps.find((x) => x.id === t.experiment);
+				const b = best.filter((x) => x.select === `exp:${t.experiment}`);
+				return <BestTile key={k} app={app} best={b} spec={spec} onSelect={onSelect} title={e ? experimentLabel(e) : t.experiment} pinned />;
+	};
+	if (inRail) {
+		if (!headline && !editable && tiles.length === 0) return null;
+		return (
+			<section aria-label="Summary" className="space-y-1.5" data-rail-summary>
+				<RailHeading label="Summary" collapsed={tilesHidden} onToggle={() => { setCustomizing(false); toggleTiles(); }}
+					aside={editable && !tilesHidden ? (
+						<button type="button" onClick={() => setCustomizing((v) => !v)} aria-expanded={customizing}
+							className="flex-shrink-0 whitespace-nowrap px-1 text-micro text-ink-600 hover:text-ink-900 hover:underline">
+							{customizing ? "Done" : "Customize"}
+						</button>
+					) : undefined} />
+				{!tilesHidden && headline && (
+					<button type="button" onClick={() => headline.select && onSelect(headline.select)} disabled={!headline.select} title={headline.text}
+						className={cn("block w-full px-1 text-left text-caption font-medium leading-snug",
+							headline.tone === "ok" ? "text-gold-800" : headline.tone === "failing" ? "text-brick-700" : "text-ink-900",
+							headline.select && "hover:underline")}>
+						{headline.tone === "ok" && <Sparkles className="mr-1 inline h-3.5 w-3.5 -translate-y-px text-gold-600" aria-hidden />}
+						{headline.text}
+					</button>
+				)}
+				{!tilesHidden && customizing && <CustomizeTiles tiles={tilesNow} exps={exps} onChange={(t) => void saveTiles(t)} onClose={() => setCustomizing(false)} />}
+				{!tilesHidden && tiles.length > 0 && tileGrid("grid grid-cols-2 gap-2")}
+			</section>
+		);
+	}
 	return (
 		<div className="space-y-2">
 			{(headline || editable || tiles.length > 0) && (
@@ -162,25 +213,7 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 			{!tilesHidden && customizing && <CustomizeTiles tiles={tilesNow} exps={exps} onChange={(t) => void saveTiles(t)} onClose={() => setCustomizing(false)} />}
 			{/* Phone: the three tiles in one line (they need more room than 390 px). */}
 			{!tilesHidden && <p className="px-0.5 text-caption text-ink-700 sm:hidden" data-testid="research-phone-summary">{phone}</p>}
-			{!tilesHidden && tiles.length > 0 && (
-				<div id="research-tiles" className={cn("hidden gap-2 sm:grid", tiles.length >= 4 ? "sm:grid-cols-2 xl:grid-cols-4" : tiles.length === 3 ? "sm:grid-cols-3" : tiles.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-1")}>
-					{tiles.map((t) => {
-						const k = tileKey(t);
-						// Goals live on workflows (2026-11-30); an older app-level goal still shows until then.
-						if (t.tile === "goal") return spec?.workflows.some((w) => w.goal)
-							? <WorkflowGoalsTile key={k} workflows={spec.workflows} exps={exps} onSelect={onSelect} />
-							: <GoalTile key={k} app={app} goal={spec?.goal ?? null} exps={exps} editable={editable} onSelect={onSelect} />;
-						if (t.tile === "best") return <BestTile key={k} app={app} best={best} spec={spec} onSelect={onSelect} />;
-						if (t.tile === "needs") return <NeedsTile key={k} pending={pending} failing={failing} onSelect={onSelect} />;
-						if (t.tile === "week") return <WeekTile key={k} app={app} exps={exps} rows={rows} usage={usage} instruments={instruments} />;
-						if (t.tile === "data") return <Tile key={k} id="data"><DataCard app={app} editable={editable} frame="tile" /></Tile>;
-						if (t.tile !== "metric") return null;
-						const e = exps.find((x) => x.id === t.experiment);
-						const b = best.filter((x) => x.select === `exp:${t.experiment}`);
-						return <BestTile key={k} app={app} best={b} spec={spec} onSelect={onSelect} title={e ? experimentLabel(e) : t.experiment} pinned />;
-					})}
-				</div>
-			)}
+			{!tilesHidden && tiles.length > 0 && tileGrid(cn("hidden gap-2 sm:grid", tiles.length >= 4 ? "sm:grid-cols-2 xl:grid-cols-4" : tiles.length === 3 ? "sm:grid-cols-3" : tiles.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-1"))}
 		</div>
 	);
 }
@@ -369,7 +402,7 @@ function WeekTile({ app, exps, rows, usage, instruments }: { app: string; exps: 
 					{w.failed > 0 && <span className="text-brick-700">{w.failed} failed</span>}
 				</div>
 				{w.dots.length > 0 && (
-					<div className="flex items-center gap-[3px]" aria-label={`The last ${w.dots.length} runs`}>
+					<div className="flex min-w-0 flex-wrap items-center gap-[3px] overflow-hidden max-h-[19px]" aria-label={`The last ${w.dots.length} runs`}>
 						{w.dots.map((d) => (
 							<span key={d.id} title={d.state} className={cn("h-2 w-2 flex-shrink-0 rounded-sm",
 								d.state === "done" ? "bg-gold-500" : d.state === "failed" ? "bg-brick-500" : d.state === "running" ? "bg-lagoon-500 animate-lumen-breathe" : "border border-ink-300")} />

@@ -68,6 +68,7 @@ function sessionRowsToMessages(rows: CycleLogRow[]): Message[] {
 }
 import { ChatHero } from './chat/ChatEmptyState';
 import { DockedGreeting } from './chat/DockedGreeting';
+import { setDockedChatHasMessages } from '@/lib/rail-top';
 import { StudioWorkflowPanel } from './StudioWorkflowPanel';
 import { StrandMark } from '@/components/illustrations/StrandMark';
 // Parse an AI turn's raw output into something readable: tenant cycles emit
@@ -328,7 +329,7 @@ function newStreamId(): string {
 	return `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
-export function StudioChat({ docked = false, groundApp, threadId }: { docked?: boolean; groundApp?: string | null; threadId?: string } = {}) {
+export function StudioChat({ docked = false, groundApp, threadId, noGreeting = false }: { docked?: boolean; groundApp?: string | null; threadId?: string; noGreeting?: boolean } = {}) {
 	const location = useLocation();
 	// `id` is the user_sub on the UserInfo shape from /api/v1/user; used
 	// to tag the persisted transcript so it can't leak across accounts.
@@ -383,6 +384,12 @@ export function StudioChat({ docked = false, groundApp, threadId }: { docked?: b
 	// last fallback, so it can never override a live workspace grounding.
 	const groundedAppRef = useRef<string>('');
 	const [messages, setMessages] = useState<Message[]>(() => loadTranscript(userSub, chatScope));
+	// The rail's top stack (RailTop) fills the rail while this docked chat is empty.
+	useEffect(() => {
+		if (!docked) return;
+		setDockedChatHasMessages(messages.length > 0);
+		return () => setDockedChatHasMessages(false);
+	}, [docked, messages.length]);
 	const [input, setInput] = useState('');
 	// The context/model of the last `studio:ask`, held until the user sends
 	// the pre-filled prompt (or starts over).
@@ -2364,7 +2371,7 @@ export function StudioChat({ docked = false, groundApp, threadId }: { docked?: b
 								</button>
 							))}
 						</div>
-					) : (groundApp || routeApp) ? (
+					) : (groundApp || routeApp) && !noGreeting ? (
 						// Docked and empty: a short greeting with example asks (each
 						// pre-fills the composer) and what approving a suggestion spends.
 						<DockedGreeting scope={groundApp || routeApp || ''} title={appTitle(groundApp || routeApp || '')} />

@@ -29,6 +29,11 @@ import { buildEvolution, meansByStep, seriesFromRows, type TieBreaker } from "@/
 import { gateLine } from "@/lib/evolution-axis";
 import ApprovalCard, { readNotNow, writeNotNow } from "@/components/research/ApprovalCard";
 import ResearchDashboard from "@/components/research/ResearchDashboard";
+import { useIsNarrow } from "@/hooks/useIsNarrow";
+import { createPortal } from "react-dom";
+import { usePortalTarget } from "@/hooks/usePortalTarget";
+import { useRailTopVisible } from "@/lib/rail-top";
+import { RAIL_SUMMARY_ID } from "@/components/rail/RailSection";
 import { bestResult } from "@/lib/research-dashboard";
 import ResearchTable from "@/components/research/ResearchTable";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -985,6 +990,11 @@ const PANEL_PX = 352, PANEL_PX_2XL = 416;
 export default function ResearchMap({ app }: { app: string }) {
 	const { data, reload } = useResearchData(app);
 	const { graph, save } = useAppGraph(app);
+	// Where the summary tiles go: the chat rail's Summary section while the rail is
+	// open beside the page, else here (a phone's rail covers the page, so never there).
+	const railOpen = useRailTopVisible();
+	const narrow = useIsNarrow(1024);
+	const summarySlot = usePortalTarget(RAIL_SUMMARY_ID, railOpen && !narrow);
 	// The space waits for both the spec and the experiments — or 8 s, so a slow
 	// experiments read never leaves the map blank.
 	const [waited, setWaited] = useState(false);
@@ -1388,6 +1398,11 @@ export default function ResearchMap({ app }: { app: string }) {
 	);
 	const updated = new Date(data?.asOf ?? Date.now()).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
 
+	const dashboard = (inRail: boolean) => (
+		<ResearchDashboard app={app} exps={exps} pending={pending} rows={rows} inRail={inRail}
+			label={(id) => { const w = workflows.find((x) => x.id === id); return w ? wfLabel(w) : humanId(id); }}
+			onSelect={(id) => onSelect(id)} />
+	);
 	return (
 		<section aria-label="Research" className={cn("space-y-2.5", grow && "lumen-hero-in")}>
 			{data?.expsFailed && (
@@ -1396,9 +1411,9 @@ export default function ResearchMap({ app }: { app: string }) {
 					This app's experiments didn't load (the server didn't answer) — trying again. Results below may be missing.
 				</p>
 			)}
-			<ResearchDashboard app={app} exps={exps} pending={pending} rows={rows}
-				label={(id) => { const w = workflows.find((x) => x.id === id); return w ? wfLabel(w) : humanId(id); }}
-				onSelect={(id) => onSelect(id)} />
+			{/* The summary tiles live in the chat rail's top stack while the rail is open
+			    beside the page (2026-12-11); closed rail or a phone: here, above the map. */}
+			{summarySlot ? createPortal(dashboard(true), summarySlot) : dashboard(false)}
 			{/* The space header: a name, Live while it works, Graph | List, the ask, the counts in words. */}
 			<div className="flex items-center gap-2 px-0.5">
 				<Sparkles className="h-3.5 w-3.5 text-plum-500" aria-hidden />
