@@ -45,6 +45,9 @@ import { instrumentName } from "@/lib/measure";
 import { budgetLeftWords, budgetMeter, specServices, usageLine, weekSpend, weekSpendWords, type MeUsage } from "@/lib/spend";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { useCollapse } from "@/hooks/useCollapse";
+import { createPortal } from "react-dom";
+import { usePortalTarget } from "@/hooks/usePortalTarget";
+import { RAIL_TAB_ASIDE_ID } from "@/components/rail/RailSection";
 import { goalChatPrompt } from "@/lib/variant-form";
 import { experimentSteps } from "@/lib/evidence";
 import { lastStepPoints, seriesFromRows, versionStepWords } from "@/lib/evolution";
@@ -132,6 +135,8 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 	// preference, kept in this browser for every app — not saved into the app
 	// (Customize is what changes which tiles an app has, for everyone).
 	const [tilesHidden, toggleTiles] = useCollapse("research-tiles-hidden", false);
+	// In the rail, Customize goes to the end of the tab row (RailTop).
+	const tabAside = usePortalTarget(RAIL_TAB_ASIDE_ID, inRail);
 	// In the rail (two to a row) the tiles that hold lists — goals, best results, a pinned
 	// metric — take the whole row, or their values get cut off.
 	const wide = (t: DashTile) => inRail && (t.tile === "goal" || t.tile === "best" || t.tile === "metric");
@@ -156,29 +161,25 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 				return <BestTile key={k} app={app} best={b} spec={spec} onSelect={onSelect} title={e ? experimentLabel(e) : t.experiment} pinned />;
 	};
 	if (inRail) {
-		// The rail's Summary tab (RailTop) names it; here: the headline with Customize beside it, then the tiles.
+		// The rail's Summary tab (RailTop) names it; here: the headline, then the tiles (Customize is on the tab row).
 		if (!headline && !editable && tiles.length === 0) return null;
 		return (
 			<section aria-label="Summary" className="space-y-1.5" data-rail-summary>
-				{(headline || editable) && (
-					<div className="flex items-baseline gap-2 px-0.5">
-						{headline ? (
-							<button type="button" onClick={() => headline.select && onSelect(headline.select)} disabled={!headline.select} title={headline.text}
-								className={cn("min-w-0 flex-1 truncate text-left text-caption font-medium",
-									headline.tone === "ok" ? "text-gold-800" : headline.tone === "failing" ? "text-brick-700" : "text-ink-900",
-									headline.select && "hover:underline")}>
-								{headline.tone === "ok" && <Sparkles className="mr-1 inline h-3.5 w-3.5 -translate-y-px text-gold-600" aria-hidden />}
-								{headline.text}
-							</button>
-						) : <span className="flex-1" />}
-						{editable && (
-							<button type="button" onClick={() => setCustomizing((v) => !v)} aria-expanded={customizing}
-								className="flex-shrink-0 whitespace-nowrap text-micro text-ink-600 hover:text-ink-900 hover:underline">
-								{customizing ? "Done" : "Customize"}
-							</button>
-						)}
-					</div>
+				{headline && (
+					<button type="button" onClick={() => headline.select && onSelect(headline.select)} disabled={!headline.select} title={headline.text}
+						className={cn("block w-full truncate px-0.5 text-left text-caption font-medium",
+							headline.tone === "ok" ? "text-gold-800" : headline.tone === "failing" ? "text-brick-700" : "text-ink-900",
+							headline.select && "hover:underline")}>
+						{headline.tone === "ok" && <Sparkles className="mr-1 inline h-3.5 w-3.5 -translate-y-px text-gold-600" aria-hidden />}
+						{headline.text}
+					</button>
 				)}
+				{/* Customize sits at the right end of the rail's tab row, not on a line of its own. */}
+				{editable && tabAside && createPortal(
+					<button type="button" onClick={() => setCustomizing((v) => !v)} aria-expanded={customizing} data-rail-customize
+						className="whitespace-nowrap text-micro text-ink-600 hover:text-ink-900 hover:underline">
+						{customizing ? "Done" : "Customize"}
+					</button>, tabAside)}
 				{customizing && <CustomizeTiles tiles={tilesNow} exps={exps} onChange={(t) => void saveTiles(t)} onClose={() => setCustomizing(false)} />}
 				{tiles.length > 0 && tileGrid("grid grid-cols-2 gap-2")}
 			</section>

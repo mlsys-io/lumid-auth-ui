@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 
 /** The id of the rail's Summary slot; the app page portals its summary tiles into it. */
 export const RAIL_SUMMARY_ID = "rail-summary-slot";
+/** The right end of the rail panel's tab row, shown while Summary is the tab; the summary puts Customize there. */
+export const RAIL_TAB_ASIDE_ID = "rail-tab-aside";
 
 export function RailHeading({ label, count, collapsed, onToggle, title, aside }: {
 	label: string;
