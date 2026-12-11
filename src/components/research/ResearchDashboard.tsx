@@ -25,14 +25,15 @@
 //     goal it is one quiet line you may ignore; editing happens in place.
 //   - the tiles are the app's own: `dashboard:` in the spec keeps which tiles
 //     show and in what order, plus "metric" tiles pinned to one experiment.
-//     "Customize" opens a small panel under the headline — never a dialog.
+//     (2026-12-11, operator: "remove customize panel too": there is no Customize panel any more; the
+//     `dashboard:` entry is edited in the spec or through the chat.)
 //   - Best results lists the next leaders with their values; Needs you says why
 //     an idea is offered and roughly what it costs; This week's budget can't
 //     say less was used than the week's own rows show.
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronUp, CircleDot, Lightbulb, Pencil, SlidersHorizontal, Sparkles, Target, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, CircleDot, Lightbulb, Pencil, Sparkles, Target } from "lucide-react";
 import { me, type MeExperiment, type MeExperimentRow, type MeWorkflowRow } from "@/api/me";
 import type { Proposal } from "@/lib/research-map";
 import { humanId } from "@/lib/research-map";
@@ -48,13 +49,13 @@ import { useAppGraph } from "@/hooks/useAppGraph";
 import { useCollapse } from "@/hooks/useCollapse";
 import { createPortal } from "react-dom";
 import { usePortalTarget } from "@/hooks/usePortalTarget";
-import { RAIL_TAB_ASIDE_ID, RAIL_TILE_TABS_ID, RailTab, RailTabCount } from "@/components/rail/RailSection";
+import { RAIL_TILE_TABS_ID, RailTab, RailTabCount } from "@/components/rail/RailSection";
 import { setRailTab, useRailSummaryShown, useRailTab } from "@/lib/rail-top";
 import { goalChatPrompt } from "@/lib/variant-form";
 import { experimentSteps } from "@/lib/evidence";
 import { lastStepPoints, seriesFromRows, versionStepWords } from "@/lib/evolution";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
-import { DEFAULT_TILES, setDashboard, setGoal, type AppGoal, type AppSpec, type DashTile, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
+import { DEFAULT_TILES, setGoal, type AppGoal, type AppSpec, type DashTile, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
 import { experimentLabel } from "@/lib/research-map";
 import DataCard from "@/components/research/DataCard";
 import { toast } from "sonner";
@@ -85,27 +86,8 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 	const graph = useAppGraph(app);
 	const spec = graph.graph?.spec ?? null;
 	const editable = !!graph.graph?.editable;
-	// The tiles as saved in the app (or the default set), kept locally while a
-	// save is in flight so nothing jumps back and forth.
-	const saved = spec?.dashboard ?? DEFAULT_TILES;
-	const [draft, setDraft] = useState<DashTile[] | null>(null);
-	const tilesNow = draft ?? saved;
-	const [customizing, setCustomizing] = useState(false);
-	// A save is applied by the scheduler a few seconds later (identity queues it),
-	// so the new layout is held here until the spec shows it — the tiles never
-	// snap back to the old order and then jump again.
-	const saveTiles = async (next: DashTile[]) => {
-		setDraft(next);
-		try { await graph.save((t) => setDashboard(t, next)); }
-		catch (e) { setDraft(null); toast.error("Couldn't save the tiles", { description: String((e as Error)?.message ?? e) }); }
-	};
-	const savedKey = saved.map(tileKey).join("|");
-	useEffect(() => {
-		if (!draft) return;
-		if (draft.map(tileKey).join("|") === savedKey) { setDraft(null); return; }
-		const t = window.setTimeout(() => setDraft(null), 90_000);
-		return () => window.clearTimeout(t);
-	}, [draft, savedKey]);
+	// The tiles as saved in the app (or the default set).
+	const tilesNow = spec?.dashboard ?? DEFAULT_TILES;
 
 	const best = useMemo(() => bestResults(exps), [exps]);
 	// Why each failing workflow failed — the run feed's latest reason, with the
@@ -135,10 +117,8 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 	// The tiles hide as ONE row (2026-12-03, operator: "the top 4 boxes should be
 	// hidable as a whole, not individually"), not one ⋯ per tile. A reader's
 	// preference, kept in this browser for every app — not saved into the app
-	// (Customize is what changes which tiles an app has, for everyone).
+	// (the spec's `dashboard:` is what changes which tiles an app has, for everyone).
 	const [tilesHidden, toggleTiles] = useCollapse("research-tiles-hidden", false);
-	// In the rail, Customize goes to the end of the tab row (RailTop).
-	const tabAside = usePortalTarget(RAIL_TAB_ASIDE_ID, inRail);
 	const tileTabs = usePortalTarget(RAIL_TILE_TABS_ID, inRail);
 	const railTab = useRailTab();
 	const summaryShown = useRailSummaryShown();
@@ -209,14 +189,6 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 						{showsNeeds(t) && needsN > 0 && <RailTabCount n={needsN} />}
 					</RailTab>
 				))}</>, tileTabs)}
-				{/* Customize sits at the right end of the rail's tab row, not on a line of its own. */}
-				{editable && tabAside && createPortal(
-					<button type="button" onClick={() => setCustomizing((v) => !v)} aria-expanded={customizing} data-rail-customize
-						title={customizing ? "Done customizing" : "Customize: which tabs show"} aria-label={customizing ? "Done customizing" : "Customize which tabs show"}
-						className={cn("grid h-6 w-6 place-items-center rounded-md transition-colors", customizing ? "bg-ink-100 text-ink-900" : "text-ink-500 hover:bg-ink-50 hover:text-ink-900")}>
-						<SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
-					</button>, tabAside)}
-				{customizing && <CustomizeTiles tiles={tilesNow} exps={exps} onChange={(t) => void saveTiles(t)} onClose={() => setCustomizing(false)} />}
 				{active && (
 					<TileBare.Provider value={true}>
 						{merged && active.tile === "week" && needsN > 0 && (
@@ -244,14 +216,8 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 						</button>
 					)}
 					<span className="ml-auto flex flex-shrink-0 items-baseline gap-3">
-						{editable && !tilesHidden && (
-							<button type="button" onClick={() => setCustomizing((v) => !v)} aria-expanded={customizing}
-								className="hidden whitespace-nowrap text-micro text-ink-600 hover:text-ink-900 hover:underline sm:inline">
-								{customizing ? "Done" : "Customize"}
-							</button>
-						)}
 						{tiles.length > 0 && (
-							<button type="button" onClick={() => { setCustomizing(false); toggleTiles(); }} aria-expanded={!tilesHidden} aria-controls="research-tiles"
+							<button type="button" onClick={toggleTiles} aria-expanded={!tilesHidden} aria-controls="research-tiles"
 								className="inline-flex items-center gap-0.5 whitespace-nowrap text-micro text-ink-600 hover:text-ink-900 hover:underline">
 								{tilesHidden ? <><ChevronDown className="h-3 w-3" aria-hidden />Show summary</> : <><ChevronUp className="h-3 w-3" aria-hidden />Hide summary</>}
 							</button>
@@ -259,7 +225,6 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 					</span>
 				</div>
 			)}
-			{!tilesHidden && customizing && <CustomizeTiles tiles={tilesNow} exps={exps} onChange={(t) => void saveTiles(t)} onClose={() => setCustomizing(false)} />}
 			{/* Phone: the three tiles in one line (they need more room than 390 px). */}
 			{!tilesHidden && <p className="px-0.5 text-caption text-ink-700 sm:hidden" data-testid="research-phone-summary">{phone}</p>}
 			{!tilesHidden && tiles.length > 0 && tileGrid(cn("hidden gap-2 sm:grid", tiles.length >= 4 ? "sm:grid-cols-2 xl:grid-cols-4" : tiles.length === 3 ? "sm:grid-cols-3" : tiles.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-1"))}
@@ -656,7 +621,6 @@ export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, bare, 
 	return <><Tile id="goal">{body}</Tile>{dialog}</>;
 }
 
-const inputCls = "w-full rounded-md border border-ink-200 bg-card px-2 py-1 text-caption text-ink-900 placeholder:text-ink-500 focus:border-plum-400 focus:outline-none focus:ring-2 focus:ring-plum-400/20";
 
 /** The goal pop-up, in the one form format (components/ui/form-dialog). */
 function GoalDialog({ goal, metrics, onSave, onClose, onAskChat }: { goal: AppGoal | null; metrics: string[]; onSave: (g: AppGoal | null) => Promise<void>; onClose: () => void; onAskChat: () => void }) {
@@ -717,57 +681,3 @@ function GoalDialog({ goal, metrics, onSave, onClose, onAskChat }: { goal: AppGo
 	);
 }
 
-// ── customizing the tiles ─────────────────────────────────────────────────
-
-/** A small panel under the headline (not a dialog): which tiles show, their
- *  order, and metric tiles pinned to an experiment. Every change saves to the
- *  app's spec at once; the tiles below follow without a reload. */
-function CustomizeTiles({ tiles, exps, onChange, onClose }: { tiles: DashTile[]; exps: MeExperiment[]; onChange: (t: DashTile[]) => void; onClose: () => void }) {
-	const fixed: Array<"goal" | "best" | "needs" | "week" | "data"> = ["goal", "best", "needs", "week", "data"];
-	const has = (k: string) => tiles.some((t) => tileKey(t) === k);
-	const move = (i: number, d: -1 | 1) => { const j = i + d; if (j < 0 || j >= tiles.length) return; const n = [...tiles]; [n[i], n[j]] = [n[j], n[i]]; onChange(n); };
-	const toggle = (k: "goal" | "best" | "needs" | "week" | "data") => onChange(has(k) ? tiles.filter((t) => tileKey(t) !== k) : [...tiles, { tile: k }]);
-	const [pin, setPin] = useState("");
-	const name = (t: DashTile) => (t.tile === "metric" ? `${exps.find((e) => e.id === t.experiment) ? experimentLabel(exps.find((e) => e.id === t.experiment)!) : t.experiment}${t.metric ? ` · ${humanMetric(t.metric).label}` : ""}` : TILE_TITLE[t.tile]);
-	return (
-		<div className="rounded-xl border border-ink-200 bg-card p-2.5 shadow-e1 animate-in fade-in slide-in-from-top-1 duration-200" role="region" aria-label="Customize the tiles">
-			<div className="flex items-center">
-				<span className="text-micro text-ink-600">Saved with the app, for everyone who opens it.</span>
-				<button type="button" onClick={onClose} aria-label="Close" className="ml-auto rounded p-0.5 text-ink-600 hover:bg-ink-100 hover:text-ink-900"><X className="h-3.5 w-3.5" /></button>
-			</div>
-			<div className="mt-2 grid gap-3 sm:grid-cols-2">
-				<ol className="space-y-0.5">
-					{tiles.map((t, i) => (
-						<li key={tileKey(t)} className="flex items-center gap-1 rounded-md px-1 py-0.5 text-caption text-ink-800 hover:bg-ink-50">
-							<span className="w-4 text-micro tabular-nums text-ink-600">{i + 1}</span>
-							<span className="min-w-0 truncate">{name(t)}</span>
-							<span className="ml-auto flex items-center">
-								<button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move ${name(t)} earlier`} className="rounded p-0.5 text-ink-600 hover:bg-ink-100 disabled:opacity-30"><ArrowUp className="h-3 w-3" /></button>
-								<button type="button" onClick={() => move(i, 1)} disabled={i === tiles.length - 1} aria-label={`Move ${name(t)} later`} className="rounded p-0.5 text-ink-600 hover:bg-ink-100 disabled:opacity-30"><ArrowDown className="h-3 w-3" /></button>
-								<button type="button" onClick={() => onChange(tiles.filter((x) => tileKey(x) !== tileKey(t)))} aria-label={`Remove ${name(t)}`} className="rounded p-0.5 text-ink-600 hover:bg-ink-100 hover:text-brick-700"><X className="h-3 w-3" /></button>
-							</span>
-						</li>
-					))}
-					{!tiles.length && <li className="px-1 text-micro text-ink-600">No tiles — the page starts with the research space.</li>}
-				</ol>
-				<div className="space-y-2">
-					<div className="flex flex-wrap gap-1">
-						{fixed.filter((k) => !has(k)).map((k) => (
-							<button key={k} type="button" onClick={() => toggle(k)} className="rounded-md border border-dashed border-ink-300 px-1.5 py-0.5 text-micro text-ink-700 hover:border-plum-400 hover:text-plum-800">+ {TILE_TITLE[k]}</button>
-						))}
-					</div>
-					{exps.length > 0 && (
-						<div className="flex items-center gap-1.5">
-							<select value={pin} onChange={(e) => setPin(e.target.value)} className={cn(inputCls, "min-w-0")} aria-label="Pin an experiment's best result">
-								<option value="">Pin an experiment's best result…</option>
-								{exps.map((e) => <option key={e.id} value={e.id}>{experimentLabel(e)}</option>)}
-							</select>
-							<button type="button" disabled={!pin} onClick={() => { const e = exps.find((x) => x.id === pin); if (!e) return; const t: DashTile = { tile: "metric", experiment: e.id, metric: e.metric?.name || e.metric_name || undefined }; if (!has(tileKey(t))) onChange([...tiles, t]); setPin(""); }}
-								className="flex-shrink-0 rounded-md bg-ink-900 px-2 py-1 text-micro font-medium text-white hover:bg-ink-800 disabled:opacity-40">Add</button>
-						</div>
-					)}
-				</div>
-			</div>
-		</div>
-	);
-}
