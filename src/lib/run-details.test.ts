@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import {
-	cleanLogMessage, cycleSeconds, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveStepsLine, liveStepWord, logEntriesOf, logTone, measurementName, measurementState, measurementTimes, mergeLog,
+	cleanLogMessage, cycleSeconds, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveStepsLine, liveStepWord, logEntriesOf, stepProgressAge, stepProgressFraction, stepProgressWords, logTone, measurementName, measurementState, measurementTimes, mergeLog,
 	runFacts, servedWords, stageJobs, stageTimeline, usageTotals, type RunMeasurement,
 } from "./run-details";
 
@@ -151,6 +151,25 @@ check("live steps: where the run is, in one line; how long each ran or has run",
 	eq(liveStepsLine(asLiveSteps([{ id: "a", status: "done" }, { id: "b", status: "pending" }])), "1 of 2 steps done");
 	eq(liveStepsLine([]), "");
 	eq(liveStepWord("filtered"), "Stopped by its gate");
+});
+
+check("progress inside a step: words, a bar only with a total, its age", () => {
+	eq(stepProgressWords({ done: 12, total: 40, unit: "inputs", text: "about 5 min left" }), "12 of 40 inputs · about 5 min left");
+	eq(stepProgressWords({ done: 1, total: 5, unit: "steps", text: "propose · #2 in line for Fleet GPU" }), "Step 2 of 5 · propose · #2 in line for Fleet GPU");
+	eq(stepProgressWords({ text: "#2 in line for Fleet GPU · office" }), "#2 in line for Fleet GPU · office");
+	eq(stepProgressWords({ done: 2.5, unit: "GB" }), "2.5 GB");
+	eq(stepProgressWords(undefined), "");
+	eq(stepProgressFraction({ done: 12, total: 40 }), 0.3);
+	eq(stepProgressFraction({ done: 50, total: 40 }), 1);
+	eq(stepProgressFraction({ text: "waiting" }), null);
+	eq(stepProgressFraction({ done: 3, total: 0 }), null);
+	eq(stepProgressAge({ at: 100 }, 160), 60);
+	eq(stepProgressAge({ text: "x" }, 160), null);
+	const steps = asLiveSteps([
+		{ id: "prepare", status: "done" },
+		{ id: "score", status: "running", started_at: 20, progress: { done: 7, total: 20, unit: "cases" } },
+	]);
+	eq(liveStepsLine(steps), "Step 2 of 2 · score, running · 7 of 20 cases");
 });
 
 export function run(): number {

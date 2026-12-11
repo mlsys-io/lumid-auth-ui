@@ -498,6 +498,11 @@ run's steps as each starts and ends (LumidOS #229 `run_progress.py` → identity
 newest per run in Redis 6 h) and `/me/runs/measurements` returns it as `steps` / `current` / `steps_at`. While live, Run
 details draws **Its steps, as they go** (one row per step: status, how long it ran or has run, measured on / reason /
 three numbers, tries), and the in-flight card says "Step 3 of 6 · gpu, running" (`liveStepsLine`, polled every 10 s).
+**Progress inside a step** (2026-12-11, operator: "add progress inside a step"): the running step may carry `progress`
+`{done, total, unit, text, at}` — from the step's own `step_progress()`, the fleet line / Lumilake batch progress, a
+measurement's line, or a nested workflow's steps (`unit: "steps"` → "Step 2 of 5 · propose"). `StepProgressLine` draws a
+lagoon bar only when there is a total, the words (`stepProgressWords`), and "said N ago" once they are a minute old;
+`liveStepsLine` appends the words ("Step 2 of 4 · score, running · 7 of 20 cases").
 
 **Services (2026-12-10, operator-approved).** A tab of **Research Fleet**, `/studio/research-fleet/services` (operator, the same day: "services page should be merged into research fleet page as a tab"; there is no sidebar row, `/studio/services` redirects to the tab, and the page draws no header of its own under Research Fleet's), answers
 "how busy is each shared service, where am I in line, what's my quota?". Two groups:

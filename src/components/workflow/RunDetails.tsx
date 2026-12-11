@@ -23,9 +23,10 @@ import { liveRunLine } from "@/lib/run-live";
 import { runPath } from "@/lib/run-routes";
 import {
 	asLiveSteps, cleanLogMessage, cycleSeconds, everyNumber, finishedRunFor, liveStepSeconds, liveStepsLine, liveStepWord,
+	stepProgressAge, stepProgressFraction, stepProgressWords,
 	logEntriesOf, logTone, measurementName,
 	measurementState, measurementTimes, mergeLog, runFacts, servedWords, stageJobs, stageTimeline, usageTotals,
-	type LiveStep, type LiveStepStatus, type MeasurementState, type RunLogEntry, type RunMeasurement,
+	type LiveStep, type LiveStepStatus, type StepProgress, type MeasurementState, type RunLogEntry, type RunMeasurement,
 } from "@/lib/run-details";
 
 type Tab = "used" | "logs" | "numbers";
@@ -251,6 +252,7 @@ function LiveSteps({ steps, now }: { steps: LiveStep[]; now: number }) {
 									</span>
 									{s.attempts && s.attempts > 1 ? <span className="text-micro text-ink-600">try {s.attempts}</span> : null}
 								</div>
+								{s.status === "running" && s.progress && <StepProgressLine p={s.progress} now={now} />}
 								{(note || nums) && <p className={cn("text-micro break-words", s.status === "failed" ? "text-brick-700" : "text-ink-600")}>{[note, nums].filter(Boolean).join(" · ")}</p>}
 							</div>
 							<span className="text-micro text-ink-700 tabular-nums pt-0.5">{t != null ? dur(t) : ""}</span>
@@ -258,6 +260,28 @@ function LiveSteps({ steps, now }: { steps: LiveStep[]; now: number }) {
 					);
 				})}
 			</ol>
+		</div>
+	);
+}
+
+/** How far the running step is: a bar when it gave a total, its words, and how old they are when not fresh. */
+function StepProgressLine({ p, now }: { p: StepProgress; now: number }) {
+	const words = stepProgressWords(p);
+	const frac = stepProgressFraction(p);
+	const age = stepProgressAge(p, now);
+	if (!words && frac == null) return null;
+	return (
+		<div className="mt-1 space-y-1" data-live-step-progress>
+			{frac != null && (
+				<div className="h-1.5 w-full max-w-xs rounded-full bg-ink-100 overflow-hidden" role="progressbar"
+					aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(frac * 100)} aria-label={words || "Progress"}>
+					<div className="h-full rounded-full bg-lagoon-500 transition-[width] duration-500" style={{ width: `${Math.max(2, frac * 100)}%` }} />
+				</div>
+			)}
+			<p className="text-micro text-ink-700 break-words">
+				{words}
+				{age != null && age >= 60 && <span className="text-ink-600"> · said {dur(age)} ago</span>}
+			</p>
 		</div>
 	);
 }
