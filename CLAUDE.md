@@ -546,7 +546,7 @@ goals / best results / needs you / this week cards should be consolidated in the
 → "too busy; the chatbox area should be at least half height" → "the above content should be consolidated"). On an
 app's workspace the chat rail's top (`rail/RailTop.tsx`) is ONE panel: a row of tabs and one area under it. **Running N**
 (`RunningNow bare`, shown only while something runs; it reports its count via `onCount`) · **Summary** (the app page
-portals `ResearchDashboard inRail` into `#rail-summary-slot`: headline, tiles two to a row (Customize at the right end of the tab row, `#rail-tab-aside`), goals / best
+portals `ResearchDashboard inRail` into `#rail-summary-slot`: headline, tiles two to a row, goals / best results / a pinned metric compressed to one line per item (`compact`: goal + its workflow, experiment + leader · value; standing in the tooltip, no chart) (Customize at the right end of the tab row, `#rail-tab-aside`), goals / best
 results full width) · **Ask <App>** (example asks + the spend note; only while the chat is empty, and the empty chat no
 longer draws `DockedGreeting` there, `ChatRail greetingInTop`). The tab you pick is kept per browser
 (`studio-rail:tab`); a run starting while you are on Ask brings Running forward. The panel takes at most half the rail
