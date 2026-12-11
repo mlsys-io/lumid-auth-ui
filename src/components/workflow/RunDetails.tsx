@@ -22,9 +22,10 @@ import { Segmented } from "@/components/ui/segmented";
 import { liveRunLine } from "@/lib/run-live";
 import { runPath } from "@/lib/run-routes";
 import {
-	cleanLogMessage, cycleSeconds, everyNumber, finishedRunFor, logEntriesOf, logTone, measurementName,
+	asLiveSteps, cleanLogMessage, cycleSeconds, everyNumber, finishedRunFor, liveStepSeconds, liveStepsLine, liveStepWord,
+	logEntriesOf, logTone, measurementName,
 	measurementState, measurementTimes, mergeLog, runFacts, servedWords, stageJobs, stageTimeline, usageTotals,
-	type MeasurementState, type RunLogEntry, type RunMeasurement,
+	type LiveStep, type LiveStepStatus, type MeasurementState, type RunLogEntry, type RunMeasurement,
 } from "@/lib/run-details";
 
 type Tab = "used" | "logs" | "numbers";
@@ -87,14 +88,16 @@ export function RunDetails({ app, loop, runId, detail, live, job, cycles }: {
 	const [ms, setMs] = useState<RunMeasurement[] | null>(null);
 	const [msError, setMsError] = useState<string | null>(null);
 	const [liveJob, setLiveJob] = useState<FleetJobStatus | null>(null);
+	// The run's steps as they go (LumidOS pushes them; identity serves them with the measurements).
+	const [liveSteps, setLiveSteps] = useState<LiveStep[]>([]);
 	const [now, setNow] = useState(() => Date.now() / 1000);
 
-	useEffect(() => { setMs(null); setMsError(null); setLiveJob(null); }, [runId]);
+	useEffect(() => { setMs(null); setMsError(null); setLiveJob(null); setLiveSteps([]); }, [runId]);
 
 	// Measurements: by the run's own id once it has one; by the time Run now was pressed while it runs.
 	usePoll(() => {
 		const q = live ? { app, workflow: loop, ts: runId } : { run_id: `scheduled:${app}:${loop}:${runId}` };
-		me.runMeasurements(q).then((r) => { setMs(r.items || []); setMsError(null); })
+		me.runMeasurements(q).then((r) => { setMs(r.items || []); setLiveSteps(live ? asLiveSteps(r.steps) : []); setMsError(null); })
 			.catch((e) => setMsError((e as Error)?.message || "couldn't read them"));
 	}, LIVE_MS, live, [app, loop, runId]);
 
@@ -161,11 +164,14 @@ export function RunDetails({ app, loop, runId, detail, live, job, cycles }: {
 				<div className="p-3 space-y-4">
 					{live && (
 						<div className="rounded-lg border border-lagoon-200 bg-lagoon-50 px-3 py-2 space-y-0.5" data-run-live-job>
-							<p className="text-caption text-ink-900">{liveRunLine({ job: job ?? null }, liveJob)}</p>
-							{job?.id && <p className="text-micro text-ink-700">Its fleet job now: <span className="font-mono">{job.id}</span>{liveJob?.native_status ? ` · ${liveJob.native_status}` : ""}</p>}
-							<p className="text-micro text-ink-700">Its steps report their numbers when the run ends; the services it asks for and their logs show here as they go.</p>
+							{/* With steps reported, the headline is the step; the fleet job's own count is of its tasks. */}
+							<p className="text-caption text-ink-900">{liveSteps.length ? liveStepsLine(liveSteps) : liveRunLine({ job: job ?? null }, liveJob)}</p>
+							{job?.id && <p className="text-micro text-ink-700">Its fleet job now: <span className="font-mono">{job.id}</span>{liveSteps.length ? ` · ${liveRunLine({ job }, liveJob).replace(/ steps done$/, " tasks done")}` : liveJob?.native_status ? ` · ${liveJob.native_status}` : ""}</p>}
+							{!liveSteps.length && <p className="text-micro text-ink-700">Its steps show here as they start and end; the services it asks for and their logs too.</p>}
 						</div>
 					)}
+
+					{live && liveSteps.length > 0 && <LiveSteps steps={liveSteps} now={now} />}
 
 					{timeline.length > 0 && <Timeline bars={timeline} />}
 
@@ -209,6 +215,52 @@ export function RunDetails({ app, loop, runId, detail, live, job, cycles }: {
 }
 
 interface LogSource { id: string; label: string; key?: string; jobId?: string; live?: boolean }
+
+const LIVE_TONE: Record<LiveStepStatus, { dot: string; text: string }> = {
+	pending: { dot: "bg-ink-300", text: "text-ink-600" },
+	running: { dot: "bg-lagoon-500 running-pulse", text: "text-lagoon-700" },
+	done: { dot: "bg-gold-500", text: "text-gold-700" },
+	reused: { dot: "bg-gold-300", text: "text-gold-700" },
+	filtered: { dot: "bg-ember-500", text: "text-ember-700" },
+	held: { dot: "bg-ink-400", text: "text-ink-700" },
+	skipped: { dot: "bg-ink-400", text: "text-ink-700" },
+	failed: { dot: "bg-brick-500", text: "text-brick-700" },
+};
+
+/** The run's steps as they go: one row each, the running one counting up. */
+function LiveSteps({ steps, now }: { steps: LiveStep[]; now: number }) {
+	return (
+		<div className="space-y-1.5" data-run-live-steps>
+			<div className="flex items-baseline gap-2">
+				<h4 className="text-micro uppercase tracking-wide font-semibold text-ink-600">Its steps, as they go</h4>
+				<span className="text-micro text-ink-700">{liveStepsLine(steps)}</span>
+			</div>
+			<ol className="rounded-lg border border-ink-200 divide-y divide-ink-100">
+				{steps.map((s, i) => {
+					const t = liveStepSeconds(s, now);
+					const note = s.status === "failed" || s.status === "skipped" || s.status === "filtered" ? s.reason : s.measured_on || s.said;
+					const nums = s.metrics ? Object.entries(s.metrics).slice(0, 3).map(([k, v]) => `${k} ${+v.toFixed(3)}`).join(" · ") : "";
+					return (
+						<li key={`${s.id}-${i}`} className={cn("grid grid-cols-[1.25rem_minmax(0,1fr)_auto] gap-2 px-2 py-1.5 items-start", s.status === "running" && "bg-lagoon-50")} data-live-step={s.status}>
+							<span className="text-nano text-ink-600 tabular-nums text-right pt-0.5">{i + 1}</span>
+							<div className="min-w-0">
+								<div className="flex items-center gap-2 flex-wrap">
+									<span className="text-caption font-medium text-ink-900">{s.id}</span>
+									<span className={cn("inline-flex items-center gap-1 text-micro font-medium", LIVE_TONE[s.status].text)}>
+										<span className={cn("w-1.5 h-1.5 rounded-full", LIVE_TONE[s.status].dot)} />{liveStepWord(s.status)}
+									</span>
+									{s.attempts && s.attempts > 1 ? <span className="text-micro text-ink-600">try {s.attempts}</span> : null}
+								</div>
+								{(note || nums) && <p className={cn("text-micro break-words", s.status === "failed" ? "text-brick-700" : "text-ink-600")}>{[note, nums].filter(Boolean).join(" · ")}</p>}
+							</div>
+							<span className="text-micro text-ink-700 tabular-nums pt-0.5">{t != null ? dur(t) : ""}</span>
+						</li>
+					);
+				})}
+			</ol>
+		</div>
+	);
+}
 
 function Timeline({ bars }: { bars: ReturnType<typeof stageTimeline> }) {
 	const total = Math.max(...bars.map((b) => b.end), 0.001);

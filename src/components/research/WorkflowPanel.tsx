@@ -36,6 +36,7 @@ import { isBranched, settingsWords, stageKind, stepReadsWords } from "@/lib/step
 import { opLabel } from "@/components/research/StepNodePanel";
 import { useMeasureServices } from "@/hooks/useMeasureServices";
 import { useRunLine } from "@/hooks/useRunLine";
+import { asLiveSteps, liveStepsLine } from "@/lib/run-details";
 import { runLineWords } from "@/lib/service-line";
 import { chainStages } from "@/lib/app-spec";
 
@@ -729,8 +730,22 @@ export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWo
 
 /** A run pressed but not finished (identity's in-flight row): what it is doing
  *  now, from its fleet job's status, read every 4 s while it shows. */
-function InFlightRun({ row, onCancel, cancelling, lineWords, href }: { row: MeCycleListItem; onCancel: () => void; cancelling: boolean; lineWords?: string | null; href: string }) {
+function InFlightRun({ app, workflow, row, onCancel, cancelling, lineWords, href }: { app: string; workflow: string; row: MeCycleListItem; onCancel: () => void; cancelling: boolean; lineWords?: string | null; href: string }) {
 	const [job, setJob] = useState<LiveJob | null>(null);
+	// Where it is, step by step (LumidOS pushes its steps as they go; 2026-12-11).
+	const [stepLine, setStepLine] = useState("");
+	useEffect(() => {
+		if (row.queued) { setStepLine(""); return; }
+		let live = true;
+		const read = () => {
+			if (document.visibilityState !== "visible") return;
+			me.runMeasurements({ app, workflow, ts: row.ts })
+				.then((r) => { if (live) setStepLine(liveStepsLine(asLiveSteps(r.steps))); }).catch(() => {});
+		};
+		read();
+		const t = window.setInterval(read, 10_000);
+		return () => { live = false; window.clearInterval(t); };
+	}, [app, workflow, row.ts, row.queued]);
 	const jobId = row.job?.id;
 	useEffect(() => {
 		if (!jobId) { setJob(null); return; }
@@ -752,7 +767,7 @@ function InFlightRun({ row, onCancel, cancelling, lineWords, href }: { row: MeCy
 				<button type="button" onClick={onCancel} disabled={cancelling}
 					className="flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-brick-300 hover:text-brick-700 disabled:opacity-50">Cancel</button>
 			</div>
-			<p className="border-t border-lagoon-100 px-2.5 py-1.5 text-micro text-ink-800" role="status">{liveRunLine(row, job)}</p>
+			<p className="border-t border-lagoon-100 px-2.5 py-1.5 text-micro text-ink-800" role="status">{stepLine ? <span data-run-step-line>{stepLine} · </span> : null}{liveRunLine(row, job)}</p>
 			{/* Where its measurement stands in a shared service's line (Services, 2026-12-10). */}
 			{lineWords && (
 				<p className="border-t border-lagoon-100 px-2.5 py-1.5 text-micro text-ink-800" data-run-line>
@@ -812,7 +827,7 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 	return (
 		<div className="space-y-2">
 			{inFlight.length > 0 && <ul className="space-y-1" aria-label="Pressed, not finished">
-				{inFlight.map((c, i) => <InFlightRun key={`live-${c.ts}`} row={c} onCancel={cancel} cancelling={busy === "cancel"} lineWords={i === 0 ? lineWords : null} href={runPath(app, wf.id, c.ts, { live: "1" })} />)}
+				{inFlight.map((c, i) => <InFlightRun key={`live-${c.ts}`} app={app} workflow={wf.id} row={c} onCancel={cancel} cancelling={busy === "cancel"} lineWords={i === 0 ? lineWords : null} href={runPath(app, wf.id, c.ts, { live: "1" })} />)}
 			</ul>}
 			{/* One list, rows divided by a hairline (2026-12-09: a bordered card per run
 			    made 40 runs read as 40 boxes). */}

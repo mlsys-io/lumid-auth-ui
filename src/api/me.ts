@@ -714,7 +714,8 @@ export const me = {
   runMeasurements: (q: { run_id: string } | { app: string; workflow: string; ts: string }) => {
     const qs = "run_id" in q ? `run_id=${encodeURIComponent(q.run_id)}`
       : `app=${encodeURIComponent(q.app)}&workflow=${encodeURIComponent(q.workflow)}&ts=${encodeURIComponent(q.ts)}`;
-    return call<{ run_id?: string; items: import("@/lib/run-details").RunMeasurement[] }>("GET", `/runs/measurements?${qs}`);
+    // steps / current / steps_at: the run's steps as they go, when the runner pushed some (identity #294).
+    return call<{ run_id?: string; items: import("@/lib/run-details").RunMeasurement[]; steps?: unknown; current?: string; steps_at?: number }>("GET", `/runs/measurements?${qs}`);
   },
   // A measurement's FlowMesh job log, newest `limit` lines, oldest first (live, else archived).
   runMeasurementLogs: (key: string, limit = 300) =>
