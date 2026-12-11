@@ -29,7 +29,8 @@ import { me } from "@/api/me";
 import { WorkingDots, useLastRunSteps } from "@/components/activity/ActivityView";
 import { appTitle } from "@/components/workflow/AppCard";
 import { estimateSteps, type StepEstimate } from "@/lib/run-timeline";
-import { runRowHref } from "@/lib/run-routes";
+import { runPath, runRowHref } from "@/lib/run-routes";
+import { toCycleId } from "@/lib/cycle-id";
 import { useCollapse } from "@/hooks/useCollapse";
 import { useNowSec, useRunsFeed } from "@/components/activity/hooks";
 import { fmtDuration, fmtTypical, groupActivity, isOverdue, progressOf, type RunningItem } from "@/lib/activity";
@@ -138,11 +139,15 @@ function JobTile({ job, now }: { job: Job; now: number }) {
 function QueueRunTile({ app, row, now }: { app: string; row: QueueRow; now: number }) {
 	const upd = typeof row.updated_at === "number" ? row.updated_at : row.updated_at ? Date.parse(String(row.updated_at)) / 1000 : NaN;
 	const startedAt = Number.isFinite(upd) ? upd : now;
+	// Its run page, live: the run page finds the run in flight nearest this time (2026-12-11, "click on the
+	// running job box, nothing happens" — it linked to the app page the rail was already on).
+	const sub = typeof row.submitted_at === "number" ? row.submitted_at : row.submitted_at ? Date.parse(String(row.submitted_at)) / 1000 : NaN;
+	const pressedAt = Number.isFinite(sub) ? sub : startedAt;
 	const elapsed = Math.max(0, now - startedAt);
 	const version = versionLabel(row.branch_label || row.variant_id || null);
 	const wfName = loopLabel("", row.loop);
 	return (
-		<Tile to={`/studio/apps/${encodeURIComponent(app)}`} startedAt={startedAt} now={now} live
+		<Tile to={runPath(app, row.loop, toCycleId(Math.floor(pressedAt)), { live: "1" })} startedAt={startedAt} now={now} live
 			label={`${wfName}${version ? `, ${version}` : ""} — running for ${fmtDuration(elapsed)}`}
 			title={<>{wfName}{version && <span className="font-normal text-ink-600"> · {version}</span>}</>}
 			action={<><span className="lumen-shine">Running</span><WorkingDots /></>}

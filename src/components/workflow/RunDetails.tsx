@@ -1,0 +1,418 @@
+// RunDetails — everything a run's record and its services can say, during the run and after it
+// (2026-12-11, operator: "is there a way to view running details (during and after the run)" →
+// "it must be as detailed as possible. see what logs/results/resource usage can be shown").
+//
+// Under the run page's answer, one card with three tabs:
+//   What it used — while it runs: how long, its current fleet job; then each step on a timeline, each
+//                  service it asked for (waited, ran, GPU/CPU seconds, cost, where, served fresh or
+//                  from an earlier identical measurement), and where it ran (GPU, power, energy, memory
+//                  peaks, driver, engine arguments, images; the run's own memory peak and model calls).
+//   Logs         — each fleet job's log (a measurement's, a stage's prepare/measure jobs, the job
+//                  running now), refreshed every few seconds while the run goes.
+//   Every number — every output of every step, searchable.
+// Words and numbers come from lib/run-details (tested).
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Loader2, Search } from "lucide-react";
+import { me, type MeCycleDetail } from "@/api/me";
+import { fleet, type FleetJobStatus } from "@/api/fleet";
+import { cn } from "@/lib/utils";
+import { Segmented } from "@/components/ui/segmented";
+import { liveRunLine } from "@/lib/run-live";
+import { runPath } from "@/lib/run-routes";
+import {
+	cleanLogMessage, cycleSeconds, everyNumber, finishedRunFor, logEntriesOf, logTone, measurementName,
+	measurementState, measurementTimes, mergeLog, runFacts, servedWords, stageJobs, stageTimeline, usageTotals,
+	type MeasurementState, type RunLogEntry, type RunMeasurement,
+} from "@/lib/run-details";
+
+type Tab = "used" | "logs" | "numbers";
+const LIVE_MS = 5000;
+
+function dur(s: number | null | undefined): string {
+	if (s == null || !Number.isFinite(s)) return "—";
+	if (s < 1) return `${Math.round(s * 1000)} ms`;
+	if (s < 90) return `${s < 10 ? s.toFixed(1) : Math.round(s)} s`;
+	const m = Math.floor(s / 60), r = Math.round(s % 60);
+	if (m < 60) return `${m} min ${r} s`;
+	return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+/** A time of day; with its date when it isn't today. */
+const clock = (iso?: string | null) => {
+	if (!iso) return "";
+	const d = new Date(iso);
+	if (!Number.isFinite(d.getTime())) return "";
+	const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+	return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${t}`;
+};
+/** A version worth showing: a release number, not a content hash (those go in the tooltip). */
+const versionWords = (v?: string) => (v && !/^(sha256:|[0-9a-f]{16,})/i.test(v) ? `v${v}` : "");
+
+const STATE_WORDS: Record<MeasurementState, string> = { waiting: "Waiting", running: "Running", done: "Done", failed: "Failed", cancelled: "Cancelled" };
+const STATE_TONE: Record<MeasurementState, { dot: string; text: string }> = {
+	waiting: { dot: "bg-ember-500", text: "text-ember-700" },
+	running: { dot: "bg-lagoon-500 running-pulse", text: "text-lagoon-700" },
+	done: { dot: "bg-gold-500", text: "text-gold-700" },
+	failed: { dot: "bg-brick-500", text: "text-brick-700" },
+	cancelled: { dot: "bg-ink-400", text: "text-ink-700" },
+};
+const BAR_TONE = (status: string) => /fail|error/i.test(status) ? "bg-brick-500" : /skip|held|gated/i.test(status) ? "bg-ember-400" : /run/i.test(status) ? "bg-lagoon-500" : "bg-gold-500";
+
+/** Run fn now and every `ms` while `on`, and while the tab is visible. */
+function usePoll(fn: () => void, ms: number, on: boolean, deps: unknown[]) {
+	const ref = useRef(fn);
+	ref.current = fn;
+	useEffect(() => {
+		ref.current();
+		if (!on) return;
+		const t = window.setInterval(() => { if (document.visibilityState === "visible") ref.current(); }, ms);
+		return () => window.clearInterval(t);
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [on, ms, ...deps]);
+}
+
+export function RunDetails({ app, loop, runId, detail, live, job, cycles }: {
+	app: string; loop: string; runId: string;
+	detail: MeCycleDetail | null;
+	/** The run is still going (in flight, or running). */
+	live: boolean;
+	/** The fleet job the run is on now (the runs list's in-flight row). */
+	job?: { id: string; site?: string; status?: string } | null;
+	cycles: Array<{ ts: string; in_flight?: boolean; running?: boolean; queued?: boolean }>;
+}) {
+	const navigate = useNavigate();
+	const [tab, setTab] = useState<Tab>("used");
+	const [logPick, setLogPick] = useState<string | null>(null);
+	const [ms, setMs] = useState<RunMeasurement[] | null>(null);
+	const [msError, setMsError] = useState<string | null>(null);
+	const [liveJob, setLiveJob] = useState<FleetJobStatus | null>(null);
+	const [now, setNow] = useState(() => Date.now() / 1000);
+
+	useEffect(() => { setMs(null); setMsError(null); setLiveJob(null); }, [runId]);
+
+	// Measurements: by the run's own id once it has one; by the time Run now was pressed while it runs.
+	usePoll(() => {
+		const q = live ? { app, workflow: loop, ts: runId } : { run_id: `scheduled:${app}:${loop}:${runId}` };
+		me.runMeasurements(q).then((r) => { setMs(r.items || []); setMsError(null); })
+			.catch((e) => setMsError((e as Error)?.message || "couldn't read them"));
+	}, LIVE_MS, live, [app, loop, runId]);
+
+	// The fleet job it's on now.
+	usePoll(() => {
+		if (!live || !job?.id) return;
+		fleet.status(job.id).then(setLiveJob).catch(() => undefined);
+	}, LIVE_MS, live && !!job?.id, [job?.id]);
+
+	// A clock for "running for".
+	useEffect(() => {
+		if (!live) return;
+		const t = window.setInterval(() => setNow(Date.now() / 1000), 1000);
+		return () => window.clearInterval(t);
+	}, [live]);
+
+	// A run in flight is listed at the time Run now was pressed; once it finishes, open the run itself.
+	useEffect(() => {
+		if (!live) return;
+		const done = finishedRunFor(runId, cycles);
+		if (done && done !== runId) navigate(runPath(app, loop, done), { replace: true });
+	}, [live, runId, cycles, app, loop, navigate]);
+
+	const stages = (detail?.summary as Record<string, unknown> | undefined)?.stages;
+	const summary = (detail?.summary as Record<string, unknown> | undefined) ?? null;
+	const timeline = useMemo(() => stageTimeline(stages), [stages]);
+	const facts = useMemo(() => runFacts(stages, summary), [stages, summary]);
+	const numbers = useMemo(() => everyNumber(stages), [stages]);
+
+	// Every log there is: each measurement's job, each stage's fleet jobs, the job running now.
+	const sources = useMemo(() => {
+		const out: LogSource[] = [];
+		const seen = new Set<string>();
+		if (live && job?.id) { out.push({ id: `job:${job.id}`, label: "Running now", jobId: job.id }); seen.add(job.id); }
+		for (const m of ms || []) if (m.has_log) out.push({ id: `m:${m.key}`, label: measurementName(m), key: m.key, live: measurementState(m) === "running" || measurementState(m) === "waiting" });
+		for (const j of stageJobs(stages)) if (!seen.has(j.id)) { seen.add(j.id); out.push({ id: `job:${j.id}`, label: `${j.step} · ${j.role}`, jobId: j.id }); }
+		return out;
+	}, [ms, stages, live, job?.id]);
+
+	const started = cycleSeconds(runId);
+	const totals = ms ? usageTotals(ms) : null;
+	const hasUsed = live || timeline.length > 0 || (ms && ms.length > 0) || facts.length > 0;
+
+	return (
+		<section aria-label="Run details" data-run-details className="rounded-xl border border-ink-200 bg-card min-w-0">
+			<div className="flex items-center gap-2 flex-wrap px-3 pt-3 pb-2 border-b border-ink-100">
+				<h3 className="text-caption font-semibold text-ink-900">Run details</h3>
+				{live && started != null && (
+					<span className="inline-flex items-center gap-1 text-micro text-lagoon-700" data-run-live>
+						<span className="w-1.5 h-1.5 rounded-full bg-lagoon-500 running-pulse" />
+						Running for {dur(Math.max(0, now - started))} · refreshes every {LIVE_MS / 1000} s
+					</span>
+				)}
+				<Segmented<Tab> size="sm" className="ml-auto" aria-label="Run details"
+					value={tab} onChange={setTab}
+					options={[
+						{ value: "used", label: "What it used" },
+						{ value: "logs", label: "Logs", count: sources.length || undefined },
+						{ value: "numbers", label: "Every number", count: numbers.reduce((n, g) => n + g.rows.length, 0) || undefined },
+					]} />
+			</div>
+
+			{tab === "used" && (
+				<div className="p-3 space-y-4">
+					{live && (
+						<div className="rounded-lg border border-lagoon-200 bg-lagoon-50 px-3 py-2 space-y-0.5" data-run-live-job>
+							<p className="text-caption text-ink-900">{liveRunLine({ job: job ?? null }, liveJob)}</p>
+							{job?.id && <p className="text-micro text-ink-700">Its fleet job now: <span className="font-mono">{job.id}</span>{liveJob?.native_status ? ` · ${liveJob.native_status}` : ""}</p>}
+							<p className="text-micro text-ink-700">Its steps report their numbers when the run ends; the services it asks for and their logs show here as they go.</p>
+						</div>
+					)}
+
+					{timeline.length > 0 && <Timeline bars={timeline} />}
+
+					<div className="space-y-1.5" data-run-services>
+						<div className="flex items-baseline gap-2 flex-wrap">
+							<h4 className="text-micro uppercase tracking-wide font-semibold text-ink-600">Services it asked for</h4>
+							{totals && (totals.measured + totals.cached) > 0 && (
+								<span className="text-micro text-ink-700" data-run-usage-total>
+									{[
+										totals.gpu_s ? `${dur(totals.gpu_s)} of GPU` : "",
+										totals.cpu_s ? `${dur(totals.cpu_s)} of CPU` : "",
+										totals.cost_usd ? `$${totals.cost_usd.toFixed(4)}` : "",
+										totals.tokens ? `${totals.tokens.toLocaleString()} tokens` : "",
+										totals.cached ? `${totals.cached} from earlier identical measurements` : "",
+									].filter(Boolean).join(" · ") || "nothing metered"}
+								</span>
+							)}
+						</div>
+						{ms == null && !msError ? (
+							<p className="flex items-center gap-1.5 text-micro text-ink-600"><Loader2 className="w-3 h-3 animate-spin" /> Reading them…</p>
+						) : msError ? (
+							<p className="text-micro text-ink-600">Couldn't read them ({msError}).</p>
+						) : ms!.length === 0 ? (
+							<p className="text-micro text-ink-600">{live ? "None yet. A step that measures with a service shows here once it asks." : "This run asked no shared service; its steps ran on its own."}</p>
+						) : (
+							<MeasurementsTable items={ms!} now={now} onLog={(key) => { setLogPick(`m:${key}`); setTab("logs"); }} />
+						)}
+					</div>
+
+					{facts.length > 0 && <Facts facts={facts} />}
+
+					{!hasUsed && <p className="text-micro text-ink-600">This run recorded nothing more than its steps above.</p>}
+				</div>
+			)}
+
+			{tab === "logs" && <Logs sources={sources} live={live} pick={logPick} onPick={setLogPick} />}
+
+			{tab === "numbers" && <Numbers groups={numbers} live={live} />}
+		</section>
+	);
+}
+
+interface LogSource { id: string; label: string; key?: string; jobId?: string; live?: boolean }
+
+function Timeline({ bars }: { bars: ReturnType<typeof stageTimeline> }) {
+	const total = Math.max(...bars.map((b) => b.end), 0.001);
+	return (
+		<div className="space-y-1.5" data-run-timeline>
+			<div className="flex items-baseline gap-2">
+				<h4 className="text-micro uppercase tracking-wide font-semibold text-ink-600">When each step ran</h4>
+				<span className="text-micro text-ink-600">{dur(total)} from the first step's start to the last one's end</span>
+			</div>
+			<ol className="space-y-1">
+				{bars.map((b) => {
+					const left = (b.start / total) * 100, width = Math.max(0.6, ((b.end - b.start) / total) * 100);
+					return (
+						<li key={b.id} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_4.5rem] items-center gap-2">
+							<span className="text-micro text-ink-800 truncate" title={b.id}>{b.id}</span>
+							<span className="relative h-2.5 rounded-full bg-ink-50">
+								<span className={cn("absolute top-0 h-2.5 rounded-full", BAR_TONE(b.status))}
+									style={{ left: `${Math.min(left, 99.4)}%`, width: `${Math.min(width, 100 - Math.min(left, 99.4))}%` }}
+									title={`${b.id}: ${dur(b.end - b.start)}, starting ${dur(b.start)} in${b.status ? ` · ${b.status}` : ""}`} />
+							</span>
+							<span className="text-micro text-ink-700 tabular-nums text-right">{dur(b.end - b.start)}</span>
+						</li>
+					);
+				})}
+			</ol>
+		</div>
+	);
+}
+
+function MeasurementsTable({ items, now, onLog }: { items: RunMeasurement[]; now: number; onLog: (key: string) => void }) {
+	return (
+		<div className="overflow-x-auto rounded-lg border border-ink-200">
+			<table className="w-full text-micro">
+				<thead className="bg-ink-50 text-ink-700">
+					<tr className="text-left">
+						{["Service", "State", "Waited", "Ran", "GPU", "CPU", "Cost", "Where", ""].map((h, i) => (
+							<th key={i} className={cn("px-2 py-1 font-medium whitespace-nowrap", i >= 2 && i <= 6 && "text-right")}>{h}</th>
+						))}
+					</tr>
+				</thead>
+				<tbody>
+					{items.map((m) => {
+						const st = measurementState(m);
+						const t = measurementTimes(m, now);
+						const served = servedWords(m.outcome);
+						const where = [m.gpu_type, m.job_site].filter(Boolean).join(" at ");
+						const cached = m.outcome === "cached";
+						return (
+							<tr key={m.key} className="border-t border-ink-100 align-top" data-run-measurement={st}>
+								<td className="px-2 py-1.5 min-w-[9rem]">
+									<div className="text-ink-900 font-medium" title={[m.instrument, m.version].filter(Boolean).join(" · ")}>{measurementName(m)}</div>
+									<div className="text-ink-600">{[versionWords(m.version), m.outcome === "cached" && m.settled_at ? `${served}, ${clock(m.settled_at)}` : served, m.asked_at ? `asked ${clock(m.asked_at)}` : ""].filter(Boolean).join(" · ")}</div>
+									{st === "waiting" && m.words && <div className="text-ember-700">{m.words}</div>}
+									{m.error && <div className="text-brick-700 break-words">{m.error}</div>}
+								</td>
+								<td className="px-2 py-1.5 whitespace-nowrap">
+									<span className={cn("inline-flex items-center gap-1 font-medium", STATE_TONE[st].text)}>
+										<span className={cn("w-1.5 h-1.5 rounded-full", STATE_TONE[st].dot)} />{STATE_WORDS[st]}
+									</span>
+								</td>
+								<td className="px-2 py-1.5 text-right tabular-nums text-ink-800">{t.waited != null ? dur(t.waited) : "—"}</td>
+								<td className="px-2 py-1.5 text-right tabular-nums text-ink-800">{t.ran != null ? dur(t.ran) : "—"}</td>
+								<td className={cn("px-2 py-1.5 text-right tabular-nums", cached ? "text-ink-600" : "text-ink-800")} title={cached ? "used by the earlier measurement, not this run" : undefined}>{m.gpu_s ? dur(m.gpu_s) : "—"}</td>
+								<td className={cn("px-2 py-1.5 text-right tabular-nums", cached ? "text-ink-600" : "text-ink-800")} title={cached ? "used by the earlier measurement, not this run" : undefined}>{m.cpu_s ? dur(m.cpu_s) : "—"}</td>
+								<td className="px-2 py-1.5 text-right tabular-nums text-ink-800" title={m.tokens_in || m.tokens_out ? `${(m.tokens_in || 0).toLocaleString()} in · ${(m.tokens_out || 0).toLocaleString()} out` : undefined}>
+									{m.cost_usd ? `$${m.cost_usd.toFixed(4)}` : "—"}
+								</td>
+								<td className="px-2 py-1.5 text-ink-800 whitespace-nowrap">{where || "—"}</td>
+								<td className="px-2 py-1.5 text-right">
+									{m.has_log && <button type="button" className="underline text-ink-700 hover:text-ink-900" onClick={() => onLog(m.key)}>Log</button>}
+								</td>
+							</tr>
+						);
+					})}
+				</tbody>
+			</table>
+		</div>
+	);
+}
+
+function Facts({ facts }: { facts: ReturnType<typeof runFacts> }) {
+	const steps = new Set(facts.map((f) => f.step).filter(Boolean));
+	return (
+		<div className="space-y-1.5" data-run-facts>
+			<h4 className="text-micro uppercase tracking-wide font-semibold text-ink-600">Where it ran, and what it took</h4>
+			<dl className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-x-4 gap-y-1.5">
+				{facts.map((f, i) => (
+					<div key={`${f.label}-${f.step}-${i}`} className="min-w-0">
+						<dt className="text-micro text-ink-600">{f.label}{f.step && steps.size > 1 ? ` · ${f.step}` : ""}</dt>
+						<dd className={cn("text-caption text-ink-900 break-words", /Engine|Image|driver/i.test(f.label) && "font-mono text-micro")}>{f.value}</dd>
+					</div>
+				))}
+			</dl>
+		</div>
+	);
+}
+
+function Logs({ sources, live, pick, onPick }: { sources: LogSource[]; live: boolean; pick: string | null; onPick: (id: string) => void }) {
+	const src = sources.find((s) => s.id === pick) ?? sources[0] ?? null;
+	const [lines, setLines] = useState<RunLogEntry[] | null>(null);
+	const [note, setNote] = useState<string>("");
+	const [err, setErr] = useState<string | null>(null);
+	const boxRef = useRef<HTMLDivElement>(null);
+	const stick = useRef(true);
+	useEffect(() => { setLines(null); setErr(null); setNote(""); stick.current = true; }, [src?.id]);
+	const following = !!src && (live || !!src.live);
+	usePoll(() => {
+		if (!src) return;
+		const got = src.key
+			? me.runMeasurementLogs(src.key, 500).then((r) => {
+				setNote([r.site ? `at ${r.site}` : "", r.status || "", r.archived ? "from the archive" : ""].filter(Boolean).join(" · "));
+				return logEntriesOf(r);
+			})
+			: fleet.logs(src.jobId!).then((r) => logEntriesOf(r));
+		got.then((fresh) => { setLines((shown) => mergeLog(shown || [], fresh)); setErr(null); })
+			.catch((e) => setErr((e as Error)?.message || "couldn't read it"));
+	}, LIVE_MS, following, [src?.id]);
+	useEffect(() => {
+		const el = boxRef.current;
+		if (el && stick.current) el.scrollTop = el.scrollHeight;
+	}, [lines]);
+
+	if (!sources.length) {
+		return <p className="p-3 text-micro text-ink-600">{live ? "No job log yet: one shows here once a step starts a job on the fleet." : "This run started no fleet job, so there is no job log. The run's own log is under Run log above."}</p>;
+	}
+	return (
+		<div className="p-3 space-y-2" data-run-logs>
+			<div className="flex items-center gap-1.5 flex-wrap" role="tablist" aria-label="Which log">
+				{sources.map((s) => (
+					<button key={s.id} type="button" role="tab" aria-selected={s.id === src?.id} onClick={() => onPick(s.id)}
+						className={cn("px-2 py-0.5 rounded-md text-micro border", s.id === src?.id ? "bg-ink-800 text-white border-ink-800" : "border-ink-200 text-ink-700 hover:bg-ink-50")}>
+						{s.label}
+					</button>
+				))}
+			</div>
+			<p className="text-micro text-ink-600">
+				{src?.jobId ? <span className="font-mono">{src.jobId}</span> : null}
+				{[src?.jobId ? "" : note, lines ? `${lines.length} line${lines.length === 1 ? "" : "s"} (the newest 500 at most)` : "", following ? `refreshes every ${LIVE_MS / 1000} s` : ""].filter(Boolean).map((x, i) => <span key={i}>{(i || src?.jobId) ? " · " : ""}{x}</span>)}
+			</p>
+			<div ref={boxRef} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}
+				className="max-h-[28rem] overflow-auto rounded-lg border border-ink-200 bg-ink-50 font-mono text-micro leading-relaxed" data-run-log-lines>
+				{err ? <p className="p-2 text-ink-700">Couldn't read this log ({err}).</p>
+					: lines == null ? <p className="p-2 flex items-center gap-1.5 text-ink-600"><Loader2 className="w-3 h-3 animate-spin" /> Reading it…</p>
+					: lines.length === 0 ? <p className="p-2 text-ink-600">Nothing logged yet.</p>
+					: (
+						<ol className="py-1">
+							{lines.map((l, i) => {
+								const tone = logTone(l.level);
+								return (
+									<li key={l.cursor || i} className={cn("px-2 grid grid-cols-[auto_3rem_minmax(0,1fr)] gap-2", tone === "error" && "bg-brick-50")}>
+										<span className="text-ink-600 tabular-nums">{clock(l.ts)}</span>
+										<span className={cn(tone === "error" ? "text-brick-700" : tone === "warn" ? "text-ember-700" : "text-ink-600")}>{(l.level || "").toLowerCase()}</span>
+										<span className="text-ink-900 whitespace-pre-wrap break-words" title={[l.logger, l.task_id, l.stream].filter(Boolean).join(" · ") || undefined}>{cleanLogMessage(l.message)}</span>
+									</li>
+								);
+							})}
+						</ol>
+					)}
+			</div>
+		</div>
+	);
+}
+
+function Numbers({ groups, live }: { groups: ReturnType<typeof everyNumber>; live: boolean }) {
+	const [q, setQ] = useState("");
+	const needle = q.trim().toLowerCase();
+	if (!groups.length) {
+		return <p className="p-3 text-micro text-ink-600">{live ? "Its steps report their numbers when the run ends." : "Its steps reported no numbers."}</p>;
+	}
+	return (
+		<div className="p-3 space-y-3" data-run-numbers>
+			<label className="flex items-center gap-1.5 rounded-md border border-ink-200 px-2 py-1 max-w-sm">
+				<Search className="w-3.5 h-3.5 text-ink-600" />
+				<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a number, e.g. ttft or power"
+					className="w-full bg-transparent text-caption text-ink-900 outline-none placeholder:text-ink-500" aria-label="Find a number" />
+			</label>
+			{groups.map((g) => {
+				const rows = needle ? g.rows.filter((r) => r.key.toLowerCase().includes(needle) || (!r.long && r.value.toLowerCase().includes(needle))) : g.rows;
+				if (!rows.length) return null;
+				return (
+					<div key={g.step} className="space-y-1">
+						<h4 className="text-micro uppercase tracking-wide font-semibold text-ink-600">{g.step} <span className="normal-case font-normal">· {rows.length} of {g.rows.length}</span></h4>
+						<div className="overflow-x-auto rounded-lg border border-ink-200">
+							<table className="w-full text-micro">
+								<tbody>
+									{rows.map((r) => (
+										<tr key={r.key} className="border-t border-ink-100 first:border-t-0 align-top">
+											<td className="px-2 py-1 font-mono text-ink-700 whitespace-nowrap w-0">{r.key}</td>
+											<td className="px-2 py-1 font-mono text-ink-900 break-all">
+												{r.long ? (
+													<details>
+														<summary className="cursor-pointer text-ink-700">{r.value.length.toLocaleString()} characters</summary>
+														<pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap">{r.value}</pre>
+													</details>
+												) : r.value}
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					</div>
+				);
+			})}
+		</div>
+	);
+}

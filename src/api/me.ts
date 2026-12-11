@@ -709,6 +709,17 @@ export const me = {
     const qs = [q?.app ? `app=${encodeURIComponent(q.app)}` : "", q?.run_id ? `run_id=${encodeURIComponent(q.run_id)}` : ""].filter(Boolean).join("&");
     return call<{ items: import("@/lib/service-line").MyServiceItem[] }>("GET", `/services/mine${qs ? `?${qs}` : ""}`);
   },
+  // A run's measurements, oldest first: what each asked for, its wait, what it used (identity #293).
+  // While a run is in flight its id is not known yet: app + workflow + the time Run now was pressed.
+  runMeasurements: (q: { run_id: string } | { app: string; workflow: string; ts: string }) => {
+    const qs = "run_id" in q ? `run_id=${encodeURIComponent(q.run_id)}`
+      : `app=${encodeURIComponent(q.app)}&workflow=${encodeURIComponent(q.workflow)}&ts=${encodeURIComponent(q.ts)}`;
+    return call<{ run_id?: string; items: import("@/lib/run-details").RunMeasurement[] }>("GET", `/runs/measurements?${qs}`);
+  },
+  // A measurement's FlowMesh job log, newest `limit` lines, oldest first (live, else archived).
+  runMeasurementLogs: (key: string, limit = 300) =>
+    call<{ key: string; site?: string; status?: string; archived?: boolean; terminal?: boolean; entries: import("@/lib/run-details").RunLogEntry[] }>(
+      "GET", `/runs/measurements/logs?key=${encodeURIComponent(key)}&limit=${limit}`),
   // Every wait across the app services, one row each; others' rows say only
   // that they are someone's (identity v0.5.597).
   servicesQueue: () => call<import("@/lib/service-line").ServiceQueue>("GET", "/services/queue"),

@@ -462,6 +462,26 @@ jobs, SSH sessions, Submit) is a tab of **Management** (`/studio/manage`: Overvi
 title — the top strip names the page); `/studio/research-fleet/jobs` (and `ssh`, `submit`) redirect there with their query
 (`fleetJobsPath`). Management is admin-only, so a role=user no longer has a Jobs page. Check: `qlab/r146.mjs`.
 
+**Run details, during and after a run (2026-12-11**, operator: "click on the running job box, nothing happens" → "is
+there a way to view running details (during and after the run)" → "as detailed as possible … logs/results/resource
+usage"). Under the run card, `workflow/RunDetails.tsx` (words in `lib/run-details.ts`, tested) has three tabs:
+- **What it used**: while it runs, how long and its current fleet job (`fleet.status`, every 5 s); each step on a
+  timeline (`summary.stages` started/ended); **Services it asked for** (identity `GET /me/runs/measurements`, #293:
+  waited, ran, GPU/CPU seconds, cost, where, fresh or from an earlier identical measurement, place in line); **Where it
+  ran, and what it took** (`runFacts`: power, energy, VRAM/KV peaks, driver, engine arguments, images, the run's memory
+  peak, model calls).
+- **Logs**: each measurement's FlowMesh job log (`/me/runs/measurements/logs`, live then archived), each stage's
+  `fleet_jobs`, the job running now (`fleet.logs`), merged by cursor and followed while live.
+- **Every number**: every stage output, searchable; secret-looking keys hidden.
+
+A run in flight is listed at the time Run now was pressed, and lum.id answers an unknown run id with the workflow's
+LATEST run stamped with the asked id. So the page never shows a record under a run in flight (`inFlightSel`); its
+measurements are found by app + workflow + press time; and once the run lands (`finishedRunFor`) the page opens it.
+Running tiles (`QueueRunTile`, which linked to the app page the rail was already on) and the workflow panel's in-flight
+card (**Details**) open `…/r/<ts>?live=1`; the page moves to the in-flight run nearest that time (`liveRunNear`) and
+never says "no run". Checks: `qlab/r147.mjs` (finished run), `qlab/r148.mjs` (live, mocked). The runner reports step
+numbers only at the end; live per-step progress would need LumidOS.
+
 **Services (2026-12-10, operator-approved).** A tab of **Research Fleet**, `/studio/research-fleet/services` (operator, the same day: "services page should be merged into research fleet page as a tab"; there is no sidebar row, `/studio/services` redirects to the tab, and the page draws no header of its own under Research Fleet's), answers
 "how busy is each shared service, where am I in line, what's my quota?". Two groups:
 - **From apps**: services an app offers (Backtest from Quant Research; Simulator and Sandbox measurement from

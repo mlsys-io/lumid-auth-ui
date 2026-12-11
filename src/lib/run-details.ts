@@ -1,0 +1,290 @@
+// run-details — the words and numbers of a run's details, during and after the run (2026-12-11,
+// operator: "is there a way to view running details (during and after the run)" → "it must be as
+// detailed as possible. see what logs/results/resource usage can be shown").
+//
+// Sources (all read-only):
+//   - identity GET /me/runs/measurements: every measurement the run asked for — each service step as it
+//     is asked for, admitted and settled, with what it used (GPU-s, CPU-s, cost, tokens) and whether
+//     it was served from an earlier identical one;
+//   - identity GET /me/runs/measurements/logs: a measurement's FlowMesh job log (live, then archived);
+//   - the run's own record (cycle detail): each stage's start/end and outputs (a GPU measurement
+//     writes ~100 numbers: power, energy, VRAM and KV peaks, latencies, the engine it ran),
+//     the run's memory peak and limit, its LLM cost by model.
+
+export interface RunMeasurement {
+	key: string;
+	instrument?: string;
+	version?: string;
+	service?: string;
+	title?: string;
+	status: string;
+	/** How it was served: fresh / submitted (measured now), joined (one already running), cached. */
+	outcome?: string;
+	asked_at?: string;
+	admitted_at?: string | null;
+	settled_at?: string | null;
+	gpu_s?: number | null;
+	cpu_s?: number | null;
+	gpu_type?: string;
+	metered?: string;
+	cost_usd?: number | null;
+	tokens_in?: number | null;
+	tokens_out?: number | null;
+	error?: string;
+	/** Where it stands in its service's line while waiting. */
+	words?: string;
+	job_site?: string;
+	has_log?: boolean;
+}
+
+export interface RunLogEntry {
+	cursor?: string;
+	ts?: string;
+	level?: string;
+	logger?: string;
+	message?: string;
+	stream?: string;
+	type?: string;
+	task_id?: string;
+	source?: string;
+}
+
+const secs = (iso?: string | null): number | null => {
+	if (!iso) return null;
+	const t = Date.parse(iso);
+	return Number.isFinite(t) ? t / 1000 : null;
+};
+
+/** "a3f4…/mlsys-research.simulate" → "Simulate"; a title wins. */
+export function measurementName(m: Pick<RunMeasurement, "title" | "instrument" | "service">): string {
+	if (m.title) return m.title;
+	const raw = (m.instrument || m.service || "").split("/").pop() || "";
+	const tail = raw.includes(".") ? raw.slice(raw.lastIndexOf(".") + 1) : raw;
+	const words = tail.replace(/[-_]+/g, " ").trim();
+	return words ? words[0].toUpperCase() + words.slice(1) : "A measurement";
+}
+
+export type MeasurementState = "waiting" | "running" | "done" | "failed" | "cancelled";
+
+export function measurementState(m: Pick<RunMeasurement, "status" | "admitted_at">): MeasurementState {
+	const s = (m.status || "").toLowerCase();
+	if (s === "queued") return m.admitted_at ? "running" : "waiting";
+	if (s === "running") return "running";
+	if (s === "succeeded" || s === "done" || s === "cached") return "done";
+	if (s === "cancelled") return "cancelled";
+	return "failed";
+}
+
+/** How long it waited in line and how long it ran (seconds; null when not known yet). */
+export function measurementTimes(m: RunMeasurement, now = Date.now() / 1000): { waited: number | null; ran: number | null } {
+	const asked = secs(m.asked_at), admitted = secs(m.admitted_at), settled = secs(m.settled_at);
+	if (m.outcome === "cached") return { waited: null, ran: null };
+	const waited = asked != null ? Math.max(0, (admitted ?? (measurementState(m) === "waiting" ? now : settled ?? now)) - asked) : null;
+	const ran = admitted != null ? Math.max(0, (settled ?? now) - admitted) : null;
+	return { waited: waited != null && waited < 1 && admitted == null && settled != null ? null : waited, ran };
+}
+
+/** How it was served, in words. */
+export function servedWords(outcome?: string): string {
+	switch (outcome) {
+		case "cached": return "from an earlier identical measurement";
+		case "joined": return "joined an identical one already running";
+		case "fresh": case "submitted": return "measured for this run";
+		default: return "";
+	}
+}
+
+export interface UsageTotals { gpu_s: number; cpu_s: number; cost_usd: number; tokens: number; measured: number; cached: number }
+
+export function usageTotals(ms: RunMeasurement[]): UsageTotals {
+	const t: UsageTotals = { gpu_s: 0, cpu_s: 0, cost_usd: 0, tokens: 0, measured: 0, cached: 0 };
+	for (const m of ms) {
+		if (m.outcome === "cached") { t.cached++; continue; }
+		t.measured++;
+		t.gpu_s += m.gpu_s || 0;
+		t.cpu_s += m.cpu_s || 0;
+		t.cost_usd += m.cost_usd || 0;
+		t.tokens += (m.tokens_in || 0) + (m.tokens_out || 0);
+	}
+	return t;
+}
+
+/** A log line as shown: progress bars rewrite themselves with \r, so keep the last frame. */
+export function cleanLogMessage(msg?: string): string {
+	const s = String(msg ?? "");
+	const frames = s.split("\r").map((x) => x.trim()).filter(Boolean);
+	const last = frames.length ? frames[frames.length - 1] : s.trim();
+	return last.length > 2000 ? `${last.slice(0, 2000)}…` : last;
+}
+
+export type LogTone = "error" | "warn" | "info" | "debug";
+export function logTone(level?: string): LogTone {
+	const l = (level || "").toUpperCase();
+	if (l.startsWith("ERR") || l === "CRITICAL" || l === "FATAL") return "error";
+	if (l.startsWith("WARN")) return "warn";
+	if (l === "DEBUG" || l === "TRACE") return "debug";
+	return "info";
+}
+
+/** Merge a fresh tail of a log into what is shown: by cursor, oldest first, at most `cap`. */
+export function mergeLog(shown: RunLogEntry[], fresh: RunLogEntry[], cap = 2000): RunLogEntry[] {
+	const seen = new Set(shown.map((e) => e.cursor).filter(Boolean));
+	const out = [...shown];
+	for (const e of fresh) if (!e.cursor || !seen.has(e.cursor)) { out.push(e); if (e.cursor) seen.add(e.cursor); }
+	return out.length > cap ? out.slice(out.length - cap) : out;
+}
+
+// ── the run's own record ──────────────────────────────────────────────────
+
+type Stage = Record<string, unknown>;
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const stageId = (s: Stage): string => String(s.id ?? s.loop ?? s.use ?? "step");
+
+export interface TimelineBar { id: string; start: number; end: number; status: string }
+
+/** Each stage's start and end, relative to the first start (seconds); none when fewer than two have times. */
+export function stageTimeline(stages: unknown): TimelineBar[] {
+	if (!Array.isArray(stages)) return [];
+	const rows = stages.map((s: Stage) => ({ id: stageId(s), a: num(s.started_at), b: num(s.ended_at), status: String(s.status ?? "") }))
+		.filter((r) => r.a != null);
+	if (rows.length < 2) return [];
+	const t0 = Math.min(...rows.map((r) => r.a!));
+	return rows.map((r) => ({ id: r.id, start: r.a! - t0, end: Math.max(r.a!, r.b ?? r.a!) - t0, status: r.status }));
+}
+
+export interface Fact { label: string; value: string; step?: string }
+
+const FACTS: Array<[string, string, (v: unknown) => string | null]> = [
+	["measured_on", "Measured on", (v) => (typeof v === "string" && v ? v : null)],
+	["gpu_requested", "GPU asked for", (v) => (typeof v === "string" && v ? v : null)],
+	["power_w_avg", "Power, average", (v) => (num(v) != null ? `${num(v)!.toFixed(1)} W` : null)],
+	["power_w_idle", "Power, idle", (v) => (num(v) != null ? `${num(v)!.toFixed(1)} W` : null)],
+	["energy_j", "Energy", (v) => (num(v) != null ? `${Math.round(num(v)!)} J` : null)],
+	["energy_j_per_tok", "Energy per output token", (v) => (num(v) != null ? `${num(v)!.toFixed(3)} J` : null)],
+	["energy_j_per_req", "Energy per request", (v) => (num(v) != null ? `${num(v)!.toFixed(1)} J` : null)],
+	["vram_peak_gib", "GPU memory, peak", (v) => (num(v) != null ? `${num(v)!.toFixed(2)} GiB` : null)],
+	["kv_peak_gib", "KV cache, peak", (v) => (num(v) != null ? `${num(v)!.toFixed(2)} GiB` : null)],
+	["image_tag", "Image", (v) => (typeof v === "string" && v ? v : null)],
+	["sandbox_image_tag", "Sandbox image", (v) => (typeof v === "string" && v ? v : null)],
+	["simulator_version", "Simulator", (v) => (typeof v === "string" && v ? `v${v}` : null)],
+];
+
+/** What a run used and where it ran, from its stages' outputs and its own summary. */
+export function runFacts(stages: unknown, summary?: Record<string, unknown> | null): Fact[] {
+	const out: Fact[] = [];
+	if (summary) {
+		const peak = num(summary.peak_rss_gib), limit = num(summary.memory_limit_gib), dur = num(summary.duration_s);
+		if (dur != null) out.push({ label: "Ran for", value: dur < 90 ? `${dur.toFixed(1)} s` : `${Math.floor(dur / 60)} min ${Math.round(dur % 60)} s` });
+		if (peak != null) out.push({ label: "Run memory, peak", value: `${peak < 1 ? `${Math.round(peak * 1024)} MiB` : `${peak.toFixed(2)} GiB`}${limit != null ? ` of ${limit} GiB` : ""}` });
+		const cost = summary.cost as { calls?: number; total_tokens?: number; cost_usd?: number; by_model?: Record<string, { calls: number; input_tokens: number; output_tokens: number }> } | undefined;
+		if (cost && (cost.calls || cost.total_tokens)) {
+			const models = Object.entries(cost.by_model || {}).map(([m, c]) => `${m}: ${c.calls} call${c.calls === 1 ? "" : "s"}, ${(c.input_tokens + c.output_tokens).toLocaleString()} tokens`);
+			out.push({ label: "Model calls", value: models.length ? models.join(" · ") : `${cost.calls ?? 0} calls, ${(cost.total_tokens ?? 0).toLocaleString()} tokens` });
+		}
+	}
+	if (Array.isArray(stages)) {
+		for (const s of stages as Stage[]) {
+			const o = (s.outputs && typeof s.outputs === "object" ? s.outputs : {}) as Record<string, unknown>;
+			const step = stageId(s);
+			for (const [k, label, fmt] of FACTS) {
+				const v = fmt(o[k]);
+				if (v) out.push({ label, value: v, step });
+			}
+			const ident = o.identity as Record<string, unknown> | undefined;
+			if (ident && typeof ident === "object") {
+				if (typeof ident.driver === "string") out.push({ label: "GPU driver", value: ident.driver, step });
+				if (Array.isArray(ident.engine_args) && ident.engine_args.length) out.push({ label: "Engine arguments", value: ident.engine_args.join(" "), step });
+				for (const k of ["engine", "engine_version", "model", "gpu_name", "cuda"]) {
+					if (typeof ident[k] === "string" && ident[k]) out.push({ label: k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), value: String(ident[k]), step });
+				}
+			}
+		}
+	}
+	return out;
+}
+
+/** The fleet jobs each stage names (`fleet_jobs: {prepare, measure}`), for their logs. */
+export function stageJobs(stages: unknown): Array<{ step: string; role: string; id: string }> {
+	if (!Array.isArray(stages)) return [];
+	const out: Array<{ step: string; role: string; id: string }> = [];
+	for (const s of stages as Stage[]) {
+		const fj = (s.outputs as Record<string, unknown> | undefined)?.fleet_jobs;
+		if (fj && typeof fj === "object") {
+			for (const [role, id] of Object.entries(fj as Record<string, unknown>)) {
+				if (typeof id === "string" && /^[a-z0-9-]+:(fm|ll):[A-Za-z0-9_.-]+$/.test(id)) out.push({ step: stageId(s), role, id });
+			}
+		}
+	}
+	return out;
+}
+
+const HIDDEN_KEY = /(secret|password|bearer|api_?key|credential)|(^|_)token$/i;
+
+export interface NumberRow { key: string; value: string; long?: boolean }
+
+/** Every output of every stage, as rows of key and value (objects and lists as JSON). */
+export function everyNumber(stages: unknown): Array<{ step: string; rows: NumberRow[] }> {
+	if (!Array.isArray(stages)) return [];
+	return (stages as Stage[]).map((s) => {
+		const o = (s.outputs && typeof s.outputs === "object" ? s.outputs : {}) as Record<string, unknown>;
+		const rows: NumberRow[] = [];
+		for (const [k, v] of Object.entries(o)) {
+			if (HIDDEN_KEY.test(k) || v === null || v === undefined || v === "") continue;
+			const value = typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v);
+			rows.push({ key: k, value, long: value.length > 140 || value.includes("\n") });
+		}
+		return { step: stageId(s), rows };
+	}).filter((g) => g.rows.length > 0);
+}
+
+/** A log reply in any of its shapes (FlowMesh `{entries:[{cursor, event}]}`, identity's trimmed rows,
+ *  `{logs: …}`, a bare list) as flat entries, oldest first. */
+export function logEntriesOf(raw: unknown): RunLogEntry[] {
+	let v: unknown = raw;
+	if (v && typeof v === "object" && !Array.isArray(v) && "logs" in (v as object)) v = (v as { logs: unknown }).logs;
+	if (v && typeof v === "object" && !Array.isArray(v) && "entries" in (v as object)) v = (v as { entries: unknown }).entries;
+	if (!Array.isArray(v)) return [];
+	return v.filter((e) => e && typeof e === "object").map((e: Record<string, unknown>) => {
+		const ev = (e.event && typeof e.event === "object" ? e.event : e) as Record<string, unknown>;
+		const s = (k: string) => (typeof ev[k] === "string" ? (ev[k] as string) : typeof ev[k] === "number" ? String(ev[k]) : undefined);
+		return { cursor: typeof e.cursor === "string" ? e.cursor : undefined, ts: s("ts"), level: s("level"), logger: s("logger"),
+			message: s("message") ?? s("line") ?? s("msg"), stream: s("stream"), type: s("type"), task_id: s("task_id"), source: s("source") };
+	});
+}
+
+/** A cycle id ("20261211T074641Z") in unix seconds; null when it isn't one. */
+export function cycleSeconds(ts?: string | null): number | null {
+	const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/.exec(ts || "");
+	return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) / 1000 : null;
+}
+
+/** The finished run a run-in-flight became: a run in flight is listed at the time Run now was pressed;
+ *  the run itself is stamped a moment later. The earliest finished run at or after it, within 10 min. */
+export function finishedRunFor(pressed: string, cycles: Array<{ ts: string; in_flight?: boolean; running?: boolean; queued?: boolean }>): string | null {
+	const p = cycleSeconds(pressed);
+	if (p == null) return null;
+	let best: { ts: string; t: number } | null = null;
+	for (const c of cycles) {
+		if (c.in_flight || c.running || c.queued) continue;
+		const t = cycleSeconds(c.ts);
+		if (t == null || t < p || t - p > 600) continue;
+		if (!best || t < best.t) best = { ts: c.ts, t };
+	}
+	return best?.ts ?? null;
+}
+
+/** The run in flight a running tile meant: the queue's time and the runs list's differ by seconds, so the
+ *  in-flight or running run nearest `ts`, within 15 min. */
+export function liveRunNear(ts: string, cycles: Array<{ ts: string; in_flight?: boolean; running?: boolean }>): string | null {
+	const p = cycleSeconds(ts);
+	if (p == null) return null;
+	let best: { ts: string; d: number } | null = null;
+	for (const c of cycles) {
+		if (!c.in_flight && !c.running) continue;
+		const t = cycleSeconds(c.ts);
+		if (t == null) continue;
+		const d = Math.abs(t - p);
+		if (d <= 900 && (!best || d < best.d)) best = { ts: c.ts, d };
+	}
+	return best?.ts ?? null;
+}

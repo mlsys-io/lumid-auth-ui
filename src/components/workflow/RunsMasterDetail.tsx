@@ -36,6 +36,8 @@ import { runPath, compareHref, type RunPane } from "@/lib/run-routes";
 import { TONES } from "@/lib/tones";
 import { inputsWords } from "@/lib/workflow-inputs";
 import { cn } from "@/lib/utils";
+import { RunDetails } from "./RunDetails";
+import { cycleSeconds } from "@/lib/run-details";
 
 // xyflow lives in the canvas chunk: only a run that branched pays for it.
 const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
@@ -292,7 +294,7 @@ export function stepSummary(st: MeCycleStep): string {
 
 export function RunDetail({
 	app, loop, runId, detail, loading, listRow, cycles, step, pane, compare,
-	onQuery, onRerun, renderStages,
+	onQuery, onRerun, renderStages, liveHint,
 }: {
 	app: string; loop: string;
 	runId: string | null;
@@ -310,6 +312,8 @@ export function RunDetail({
 	menu?: (x: number, y: number) => void;
 	/** The five-stage view of this run (StageDetail, owned by the host). */
 	renderStages?: (runId: string) => React.ReactNode;
+	/** Opened from a running tile (?live=1): the run is in flight even before the runs list says so. */
+	liveHint?: boolean;
 }) {
 	const runCtx = useRunContext(app);
 	const authRole = useContext(AuthContext)?.user?.role;
@@ -415,6 +419,7 @@ export function RunDetail({
 	const graphClicks = !!graphSteps?.some((g) => stepIds.has(g.use));
 
 	return (
+		<div className="space-y-3 min-w-0">
 		<div ref={rootRef} data-cols={cols} className={cn("rounded-xl border border-ink-200 bg-card min-w-0",
 			three ? "grid grid-cols-[minmax(0,24rem)_minmax(0,1fr)_17rem]" : wide ? "grid grid-cols-[minmax(0,1fr)_17rem]" : "flex flex-col")}>
 		{/* At three columns this wrapper steps aside (display: contents) so the
@@ -573,6 +578,8 @@ export function RunDetail({
 					</div>
 					{loading && !detail ? (
 						<div className="flex items-center gap-2 text-micro text-ink-600 px-1 py-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading the run…</div>
+					) : steps.length === 0 && (listRow?.in_flight || listRow?.running) ? (
+						<p className="text-micro text-ink-600 px-1 py-1">Its steps show here when the run ends. Until then, Run details below follows it as it goes.</p>
 					) : steps.length === 0 ? (
 						<div className="text-micro text-ink-600 px-1 py-1">
 							{/* The scheduler's reason ("app not installed for this user") is
@@ -654,6 +661,11 @@ export function RunDetail({
 		<div className={cn("p-3", wide ? "border-l border-ink-100" : "border-t border-ink-100")}>
 			<RunOutputs detail={detail} runRef={{ app, loop, ts: runId, trigger: listRow?.trigger }} onFullOutput={steps[0] ? () => onQuery({ step: stepIdOf(steps[0], 0), pane: "output" }) : undefined} />
 		</div>
+		</div>
+		{/* Everything else the run and its services can say: what it used, its job logs, every number;
+		    live while it runs (2026-12-11). */}
+		<RunDetails app={app} loop={loop} runId={runId} detail={detail} cycles={cycles}
+			live={!!(listRow?.in_flight || listRow?.running || detail?.running || (liveHint && !detail && Date.now() / 1000 - (cycleSeconds(runId) ?? 0) < 7200))} job={listRow?.job ?? null} />
 		</div>
 	);
 }

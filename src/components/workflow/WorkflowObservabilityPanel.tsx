@@ -25,6 +25,7 @@ import { me, MeApiError, patchLoopApplied, type MeLatestOutput, type MeWorkflowR
 import { appTitle, type AppIdentity } from "@/components/workflow/AppCard";
 import { RunsTable, RunDetail, runLocalTime, type RunRow } from "@/components/workflow/RunsMasterDetail";
 import { workflowPath, runPath, canonicalRunId, compareHref, type RunPane } from "@/lib/run-routes";
+import { liveRunNear } from "@/lib/run-details";
 import { cycleStatus, type RunStatus } from "@/lib/runStatus";
 import { type LoopStageKey } from "@/components/workflow/LoopOrbit";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
@@ -786,7 +787,17 @@ export default function WorkflowObservabilityPanel({
 		<NextRunComposer app={app} loop={loop} isExperiment={!!loopExp} fromTs={branchFor.ts} fromLabel={branchFor.label} schedule={schedSeed} inline={rerunInPane}
 			onClose={() => setBranchFor(null)} onLaunched={() => { setOptimisticRun(true); window.setTimeout(() => setOptimisticRun(false), 120_000); }} onChanged={onChanged} />
 	) : null;
-	const runIsMissing = !!runIdParam && missingRun === overlayTs && !selectedRow;
+	// ?live=1 (a running tile): the run may not be listed yet, or is listed a few seconds off; never "no run".
+	const qLive = search.get("live") === "1";
+	useEffect(() => {
+		if (!qLive || !runIdParam || selectedRow || !cycleList) return;
+		const near = liveRunNear(runIdParam, cycleList);
+		if (near && near !== runIdParam) navigate(runPath(app, loop, near, { live: "1" }), { replace: true });
+	}, [qLive, runIdParam, selectedRow, cycleList, app, loop, navigate]);
+	const runIsMissing = !!runIdParam && missingRun === overlayTs && !selectedRow && !qLive;
+	// A run in flight has no record yet, and lum.id answers an unknown run id with the workflow's latest run
+	// (stamped with the asked id) — so never show a record under a run still in flight (2026-12-11).
+	const inFlightSel = !!selectedRow?.in_flight || (qLive && !selectedRow);
 	// The selected run — shared by the grid layout and the list layout.
 	const runDetailEl = runIsMissing ? (
 		<div role="status" className="rounded-xl border border-ink-200 bg-card px-5 py-6 text-center" data-run-missing>
@@ -798,8 +809,8 @@ export default function WorkflowObservabilityPanel({
 			</div>
 		</div>
 	) : rerunInPane ? composerEl : (
-		<RunDetail app={app} loop={loop} runId={overlayTs} detail={canvasFor === overlayTs ? canvasCycle : null}
-			loading={detailLoading} listRow={selectedRow} cycles={cycleList ?? []}
+		<RunDetail app={app} loop={loop} runId={overlayTs} detail={canvasFor === overlayTs && !inFlightSel ? canvasCycle : null}
+			loading={detailLoading} listRow={selectedRow} cycles={cycleList ?? []} liveHint={qLive}
 			step={qStep} pane={qPane} compare={qCompare}
 			onQuery={(p) => {
 				// On the workflow page the run is implicit; any run-scoped
