@@ -251,7 +251,13 @@ function usePoll<T>(fn: () => Promise<T>, everyMs: number, key: string, enabled 
 }
 
 
-export default function RunningNow({ app, runs = true, jobs = true }: { app?: string; runs?: boolean; jobs?: boolean }) {
+export default function RunningNow({ app, runs = true, jobs = true, bare = false, onCount }: {
+	app?: string; runs?: boolean; jobs?: boolean;
+	/** Inside the rail's tabbed panel (RailTop): no heading of its own, never folded. */
+	bare?: boolean;
+	/** Told how many things are running (0 when nothing), for a tab's count. */
+	onCount?: (n: number) => void;
+}) {
 	const feed = useRunsFeed(FEED_DAYS);
 	// Every app's running runs, the current app's first.
 	const running = useMemo(() => {
@@ -266,6 +272,8 @@ export default function RunningNow({ app, runs = true, jobs = true }: { app?: st
 	const total = running.length + activeJobs.length + fleetJobs.length;
 	const now = useNowSec(total > 0);
 	const [runCollapsed, toggleRun] = useCollapse("studio-rail:running", false);
+	// The tabbed rail panel shows "Running N" on its tab; tell it the count.
+	useEffect(() => { onCount?.(total); }, [onCount, total]);
 
 	// Nothing loaded yet: render nothing, so the rail doesn't flash a state the
 	// first answer immediately contradicts.
@@ -295,10 +303,10 @@ export default function RunningNow({ app, runs = true, jobs = true }: { app?: st
 		: <span className="text-ink-600">Nothing waiting — the next run starts here.</span>;
 
 	return (
-		<section aria-label="Running now" className="space-y-1.5 py-1.5">
-			<RailHeading label="Running" count={total} collapsed={runCollapsed} onToggle={toggleRun}
-				title={mLine ? `Machines: ${mLine}` : undefined} />
-			{!runCollapsed && (
+		<section aria-label="Running now" className={cn("space-y-1.5", bare ? "pt-0.5" : "py-1.5")} title={bare && mLine ? `Machines: ${mLine}` : undefined}>
+			{!bare && <RailHeading label="Running" count={total} collapsed={runCollapsed} onToggle={toggleRun}
+				title={mLine ? `Machines: ${mLine}` : undefined} />}
+			{(bare || !runCollapsed) && (
 				<div className="grid grid-cols-2 gap-2">
 					{shownRuns.map((it) => <RunTile key={it.run.run_id} item={it} now={now} showApp={!app || it.run.app !== app} />)}
 					{shownJobs.map((j) => <JobTile key={j.job_id} job={j} now={now} />)}
