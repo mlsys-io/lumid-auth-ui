@@ -175,15 +175,26 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 			return TILE_TITLE[t.tile as TileId] ?? t.tile;
 		};
 		const needsN = pending.length + failing.length;
-		const activeKey = tiles.some((t) => `tile:${tileKey(t)}` === railTab) ? railTab!.slice(5) : tiles[0] ? tileKey(tiles[0]) : null;
-		const active = tiles.find((t) => tileKey(t) === activeKey) ?? null;
-		const headlineTab = tiles.some((t) => t.tile === "best") ? "best" : tiles[0] ? tileKey(tiles[0]) : null;
+		// Needs you rides inside This week when the app shows both (2026-12-11, operator: '"needs you"
+		// merge with "this week"'): one tab, at the earlier of the two places, named This week with the
+		// needs count; what needs you comes first, then the week. A kept "tile:needs" opens it.
+		const merged = tiles.some((t) => t.tile === "needs") && tiles.some((t) => t.tile === "week");
+		const railTiles = merged ? (() => {
+			const at = tiles.findIndex((t) => t.tile === "needs" || t.tile === "week");
+			const rest = tiles.filter((t) => t.tile !== "needs" && t.tile !== "week");
+			return [...rest.slice(0, at), tiles.find((t) => t.tile === "week")!, ...rest.slice(at)];
+		})() : tiles;
+		const kept = merged && railTab === "tile:needs" ? "tile:week" : railTab;
+		const activeKey = railTiles.some((t) => `tile:${tileKey(t)}` === kept) ? kept!.slice(5) : railTiles[0] ? tileKey(railTiles[0]) : null;
+		const active = railTiles.find((t) => tileKey(t) === activeKey) ?? null;
+		const headlineTab = railTiles.some((t) => t.tile === "best") ? "best" : railTiles[0] ? tileKey(railTiles[0]) : null;
+		const showsNeeds = (t: DashTile) => t.tile === "needs" || (merged && t.tile === "week");
 		return (
 			<section aria-label={active ? tabOf(active) : "Summary"} className="space-y-1.5" data-rail-summary>
-				{tileTabs && createPortal(<>{tiles.map((t) => (
+				{tileTabs && createPortal(<>{railTiles.map((t) => (
 					<RailTab key={tileKey(t)} tab={`tile:${tileKey(t)}`} active={summaryShown && tileKey(t) === activeKey} onClick={() => setRailTab(`tile:${tileKey(t)}`)}>
 						<span className="max-w-[9rem] truncate">{tabOf(t)}</span>
-						{t.tile === "needs" && needsN > 0 && <RailTabCount n={needsN} />}
+						{showsNeeds(t) && needsN > 0 && <RailTabCount n={needsN} />}
 					</RailTab>
 				))}</>, tileTabs)}
 				{/* Customize sits at the right end of the rail's tab row, not on a line of its own. */}
@@ -205,7 +216,16 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 					</button>
 				)}
 				{customizing && <CustomizeTiles tiles={tilesNow} exps={exps} onChange={(t) => void saveTiles(t)} onClose={() => setCustomizing(false)} />}
-				{active && <TileBare.Provider value={true}>{tileOf(active)}</TileBare.Provider>}
+				{active && (
+					<TileBare.Provider value={true}>
+						{merged && active.tile === "week" && needsN > 0 && (
+							<div className="mb-2 border-b border-ink-100 pb-2" data-rail-needs>
+								<NeedsTile pending={pending} failing={failing} onSelect={onSelect} />
+							</div>
+						)}
+						{tileOf(active)}
+					</TileBare.Provider>
+				)}
 			</section>
 		);
 	}

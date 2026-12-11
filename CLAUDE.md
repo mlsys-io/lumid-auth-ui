@@ -551,7 +551,9 @@ segmented row of tabs, one area under it, at most half the rail (40% once a conv
 `lib/rail-top useDockedChatHasMessages`). Tabs: **● Running N** (`RunningNow bare onlyApp`: only this app's runs and data
 jobs, plus its queue's running requests the runs feed doesn't list yet (`QueueRunTile`); fleet jobs name no app and stay
 on the global panels; shown only while something runs) · **the app's summary tiles, one tab each** in the app's
-`dashboard:` order (Goals · Best results · Needs you N · This week · a pinned metric; ResearchDashboard `inRail` portals
+`dashboard:` order (Goals · Best results · This week N · a pinned metric — **Needs you rides inside This week** when the app shows both,
+2026-12-11 operator: '"needs you" merge with "this week"': one tab at the earlier place, the needs count on it, what needs
+you first (`data-rail-needs`), then the week; a kept `tile:needs` opens it; rail only, the cards above the map stay two; ResearchDashboard `inRail` portals
 the tabs into `#rail-tile-tabs` and the chosen tile, frameless (`TileBare`), into `#rail-summary-slot`; Goals / Best
 results are one row per item, `compact`; the research headline rides the Best results tab only). **This week's dots are
 links**, one per run (`data-week-dot`, tooltip "Succeeded · Real GPU run · 1 h ago"), and "N failed" opens the newest
