@@ -45,3 +45,52 @@ export function experimentRunDots(e: ExpLike, runs: MeRunRow[] | null, app: stri
 	const words = total === 0 ? "no runs yet" : `${total} run${total === 1 ? "" : "s"}${parts.length ? `: ${parts.join(", ")}` : ""}`;
 	return { dots, total, done, failed, live, words };
 }
+
+// ── where each dot sits: a scattered 3D cloud (2026-12-11, operator: "the dots are too regular — put them in
+// 3d space, scattered") ──────────────────────────────────────────────────────────────────────────────
+
+/** One dot's place around its node, in map units (x across, y up off the table, z into it), and its drift:
+ *  each dot wanders by `amp` on its own `period` (ms) from its own `phase`, never in step with the others. */
+export interface DotPlace { dx: number; dy: number; dz: number; amp: number; period: number; phase: number }
+
+/** The cloud's shell: no dot nearer the node than `R_MIN` (it would sit on the node's own dot), none past `R_MAX`. */
+export const CLOUD_R_MIN = 15;
+export const CLOUD_R_MAX = 42;
+
+/** A small seeded generator (stable per node id, so a dot never jumps between renders). */
+function seeded(seed: string): () => number {
+	let h = 2166136261;
+	for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+	return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
+}
+
+/** `n` places scattered through a shell around the node: azimuth on a golden-angle walk jittered (so they spread
+ *  without clumping and without a visible ring), radius between R_MIN and R_MAX (denser near the node), height
+ *  above and below the table (a flattened sphere — the cloud is wider than tall, so it reads as lying round the node). */
+export function runDotCloud(seed: string, n: number): DotPlace[] {
+	const rnd = seeded(seed);
+	const start = rnd() * 2 * Math.PI;
+	const out: DotPlace[] = [];
+	for (let j = 0; j < n; j++) {
+		const th = start + j * 2.399963 + (rnd() - 0.5) * 0.9;
+		const r = CLOUD_R_MIN + (CLOUD_R_MAX - CLOUD_R_MIN) * Math.sqrt(rnd());
+		// Elevation: uniform on the sphere (acos), squashed to 0.6 of the width.
+		const el = Math.asin(2 * rnd() - 1);
+		const flat = r * Math.cos(el);
+		out.push({
+			dx: flat * Math.cos(th),
+			dy: r * Math.sin(el) * 0.6,
+			dz: flat * Math.sin(th),
+			amp: 2 + rnd() * 3,
+			period: 2600 + rnd() * 3400,
+			phase: rnd() * 2 * Math.PI,
+		});
+	}
+	return out;
+}
+
+/** How a dot shows what its run did, beyond colour (every dot wears its experiment's colour): done is filled,
+ *  failed is a hollow ring, running is filled and breathes. */
+export function runDotLook(kind: RunDot): { hollow: boolean; breathe: boolean } {
+	return { hollow: kind === "failed", breathe: kind === "live" };
+}

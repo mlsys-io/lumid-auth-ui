@@ -34,7 +34,7 @@ import { createPortal } from "react-dom";
 import { usePortalTarget } from "@/hooks/usePortalTarget";
 import { useRailTopVisible } from "@/lib/rail-top";
 import { RAIL_SUMMARY_ID } from "@/components/rail/RailSection";
-import { bestResult } from "@/lib/research-dashboard";
+import { bestResult, workflowTagLines } from "@/lib/research-dashboard";
 import ResearchTable from "@/components/research/ResearchTable";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { compareHref } from "@/lib/run-routes";
@@ -72,7 +72,7 @@ import { TONES } from "@/lib/tones";
 import { Button } from "@/components/ui/button";
 import { useShellActivity } from "@/components/activity/useShellActivity";
 import { useRunsFeed } from "@/components/activity/hooks";
-import { experimentRunDots, type RunDot } from "@/lib/run-dots";
+import { experimentRunDots, runDotLook } from "@/lib/run-dots";
 import { useOncePerSession } from "@/components/activity/hooks";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
 import { cn } from "@/lib/utils";
@@ -267,16 +267,14 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	const shownMarks = useMemo(() => new Map([...marks].map(([k, v]) => [drawnOf(k), v] as const)), [marks, tree]);
 	const expById = useMemo(() => new Map(exps.map((e) => [e.id, e])), [exps]);
+	// Each workflow's goal and best result, on its node's tag (2026-12-11, operator: "Goals and Best results no
+	// need to put on right top panel — for each workflow show that in the graph node tag"): lib/research-dashboard.
+	const tagOf = useMemo(() => new Map(workflows.map((w) => [w.id, workflowTagLines(w.goal, exps.filter((e) => (e.loops ?? []).includes(w.id)))])), [workflows, exps]);
 	// Each experiment's runs as small dots around it (2026-12-11, operator: "the more runs,
 	// the more small dots around the experiment node"): the week's feed (the page's
 	// dashboard reads the same one) plus its recorded results; lib/run-dots.
 	const { runs: weekRuns } = useRunsFeed(7);
 	const runDotsBy = useMemo(() => new Map(exps.map((e) => [e.id, experimentRunDots(e, weekRuns, app)])), [exps, weekRuns, app]);
-	const evidence = useCallback((n: MapNode) => {
-		if (n.kind !== "experiment") return null;
-		const d = runDotsBy.get(n.ref);
-		return d && d.total > 0 ? { count: d.total, className: "", dots: d.dots.map((k) => ({ className: RUN_DOT_CLASS[k], live: k === "live" })) } : null;
-	}, [runDotsBy]);
 	const propById = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals]);
 	const wfById = useMemo(() => new Map(workflows.map((w) => [w.id, w])), [workflows]);
 	// The "+" leaf (2026-12-03, operator: "the '+' should be on an extended leaf
@@ -358,6 +356,19 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		return out;
 	}, [tree, app, colorOf]);
 	const edgeClass = useCallback((e: MapEdge) => (branchOf.get(e.target) ?? branchOf.get(e.source))?.stroke, [branchOf]);
+	// An experiment's runs as dots scattered round it, in the experiment's own colour (2026-12-11, operator:
+	// "same color as the experiment node"): done filled, failed a hollow ring, running filled and breathing.
+	const evidence = useCallback((n: MapNode) => {
+		if (n.kind !== "experiment") return null;
+		const d = runDotsBy.get(n.ref);
+		if (!d || d.total <= 0) return null;
+		const sw = branchOf.get(n.id);
+		const fill = sw?.fill ?? "fill-plum-400", line = sw?.line ?? "stroke-plum-400";
+		return { count: d.total, className: "", dots: d.dots.map((k) => {
+			const look = runDotLook(k);
+			return { className: look.hollow ? cn("fill-none", line) : fill, live: look.breathe, hollow: look.hollow };
+		}) };
+	}, [runDotsBy, branchOf]);
 	const renderDot = useCallback((n: MapNode) => {
 		const mark = shownMarks.get(n.id);
 		if (n.kind === "app") return <Dot size={DOT_SIZE.app} rings={running ? "live" : true} className="bg-plum-600" label={appTitle(app)} labelClass="text-meta font-semibold text-ink-900"
@@ -369,14 +380,20 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			const ne = under.filter((x) => x.kind === "experiment").length;
 			const nv = under.filter((x) => x.kind === "workflow" || x.kind === "node").length;
 			const fb = w?.feedback.map((f) => humanId(f.step)).join(" → ");
+			const tag = tagOf.get(n.ref);
+			const tagged = !!(tag?.goal || tag?.best);
 			// Every workflow carries a small overview panel: name, how it's doing,
 			// how it is measured, and what's under it — the graph reads as an
 			// overview without a click.
 			const panel = (
 				<>
 					<span className="max-w-[12rem] truncate whitespace-nowrap text-caption font-medium text-ink-900">{w ? wfLabel(w) : n.ref}</span>
-					<span className={cn("max-w-[12rem] truncate whitespace-nowrap text-nano", st.tone === "running" ? "text-lagoon-700" : st.tone === "failing" ? "text-brick-700" : st.tone === "attention" ? "text-ember-700" : st.tone === "ok" ? "text-gold-700" : "text-ink-600")}>{st.text}</span>
-					{(fb || ne || nv) ? (
+					{/* With a goal or best line, a healthy workflow's tag is three lines — name, goal, best: a taller tag
+					    lost its place to its own experiments' dots. Running, failing or idle still says so. */}
+					{(!tagged || st.tone !== "ok") && <span className={cn("max-w-[12rem] truncate whitespace-nowrap text-nano", st.tone === "running" ? "text-lagoon-700" : st.tone === "failing" ? "text-brick-700" : st.tone === "attention" ? "text-ember-700" : st.tone === "ok" ? "text-gold-700" : "text-ink-600")} data-wf-status>{st.text}</span>}
+					{tag?.goal && <span className="max-w-[10rem] truncate whitespace-nowrap text-nano text-ink-700" title={w?.goal?.statement} data-wf-goal>{tag.goal}</span>}
+					{tag?.best && <span className={cn("max-w-[10rem] truncate whitespace-nowrap text-nano font-medium", tag.reached ? "text-gold-700" : "text-ink-800")} title={tag.best} data-wf-best>{tag.best}</span>}
+					{!tagged && (fb || ne || nv) ? (
 						<span className="mt-0.5 max-w-[12rem] truncate whitespace-nowrap font-mono text-nano text-ink-600">
 							{[fb, ne ? `${ne} experiment${ne === 1 ? "" : "s"}` : "", nv ? `${nv} made from it` : ""].filter(Boolean).join(" · ")}
 						</span>
@@ -463,7 +480,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		}
 		return <Dot size={DOT_SIZE.suggested} orb={false} className="bg-card border border-dashed border-gold-600" label={`Suggested: ${humanId(n.ref)}`} labelClass="text-micro font-medium text-gold-700" mark={mark} />;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [app, running, mainCount, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh]);
+	}, [app, running, mainCount, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf]);
 	// One stage size for every app, set by the screen alone (window height less
 	// where the stage starts) — never by what's in it, whether suggestions wait, or a panel is open (two apps side by
 	// side read as two sizes otherwise; user 2026-11-25). The approval card
@@ -490,8 +507,6 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	);
 }
 
-/** A run dot's colour: done gold, failed brick, live lagoon (it breathes in Space3D). */
-const RUN_DOT_CLASS: Record<RunDot, string> = { done: "fill-gold-500", failed: "fill-brick-500", live: "fill-lagoon-500" };
 
 // ── what's selected, in words ─────────────────────────────────────────────
 

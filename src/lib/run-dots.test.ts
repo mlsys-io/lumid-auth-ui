@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeRunRow } from "@/api/me";
-import { experimentRunDots, RUN_DOTS_MAX } from "./run-dots";
+import { CLOUD_R_MAX, CLOUD_R_MIN, experimentRunDots, RUN_DOTS_MAX, runDotCloud, runDotLook } from "./run-dots";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -37,6 +37,26 @@ check("run dots: past the cap the ring stays full, each kind keeps its share, th
 check("run dots: declared arms count as versions; a run named by its app alone matches", () => {
 	const e = { id: "e2", n_results: 0, loops: ["sim"], arms: [{ id: "a1" }] as never };
 	eq(experimentRunDots(e, [{ ...row("1", "sim", "a1", "succeeded"), app: "lab" }], "lab").dots, ["done"]);
+});
+
+check("run dots: a scattered 3D cloud — stable per node, inside the shell, above and below the table, no ring", () => {
+	const a = runDotCloud("exp:e1", 24), b = runDotCloud("exp:e1", 24);
+	eq(a, b, "same seed, same places");
+	if (JSON.stringify(runDotCloud("exp:e2", 24)) === JSON.stringify(a)) throw new Error("another node got the same cloud");
+	const r = a.map((p) => Math.hypot(p.dx, p.dy / 0.6, p.dz));
+	if (r.some((x) => x < CLOUD_R_MIN - 1e-6 || x > CLOUD_R_MAX + 1e-6)) throw new Error(`radius out of the shell: ${r.map((x) => x.toFixed(1))}`);
+	if (!a.some((p) => p.dy > 4) || !a.some((p) => p.dy < -4)) throw new Error("not above AND below the table");
+	// Not a ring: the flat distances spread out (two rings would give two values).
+	const flat = a.map((p) => Math.round(Math.hypot(p.dx, p.dz)));
+	if (new Set(flat).size < 12) throw new Error(`too regular: ${flat}`);
+	// Each drifts on its own clock.
+	if (new Set(a.map((p) => Math.round(p.period / 100))).size < 8) throw new Error("drift periods in step");
+	eq(runDotCloud("x", 0), []);
+	eq(runDotCloud("x", 5).length, 5);
+});
+check("run dots: what a run did shows without colour — failed hollow, running breathes, done filled", () => {
+	eq([runDotLook("done"), runDotLook("failed"), runDotLook("live")],
+		[{ hollow: false, breathe: false }, { hollow: true, breathe: false }, { hollow: false, breathe: true }]);
 });
 
 export function run(): number {
