@@ -17,8 +17,9 @@ import { listTasksForSite, fanoutForSites, secondsSince, type FmTask } from "../
 const SSH_TASKS = { task_type: "ssh" } as const;
 import { Age, SiteBadge, SiteStrip, StatusPill, TabShell, useFanout } from "./shared";
 import { PUBLIC_SITE } from "./fleet-tab";
+import { AMD_SITE, AmdShellNotice } from "./amd-notice";
 
-const ADMIN_SITES = ["home", "office", "cloud", "vast", "nus"];
+const ADMIN_SITES = ["home", "office", "cloud", "vast", "nus", AMD_SITE];
 
 function sshOf(t: FmTask) {
 	return t.latest_update?.ssh ?? null;
@@ -61,6 +62,8 @@ export default function SshTab({ isAdmin, embedded = false }: { isAdmin: boolean
 	const content = (
 		<>
 			<SiteStrip sites={data?.sites ?? []} />
+
+			{rows.some((t) => t.site === AMD_SITE) && <div className="mb-4"><AmdShellNotice /></div>}
 
 			<div className="mb-4 rounded-lg border border-ink-200 bg-ink-50 p-3 text-xs text-ink-600">
 				<p className="font-medium text-ink-700">Opening a shell</p>

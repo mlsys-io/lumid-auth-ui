@@ -940,6 +940,15 @@ export function isSshTaskActive(t: FmTask): boolean {
 	return Number.isNaN(ms) ? true : ms > Date.now();
 }
 
+/** The AMD boxes accept no inbound connection: the advertised host:port is not reachable, only the
+ *  session's address on the box's container network, through the AMD jump host and the box itself. */
+function sshConnectFor(site: string, s: FmSshInfo): string {
+	if (site === "amd") {
+		return `ssh -J luyao@aup-sha.amd.com,luyao@${s.host} -p ${s.port} appuser@172.17.0.2`;
+	}
+	return `ssh -p ${s.port} ${s.username ?? "flowmesh"}@${s.host}`;
+}
+
 export function sshTaskToShell(t: FmTask): ComputeShell {
 	const s: FmSshInfo = t.latest_update?.ssh ?? {};
 	const site = t.site ?? "vast";
@@ -949,7 +958,7 @@ export function sshTaskToShell(t: FmTask): ComputeShell {
 		kind: "flowmesh-ssh",
 		name: t.task_id.slice(0, 12),
 		state: String(t.status),
-		connect: s.host && s.port ? `ssh -p ${s.port} ${s.username ?? "flowmesh"}@${s.host}` : null,
+		connect: s.host && s.port ? sshConnectFor(site, s) : null,
 		expiresAt: epochFromIso(s.expires_at),
 		owner: t.owner_id ?? null,
 		detail: [t.assigned_worker, s.mode].filter(Boolean).join(" · ") || null,
