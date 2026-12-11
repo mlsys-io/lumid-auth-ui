@@ -101,10 +101,11 @@ import { containerLine, endedLine, extendChoices, imageLine, saveDefaults } from
 import { cacheLine, cacheRules, clearBlock, createHint, type DockerCacheInfo } from "../../lib/docker-cache";
 import { httpsUrl, inUseLine, poolLine, portsButtonLabel, portsNextStep, portsProblem } from "../../lib/ports";
 import { PUBLIC_SITE } from "./fleet-tab";
+import { AMD_SITE, AmdShellNotice } from "./amd-notice";
 
 /** Sites whose shells come from FlowMesh rather than sandbox-control. Admin-only:
  *  vast bills by the hour, which is exactly why it is not on the public tier. */
-const SSH_TASK_SITES = ["vast"];
+const SSH_TASK_SITES = ["vast", AMD_SITE];
 
 const EMPTY: FmFanout<FmTask> = { items: [], sites: [] };
 
@@ -1634,6 +1635,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				</p>
 			</div>
 
+			{rows.some((r) => r.site === AMD_SITE) && <AmdShellNotice />}
 			{/* No sandboxes: say what one is and how to get one, instead of a bare
 			    table header cut off at 390 px (2026-11-28 sweep). */}
 			{!rows.length && !boxes.loading ? (
