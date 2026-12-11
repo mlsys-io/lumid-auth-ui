@@ -171,6 +171,17 @@ on* (casebook), with memory banks and prompts folded at the bottom.
 - **Solid panels:** panels are opaque and ignore the depth fade, so links no longer show through their text.
 - **Name backing:** plain names sit on a soft, edgeless backing in the page colour, because the glyph halo alone let a trunk cross "MLSys Research".
 
+**Run dots around experiments (2026-12-11**, operator: "each experiment, the more runs, the more small dots around the
+experiment node. We had visual effects like the before" — the before was the faint `evidence` particles of #256,
+2026-11-25, still in `Space3D` but no longer fed). Each experiment carries one small dot per run (`lib/run-dots.ts
+experimentRunDots`, tested): its workflow + version runs from the week's feed (the page's dashboard reads the same
+`useRunsFeed(7)`), done = at least its recorded results (`n_results`), so older runs still count. Colours: done gold,
+failed brick, running lagoon (breathing). Up to 12 orbit on an inner ring flat on the table, the rest on an outer ring
+turning the other way (60 s / 90 s a turn); at most 24 (`RUN_DOTS_MAX`), each kind keeping its share, and the
+experiment's description says the real count ("100 runs: 98 done, 1 failed, 1 running"). They ride `Space3D`'s
+`evidence` (now with `dots`) in the SVG under every node dot and label, so they never cover a name or a node and move
+nothing in the layout. Check: `qlab/r145.mjs` (local, writes blocked).
+
 **Three words (2026-12-06, operator: "different versions … are actually the same
 experiment with different parameters … doesn't need to spawn many leafs" → "can you
 absorb 'version'? that should be within experiment already"; was four words from
