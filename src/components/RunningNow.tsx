@@ -23,7 +23,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, ChevronDown } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { RailHeading } from "@/components/rail/RailSection";
 import { me } from "@/api/me";
 import { WorkingDots, useLastRunSteps } from "@/components/activity/ActivityView";
 import { appTitle } from "@/components/workflow/AppCard";
@@ -232,17 +233,6 @@ function RunTile({ item, now }: { item: RunningItem; now: number; showApp?: bool
 	);
 }
 
-function Heading({ label, count, collapsed, onToggle, title }: { label: string; count: number; collapsed: boolean; onToggle: () => void; title?: string }) {
-	return (
-		<button type="button" onClick={onToggle} aria-expanded={!collapsed} title={title}
-			className="flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-meta text-ink-600 transition-colors hover:text-ink-900">
-			<ChevronDown className={cn("h-3.5 w-3.5 transition-transform duration-150", collapsed && "-rotate-90")} aria-hidden />
-			<span>{label}</span>
-			<span className="ml-auto min-w-[1.25rem] rounded bg-muted px-1 text-center font-mono text-nano tabular-nums text-ink-600">{count}</span>
-		</button>
-	);
-}
-
 function usePoll<T>(fn: () => Promise<T>, everyMs: number, key: string, enabled = true): T | null {
 	const [data, setData] = useState<T | null>(null);
 	useEffect(() => {
@@ -305,8 +295,8 @@ export default function RunningNow({ app, runs = true, jobs = true }: { app?: st
 		: <span className="text-ink-600">Nothing waiting — the next run starts here.</span>;
 
 	return (
-		<section aria-label="Running now" className="mb-3 space-y-1.5">
-			<Heading label="Running" count={total} collapsed={runCollapsed} onToggle={toggleRun}
+		<section aria-label="Running now" className="space-y-1.5 py-1.5">
+			<RailHeading label="Running" count={total} collapsed={runCollapsed} onToggle={toggleRun}
 				title={mLine ? `Machines: ${mLine}` : undefined} />
 			{!runCollapsed && (
 				<div className="grid grid-cols-2 gap-2">

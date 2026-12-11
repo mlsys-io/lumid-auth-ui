@@ -20,3 +20,22 @@ export function useRailTopVisible(): boolean {
 		() => false,
 	);
 }
+
+// Whether the docked chat beside the page has a conversation (2026-12-11). The rail's
+// top stack fills the rail while the chat is empty and steps back once it isn't.
+let chatHasMessages = false;
+const chatSubs = new Set<() => void>();
+
+export function setDockedChatHasMessages(v: boolean) {
+	if (v === chatHasMessages) return;
+	chatHasMessages = v;
+	chatSubs.forEach((f) => f());
+}
+
+export function useDockedChatHasMessages(): boolean {
+	return useSyncExternalStore(
+		(f) => { chatSubs.add(f); return () => chatSubs.delete(f); },
+		() => chatHasMessages,
+		() => false,
+	);
+}

@@ -541,6 +541,18 @@ are the table's header). `nextStepWords(..., { compareInline: true })` drops "co
 further". **Your Apps** shows four rows; more go in a "N more apps" menu (`lib/sidebar-apps.ts`, tested), and the
 app you are in always keeps a row. Check: `qlab/r136.mjs` (panel), `qlab/r137.mjs` (`/me/apps` mocked to 7).
 
+**One stack on top of the chat (2026-12-11**, operator: "the Try asking in the chatbox, the running job panel, the
+goals / best results / needs you / this week cards should be consolidated in the same area on the top of the chatbox like
+the running job panel"). On an app's workspace the chat rail's top (`rail/RailTop.tsx`) is one stack of collapsible
+sections with the Running panel's heading (`rail/RailSection.tsx RailHeading`, open/shut kept per browser): **Running**
+(`RunningNow`, gone when nothing runs) · **Summary** (the app page portals `ResearchDashboard inRail` into
+`#rail-summary-slot`: headline, Customize, tiles two to a row, goals / best results full width; the old "Hide summary"
+key `research-tiles-hidden` is its fold) · **Ask <App>** (the example asks + the spend note, pinned above the composer;
+the empty chat no longer draws `DockedGreeting` there, `ChatRail greetingInTop`). While the chat is empty the stack may
+reach the composer; after the first message it keeps to 40% of the screen and the asks step aside
+(`lib/rail-top useDockedChatHasMessages`). Rail closed, or a phone (< 1024 px): the tiles stay above the map as before.
+Check: `qlab/r140.mjs` (local, writes blocked).
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on

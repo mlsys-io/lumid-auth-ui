@@ -18,7 +18,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useParams, useNavigate } from "react-router-dom";
 import ChatRail from "@/components/ChatRail";
-import RunningNow from "@/components/RunningNow";
+import RailTop from "@/components/rail/RailTop";
 // The spine (/studio/apps with nothing selected) used to pass enabled={!!app},
 // so the ONE place a user lands before choosing an app had no assistance at all.
 // It now grounds on the generic Apps scope; a real app still wins.
@@ -100,7 +100,8 @@ export default function StudioWorkspace() {
 
 			{/* RIGHT — grounded chat (side panel, collapsible; auto-hidden on narrow,
 			    where it takes over full width when opened). */}
-			<ChatRail groundApp={app || APPS_KEY} top={<RunningNow app={app || undefined} />} />
+			<ChatRail groundApp={app || APPS_KEY} greetingInTop
+				top={<RailTop app={app || undefined} scope={app || APPS_KEY} title={app ? appTitle(app) : ""} />} />
 		</div>
 	);
 }
