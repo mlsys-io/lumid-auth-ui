@@ -133,6 +133,24 @@ function JobTile({ job, now }: { job: Job; now: number }) {
 	);
 }
 
+/** A run the app's queue says is going but the runs feed doesn't list yet (it lists a
+ *  scheduled run once it has a record — a long GPU run can be missing for minutes). */
+function QueueRunTile({ app, row, now }: { app: string; row: QueueRow; now: number }) {
+	const upd = typeof row.updated_at === "number" ? row.updated_at : row.updated_at ? Date.parse(String(row.updated_at)) / 1000 : NaN;
+	const startedAt = Number.isFinite(upd) ? upd : now;
+	const elapsed = Math.max(0, now - startedAt);
+	const version = versionLabel(row.branch_label || row.variant_id || null);
+	const wfName = loopLabel("", row.loop);
+	return (
+		<Tile to={`/studio/apps/${encodeURIComponent(app)}`} startedAt={startedAt} now={now} live
+			label={`${wfName}${version ? `, ${version}` : ""} — running for ${fmtDuration(elapsed)}`}
+			title={<>{wfName}{version && <span className="font-normal text-ink-600"> · {version}</span>}</>}
+			action={<><span className="lumen-shine">Running</span><WorkingDots /></>}
+			cells={<ProgressCells p={null} elapsed={elapsed} late={false} />}
+		/>
+	);
+}
+
 // ── Tiles ────────────────────────────────────────────────────────────────
 // Novix's running tile: start time + how long ago, a two-line title, the
 // current action in italics (shining while live), and a strip of cells.
@@ -251,8 +269,11 @@ function usePoll<T>(fn: () => Promise<T>, everyMs: number, key: string, enabled 
 }
 
 
-export default function RunningNow({ app, runs = true, jobs = true, bare = false, onCount }: {
+export default function RunningNow({ app, runs = true, jobs = true, bare = false, onCount, onlyApp = false }: {
 	app?: string; runs?: boolean; jobs?: boolean;
+	/** Only `app`'s own runs and data jobs (the app's rail panel, 2026-12-11, operator: "this consolidated panel
+	 *  should be specific to the selected app"). Fleet jobs name no app, so they are left out here. */
+	onlyApp?: boolean;
 	/** Inside the rail's tabbed panel (RailTop): no heading of its own, never folded. */
 	bare?: boolean;
 	/** Told how many things are running (0 when nothing), for a tab's count. */
@@ -263,13 +284,21 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 	const running = useMemo(() => {
 		if (!runs || !feed.runs) return [];
 		const all = groupActivity(feed.runs, {}).running;
+		if (app && onlyApp) return all.filter((it) => it.run.app === app);
 		return app ? [...all.filter((it) => it.run.app === app), ...all.filter((it) => it.run.app !== app)] : all;
-	}, [runs, feed.runs, app]);
-	const activeJobs = useActiveJobs(jobs);
-	const fleetJobs = useActiveFleetJobs(jobs);
+	}, [runs, feed.runs, app, onlyApp]);
+	const allJobs = useActiveJobs(jobs);
+	const activeJobs = useMemo(() => (app && onlyApp ? allJobs.filter((j) => j.app === app) : allJobs), [allJobs, app, onlyApp]);
+	const fleetJobs = useActiveFleetJobs(jobs && !(app && onlyApp));
 	const queue = usePoll(() => me.appQueue(app!), 10_000, `q:${app}`, !!app);
 	const cap = usePoll(() => me.computeSummary(), 30_000, "compute");
-	const total = running.length + activeJobs.length + fleetJobs.length;
+	// On an app's own panel: queue requests that are running but not in the feed yet.
+	const queueRunning = useMemo(() => {
+		if (!(app && onlyApp) || !queue) return [];
+		const fed = new Set(running.map((it) => it.wf.loop));
+		return (queue.rows as QueueRow[]).filter((r) => r.state === "running" && !fed.has(r.loop));
+	}, [app, onlyApp, queue, running]);
+	const total = running.length + queueRunning.length + activeJobs.length + fleetJobs.length;
 	const now = useNowSec(total > 0);
 	const [runCollapsed, toggleRun] = useCollapse("studio-rail:running", false);
 	// The tabbed rail panel shows "Running N" on its tab; tell it the count.
@@ -277,7 +306,7 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 
 	// Nothing loaded yet: render nothing, so the rail doesn't flash a state the
 	// first answer immediately contradicts.
-	if (runs && feed.runs === null && activeJobs.length === 0 && fleetJobs.length === 0) return null;
+	if (runs && feed.runs === null && activeJobs.length === 0 && fleetJobs.length === 0 && queueRunning.length === 0) return null;
 	// Nothing running: no panel at all — the chat takes the rail ("if none
 	// running, hide the running panel totally", 2026-11-27). It comes back the
 	// moment a run or job starts.
@@ -290,9 +319,10 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 	const overflow = total > room;
 	const fit = overflow ? room - 1 : room;
 	const shownRuns = running.slice(0, fit);
-	const shownJobs = activeJobs.slice(0, Math.max(0, fit - shownRuns.length));
-	const shownFleet = fleetJobs.slice(0, Math.max(0, fit - shownRuns.length - shownJobs.length));
-	const shown = shownRuns.length + shownJobs.length + shownFleet.length;
+	const shownQueued = queueRunning.slice(0, Math.max(0, fit - shownRuns.length));
+	const shownJobs = activeJobs.slice(0, Math.max(0, fit - shownRuns.length - shownQueued.length));
+	const shownFleet = fleetJobs.slice(0, Math.max(0, fit - shownRuns.length - shownQueued.length - shownJobs.length));
+	const shown = shownRuns.length + shownQueued.length + shownJobs.length + shownFleet.length;
 	const more = total - shown;
 	const freeSlots = Math.max(0, room - shown - (overflow ? 1 : 0));
 	const next = queue ? queueItems(queue.rows as QueueRow[]).waiting : [];
@@ -309,6 +339,7 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 			{(bare || !runCollapsed) && (
 				<div className="grid grid-cols-2 gap-2">
 					{shownRuns.map((it) => <RunTile key={it.run.run_id} item={it} now={now} showApp={!app || it.run.app !== app} />)}
+					{shownQueued.map((r) => <QueueRunTile key={r.req_id} app={app!} row={r} now={now} />)}
 					{shownJobs.map((j) => <JobTile key={j.job_id} job={j} now={now} />)}
 					{shownFleet.map((j) => <FleetTile key={j.id} job={j} now={now} />)}
 					{overflow && (

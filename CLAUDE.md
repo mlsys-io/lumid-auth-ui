@@ -541,18 +541,21 @@ are the table's header). `nextStepWords(..., { compareInline: true })` drops "co
 further". **Your Apps** shows four rows; more go in a "N more apps" menu (`lib/sidebar-apps.ts`, tested), and the
 app you are in always keeps a row. Check: `qlab/r136.mjs` (panel), `qlab/r137.mjs` (`/me/apps` mocked to 7).
 
-**One panel on top of the chat (2026-12-11**, operator: "the Try asking in the chatbox, the running job panel, the
-goals / best results / needs you / this week cards should be consolidated in the same area on the top of the chatbox"
-→ "too busy; the chatbox area should be at least half height" → "the above content should be consolidated"). On an
-app's workspace the chat rail's top (`rail/RailTop.tsx`) is ONE panel: a row of tabs and one area under it. **Running N**
-(`RunningNow bare`, shown only while something runs; it reports its count via `onCount`) · **Summary** (the app page
-portals `ResearchDashboard inRail` into `#rail-summary-slot`: headline, tiles two to a row (Customize at the right end of the tab row, `#rail-tab-aside`), goals / best
-results full width) · **Ask <App>** (example asks + the spend note; only while the chat is empty, and the empty chat no
-longer draws `DockedGreeting` there, `ChatRail greetingInTop`). The tab you pick is kept per browser
-(`studio-rail:tab`); a run starting while you are on Ask brings Running forward. The panel takes at most half the rail
-(40% once a conversation starts, `lib/rail-top useDockedChatHasMessages`) and scrolls inside itself; every tab stays
-mounted (hidden), so the portal target never comes and goes. Rail closed, or a phone (< 1024 px): the tiles stay above
-the map as before. Check: `qlab/r140.mjs` (local, writes blocked).
+**One tabbed panel on top of the chat, the selected app's (2026-12-11**, operator: "the Try asking in the chatbox, the
+running job panel, the goals / best results / needs you / this week cards should be consolidated in the same area on the
+top of the chatbox" → "too busy; the chatbox area should be at least half height" → "consolidated" → "best results and
+goals should compress" → "specific to the selected app" → "you may use tabs to organize"). On an app's workspace the chat
+rail's top (`rail/RailTop.tsx`) is ONE panel: a row of tabs, one area under it, at most half the rail (40% once a
+conversation starts, `lib/rail-top useDockedChatHasMessages`). Tabs: **● Running N** (`RunningNow bare onlyApp`: only
+this app's runs and data jobs, plus its queue's running requests the runs feed doesn't list yet (`QueueRunTile`); fleet
+jobs name no app and stay on the global panels; shown only while something runs) · **the app's summary tiles, one tab
+each** in the app's `dashboard:` order (Goals · Best results · Needs you N · This week · a pinned metric; ResearchDashboard
+`inRail` portals the tabs into `#rail-tile-tabs` and the chosen tile, frameless (`TileBare`), into `#rail-summary-slot`;
+Goals / Best results are one line per item, `compact`) · **Ask** (example asks + spend note; only while the chat is empty —
+the empty chat no longer draws `DockedGreeting` there, `ChatRail greetingInTop`). Customize sits at the right end of the
+tab row (`#rail-tab-aside`). The tab is kept per browser (`lib/rail-top setRailTab`, `studio-rail:tab`); a run starting
+while on Ask brings Running forward. Rail closed, or a phone (< 1024 px): the tiles stay above the map as before.
+Check: `qlab/r140.mjs` (local, writes blocked).
 
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it

@@ -39,3 +39,31 @@ export function useDockedChatHasMessages(): boolean {
 		() => false,
 	);
 }
+
+// The rail panel's tab (2026-12-11, operator: "you may use tabs to organize"): "running",
+// "ask", or "tile:<key>" for one of the app's summary tiles (ResearchDashboard draws those
+// tabs). Kept in this browser. `summaryShown` says whether the panel is showing a tile now.
+const TAB_KEY = "studio-rail:tab";
+let railTab: string | null = (() => { try { return localStorage.getItem(TAB_KEY); } catch { return null; } })();
+let summaryShown = false;
+const tabSubs = new Set<() => void>();
+const ping = () => tabSubs.forEach((f) => f());
+const subscribeTab = (f: () => void) => { tabSubs.add(f); return () => { tabSubs.delete(f); }; };
+
+export function setRailTab(t: string) {
+	if (t === railTab) return;
+	railTab = t;
+	try { localStorage.setItem(TAB_KEY, t); } catch { /* private mode */ }
+	ping();
+}
+export function useRailTab(): string | null {
+	return useSyncExternalStore(subscribeTab, () => railTab, () => null);
+}
+export function setRailSummaryShown(v: boolean) {
+	if (v === summaryShown) return;
+	summaryShown = v;
+	ping();
+}
+export function useRailSummaryShown(): boolean {
+	return useSyncExternalStore(subscribeTab, () => summaryShown, () => false);
+}
