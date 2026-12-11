@@ -305,6 +305,46 @@ export interface LiveStep {
 	reason?: string;
 	said?: string;
 	metrics?: Record<string, number>;
+	/** How far the RUNNING step is (LumidOS step_progress, the fleet/measurement waits, a nested workflow's steps). */
+	progress?: StepProgress;
+}
+
+export interface StepProgress {
+	done?: number;
+	total?: number;
+	/** "steps" means a nested workflow's own steps: "Step done+1 of total". */
+	unit?: string;
+	text?: string;
+	/** When it was said (unix seconds). */
+	at?: number;
+}
+
+const fmtN = (v: number) => (Number.isInteger(v) ? String(v) : String(+v.toFixed(2)));
+
+/** A step's progress in words — "12 of 40 inputs · about 5 min left", "Step 2 of 5 · propose", "#2 in line for Fleet GPU". */
+export function stepProgressWords(p: StepProgress | null | undefined): string {
+	if (!p) return "";
+	const d = typeof p.done === "number" && Number.isFinite(p.done) ? p.done : null;
+	const t = typeof p.total === "number" && Number.isFinite(p.total) && p.total > 0 ? p.total : null;
+	const unit = typeof p.unit === "string" ? p.unit : "";
+	let count = "";
+	if (unit === "steps" && d != null && t != null) count = `Step ${Math.min(Math.floor(d) + 1, Math.floor(t))} of ${Math.floor(t)}`;
+	else if (d != null && t != null) count = `${fmtN(d)} of ${fmtN(t)}${unit ? ` ${unit}` : ""}`;
+	else if (d != null) count = `${fmtN(d)}${unit ? ` ${unit}` : ""}`;
+	const text = typeof p.text === "string" ? p.text.trim() : "";
+	return [count, text].filter(Boolean).join(" · ");
+}
+
+/** done / total, 0–1; null when the step gave no total (a bar would mean nothing). */
+export function stepProgressFraction(p: StepProgress | null | undefined): number | null {
+	if (!p || typeof p.done !== "number" || typeof p.total !== "number" || !(p.total > 0)) return null;
+	if (!Number.isFinite(p.done)) return null;
+	return Math.max(0, Math.min(1, p.done / p.total));
+}
+
+/** Seconds since the running step last said how far it is (null when it never did). */
+export function stepProgressAge(p: StepProgress | null | undefined, now = Date.now() / 1000): number | null {
+	return p && typeof p.at === "number" && Number.isFinite(p.at) ? Math.max(0, now - p.at) : null;
 }
 
 const STEP_WORDS: Record<LiveStepStatus, string> = {
@@ -321,12 +361,15 @@ export function liveStepSeconds(s: LiveStep, now = Date.now() / 1000): number | 
 	return null;
 }
 
-/** One line for where the run is: "Step 3 of 6 · gpu, running" / "5 of 6 steps done" / "" without steps. */
+/** One line for where the run is: "Step 3 of 6 · gpu, running · 12 of 40 inputs" / "5 of 6 steps done" / "" without steps. */
 export function liveStepsLine(steps: LiveStep[] | null | undefined): string {
 	if (!steps?.length) return "";
 	const n = steps.length;
 	const i = steps.findIndex((s) => s.status === "running");
-	if (i >= 0) return `Step ${i + 1} of ${n} · ${steps[i].id}, running`;
+	if (i >= 0) {
+		const how = stepProgressWords(steps[i].progress);
+		return `Step ${i + 1} of ${n} · ${steps[i].id}, running${how ? ` · ${how}` : ""}`;
+	}
 	const failed = steps.find((s) => s.status === "failed");
 	if (failed) return `${failed.id} failed`;
 	const done = steps.filter((s) => s.status === "done" || s.status === "reused" || s.status === "filtered").length;
