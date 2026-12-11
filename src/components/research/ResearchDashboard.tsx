@@ -168,7 +168,11 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 	if (inRail) {
 		// The rail panel's middle tabs are this app's tiles, one each, in the app's order
 		// (2026-12-11, "you may use tabs to organize"); the chosen one shows alone, frameless.
-		if (!headline && !editable && tiles.length === 0) return null;
+		// Goals and Best results are not tabs here (2026-12-11, operator: "Goals and Best results no need to put on
+		// right top panel — for each workflow show that in the graph node tag"): each workflow's node on the map
+		// says its goal and best result. The cards above the map (rail closed, phone) keep them.
+		const railable = tiles.filter((t) => t.tile !== "goal" && t.tile !== "best");
+		if (!editable && railable.length === 0) return null;
 		const tabOf = (t: DashTile) => {
 			if (t.tile === "metric") { const e = exps.find((x) => x.id === t.experiment); return e ? experimentLabel(e) : t.experiment ?? "Metric"; }
 			if (t.tile === "goal") return spec?.workflows.filter((w) => w.goal).length === 1 ? "Goal" : "Goals";
@@ -178,16 +182,15 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 		// Needs you rides inside This week when the app shows both (2026-12-11, operator: '"needs you"
 		// merge with "this week"'): one tab, at the earlier of the two places, named This week with the
 		// needs count; what needs you comes first, then the week. A kept "tile:needs" opens it.
-		const merged = tiles.some((t) => t.tile === "needs") && tiles.some((t) => t.tile === "week");
+		const merged = railable.some((t) => t.tile === "needs") && railable.some((t) => t.tile === "week");
 		const railTiles = merged ? (() => {
-			const at = tiles.findIndex((t) => t.tile === "needs" || t.tile === "week");
-			const rest = tiles.filter((t) => t.tile !== "needs" && t.tile !== "week");
-			return [...rest.slice(0, at), tiles.find((t) => t.tile === "week")!, ...rest.slice(at)];
-		})() : tiles;
+			const at = railable.findIndex((t) => t.tile === "needs" || t.tile === "week");
+			const rest = railable.filter((t) => t.tile !== "needs" && t.tile !== "week");
+			return [...rest.slice(0, at), railable.find((t) => t.tile === "week")!, ...rest.slice(at)];
+		})() : railable;
 		const kept = merged && railTab === "tile:needs" ? "tile:week" : railTab;
 		const activeKey = railTiles.some((t) => `tile:${tileKey(t)}` === kept) ? kept!.slice(5) : railTiles[0] ? tileKey(railTiles[0]) : null;
 		const active = railTiles.find((t) => tileKey(t) === activeKey) ?? null;
-		const headlineTab = railTiles.some((t) => t.tile === "best") ? "best" : railTiles[0] ? tileKey(railTiles[0]) : null;
 		const showsNeeds = (t: DashTile) => t.tile === "needs" || (merged && t.tile === "week");
 		return (
 			<section aria-label={active ? tabOf(active) : "Summary"} className="space-y-1.5" data-rail-summary>
@@ -204,17 +207,6 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 						className={cn("grid h-6 w-6 place-items-center rounded-md transition-colors", customizing ? "bg-ink-100 text-ink-900" : "text-ink-500 hover:bg-ink-50 hover:text-ink-900")}>
 						<SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
 					</button>, tabAside)}
-				{/* The headline ("X: collecting results") is about results: it rides the Best results tab
-				    (the first tab when there is none), not every tab. */}
-				{headline && active && tileKey(active) === headlineTab && (
-					<button type="button" onClick={() => headline.select && onSelect(headline.select)} disabled={!headline.select} title={headline.text}
-						className={cn("block w-full truncate px-0.5 text-left text-caption font-medium",
-							headline.tone === "ok" ? "text-gold-800" : headline.tone === "failing" ? "text-brick-700" : "text-ink-900",
-							headline.select && "hover:underline")}>
-						{headline.tone === "ok" && <Sparkles className="mr-1 inline h-3.5 w-3.5 -translate-y-px text-gold-600" aria-hidden />}
-						{headline.text}
-					</button>
-				)}
 				{customizing && <CustomizeTiles tiles={tilesNow} exps={exps} onChange={(t) => void saveTiles(t)} onClose={() => setCustomizing(false)} />}
 				{active && (
 					<TileBare.Provider value={true}>

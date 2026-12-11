@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeExperiment, MeRunRow, MeWorkflowRow } from "@/api/me";
-import { metricText, bestResult, bestResultValue, bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, isYesNoMetric, phoneSummary, researchHeadline, weekSummary, yesNoWords, goalStanding, goalTermsWords } from "./research-dashboard";
+import { metricText, bestResult, bestResultValue, bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, isYesNoMetric, phoneSummary, researchHeadline, weekSummary, yesNoWords, goalStanding, goalTermsWords, workflowTagLines } from "./research-dashboard";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -130,6 +130,25 @@ check("goal standing: best on the goal's metric across experiments, toward the t
 	if (goalStanding({ statement: "x" } as never, exps) !== null || goalStanding({ metric: "nope" }, exps) !== null) throw new Error("null without a metric or results");
 	const words = goalTermsWords({ metric: "goodput_tok_s", better: "higher", target: 25, limits: [{ metric: "ttft_ms_p99", op: "<=", value: 2000 }] });
 	if (!/higher is better/.test(words) || !/aiming for/.test(words) || !/≤/.test(words)) throw new Error(words);
+});
+
+check("workflow tag: its goal and its best, a short line each", () => {
+	const e = (id: string, metric: string, variants: Record<string, number>) => ({ id, metric: { name: metric, higher_is_better: false }, n_results: 3,
+		variants: Object.fromEntries(Object.entries(variants).map(([k, v]) => [k, { n: 2, mean: v }])) }) as unknown as MeExperiment;
+	const exps = [e("mc", "ttft_ms_p99", { max_concurrency_16: 669.7, max_concurrency_8: 1475 })];
+	const t = workflowTagLines({ statement: "fast", metric: "ttft_ms_p99", better: "lower", target: 700 }, exps);
+	if (!/^Goal: TTFT p99 ≤ 700/.test(t.goal ?? "") || !/^Best 669\.7/.test(t.best ?? "") || !/reached$/.test(t.best ?? "") || t.reached !== true) throw new Error(JSON.stringify(t));
+	const lim = workflowTagLines({ statement: "x", limits: [{ metric: "ttft_ms_p99", op: "<=", value: 700 }, { metric: "tpot_ms_p99", op: "<=", value: 30 }] }, []);
+	if (!/^Goal: TTFT p99 ≤ 700.* \+1 more$/.test(lim.goal ?? "") || lim.best !== undefined) throw new Error(JSON.stringify(lim));
+	if (workflowTagLines({ statement: "s", metric: "goodput_tok_s", better: "higher" }, []).goal !== "Goal: highest Goodput") throw new Error("direction");
+	const long = workflowTagLines({ statement: "a".repeat(80) }, []).goal!;
+	if (long.length > 56 || !long.endsWith("…")) throw new Error(long);
+	// No goal: the workflow's top leader.
+	const lead = { id: "k", best_variant: "lowvol", n_results: 5, metric: { name: "sharpe" }, variants: { lowvol: { n: 5, mean: 1.42 } } } as unknown as MeExperiment;
+	const ng = workflowTagLines(null, [lead]);
+	if (ng.goal !== undefined || !/^Best Sharpe 1\.42 · /.test(ng.best ?? "")) throw new Error(JSON.stringify(ng));
+	const none = workflowTagLines(undefined, []);
+	if (none.goal !== undefined || none.best !== undefined) throw new Error("nothing to say");
 });
 
 export function run(): number {

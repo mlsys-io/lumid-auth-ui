@@ -163,6 +163,14 @@ tab is not drawn — the row shows only when the app has pages of its own. **The
 answers *what it reads* (dataset + warehouse tables) beside *what it's scored
 on* (casebook), with memory banks and prompts folded at the bottom.
 
+**A workflow's tag says its goal and its best (2026-12-11**, same request as the rail change above). Under the name:
+"Goal: TTFT p99 ≤ 700 ms" (the target, else the first limit, else the direction, else the statement) and "Best 669.7 ms
+· <version>" (best on the goal's metric across its experiments, "· reached" in gold at the target; with no goal metric,
+the top experiment's leader) — `lib/research-dashboard workflowTagLines`, tested. To keep its place in the declutter
+the tag stays three lines and narrow: a healthy workflow drops "Last run succeeded …" (running, failing and idle still
+say so) and the goal/best lines cap at 10rem (full text in their tooltips). At 4 lines and 12rem, "Real GPU run" lost
+its tag to its own experiment's dot. Check: `qlab/r150.mjs` (rail open), `qlab/r150b.mjs` (which box hides a tag).
+
 **Map help is a centred pop-up (2026-12-06**, operator: "what's on the graph, and mouse instruction use pop up panel on the center. use SF, LA as example"). The tree and mouse buttons in the map's corner open `MapHelp.tsx` dialogs (`TaxonomyHelp`, `MouseHelp`; the one form format, no footer) instead of hover tooltips; the dialog stops its events so a click inside never selects a node. The worked example is Umbrella check → city = San Francisco / Los Angeles, with a run under each.
 
 **Map legibility (2026-12-07**, operator: "optimize the graph visual"). Measured, not eyeballed (qlab `r59.mjs`: shown labels, and other dots inside a shown label):
@@ -573,11 +581,13 @@ segmented row of tabs, one area under it, at most half the rail (40% once a conv
 `lib/rail-top useDockedChatHasMessages`). Tabs: **● Running N** (`RunningNow bare onlyApp`: only this app's runs and data
 jobs, plus its queue's running requests the runs feed doesn't list yet (`QueueRunTile`); fleet jobs name no app and stay
 on the global panels; shown only while something runs) · **the app's summary tiles, one tab each** in the app's
-`dashboard:` order (Goals · Best results · This week N · a pinned metric — **Needs you rides inside This week** when the app shows both,
+`dashboard:` order (This week N · a pinned metric — **Goals and Best results are not rail tabs** (2026-12-11, operator:
+"Goals and Best results no need to put on right top panel — for each workflow show that in the graph node tag"): each
+workflow's tag on the map says them, and a kept `tile:goal` / `tile:best` falls through to the first tab; the cards
+above the map (rail closed, phone) keep both — **Needs you rides inside This week** when the app shows both,
 2026-12-11 operator: '"needs you" merge with "this week"': one tab at the earlier place, the needs count on it, what needs
 you first (`data-rail-needs`), then the week; a kept `tile:needs` opens it; rail only, the cards above the map stay two; ResearchDashboard `inRail` portals
-the tabs into `#rail-tile-tabs` and the chosen tile, frameless (`TileBare`), into `#rail-summary-slot`; Goals / Best
-results are one row per item, `compact`; the research headline rides the Best results tab only). **This week's dots are
+the tabs into `#rail-tile-tabs` and the chosen tile, frameless (`TileBare`), into `#rail-summary-slot`; the research headline went with the Best results tab (it stays above the map when the rail is closed). **This week's dots are
 links**, one per run (`data-week-dot`, tooltip "Succeeded · Real GPU run · 1 h ago"), and "N failed" opens the newest
 failed run (`weekSummary` `dots[].loop/at`, `lastFailed`). Customize is an icon at the right end of the tab row
 (`#rail-tab-aside`). **There is no Ask tab:** the empty chat's composer offers ONE good question, picked at random per

@@ -243,6 +243,8 @@ export interface GoalStanding {
 	valueText: string;
 	/** "Serve 9.2 · 1.7B concurrency 32" — where the best result came from. */
 	from: string;
+	/** The version alone ("1.7B concurrency 32"). */
+	version: string;
 	select: string;
 	/** Versions with a result on the goal's metric, across experiments. */
 	tried: number;
@@ -276,6 +278,7 @@ export function goalStanding(goal: { metric?: string; better?: "higher" | "lower
 		value: best.v,
 		valueText: fmtMetricValue(best.v, unit, goal.metric),
 		from: `${experimentLabel(best.e)} · ${versionLabel(best.e, best.vid)}`,
+		version: versionLabel(best.e, best.vid),
 		select: `exp:${best.e.id}`,
 		tried,
 		progress,
@@ -296,4 +299,43 @@ export function goalTermsWords(goal: { metric?: string; better?: "higher" | "low
 		parts.push(`${label} ${l.op === "<=" ? "≤" : l.op === ">=" ? "≥" : l.op} ${fmtMetricValue(l.value, unit, l.metric)}`);
 	}
 	return parts.join(" · ");
+}
+
+
+/** A workflow node's tag on the map: its goal and its best result, a short line each (2026-12-11, operator:
+ *  "Goals and Best results no need to put on right top panel — for each workflow show that in the graph node tag").
+ *  goal: the target ("Goal: Goodput ≥ 25 tok/s"), else its first limit ("Goal: TTFT p99 ≤ 700 ms", "+1 more"),
+ *  else the direction ("Goal: highest Goodput"), else its statement. best: the best on the goal's metric across the
+ *  workflow's experiments ("Best 669.7 ms · max concurrency 16", "· reached" at the target), else the workflow's top
+ *  experiment leader ("Best Sharpe 1.42 · lowvol"). Either is left out when there's nothing to say. */
+export function workflowTagLines(
+	goal: { statement?: string; metric?: string; better?: "higher" | "lower"; limits?: Array<{ metric: string; op: string; value: number }>; target?: number } | null | undefined,
+	exps: MeExperiment[],
+): { goal?: string; best?: string; reached?: boolean } {
+	const out: { goal?: string; best?: string; reached?: boolean } = {};
+	const op = (o: string) => (o === "<=" ? "≤" : o === ">=" ? "≥" : o);
+	if (goal) {
+		const lim = goal.limits ?? [];
+		if (goal.metric && goal.target != null && Number.isFinite(goal.target)) {
+			const { label, unit } = humanMetric(goal.metric);
+			out.goal = `Goal: ${label} ${goal.better === "lower" ? "≤" : "≥"} ${fmtMetricValue(goal.target, unit, goal.metric)}`;
+		} else if (lim.length) {
+			const { label, unit } = humanMetric(lim[0].metric);
+			out.goal = `Goal: ${label} ${op(lim[0].op)} ${fmtMetricValue(lim[0].value, unit, lim[0].metric)}${lim.length > 1 ? ` +${lim.length - 1} more` : ""}`;
+		} else if (goal.metric) {
+			out.goal = `Goal: ${goal.better === "lower" ? "lowest" : "highest"} ${humanMetric(goal.metric).label}`;
+		} else if (goal.statement?.trim()) {
+			const t = goal.statement.trim();
+			out.goal = `Goal: ${t.length > 48 ? `${t.slice(0, 47)}…` : t}`;
+		}
+	}
+	const st = goalStanding(goal, exps);
+	if (st) {
+		out.best = `Best ${st.valueText} · ${st.version}${st.reached ? " · reached" : ""}`;
+		if (st.reached != null) out.reached = st.reached;
+	} else {
+		const b = bestResults(exps)[0];
+		if (b) out.best = `Best ${bestResultValue(b)} · ${b.leader}`;
+	}
+	return out;
 }
