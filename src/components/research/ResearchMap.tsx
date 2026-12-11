@@ -38,7 +38,6 @@ import { bestResult } from "@/lib/research-dashboard";
 import ResearchTable from "@/components/research/ResearchTable";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { compareHref } from "@/lib/run-routes";
-import { nextRunsChatPrompt } from "@/lib/variant-form";
 import { TaxonomyHelp } from "@/components/research/MapHelp";
 import { Segmented } from "@/components/ui/segmented";
 import { useWorkflowColors, type WfSwatch } from "@/hooks/useWorkflowColors";
@@ -1414,17 +1413,14 @@ export default function ResearchMap({ app }: { app: string }) {
 			{/* The summary tiles live in the chat rail's top stack while the rail is open
 			    beside the page (2026-12-11); closed rail or a phone: here, above the map. */}
 			{summarySlot ? createPortal(dashboard(true), summarySlot) : dashboard(false)}
-			{/* The space header: a name, Live while it works, Graph | List, the ask, the counts in words. */}
+			{/* The space header: a name, Live while it works, Graph | List, New, the counts in words. (Its "What should I
+			    run next?" ask went 2026-12-11, operator: "can be removed" — the chat's own question covers it.) */}
 			<div className="flex items-center gap-2 px-0.5">
 				<Sparkles className="h-3.5 w-3.5 text-plum-500" aria-hidden />
 				<h2 className="whitespace-nowrap text-meta font-medium text-ink-800">Research space</h2>
 				{live && <span className="inline-flex items-center gap-1 rounded-md bg-plum-50 px-1.5 py-px text-nano font-medium text-plum-700"><span className="h-1.5 w-1.5 rounded-full bg-plum-500 animate-lumen-breathe" aria-hidden />Live</span>}
 				{wide && <Segmented size="sm" aria-label="Show the research space as" value={listShown ? "list" : "graph"} onChange={(v) => setLayout(v as "graph" | "list")}
 					options={[{ value: "graph", label: "Graph" }, { value: "list", label: "List" }]} />}
-				<button type="button" onClick={() => window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt: nextRunsChatPrompt(appTitle(app)), context: { app } } }))}
-					className="hidden flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-micro text-ink-700 hover:bg-ink-100 hover:text-ink-900 lg:inline-flex">
-					<MessagesSquare className="h-3 w-3" />What should I run next?
-				</button>
 				{/* Making something is a verb you can see (2026-11-27: "there is no way to
 				    spawn a new workflow/experiment"; "I still don't see how to set up a
 				    workflow"). Nothing made here runs until you press Run. */}
