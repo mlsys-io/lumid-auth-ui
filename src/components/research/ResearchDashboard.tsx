@@ -30,7 +30,7 @@
 //     an idea is offered and roughly what it costs; This week's budget can't
 //     say less was used than the week's own rows show.
 
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronUp, CircleDot, Lightbulb, Pencil, Sparkles, Target, X } from "lucide-react";
 import { me, type MeExperiment, type MeExperimentRow, type MeWorkflowRow } from "@/api/me";
@@ -47,7 +47,8 @@ import { useAppGraph } from "@/hooks/useAppGraph";
 import { useCollapse } from "@/hooks/useCollapse";
 import { createPortal } from "react-dom";
 import { usePortalTarget } from "@/hooks/usePortalTarget";
-import { RAIL_TAB_ASIDE_ID } from "@/components/rail/RailSection";
+import { RAIL_TAB_ASIDE_ID, RAIL_TILE_TABS_ID, RailTab, RailTabCount } from "@/components/rail/RailSection";
+import { setRailTab, useRailSummaryShown, useRailTab } from "@/lib/rail-top";
 import { goalChatPrompt } from "@/lib/variant-form";
 import { experimentSteps } from "@/lib/evidence";
 import { lastStepPoints, seriesFromRows, versionStepWords } from "@/lib/evolution";
@@ -137,6 +138,9 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 	const [tilesHidden, toggleTiles] = useCollapse("research-tiles-hidden", false);
 	// In the rail, Customize goes to the end of the tab row (RailTop).
 	const tabAside = usePortalTarget(RAIL_TAB_ASIDE_ID, inRail);
+	const tileTabs = usePortalTarget(RAIL_TILE_TABS_ID, inRail);
+	const railTab = useRailTab();
+	const summaryShown = useRailSummaryShown();
 	// In the rail (two to a row) the tiles that hold lists — goals, best results, a pinned
 	// metric — take the whole row, or their values get cut off.
 	const wide = (t: DashTile) => inRail && (t.tile === "goal" || t.tile === "best" || t.tile === "metric");
@@ -161,10 +165,31 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 				return <BestTile key={k} app={app} best={b} spec={spec} onSelect={onSelect} title={e ? experimentLabel(e) : t.experiment} pinned compact={inRail} />;
 	};
 	if (inRail) {
-		// The rail's Summary tab (RailTop) names it; here: the headline, then the tiles (Customize is on the tab row).
+		// The rail panel's middle tabs are this app's tiles, one each, in the app's order
+		// (2026-12-11, "you may use tabs to organize"); the chosen one shows alone, frameless.
 		if (!headline && !editable && tiles.length === 0) return null;
+		const tabOf = (t: DashTile) => {
+			if (t.tile === "metric") { const e = exps.find((x) => x.id === t.experiment); return e ? experimentLabel(e) : t.experiment ?? "Metric"; }
+			if (t.tile === "goal") return spec?.workflows.filter((w) => w.goal).length === 1 ? "Goal" : "Goals";
+			return TILE_TITLE[t.tile as TileId] ?? t.tile;
+		};
+		const needsN = pending.length + failing.length;
+		const activeKey = tiles.some((t) => `tile:${tileKey(t)}` === railTab) ? railTab!.slice(5) : tiles[0] ? tileKey(tiles[0]) : null;
+		const active = tiles.find((t) => tileKey(t) === activeKey) ?? null;
 		return (
-			<section aria-label="Summary" className="space-y-1.5" data-rail-summary>
+			<section aria-label={active ? tabOf(active) : "Summary"} className="space-y-1.5" data-rail-summary>
+				{tileTabs && createPortal(<>{tiles.map((t) => (
+					<RailTab key={tileKey(t)} tab={`tile:${tileKey(t)}`} active={summaryShown && tileKey(t) === activeKey} onClick={() => setRailTab(`tile:${tileKey(t)}`)}>
+						<span className="max-w-[9rem] truncate">{tabOf(t)}</span>
+						{t.tile === "needs" && needsN > 0 && <RailTabCount n={needsN} />}
+					</RailTab>
+				))}</>, tileTabs)}
+				{/* Customize sits at the right end of the rail's tab row, not on a line of its own. */}
+				{editable && tabAside && createPortal(
+					<button type="button" onClick={() => setCustomizing((v) => !v)} aria-expanded={customizing} data-rail-customize
+						className="whitespace-nowrap text-micro text-ink-600 hover:text-ink-900 hover:underline">
+						{customizing ? "Done" : "Customize"}
+					</button>, tabAside)}
 				{headline && (
 					<button type="button" onClick={() => headline.select && onSelect(headline.select)} disabled={!headline.select} title={headline.text}
 						className={cn("block w-full truncate px-0.5 text-left text-caption font-medium",
@@ -174,14 +199,8 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 						{headline.text}
 					</button>
 				)}
-				{/* Customize sits at the right end of the rail's tab row, not on a line of its own. */}
-				{editable && tabAside && createPortal(
-					<button type="button" onClick={() => setCustomizing((v) => !v)} aria-expanded={customizing} data-rail-customize
-						className="whitespace-nowrap text-micro text-ink-600 hover:text-ink-900 hover:underline">
-						{customizing ? "Done" : "Customize"}
-					</button>, tabAside)}
 				{customizing && <CustomizeTiles tiles={tilesNow} exps={exps} onChange={(t) => void saveTiles(t)} onClose={() => setCustomizing(false)} />}
-				{tiles.length > 0 && tileGrid("grid grid-cols-2 gap-2")}
+				{active && <TileBare.Provider value={true}>{tileOf(active)}</TileBare.Provider>}
 			</section>
 		);
 	}
@@ -222,8 +241,13 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 	);
 }
 
+// Inside a rail tab the tab names the tile: no frame and no heading of its own.
+const TileBare = createContext(false);
+
 function Tile({ id, title, children }: { id: TileId; title?: string; children: React.ReactNode }) {
 	const name = title ?? TILE_TITLE[id];
+	const bare = useContext(TileBare);
+	if (bare) return <section aria-label={name} className="min-w-0 px-0.5">{children}</section>;
 	return (
 		<section aria-label={name} className="relative min-w-0 rounded-xl border border-ink-200 bg-card px-3 pb-2.5 pt-2 shadow-e1 animate-in fade-in duration-200">
 			<h3 className="eyebrow truncate">{name}</h3>

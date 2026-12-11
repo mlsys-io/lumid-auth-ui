@@ -4,30 +4,26 @@
 // chatbox" → "too busy; the chatbox area should be at least half height" → "the above
 // content should be consolidated". ONE panel, one row of tabs, one area under it:
 //
-//   ● Running 1 · Summary · Ask My Serving Lab   ← tabs (Running only while something runs,
-//   ┌──────────────────────────────────┐            Ask only while the chat is empty)
+//   ● Running 1 · Goals · Best results · Needs you · This week · Ask   ← tabs (Running only while
+//   ┌──────────────────────────────────┐   something runs, Ask only while the chat is empty;
+//                                          the middle ones are the app's own summary tiles)
 //   │ the chosen tab's content          │         ← scrolls inside itself
 //   └──────────────────────────────────┘
 //   … the chat (at least half the rail)
 //
-// Running = RunningNow (bare); Summary = the app page's summary tiles, portaled into
-// #rail-summary-slot (ResearchDashboard inRail); Ask = example asks + what approving
-// spends. The tab you pick is kept in this browser. All three stay mounted (inactive ones
+// Running = RunningNow (bare; on an app's page only that app's runs and data jobs); the
+// tile tabs and the chosen tile are ResearchDashboard inRail's, portaled into
+// #rail-tile-tabs and #rail-summary-slot ("you may use tabs to organize"); Ask = example
+// asks + what approving spends. The tab you pick is kept in this browser (lib/rail-top). All three stay mounted (inactive ones
 // hidden), so the portal target and the Running poll never come and go with a click.
 
 import { useEffect, useRef, useState } from "react";
 import { MessageSquare, Zap } from "lucide-react";
 import RunningNow from "@/components/RunningNow";
-import { RAIL_SUMMARY_ID, RAIL_TAB_ASIDE_ID } from "@/components/rail/RailSection";
+import { RAIL_SUMMARY_ID, RAIL_TAB_ASIDE_ID, RAIL_TILE_TABS_ID, RailTab, RailTabCount } from "@/components/rail/RailSection";
 import { chatGreeting } from "@/lib/chat-greeting";
-import { useDockedChatHasMessages } from "@/lib/rail-top";
+import { setRailSummaryShown, setRailTab, useDockedChatHasMessages, useRailTab } from "@/lib/rail-top";
 import { cn } from "@/lib/utils";
-
-type Tab = "running" | "summary" | "ask";
-const TAB_KEY = "studio-rail:tab";
-const readTab = (): Tab | null => {
-	try { const v = localStorage.getItem(TAB_KEY); return v === "running" || v === "summary" || v === "ask" ? v : null; } catch { return null; }
-};
 
 export default function RailTop({ app, scope, title }: {
 	/** The app whose page this is; none on the apps overview. */
@@ -38,43 +34,41 @@ export default function RailTop({ app, scope, title }: {
 }) {
 	const talking = useDockedChatHasMessages();
 	const [running, setRunning] = useState(0);
-	const [picked, setPicked] = useState<Tab | null>(readTab);
-	const pick = (t: Tab) => { setPicked(t); try { localStorage.setItem(TAB_KEY, t); } catch { /* private mode */ } };
-	const name = title.trim();
-	const tabs: { id: Tab; label: string; count?: number }[] = [
-		...(running > 0 ? [{ id: "running" as const, label: "Running", count: running }] : []),
-		...(app ? [{ id: "summary" as const, label: "Summary" }] : []),
-		...(!talking ? [{ id: "ask" as const, label: name ? `Ask ${name}` : "Try asking" }] : []),
-	];
-	// The picked tab when it is there; else what's running, else the summary, else the asks.
-	const tab: Tab | null = tabs.find((t) => t.id === picked)?.id ?? tabs[0]?.id ?? null;
-	// A run that starts while you are on the asks brings Running forward (not over a Summary you chose).
+	const picked = useRailTab();
+	// What the panel shows: the picked tab when it is there; a tile tab ("tile:…") means the
+	// app's summary (ResearchDashboard draws those tabs and the tile). Else what's running,
+	// else the summary, else the asks.
+	const mode: "running" | "summary" | "ask" | null =
+		picked === "running" && running > 0 ? "running"
+			: picked === "ask" && !talking ? "ask"
+				: picked?.startsWith("tile:") && app ? "summary"
+					: running > 0 ? "running" : app ? "summary" : !talking ? "ask" : null;
+	useEffect(() => { setRailSummaryShown(mode === "summary"); }, [mode]);
+	useEffect(() => () => setRailSummaryShown(false), []);
+	// A run that starts while you are on the asks brings Running forward (not over a tile you chose).
 	const prevRunning = useRef(0);
 	useEffect(() => {
-		if (running > prevRunning.current && picked === "ask") setPicked("running");
+		if (running > prevRunning.current && picked === "ask") setRailTab("running");
 		prevRunning.current = running;
 	}, [running, picked]);
 
 	return (
-		<div data-rail-sections className={cn("flex flex-col", talking ? "max-h-[40vh]" : "max-h-[calc(50dvh-2rem)]", !tabs.length && "hidden")}>
-			{tabs.length > 0 && (
-				<div role="tablist" aria-label="Above the chat" className="flex flex-shrink-0 items-center gap-0.5 pb-2">
-					{tabs.map((t) => (
-						<button key={t.id} type="button" role="tab" aria-selected={tab === t.id} data-rail-tab={t.id} onClick={() => pick(t.id)}
-							className={cn("inline-flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-meta transition-colors",
-								tab === t.id ? "bg-ink-100 font-medium text-ink-900" : "text-ink-600 hover:bg-ink-50 hover:text-ink-900")}>
-							{t.id === "running" && <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-hidden />}
-							<span className="truncate">{t.label}</span>
-							{t.count != null && <span className="rounded bg-card px-1 font-mono text-nano tabular-nums text-ink-600">{t.count}</span>}
-						</button>
-					))}
-					{app && <span id={RAIL_TAB_ASIDE_ID} hidden={tab !== "summary"} className="ml-auto flex-shrink-0 pl-2" />}
-				</div>
-			)}
+		<div data-rail-sections className={cn("flex flex-col", talking ? "max-h-[40vh]" : "max-h-[calc(50dvh-2rem)]", !mode && "hidden")}>
+			<div role="tablist" aria-label="Above the chat" className="flex flex-shrink-0 items-center gap-0.5 overflow-x-auto pb-2 [scrollbar-width:none]">
+				{running > 0 && (
+					<RailTab tab="running" active={mode === "running"} onClick={() => setRailTab("running")}>
+						<span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-hidden />Running<RailTabCount n={running} />
+					</RailTab>
+				)}
+				{/* The app's summary tiles, one tab each (portaled in by the app page). */}
+				{app && <span id={RAIL_TILE_TABS_ID} className="contents" />}
+				{!talking && <RailTab tab="ask" active={mode === "ask"} onClick={() => setRailTab("ask")}>Ask</RailTab>}
+				{app && <span id={RAIL_TAB_ASIDE_ID} hidden={mode !== "summary"} className="ml-auto flex-shrink-0 pl-2" />}
+			</div>
 			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2">
-				<div hidden={tab !== "running"}><RunningNow app={app} bare onCount={setRunning} /></div>
-				{app && <div hidden={tab !== "summary"}><div id={RAIL_SUMMARY_ID} /></div>}
-				{!talking && <div hidden={tab !== "ask"}><RailAsk scope={scope} title={title} /></div>}
+				<div hidden={mode !== "running"}><RunningNow app={app} onlyApp={!!app} bare onCount={setRunning} /></div>
+				{app && <div hidden={mode !== "summary"}><div id={RAIL_SUMMARY_ID} /></div>}
+				{!talking && <div hidden={mode !== "ask"}><RailAsk scope={scope} title={title} /></div>}
 			</div>
 		</div>
 	);

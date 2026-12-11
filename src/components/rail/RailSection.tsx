@@ -13,6 +13,22 @@ import { cn } from "@/lib/utils";
 export const RAIL_SUMMARY_ID = "rail-summary-slot";
 /** The right end of the rail panel's tab row, shown while Summary is the tab; the summary puts Customize there. */
 export const RAIL_TAB_ASIDE_ID = "rail-tab-aside";
+/** Where the app's summary tiles put their tabs, between Running and Ask. */
+export const RAIL_TILE_TABS_ID = "rail-tile-tabs";
+
+/** One tab of the rail panel's tab row. */
+export function RailTab({ active, onClick, children, tab }: { active: boolean; onClick: () => void; children: ReactNode; tab: string }) {
+	return (
+		<button type="button" role="tab" aria-selected={active} data-rail-tab={tab} onClick={onClick}
+			className={cn("inline-flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-meta transition-colors",
+				active ? "bg-ink-100 font-medium text-ink-900" : "text-ink-600 hover:bg-ink-50 hover:text-ink-900")}>
+			{children}
+		</button>
+	);
+}
+
+/** A tab's count. */
+export const RailTabCount = ({ n }: { n: number }) => <span className="rounded bg-card px-1 font-mono text-nano tabular-nums text-ink-600">{n}</span>;
 
 export function RailHeading({ label, count, collapsed, onToggle, title, aside }: {
 	label: string;
