@@ -72,7 +72,7 @@ import { TONES } from "@/lib/tones";
 import { Button } from "@/components/ui/button";
 import { useShellActivity } from "@/components/activity/useShellActivity";
 import { useRunsFeed } from "@/components/activity/hooks";
-import { experimentRunDots, type RunDot } from "@/lib/run-dots";
+import { experimentRunDots, runDotLook } from "@/lib/run-dots";
 import { useOncePerSession } from "@/components/activity/hooks";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
 import { cn } from "@/lib/utils";
@@ -272,11 +272,6 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	// dashboard reads the same one) plus its recorded results; lib/run-dots.
 	const { runs: weekRuns } = useRunsFeed(7);
 	const runDotsBy = useMemo(() => new Map(exps.map((e) => [e.id, experimentRunDots(e, weekRuns, app)])), [exps, weekRuns, app]);
-	const evidence = useCallback((n: MapNode) => {
-		if (n.kind !== "experiment") return null;
-		const d = runDotsBy.get(n.ref);
-		return d && d.total > 0 ? { count: d.total, className: "", dots: d.dots.map((k) => ({ className: RUN_DOT_CLASS[k], live: k === "live" })) } : null;
-	}, [runDotsBy]);
 	const propById = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals]);
 	const wfById = useMemo(() => new Map(workflows.map((w) => [w.id, w])), [workflows]);
 	// The "+" leaf (2026-12-03, operator: "the '+' should be on an extended leaf
@@ -358,6 +353,19 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		return out;
 	}, [tree, app, colorOf]);
 	const edgeClass = useCallback((e: MapEdge) => (branchOf.get(e.target) ?? branchOf.get(e.source))?.stroke, [branchOf]);
+	// An experiment's runs as dots scattered round it, in the experiment's own colour (2026-12-11, operator:
+	// "same color as the experiment node"): done filled, failed a hollow ring, running filled and breathing.
+	const evidence = useCallback((n: MapNode) => {
+		if (n.kind !== "experiment") return null;
+		const d = runDotsBy.get(n.ref);
+		if (!d || d.total <= 0) return null;
+		const sw = branchOf.get(n.id);
+		const fill = sw?.fill ?? "fill-plum-400", line = sw?.line ?? "stroke-plum-400";
+		return { count: d.total, className: "", dots: d.dots.map((k) => {
+			const look = runDotLook(k);
+			return { className: look.hollow ? cn("fill-none", line) : fill, live: look.breathe, hollow: look.hollow };
+		}) };
+	}, [runDotsBy, branchOf]);
 	const renderDot = useCallback((n: MapNode) => {
 		const mark = shownMarks.get(n.id);
 		if (n.kind === "app") return <Dot size={DOT_SIZE.app} rings={running ? "live" : true} className="bg-plum-600" label={appTitle(app)} labelClass="text-meta font-semibold text-ink-900"
@@ -490,8 +498,6 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	);
 }
 
-/** A run dot's colour: done gold, failed brick, live lagoon (it breathes in Space3D). */
-const RUN_DOT_CLASS: Record<RunDot, string> = { done: "fill-gold-500", failed: "fill-brick-500", live: "fill-lagoon-500" };
 
 // ── what's selected, in words ─────────────────────────────────────────────
 

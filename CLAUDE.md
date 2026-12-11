@@ -175,12 +175,17 @@ on* (casebook), with memory banks and prompts folded at the bottom.
 experiment node. We had visual effects like the before" — the before was the faint `evidence` particles of #256,
 2026-11-25, still in `Space3D` but no longer fed). Each experiment carries one small dot per run (`lib/run-dots.ts
 experimentRunDots`, tested): its workflow + version runs from the week's feed (the page's dashboard reads the same
-`useRunsFeed(7)`), done = at least its recorded results (`n_results`), so older runs still count. Colours: done gold,
-failed brick, running lagoon (breathing). Up to 12 orbit on an inner ring flat on the table, the rest on an outer ring
-turning the other way (60 s / 90 s a turn); at most 24 (`RUN_DOTS_MAX`), each kind keeping its share, and the
-experiment's description says the real count ("100 runs: 98 done, 1 failed, 1 running"). They ride `Space3D`'s
-`evidence` (now with `dots`) in the SVG under every node dot and label, so they never cover a name or a node and move
-nothing in the layout. Check: `qlab/r145.mjs` (local, writes blocked).
+`useRunsFeed(7)`), done = at least its recorded results (`n_results`), so older runs still count. **Scattered in 3D,
+in the experiment's own colour** (same day, operator: "the dots are too regular — put them in 3d space, scattered" →
+"same color as the experiment node"): each dot has a seeded place in a flattened shell round its node (`runDotCloud`:
+15–42 map units out, above and below the table, golden-angle azimuths jittered — no ring), drifts on its own clock
+(own amplitude, period, phase; never in step), and is projected like a node, so nearer dots are larger and stronger,
+farther ones smaller and fainter. Colour = the branch's swatch (`WfSwatch.fill` / `.line`); what a run did shows
+without colour (`runDotLook`): done filled, failed a hollow ring, running filled and breathing. At most 24
+(`RUN_DOTS_MAX`), each kind keeping its share, and the experiment's description says the real count ("100 runs: 98
+done, 1 failed, 1 running"). They ride `Space3D`'s `evidence` (with `dots`) in the SVG under every node dot and label,
+so they never cover a name or a node and move nothing in the layout. Checks: `qlab/r145.mjs` (rings, superseded),
+`qlab/r149.mjs` (scattered; local, writes blocked).
 
 **Three words (2026-12-06, operator: "different versions … are actually the same
 experiment with different parameters … doesn't need to spawn many leafs" → "can you
