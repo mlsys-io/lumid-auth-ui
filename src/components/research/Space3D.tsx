@@ -933,7 +933,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 					// A run is a small leaf: nearer ones larger and stronger, farther ones smaller and fainter (its
 					// own depth, not its node's); each lies at its own angle and sways as it drifts; a live one
 					// breathes; a failed one is an outline.
-					const base = Math.min(3, Math.max(0.9, 1.8 * ui * q.scale / (FOCAL / DISTANCE)));
+					const base = Math.min(4, Math.max(1.2, 2.5 * ui * q.scale / (FOCAL / DISTANCE)));
 					const s = base * (pt.live ? 1 + 0.3 * (0.5 + 0.5 * Math.sin(t / 380 + cl.phase)) : 1);
 					const a = (cl.tilt + (reduced ? 0 : cl.sway * Math.sin(t / (cl.period * 0.6) + cl.phase))) * 180 / Math.PI;
 					setA(c, "transform", `translate(${q.x.toFixed(1)} ${q.y.toFixed(1)}) rotate(${a.toFixed(1)}) scale(${s.toFixed(2)})`);

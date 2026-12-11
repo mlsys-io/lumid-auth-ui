@@ -192,11 +192,20 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 		const activeKey = railTiles.some((t) => `tile:${tileKey(t)}` === kept) ? kept!.slice(5) : railTiles[0] ? tileKey(railTiles[0]) : null;
 		const active = railTiles.find((t) => tileKey(t) === activeKey) ?? null;
 		const showsNeeds = (t: DashTile) => t.tile === "needs" || (merged && t.tile === "week");
+		// The week's counts ride on its tab, not on a line under it (2026-12-11, operator: '"this week" chip merge
+		// with "112 runs 8 failed"'): "This week · 112 runs · 8 failed"; WeekTile drops that line in the rail.
+		const wk = runs ? weekSummary(app, runs, rows) : null;
 		return (
 			<section aria-label={active ? tabOf(active) : "Summary"} className="space-y-1.5" data-rail-summary>
 				{tileTabs && createPortal(<>{railTiles.map((t) => (
 					<RailTab key={tileKey(t)} tab={`tile:${tileKey(t)}`} active={summaryShown && tileKey(t) === activeKey} onClick={() => setRailTab(`tile:${tileKey(t)}`)}>
 						<span className="max-w-[9rem] truncate">{tabOf(t)}</span>
+						{t.tile === "week" && wk && (
+							<span className="-ml-0.5 font-normal tabular-nums" data-rail-week-counts>
+								<span className="text-ink-600">· {wk.runs} run{wk.runs === 1 ? "" : "s"}</span>
+								{wk.failed > 0 && <span className="text-brick-700"> · {wk.failed} failed</span>}
+							</span>
+						)}
 						{showsNeeds(t) && needsN > 0 && <RailTabCount n={needsN} />}
 					</RailTab>
 				))}</>, tileTabs)}
@@ -466,16 +475,18 @@ function WeekTile({ app, exps, rows, usage, instruments }: { app: string; exps: 
 	const spend = week || budget ? null : usageLine(usage, (n) => instrumentName(n).replace(/^the /, ""), { instruments });
 	const { runs } = useRunsFeed(7);
 	const w = weekSummary(app, runs, rows);
+	// In the rail the counts are on the tab itself (see the rail's tabs), so the tile starts at the dots.
+	const countsOnTab = useContext(TileBare);
 	return (
 		<Tile id="week">
 			<div className="block w-full space-y-1 text-left">
-				<div className="flex items-baseline gap-1.5 text-caption">
+				{!countsOnTab && <div className="flex items-baseline gap-1.5 text-caption">
 					<span className="font-semibold text-ink-900">{runs === null ? "…" : `${w.runs} run${w.runs === 1 ? "" : "s"}`}</span>
 					{w.running > 0 && <span className="text-lagoon-700"><CircleDot className="mr-0.5 inline h-3 w-3 -translate-y-px" aria-hidden />{w.running} running</span>}
 					{w.failed > 0 && (w.lastFailed
 						? <Link to={`/studio/runs/${encodeURIComponent(w.lastFailed)}`} title="Open the newest failed run" className="text-brick-700 hover:underline" data-week-failed>{w.failed} failed</Link>
 						: <span className="text-brick-700">{w.failed} failed</span>)}
-				</div>
+				</div>}
 				{w.dots.length > 0 && (
 					// A dot is a run; each opens its run page (2026-12-11, operator: "'this week' nodes are not clickable").
 					<div className="flex min-w-0 flex-wrap items-center gap-1" aria-label={`The last ${w.dots.length} runs`}>
@@ -721,8 +732,7 @@ function CustomizeTiles({ tiles, exps, onChange, onClose }: { tiles: DashTile[];
 	return (
 		<div className="rounded-xl border border-ink-200 bg-card p-2.5 shadow-e1 animate-in fade-in slide-in-from-top-1 duration-200" role="region" aria-label="Customize the tiles">
 			<div className="flex items-center">
-				<h3 className="eyebrow">Tiles on this page</h3>
-				<span className="ml-2 text-micro text-ink-600">Saved with the app, for everyone who opens it.</span>
+				<span className="text-micro text-ink-600">Saved with the app, for everyone who opens it.</span>
 				<button type="button" onClick={onClose} aria-label="Close" className="ml-auto rounded p-0.5 text-ink-600 hover:bg-ink-100 hover:text-ink-900"><X className="h-3.5 w-3.5" /></button>
 			</div>
 			<div className="mt-2 grid gap-3 sm:grid-cols-2">
