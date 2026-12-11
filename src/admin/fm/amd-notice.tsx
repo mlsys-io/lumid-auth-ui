@@ -15,9 +15,9 @@ export const AMD_SHELL_LIMITS: string[] = [
 
 export function AmdShellNotice() {
 	return (
-		<div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-meta text-ink-800"
+		<div className="rounded-lg border border-ember-200 bg-ember-50 px-4 py-3 text-meta text-ember-800"
 			data-testid="amd-shell-notice">
-			<p className="font-medium text-ink-900">AMD 395 boxes work differently from other sandboxes</p>
+			<p className="font-medium text-ember-800">AMD 395 boxes work differently from other sandboxes</p>
 			<ul className="mt-1 list-disc space-y-0.5 pl-5">
 				{AMD_SHELL_LIMITS.map((t) => <li key={t}>{t}</li>)}
 			</ul>
