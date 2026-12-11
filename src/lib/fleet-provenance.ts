@@ -106,7 +106,7 @@ export function fleetJobsPath(site: string, workflow?: string | null, task?: str
 	if (workflow) sp.set("workflow", workflow);
 	if (task) sp.set("task", task);
 	const s = sp.toString();
-	return `/studio/research-fleet/jobs${s ? `?${s}` : ""}`;
+	return `/studio/manage/jobs${s ? `?${s}` : ""}`;
 }
 
 /** `req-FQ89FpUz6jnoyYyyjoPxxX` → `req-FQ89Fp…` (the full id stays in a title). */

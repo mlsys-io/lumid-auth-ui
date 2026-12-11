@@ -177,7 +177,7 @@ export default function SubmitTab({
 						A run can sit <code>queued</code> until a matching worker exists. On{" "}
 						<code>vast</code> that means renting one — the autoscaler reacts within a
 						minute, but the image pull takes 7-15 minutes. Track it under{" "}
-						<a href="/studio/research-fleet/jobs" className="text-plum-600 hover:underline">
+						<a href="/studio/manage/jobs" className="text-plum-600 hover:underline">
 							Your runs
 						</a>
 						, where you can also read the result.

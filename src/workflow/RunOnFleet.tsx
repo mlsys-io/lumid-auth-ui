@@ -203,7 +203,7 @@ export default function RunOnFleet({
 			)}
 			{job && (
 				<a
-					href="/studio/research-fleet/jobs"
+					href="/studio/manage/jobs"
 					className={`rounded px-1.5 py-0.5 font-mono text-nano ${TONE[job.status]}`}
 					title={`${job.id} — open in Research Fleet`}
 				>

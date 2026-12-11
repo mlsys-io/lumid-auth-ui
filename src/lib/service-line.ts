@@ -287,7 +287,7 @@ export function numberField(text: string): number | undefined {
 
 /** What a platform service links to, and the page's words for it. */
 export const PLATFORM_LINKS: Record<string, { to: string; label: string; external?: boolean }> = {
-	fleet: { to: "/studio/research-fleet", label: "See nodes & workers" },
+	fleet: { to: "/studio/research-fleet/sandboxes#gpus", label: "See the GPUs" },
 	"data-warehouse": { to: "/studio/data-warehouse", label: "Open Data Warehouse" },
 	llm: { to: "/code", label: "Open lum.id/code", external: true },
 };

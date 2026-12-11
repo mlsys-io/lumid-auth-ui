@@ -50,9 +50,9 @@ check("tasks: preferred task first, else the first that names one", () => {
 	eq(lumilakeReqIdOfTasks(null), null);
 });
 check("fleet jobs path", () => {
-	eq(fleetJobsPath("home", "wfl-1234"), "/studio/research-fleet/jobs?site=home&workflow=wfl-1234");
-	eq(fleetJobsPath("home", "wfl-1234", "tsk-9"), "/studio/research-fleet/jobs?site=home&workflow=wfl-1234&task=tsk-9");
-	eq(fleetJobsPath("", null), "/studio/research-fleet/jobs");
+	eq(fleetJobsPath("home", "wfl-1234"), "/studio/manage/jobs?site=home&workflow=wfl-1234");
+	eq(fleetJobsPath("home", "wfl-1234", "tsk-9"), "/studio/manage/jobs?site=home&workflow=wfl-1234&task=tsk-9");
+	eq(fleetJobsPath("", null), "/studio/manage/jobs");
 });
 // Real shapes, from the home mesh 2026-09-28.
 const EXEC = "lumilake-exec-XwW5xjAY3iN6zq4kqCNpk6:request_req-YUhbW4P6FTmFsXqBUPAh79_graph_0_5bc9cd30_e7b5abd9__llm_graph_0_Answer_1499";
