@@ -531,6 +531,16 @@ room (`skipped_storage`, `skipped_memory`, or identity's "Not started: your apps
 "Skipped: no memory free" with its reason on the run page, the app band and run rows, never a failure
 (`lib/run-skip.ts`, tested).
 
+**The experiment panel, cut to the answer (2026-12-11**, operator: "remove 'what it tests' and 'your call'; simplify;
+results and compare don't need two separate sections"). The panel is: the question, the answer table, at most one
+sentence of next step, ONE fold (How it evolved, and what it cost; plus Each step when there are steps to tell apart),
+then the foot (run, Add versions). **Compare lives in the answer table**: a tick per version with a result
+(`AnswerTable compare`, `data-compare-tick`) and "Compare N →" in its foot (`data-compare-link`); the Compare
+versions fold, Your call and What it tests are gone from the panel and the page view (the metric and its direction
+are the table's header). `nextStepWords(..., { compareInline: true })` drops "compare them, then take the best one
+further". **Your Apps** shows four rows; more go in a "N more apps" menu (`lib/sidebar-apps.ts`, tested), and the
+app you are in always keeps a row. Check: `qlab/r136.mjs` (panel), `qlab/r137.mjs` (`/me/apps` mocked to 7).
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on
