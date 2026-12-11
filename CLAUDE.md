@@ -149,7 +149,7 @@ simplicity — label it.
 (`AppPageTabs`) ride in the top strip beside the app name and its ⋯ on the
 workspace's own screens (`inStrip`); a phone keeps them inline — at 390 px a
 portaled row cut the app name to "Run…". The dashboard's tiles hide as ONE row
-("Hide summary" beside Customize; a per-browser preference, `research-tiles-hidden`)
+("Hide summary"; a per-browser preference, `research-tiles-hidden`)
 — there is no per-tile hide. The workflow node panel puts Edit/Delete beside the
 chat button (icon-only), keeps one accent verb in its row, and is ONE page: what it
 found, then its runs. The Setup tab is gone — Edit opens the canvas, or (chains,
@@ -189,7 +189,7 @@ in the experiment's own colour** (same day, operator: "the dots are too regular 
 15–42 map units out, above and below the table, golden-angle azimuths jittered — no ring), drifts on its own clock
 (own amplitude, period, phase; never in step), and is projected like a node, so nearer dots are larger and stronger,
 farther ones smaller and fainter. **Drawn as small leaves** (same day, operator: "dots too big; make them look like
-leafs"): an SVG path (`RUN_LEAF_PATH`, about 8 px long at most; a bit bigger the same day, operator: "leaves a bit bigger") at its own seeded angle (`tilt`), swaying a little as
+leafs"): an SVG path (`RUN_LEAF_PATH`, about 10 px long at most; bigger twice the same day, operator: "leaves a bit bigger", "leaf a bit larger") at its own seeded angle (`tilt`), swaying a little as
 it drifts (`sway`). Colour = the branch's swatch (`WfSwatch.fill` / `.line`); what a run did shows without colour
 (`runDotLook`): done filled, failed an outline leaf, running filled and breathing. At most 24
 (`RUN_DOTS_MAX`), each kind keeping its share, and the experiment's description says the real count ("100 runs: 98
@@ -620,10 +620,9 @@ above the map (rail closed, phone) keep both — **Needs you rides inside This w
 you first (`data-rail-needs`), then the week; a kept `tile:needs` opens it; rail only, the cards above the map stay two; ResearchDashboard `inRail` portals
 the tabs into `#rail-tile-tabs` and the chosen tile, frameless (`TileBare`), into `#rail-summary-slot`; the research headline went with the Best results tab (it stays above the map when the rail is closed). **This week's counts ride on its tab** (2026-12-11, operator: '"this week" chip merge with "112 runs 8 failed"':
 "This week · 112 runs · 8 failed", `data-rail-week-counts`; in the rail `WeekTile` starts at its dots; the cards above the
-map keep their counts line). The Customize panel has no "Tiles on this page" heading (operator, same day). **This week's dots are
+map keep their counts line). **There is no Customize panel** (operator, same day: "remove customize panel too"): no icon in the rail's tab row, no Customize link above the map; which tiles show stays the spec's `dashboard:` (edit the spec or ask the chat). **This week's dots are
 links**, one per run (`data-week-dot`, tooltip "Succeeded · Real GPU run · 1 h ago"), and "N failed" opens the newest
-failed run (`weekSummary` `dots[].loop/at`, `lastFailed`). Customize is an icon at the right end of the tab row
-(`#rail-tab-aside`). **There is no Ask tab:** the empty chat's composer offers ONE good question, picked at random per
+failed run (`weekSummary` `dots[].loop/at`, `lastFailed`). **There is no Ask tab:** the empty chat's composer offers ONE good question, picked at random per
 chat from the app's pool (`chat-greeting asks` + `oneAsk`), as its placeholder; Tab on the empty box takes it
 (`StudioChat noGreeting`; the empty chat draws no `DockedGreeting` there). The tab is kept per browser (`lib/rail-top
 setRailTab`, `studio-rail:tab`; a kept "ask" falls through). Rail closed, or a phone (< 1024 px): the tiles stay above
