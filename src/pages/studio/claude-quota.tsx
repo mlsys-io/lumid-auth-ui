@@ -17,6 +17,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { StandaloneFrame } from '@/components/studio/StandaloneFrame';
 import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { RefreshCw, AlertTriangle, CheckCircle, Loader2, UserPlus, X, Trash2, RotateCcw } from 'lucide-react';
 import {
 	fetchClaudeQuota,
@@ -50,6 +51,7 @@ import {
 	type SocKeysResp,
 	type SocRelayExit,
 	type SocUsageResp,
+	type SocErrorReason,
 	type ClaudeFieldBoxResp,
 	type ClaudeQuotaAccount,
 	type ClaudeUserUsageResp,
@@ -618,6 +620,42 @@ function SocExitsTable({ exits }: { exits: SocRelayExit[] }) {
 	);
 }
 
+// ErrCount — the "· N err" beside a model; hover (or focus) lists what the errors
+// were over the same 5-min window, e.g. "41 × HTTP 503: public model dispatch
+// queue is full". Errors recorded before the proxy kept causes have none.
+function ErrCount({ errors, reasons }: { errors: number; reasons?: SocErrorReason[] }) {
+	const list = reasons ?? [];
+	const known = list.reduce((a, r) => a + r.count, 0);
+	return (
+		<Tooltip>
+			<TooltipTrigger asChild>
+				<span
+					tabIndex={0}
+					className="ml-1 cursor-help text-brick-600 underline decoration-dotted underline-offset-2"
+					data-testid="soc-err-count"
+				>
+					· {errors} err
+				</span>
+			</TooltipTrigger>
+			<TooltipContent side="bottom" align="start" className="max-w-md text-left">
+				<p className="mb-1 font-medium">Errors in the last 5 min</p>
+				{list.length === 0 ? (
+					<p className="font-normal">No cause recorded for these.</p>
+				) : (
+					<ul className="space-y-0.5 font-normal">
+						{list.map((r) => (
+							<li key={r.reason} className="tabular-nums">
+								{r.count} × <span className="break-words">{r.reason}</span>
+							</li>
+						))}
+						{errors > known && <li>{errors - known} × no cause recorded</li>}
+					</ul>
+				)}
+			</TooltipContent>
+		</Tooltip>
+	);
+}
+
 // ThroughputSource — one serving path (Claude pool, SoC gateway, on-prem GPUs) in one shape:
 // a per-model table for the last 5 complete minutes (live requests, aggregate output tok/s,
 // per-stream decode tok/s, TTFT) beside the hour of output tok/s per minute, stacked by model.
@@ -729,7 +767,7 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 									<td className="px-2 py-1">
 										<span className="mr-1.5 inline-block h-2 w-2 rounded-sm align-middle" style={{ background: color(r.model) }} />
 										<span className="text-ink-700">{r.model}</span>
-										{r.errors > 0 && <span className="ml-1 text-brick-600">· {r.errors} err</span>}
+										{r.errors > 0 && <ErrCount errors={r.errors} reasons={(r as { error_reasons?: SocErrorReason[] }).error_reasons} />}
 									</td>
 									<td className={`px-2 py-1 text-right ${liveOf(r.model) > 0 ? 'text-gold-700' : 'text-ink-600'}`}>{liveOf(r.model)}</td>
 									<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? `≈${genNow(r).toFixed(genNow(r) < 10 ? 1 : 0)}` : '—'}</td>
