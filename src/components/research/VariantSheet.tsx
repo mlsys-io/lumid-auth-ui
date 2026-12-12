@@ -55,7 +55,7 @@ import type { WfInput } from "@/lib/workflow-inputs";
 import type { Stage } from "@/lib/service-steps";
 const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
 import { addServiceSteps, andWords, dropArg, removeStage, renameArg, serviceOf, suggestedSteps, wireOf, wireValue, type StepPlace } from "@/lib/service-steps";
-import { readParentsIfEmpty, addNode, afterMeasure, ancestors, askIsEmpty, asRunSummary, changeKind, connect, descendants, disconnect, freeId, graphProblems, parentsOf, refsIn, renameNode, setNeeds, settingsWords, stageKind, withNeeds, stepReadsWords } from "@/lib/step-graph";
+import { readParentsIfEmpty, addNode, afterMeasure, ancestors, askIsEmpty, asRunSummary, changeKind, connect, descendants, disconnect, freeFileName, freeId, graphProblems, parentsOf, refsIn, renameNode, setNeeds, settingsWords, stageKind, withNeeds, stepReadsWords } from "@/lib/step-graph";
 import { AskFields, KIND_WORDS, kindIcon, NodeWires, OpFields, opLabel, RunsAfter, StepTypePicker, WhenItRuns, type StepChoice, type Upstream } from "@/components/research/StepNodePanel";
 import { LUMILAKE_REGISTRY, seedParams } from "@/workflow/registry/lumilake";
 import { inputLabel } from "@/lib/modules";
@@ -1009,7 +1009,13 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// What a picked type becomes: its fields (and a new file for Python / a step graph).
 	const kindFields = (c: Exclude<StepChoice, { k: "service" } | { k: "workflow" } | { k: "summary" }>, id: string): Partial<Stage> => {
 		if (c.k === "op") return { op: { op: c.op, ...seedParams(c.op) } };
-		const name = `${wfSlug}_${id}`.replace(/-/g, "_");
+		// Unique among the editor's steps and draft files: a renamed step keeps its draft name until Save, so a
+		// later step that starts as `code` again must not land on the same draft file (freeFileName).
+		const taken = [
+			...stages.filter((x) => x.use !== id).flatMap((x) => [x.python, x.dag]).filter((x): x is string => !!x),
+			...Object.keys(nodeFiles).map((p) => p.replace(/^(commands|workflows)\//, "").replace(/\.(py|ya?ml)$/, "")),
+		];
+		const name = freeFileName(`${wfSlug}_${id}`.replace(/-/g, "_"), taken);
 		if (c.k === "python") { newFile(codePath(name), BLANK_CODE); return { python: name }; }
 		newFile(dagPath(name), BLANK_DAG);
 		return { dag: name };

@@ -279,6 +279,17 @@ type SpecNode = string | Record<string, unknown>;
 
 /** The nodes as `steps.workflows` writes them: in run order, `needs` only where it
  *  isn't "the node before", settings only when set. An old chain comes out as it went in. */
+/** A draft file name for a new Python / step-graph node that no other step in the editor holds yet.
+ * A new node is always called `code` (or `steps`) until it is renamed, so after the first one is renamed the
+ * next gets the same `<workflow>_code` — and the editor, which keeps one draft text per file, made the two
+ * steps share it: the second step's code replaced the first's, and Save wrote it under both names
+ * (2026-12-12). `taken` = every python/dag name in the editor and every draft file's name. */
+export function freeFileName(base: string, taken: Iterable<string>): string {
+	const used = new Set(taken);
+	if (!used.has(base)) return base;
+	for (let n = 2; ; n++) if (!used.has(`${base}_${n}`)) return `${base}_${n}`;
+}
+
 export function toSpecNodes(stages: Stage[], defaultId: (module: string) => string): SpecNode[] {
 	const list = ordered(stages);
 	return list.map((st, i) => {
