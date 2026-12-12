@@ -426,6 +426,12 @@ covered:
 - an op's text answer;
 - refusals for a circle, an unknown key, an out-of-range value and a read from a non-ancestor.
 
+**Each new code step its own draft file (2026-12-12).** A new Python / step-graph node starts as `code` / `steps`,
+so after the first was renamed the next one got the same `<workflow>_code` draft — the editor keeps one draft text per
+file, so the second step's code replaced the first's and Save wrote it under both names. A new node's draft name is now
+`step-graph freeFileName` (unique among the editor's steps and draft files: `_code`, `_code_2`, …); Save still names
+each file `<workflow>_<step>`. Found building KOL Lab through the UI (`qlab/g3.mjs`).
+
 **Inputs from the services' lists, the panel's DAG as it is now, and a kept form that can't come back over another
 workflow (2026-12-09**, operator: "protocol-v1.21 and 1.20 — why not choose from a dropdown? where do those values come
 from?"; "I don't care how it's built on the latest run, I care about current DAG"; GPU check's experiment failed with

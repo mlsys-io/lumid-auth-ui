@@ -3,7 +3,7 @@ import { inputsNode, setMeasureInput } from "./workflow-graph";
 import { dagPick, dagRanks, workflowDag, DAG_DATA, DAG_INPUTS, DAG_ADD, DAG_MEASURE_NEW } from "./workflow-dag";
 import { innerKnobs, inputChoices, inputOrigin, valueWords, type MeasureService } from "./measure-service";
 import { dropArg, fixStepRefs, moveStage, placeLastAfter, removeStage, renameArg, wireOf, wireValue, type Stage } from "./service-steps";
-import { addNode, afterMeasure, ancestors, askIsEmpty, askParts, asRunSummary, parentsReads, readParentsIfEmpty, changeKind, connect, disconnect, fixStepRefs as fixGraphRefs, graphProblems, isBranched, refsIn, removeNode, renameNode, setNeeds, settingsWords, sinks, toSpecNodes, topo, withNeeds } from "./step-graph";
+import { addNode, afterMeasure, freeFileName, ancestors, askIsEmpty, askParts, asRunSummary, parentsReads, readParentsIfEmpty, changeKind, connect, disconnect, fixStepRefs as fixGraphRefs, graphProblems, isBranched, refsIn, removeNode, renameNode, setNeeds, settingsWords, sinks, toSpecNodes, topo, withNeeds } from "./step-graph";
 import { chainStages, measureStepId } from "./app-spec";
 import { runStepGraph } from "./run-graph";
 import { inputNameProblem, inputsWords, kindOf, measurementInputs, readGraphInputs, runArgs, undeclaredReads, writeGraphInputs } from "./workflow-inputs";
@@ -205,6 +205,13 @@ check("a wire reads back as its source and writes back the same", () => {
 });
 
 // ── The step graph (2026-12-09, lib/step-graph; LumidOS #217 runs it) ──
+check("freeFileName: a second new code step never shares the first's draft file", () => {
+	eq(freeFileName("kol_propose_code", []), "kol_propose_code");
+	eq(freeFileName("kol_propose_code", ["kol_propose_code"]), "kol_propose_code_2");
+	eq(freeFileName("kol_propose_code", ["kol_propose_code", "kol_propose_code_2"]), "kol_propose_code_3");
+	eq(freeFileName("kol_propose_code", ["kol_propose_markets"]), "kol_propose_code");
+});
+
 const G = (): Stage[] => withNeeds([
 	{ use: "workload", inputs: { task: "{{ args.task }}" }, module: "o/mlsys-research.workload" },
 	{ use: "hardware", inputs: {}, module: "o/mlsys-research.hardware", needs: [] },
