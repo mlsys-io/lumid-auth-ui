@@ -15,13 +15,13 @@ import { Play } from "lucide-react";
 import { me, waitForIntent, type MeExperiment } from "@/api/me";
 import { askOrStash } from "@/components/chat/askBus";
 import { Button } from "@/components/ui/button";
-import { batchProgress, experimentLoop, humanId, roundOver, versionsToRun, type BatchProgress, experimentLabel} from "@/lib/research-map";
+import { batchProgress, experimentLoop, humanId, roundOver, versionLabel, versionsToRun, type BatchProgress, experimentLabel} from "@/lib/research-map";
 import type { QueueRow } from "@/lib/compute";
 import { cn } from "@/lib/utils";
 import { loopLabel } from "@/lib/workflow-names";
 import { useAppGraph } from "@/hooks/useAppGraph";
-import { experimentSteps } from "@/lib/evidence";
-import { estimateThrough, throughChoices } from "@/lib/run-through";
+import { experimentSteps, versionProgress } from "@/lib/evidence";
+import { estimateThrough, pastGate, runPressLabel, throughChoices } from "@/lib/run-through";
 import { pressWords, specServices } from "@/lib/spend";
 import { useGpuToday } from "@/components/research/PressCost";
 import { useAppUsage } from "@/components/research/SpendLine";
@@ -73,11 +73,13 @@ const DOT: Record<string, string> = {
 	failed: "bg-brick-500",
 };
 
-export default function RunVersions({ app, e, onQueued, only, tried, compact = false }: { app: string; e: MeExperiment; onQueued?: () => void;
+export default function RunVersions({ app, e, onQueued, only, selected, tried, compact = false }: { app: string; e: MeExperiment; onQueued?: () => void;
 	/** One row: the button with "how far" beside it, the cost line under (the experiment panel's foot). */
 	compact?: boolean;
 	/** Just this version (a version's own panel). */
 	only?: string;
+	/** Versions ticked in the experiment's answer table: when any are, the press runs just those. */
+	selected?: string[];
 	/** Versions with a row at any step (see triedVersions). */
 	tried?: string[] }) {
 	const key = only ? `${e.id}:${only}` : e.id;
@@ -87,8 +89,9 @@ export default function RunVersions({ app, e, onQueued, only, tried, compact = f
 	const [err, setErr] = useState<string | null>(null);
 	const loop = experimentLoop(e);
 	const all = versionsToRun(e, tried);
-	const ids = only ? [only] : all.ids;
-	const untried = only ? !(e.variants?.[only]?.n) && !(tried || []).includes(only) : all.untried;
+	const sel = !only && selected?.length ? selected : null;
+	const ids = only ? [only] : sel ?? all.ids;
+	const untried = only ? !(e.variants?.[only]?.n) && !(tried || []).includes(only) : sel ? false : all.untried;
 	const [over, setOver] = useState(false);
 	const prog = useBatch(app, sent, () => { setOver(true); sentByExperiment.delete(key); });
 	// How far the press runs a chain: through each step but the last, or all
@@ -100,8 +103,12 @@ export default function RunVersions({ app, e, onQueued, only, tried, compact = f
 	const rows = useExperimentRows(app, e.id);
 	// …and never a PAID step unasked (the default stops before one).
 	const { choices, preferred } = throughChoices(steps, rows);
+	// Ticked versions that stopped at a gate go on past it when pressed (past_gates),
+	// and the press then runs them all the way unless told otherwise.
+	const progress = useMemo(() => versionProgress(rows, steps.map((x) => x.step)), [rows, steps]);
+	const past = sel ? pastGate(sel, progress, (id) => versionLabel(e, id)) : null;
 	const [pick, setPick] = useState<number | null>(null);
-	const choice = choices.length ? choices[Math.min(pick ?? preferred, choices.length - 1)] : null;
+	const choice = choices.length ? choices[Math.min(pick ?? (past ? choices.length - 1 : preferred), choices.length - 1)] : null;
 	const usage = useAppUsage(app);
 	// A step with no rows yet is priced from its instrument; a GPU press says
 	// where the day's GPU measurements stand (identity's limits, else a 24 h count).
@@ -113,17 +120,15 @@ export default function RunVersions({ app, e, onQueued, only, tried, compact = f
 	if (!loop || !ids.length || e.shared || e.status && /concluded|done|archived|closed/i.test(e.status)) return null;
 	// A finished gated round asks for new versions (Add versions), not the same
 	// ones again; one version's own panel still offers "Run X once".
-	if (!only && roundOver(e)) return null;
-	const label = only ? `Run ${humanId(only)} once` : untried
-		? ids.length === 1 ? `Run the untried version (${humanId(ids[0])})` : `Run the ${ids.length} untried versions`
-		: `Run each version once more (${ids.length} runs)`;
+	if (!only && !sel && roundOver(e)) return null;
+	const label = runPressLabel({ ids, untried, only, selected: !!sel, labelOf: (id) => (only || sel ? versionLabel(e, id) : humanId(id)) });
 
 	const go = async () => {
 		setErr(null);
 		setOver(false);
 		if (e.dispatch?.ask) {
 			askOrStash({
-				prompt: `Run ${untried ? "the untried versions" : "each version once more"} of the "${experimentLabel(e)}" experiment (${ids.join(", ")}) `
+				prompt: `Run ${untried ? "the untried versions" : sel ? "the selected versions once more" : "each version once more"} of the "${experimentLabel(e)}" experiment (${ids.join(", ")}) `
 					+ `on ${app} with dispatch_experiment_arm. ${e.dispatch.ask} Ask me for anything you don't know, then queue them.`,
 				context: { page: "research", app, loop },
 			});
@@ -141,7 +146,10 @@ export default function RunVersions({ app, e, onQueued, only, tried, compact = f
 					branch_label: id,
 					priority: 50,
 					experiment_id: e.id,
-					...(choice?.until ? { args: { until_step: choice.until } } : {}),
+					// Past a gate it missed: the steps before the last one it runs are reused
+					// when identical (from_step), the miss stays on record (LumidOS #231).
+					...(past ? { args: { ...(choice?.until ? { until_step: choice.until } : {}), from_step: choice?.until ?? steps[steps.length - 1]?.step, past_gates: true } }
+						: choice?.until ? { args: { until_step: choice.until } } : {}),
 				});
 				intents.push(r.intent_id);
 			}
@@ -178,7 +186,7 @@ export default function RunVersions({ app, e, onQueued, only, tried, compact = f
 	return (
 		<div className="min-w-0 space-y-1">
 			<div className={cn("flex items-center gap-2", compact && "flex-wrap")}>
-				<Button size="sm" variant={untried || only ? "accent" : "secondary"} onClick={go} disabled={busy || running || (!!sent && "chat" in sent) || !!press?.blocked}>
+				<Button size="sm" variant={untried || only || sel ? "accent" : "secondary"} onClick={go} disabled={busy || running || (!!sent && "chat" in sent) || !!press?.blocked}>
 					<Play className="w-3.5 h-3.5" /> {busy ? "Queuing…" : running ? "Running…" : over ? "Run again" : label}
 				</Button>
 				{/* One dot per queued run: hollow waiting, breathing running, gold done, brick failed. */}
@@ -190,6 +198,7 @@ export default function RunVersions({ app, e, onQueued, only, tried, compact = f
 				{compact && choice && !running && howFar}
 			</div>
 			{!compact && choice && !running && howFar}
+			{past && !running && <p className="text-micro text-ember-700" data-past-gate>{past.text}</p>}
 			{press && !running && /about|left/.test(press.text) && (
 				<p className={cn("text-micro", press.blocked ? "text-brick-700" : "text-ink-700", compact && "truncate")} title={press.text}>{press.text}</p>
 			)}

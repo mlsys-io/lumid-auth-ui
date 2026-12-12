@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import {
-	cleanLogMessage, cycleSeconds, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveStepsLine, liveStepWord, logEntriesOf, stepProgressAge, stepProgressFraction, stepProgressWords, logTone, measurementName, measurementState, measurementTimes, mergeLog,
+	cleanLogMessage, cycleSeconds, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveStepsLine, liveStepWord, liveWhereWords, logEntriesOf, stepProgressAge, stepProgressFraction, stepProgressWords, logTone, measurementName, measurementState, measurementTimes, mergeLog,
 	runFacts, servedWords, stageJobs, stageTimeline, usageTotals, type RunMeasurement,
 } from "./run-details";
 
@@ -17,6 +17,17 @@ check("a measurement is named by its service, else its instrument's last word", 
 	eq(measurementName({ instrument: "a3f48236-ffe9/mlsys-research.compose" }), "Compose");
 	eq(measurementName({ instrument: "mlsys-simulator" }), "Mlsys simulator");
 	eq(measurementName({}), "A measurement");
+});
+
+check("where a run in flight is: the running measurement's GPU and machine, else its place in line", () => {
+	const m = (x: Partial<RunMeasurement>): RunMeasurement => ({ key: "k", status: "running", title: "Sandbox measurement", ...x });
+	eq(liveWhereWords([m({ placement: { site: "home", gpu: "RTX 5080", gpus: 1, machine: "luyaomini3" }, admitted_at: "x" })]),
+		"Sandbox measurement · RTX 5080 · luyaomini3 · home");
+	eq(liveWhereWords([m({ placement: { site: "office", gpu: "H200", gpus: 2 } })]), "Sandbox measurement · 2× H200 · office", "no machine for a user");
+	eq(liveWhereWords([m({ status: "waiting", words: "#2 in line · about 4 min" })]), "Sandbox measurement: #2 in line · about 4 min");
+	eq(liveWhereWords([m({ job_site: "home" })]), "Sandbox measurement · home");
+	eq(liveWhereWords([m({ settled_at: "x", placement: { site: "home", gpu: "RTX 5080" } })]), "", "settled");
+	eq(liveWhereWords(null), "");
 });
 
 check("state: waiting until admitted, then running, then done / failed", () => {

@@ -110,3 +110,36 @@ export function estimateThrough(
 	}
 	return metered ? out : null;
 }
+
+/**
+ * The run button's words. A version's own panel runs just it ("Run X once"); versions ticked in the experiment's
+ * answer table run on their own ("Run 0.6B · concurrency 16 once more", 2026-12-12, operator: "when selected a
+ * version … make the button into something like run selected version once more"); else the untried ones, else
+ * every version once more.
+ */
+export function runPressLabel(o: { ids: string[]; untried: boolean; only?: string; selected?: boolean; labelOf: (id: string) => string }): string {
+	if (o.only) return `Run ${o.labelOf(o.only)} once`;
+	if (o.selected) return o.ids.length === 1 ? `Run ${o.labelOf(o.ids[0])} once more` : `Run the ${o.ids.length} selected versions once more`;
+	if (o.untried) return o.ids.length === 1 ? `Run the untried version (${o.labelOf(o.ids[0])})` : `Run the ${o.ids.length} untried versions`;
+	return `Run each version once more (${o.ids.length} runs)`;
+}
+
+/**
+ * Ticked versions that stopped at a gate (2026-12-12, operator: "the didn't
+ * pass items should also be runnable — just burning quota; select ones and send
+ * them to Sandbox"). A press over a selection that holds any of them sends
+ * `past_gates` (LumidOS #231): the miss is still recorded, the run goes on.
+ * `progress` is `versionProgress` (each version's furthest step and its verdict).
+ */
+export function pastGate(ids: string[], progress: ReadonlyMap<string, { tag: string; step: string }>, labelOf: (id: string) => string): { ids: string[]; text: string } | null {
+	const missed = ids.filter((id) => progress.get(id)?.tag === "stopped");
+	if (!missed.length) return null;
+	const steps = [...new Set(missed.map((id) => humanId(progress.get(id)!.step)))];
+	const at = steps.length === 1 ? steps[0] : "a gate";
+	const text = missed.length === 1
+		? `${labelOf(missed[0])} didn't pass ${at}; it goes on anyway.`
+		: missed.length === ids.length
+			? `These didn't pass ${at}; they go on anyway.`
+			: `${missed.length} of these didn't pass ${at}; they go on anyway.`;
+	return { ids: missed, text };
+}

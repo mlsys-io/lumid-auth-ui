@@ -634,6 +634,24 @@ chat from the app's pool (`chat-greeting asks` + `oneAsk`), as its placeholder; 
 setRailTab`, `studio-rail:tab`; a kept "ask" falls through). Rail closed, or a phone (< 1024 px): the tiles stay above
 the map as before. Check: `qlab/r140.mjs`, `qlab/r142.mjs` (local, writes blocked).
 
+**Running above This week, no tabs; tiles that say where and how far; runs as boxes; past a gate (2026-12-12**,
+operator: "put [the running jobs] above the this week dots? no tabs then"; "on what GPU? on what machine?"; "what
+progress other than just running…"; "the workflow panel, runs section, can consolidate — maybe into small boxes";
+"the didn't-pass items should also be runnable — select ones and send them to Sandbox").
+- **The rail top is a stack, not tabs** (`RailTop`, `RailStackHeading`): **Running · N** (only while something runs)
+  then each summary tile with its heading (This week · counts, Needs you inside it). `RailTab` and the tab ids are gone.
+- **A running tile says its step and where** (`RunningNow useLiveRun`, every 10 s): the action line is `liveStepsLine`
+  ("Step 2 of 2 · sandbox, running · 7 of 20 cases"), and a line under it is `liveWhereWords` ("Sandbox measurement ·
+  RTX 5080 · luyaomini3 · home"; the machine is shown to admins only, identity #298 `placement`), else the measurement's
+  place in line. Tiles are 116 px.
+- **A workflow's Runs are small boxes** (`RunsView`): two lines each (what it ran with; number · when), shift-click or
+  the corner tick picks for Compare, and the open run (a running one opens by itself) shows once under the boxes:
+  steps, answer, Keep / Discard / Its log, the run page. Check: `qlab/r153c.mjs`.
+- **Ticks in the answer table run or compare**: ticked versions get "Run X once more"; a ticked version that stopped
+  at a gate (`run-through pastGate`) goes on anyway — the press sends `past_gates: true` + `from_step` (LumidOS #231:
+  the miss stays on record, the run isn't filtered), Through defaults to all the way, and the panel says
+  "4B · concurrency 4 didn't pass Simulate; it goes on anyway." Check: `qlab/r153.mjs`.
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on

@@ -18,44 +18,34 @@
 
 import { useEffect, useState } from "react";
 import RunningNow from "@/components/RunningNow";
-import { RAIL_SUMMARY_ID, RAIL_TAB_ASIDE_ID, RAIL_TILE_TABS_ID, RailTab, RailTabCount } from "@/components/rail/RailSection";
-import { setRailSummaryShown, setRailTab, useDockedChatHasMessages, useRailTab } from "@/lib/rail-top";
+import { RAIL_SUMMARY_ID, RailStackHeading } from "@/components/rail/RailSection";
+import { setRailSummaryShown, useDockedChatHasMessages } from "@/lib/rail-top";
 import { cn } from "@/lib/utils";
 
+// No tabs (2026-12-12, operator: "the running jobs … are not by default shown. Can you just put them above the this
+// week dots? no tabs then"). One stack: what runs now (only while something does), then the app's summary tiles,
+// each under its own heading. Running first, because a run in flight is what a person came to check; each tile
+// opens that run's live page (its steps, logs, place in line).
 export default function RailTop({ app }: {
 	/** The app whose page this is; none on the apps overview. */
 	app?: string;
 }) {
 	const talking = useDockedChatHasMessages();
 	const [running, setRunning] = useState(0);
-	const picked = useRailTab();
-	// What the panel shows: the picked tab when it is there; a tile tab ("tile:…") means the
-	// app's summary (ResearchDashboard draws those tabs and the tile). Else what's running,
-	// else the summary. (A kept "ask" from before the Ask tab went falls through.)
-	const mode: "running" | "summary" | null =
-		picked === "running" && running > 0 ? "running"
-			: picked?.startsWith("tile:") && app ? "summary"
-				: running > 0 ? "running" : app ? "summary" : null;
-	useEffect(() => { setRailSummaryShown(mode === "summary"); }, [mode]);
+	const shown = running > 0 || !!app;
+	useEffect(() => { setRailSummaryShown(!!app); }, [app]);
 	useEffect(() => () => setRailSummaryShown(false), []);
 	return (
-		<div data-rail-sections className={cn("flex flex-col", talking ? "max-h-[40vh]" : "max-h-[calc(50dvh-2rem)]", !mode && "hidden")}>
-			<div className="flex flex-shrink-0 items-center gap-2 pb-2">
-				<div role="tablist" aria-label="Above the chat"
-					className="flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto rounded-lg bg-ink-50 p-0.5 [scrollbar-width:none]">
-					{running > 0 && (
-						<RailTab tab="running" active={mode === "running"} onClick={() => setRailTab("running")}>
-							<span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-hidden />Running<RailTabCount n={running} />
-						</RailTab>
-					)}
-					{/* The app's summary tiles, one tab each (portaled in by the app page). */}
-					{app && <span id={RAIL_TILE_TABS_ID} className="contents" />}
-				</div>
-				{app && <span id={RAIL_TAB_ASIDE_ID} hidden={mode !== "summary"} className="ml-auto flex-shrink-0" />}
-			</div>
-			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-0.5 pb-3">
-				<div hidden={mode !== "running"}><RunningNow app={app} onlyApp={!!app} bare onCount={setRunning} /></div>
-				{app && <div hidden={mode !== "summary"}><div id={RAIL_SUMMARY_ID} /></div>}
+		<div data-rail-sections className={cn("flex flex-col", talking ? "max-h-[40vh]" : "max-h-[calc(50dvh-2rem)]", !shown && "hidden")}>
+			<div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-0.5 pb-3">
+				<section hidden={running === 0} aria-label="Running now" data-rail-running>
+					<RailStackHeading>
+						<span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-hidden />
+						Running <span className="font-normal tabular-nums text-ink-600">· {running}</span>
+					</RailStackHeading>
+					<RunningNow app={app} onlyApp={!!app} bare onCount={setRunning} />
+				</section>
+				{app && <div id={RAIL_SUMMARY_ID} />}
 			</div>
 		</div>
 	);

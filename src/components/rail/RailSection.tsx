@@ -11,23 +11,14 @@ import { cn } from "@/lib/utils";
 
 /** The id of the rail's Summary slot; the app page portals its summary tiles into it. */
 export const RAIL_SUMMARY_ID = "rail-summary-slot";
-/** The right end of the rail panel's tab row, shown while Summary is the tab; the summary puts Customize there. */
-export const RAIL_TAB_ASIDE_ID = "rail-tab-aside";
-/** Where the app's summary tiles put their tabs, after Running. */
-export const RAIL_TILE_TABS_ID = "rail-tile-tabs";
 
-/** One tab of the rail panel's tab row. */
-export function RailTab({ active, onClick, children, tab }: { active: boolean; onClick: () => void; children: ReactNode; tab: string }) {
-	return (
-		<button type="button" role="tab" aria-selected={active} data-rail-tab={tab} onClick={onClick}
-			className={cn("inline-flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-caption transition-colors",
-				active ? "bg-card font-medium text-ink-900 shadow-e1" : "text-ink-600 hover:text-ink-900")}>
-			{children}
-		</button>
-	);
+/** The heading of one section in the rail's top stack (Running, This week, a pinned metric): its name and counts,
+ *  on one line. The stack has no tabs (2026-12-12). */
+export function RailStackHeading({ children }: { children: ReactNode }) {
+	return <h3 className="mb-1.5 flex min-w-0 items-center gap-1.5 text-caption font-medium text-ink-900" data-rail-heading>{children}</h3>;
 }
 
-/** A tab's count. */
+/** A heading's count ("2" beside This week when two things need you). */
 export const RailTabCount = ({ n }: { n: number }) => <span className="rounded bg-ink-100 px-1 font-mono text-nano tabular-nums text-ink-700">{n}</span>;
 
 export function RailHeading({ label, count, collapsed, onToggle, title, aside }: {

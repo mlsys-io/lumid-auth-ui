@@ -35,6 +35,29 @@ export interface RunMeasurement {
 	words?: string;
 	job_site?: string;
 	has_log?: boolean;
+	/** Where it runs now (identity #298): site and GPU for everyone, the machine for admins. */
+	placement?: RunPlacement;
+}
+
+export interface RunPlacement { site?: string; gpu?: string; gpus?: number; machine?: string }
+
+/**
+ * Where a run in flight is, in one line (2026-12-12, operator of the running tile: "on what GPU? on what
+ * machine?"): the measurement running now, "Sandbox measurement · RTX 5080 · luyaomini3 · home"; else one
+ * still waiting, in its line's words; else "" (the run asked for none yet, or they all came back).
+ */
+export function liveWhereWords(items: RunMeasurement[] | null | undefined): string {
+	const open = (items || []).filter((m) => !m.settled_at);
+	const placed = [...open].reverse().find((m) => m.placement);
+	if (placed?.placement) {
+		const p = placed.placement;
+		const gpu = p.gpu ? `${(p.gpus ?? 0) > 1 ? `${p.gpus}× ` : ""}${p.gpu}` : "";
+		return [measurementName(placed), gpu, p.machine, p.site].filter(Boolean).join(" · ");
+	}
+	const waiting = open.find((m) => m.words);
+	if (waiting?.words) return `${measurementName(waiting)}: ${waiting.words}`;
+	const going = [...open].reverse().find((m) => m.job_site);
+	return going ? `${measurementName(going)} · ${going.job_site}` : "";
 }
 
 export interface RunLogEntry {
