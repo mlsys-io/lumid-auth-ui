@@ -144,6 +144,81 @@ const SCRATCH: Record<FleetSite, string> = {
 	nus: "the machine's local NVMe, 200 GiB per person",
 };
 
+// ---- AMD SHC2-395 boxes (2026-12-12) ---------------------------------------
+// A SECOND KIND of site, and the reason it is not a FleetSite: everything below
+// is about sandboxes, and `amd` has no sandbox-control — no /sbx/amd/api, no
+// gateway port, no rental model. Adding it to FleetSite would have produced
+// `https://lum.id/sbx/amd/api` and `ssh -p undefined gw@lum.id`, i.e. three
+// invented URLs on a page whose whole premise is "every row is a real endpoint".
+//
+// These boxes are FlowMesh workers reached through an SSH tunnel to an office
+// waypoint. Access needs neither a token nor a public port on the box.
+
+/** Base of the AMD site's FlowMesh API — real and admin-only (401 without a token). */
+export const AMD_FLEET_BASE = "https://lum.id/fm/amd/api/v1";
+
+export interface AmdAccess {
+	intro: string;
+	steps: { title: string; body: string; code?: string }[];
+	limits: string[];
+}
+
+export const AMD_ACCESS: AmdAccess = {
+	intro:
+		"Three Ryzen AI Max+ 395 machines (one unified Radeon 8060S each) on AMD's lab network. They are NOT " +
+		"sandbox-control sites: no /sbx/amd/api, no gw@lum.id gateway, no slice/share rental. A shell is a " +
+		"FlowMesh SSH task, reached through an SSH tunnel to the office bastion — the boxes themselves accept " +
+		"no inbound connection.",
+	steps: [
+		{
+			title: "1. Get into the waypoint",
+			body:
+				"The bastion (luyaobox7, kv.run:10020) holds one loopback-only forward per box: 2201→201, 2205→205, " +
+				"2206→206. Your own bastion account reaches them; the office LAN is not exposed. Add this to " +
+				"~/.ssh/config on any machine that can reach kv.run.",
+			code: [
+				"Host kvrun-jump7",
+				"    HostName kv.run",
+				"    Port 10020",
+				"    User <your-bastion-account>",
+				"    IdentityFile ~/.ssh/<your-key>",
+				"    IdentitiesOnly yes",
+				"",
+				"Host amd-205",
+				"    HostName 127.0.0.1",
+				"    Port 2205",
+				"    User <your-AMD-username>",
+				"    IdentityFile ~/.ssh/<your-key>",
+				"    IdentitiesOnly yes",
+				"    ProxyJump kvrun-jump7",
+				"    HostKeyAlias 10.67.8.205",
+			].join("\n"),
+		},
+		{
+			title: "2. Open a session on a box",
+			body:
+				"An empty box shows as IDLE on the sandboxes page but has no shell yet — one session per box, " +
+				"which takes the whole machine. Submit an SSHTask, then read the port the worker logs " +
+				"('SSH session ready: host=… port=…'). Sessions have a TTL; nothing is kept afterwards.",
+		},
+		{
+			title: "3. Connect to the session",
+			body:
+				"The worker's published host:port is NOT reachable. The session runs on the box's container network, " +
+				"so hop through the box:",
+			code: "ssh -J amd-205 -p <session-port> appuser@172.17.0.2",
+		},
+	],
+	limits: [
+		"one session per box — it takes the whole machine, GPU memory shared with the CPU",
+		"nothing is kept: no /home, datasets, published ports or image choice",
+		"the session runs as the worker's own account and can read its credentials",
+		"personal research only — never rent these to anyone else",
+		"AMD's network passes payload only on :443, so a box cannot dial out an SSH tunnel of its own",
+	],
+};
+
+
 /** A self-contained brief an agent can be given as context: where files go, how to run, what the errors mean.
  *  Facts only (2026-11-29); `$LUMID_TOKEN` stays a variable. */
 export function agentGuide(site: FleetSite): string {
