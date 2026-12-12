@@ -58,6 +58,7 @@ import { useAppGraph } from "@/hooks/useAppGraph";
 import type { SpecNode, SpecWorkflow } from "@/lib/app-spec";
 import { chainStages, removeExperiment } from "@/lib/app-spec";
 import type { MeWorkflowRow } from "@/api/me";
+import { experimentsAtWork, experimentWorkWords, type QueueRow } from "@/lib/compute";
 import { fmtAgo } from "@/lib/activity";
 import {
 	buildResearchTree, comparabilityNote, experimentStatus, humanId, mapSummary, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
@@ -225,6 +226,28 @@ function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = t
 // ── the map ───────────────────────────────────────────────────────────────
 
 
+/** The app's queue, read every 10 s while the page shows (and at once, then 2, 5 and 10 s later, when a Run is
+ *  pressed): which experiments have runs going or waiting (2026-12-12, operator: "when job running, the
+ *  experiment node appearance should look different"). */
+function useExperimentsAtWork(app: string) {
+	const [rows, setRows] = useState<QueueRow[]>([]);
+	useEffect(() => {
+		let live = true, timer = 0;
+		const bursts: number[] = [];
+		const read = async () => { try { const q = await me.appQueue(app); if (live) setRows((q.rows || []) as QueueRow[]); } catch { /* keep the last answer */ } };
+		const tick = async () => { if (!document.hidden) await read(); if (live) timer = window.setTimeout(tick, 10_000); };
+		const onPressed = (e: Event) => {
+			const d = (e as CustomEvent<{ app?: string }>).detail;
+			if (d?.app && d.app !== app) return;
+			for (const ms of [0, 2000, 5000, 10_000]) bursts.push(window.setTimeout(() => { void read(); }, ms));
+		};
+		void tick();
+		window.addEventListener("studio:run-pressed", onPressed);
+		return () => { live = false; window.clearTimeout(timer); bursts.forEach((t) => window.clearTimeout(t)); window.removeEventListener("studio:run-pressed", onPressed); };
+	}, [app]);
+	return useMemo(() => experimentsAtWork(rows), [rows]);
+}
+
 function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks, selected, onSelect, grow, insetRight = 0, ready = true, stageHeight, editable = false, onAdd }: {
 	stageHeight: number;
 	/** The app can be changed (the "+" leaf is offered only then). */
@@ -248,6 +271,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	ready?: boolean;
 }) {
 	const running = useShellActivity()?.runningApps.includes(app) ?? false;
+	const atWork = useExperimentsAtWork(app);
 	// The graph (2026-11-25): app → workflows → experiments (setups) /
 	// variants / child nodes. Helpers fold into the workflow they serve.
 	// Versions that differ in one setting are drawn as one family node.
@@ -421,9 +445,19 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			const set = e ? experimentSettings(e) : null;
 			const sw = branchOf.get(n.id);
 			const lead = (t: string) => t === "winning" || t === "leading";
+			// Its runs at work (the app's queue): running = the lagoon ring radiates and the tag's edge turns lagoon,
+			// as a running workflow's does; only waiting = the words alone.
+			const w = e ? atWork.get(e.id) : undefined;
+			const work = experimentWorkWords(w);
+			const busy = !!w && w.running > 0;
 			const panel = (
 				<>
-					<span className="max-w-[14rem] truncate whitespace-nowrap text-caption font-medium text-ink-900">{e ? experimentLabel(e) : n.ref}</span>
+					{/* The name line is what a crowded map keeps (a compact label), so the running mark rides on it. */}
+					<span className={cn("max-w-[14rem] truncate whitespace-nowrap text-caption font-medium", busy ? "text-lagoon-800" : "text-ink-900")}>
+						{busy && <span aria-hidden className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-lagoon-500 align-middle animate-lumen-breathe" data-exp-running-mark />}
+						{e ? experimentLabel(e) : n.ref}
+					</span>
+					{work && <span className="max-w-[14rem] truncate whitespace-nowrap text-nano font-medium text-lagoon-700" data-exp-at-work>{work}</span>}
 					{st && <span className={cn("max-w-[14rem] truncate whitespace-nowrap text-nano", st.tone === "running" ? "text-lagoon-700" : st.tone === "failing" ? "text-brick-700" : st.tone === "attention" ? "text-ember-700" : st.tone === "ok" ? "text-gold-700" : "text-ink-600")}>{st.text}</span>}
 					{set && set.values.length > 0 && (
 						<span className="mt-0.5 line-clamp-2 max-w-[14rem] whitespace-normal text-nano text-ink-700" data-settings>
@@ -442,8 +476,9 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 					)}
 				</>
 			);
-			return <Dot size={DOT_SIZE.experiment} className={cn(sw?.bar ?? "bg-plum-400", st?.tone === "failing" && "!ring-brick-500")} ringClass={sw?.ring} label={e ? experimentLabel(e) : n.ref} labelClass="text-micro font-medium text-ink-900"
-				panel={panel} panelClass={sw ? cn("border-l-[3px]", sw.border) : undefined} mark={mark} ping={!!e && !!fresh?.has(e.id)} />;
+			return <Dot size={DOT_SIZE.experiment} className={cn(sw?.bar ?? "bg-plum-400", st?.tone === "failing" && "!ring-brick-500", busy && "!ring-lagoon-300 animate-lumen-breathe")} ringClass={sw?.ring} label={e ? experimentLabel(e) : n.ref} labelClass="text-micro font-medium text-ink-900"
+				panel={panel} panelClass={sw ? cn("border-l-[3px]", sw.border, busy && "!border-lagoon-400") : busy ? "border-l-[3px] border-lagoon-400" : undefined} mark={mark}
+				ping={busy ? "running" : !!e && !!fresh?.has(e.id)} />;
 		}
 		if (n.kind === "version") {
 			const v = versionOf(n.id);
@@ -481,7 +516,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		}
 		return <Dot size={DOT_SIZE.suggested} orb={false} className="bg-card border border-dashed border-gold-600" label={`Suggested: ${humanId(n.ref)}`} labelClass="text-micro font-medium text-gold-700" mark={mark} />;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [app, running, mainCount, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf]);
+	}, [app, running, mainCount, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf, atWork]);
 	// One stage size for every app, set by the screen alone (window height less
 	// where the stage starts) — never by what's in it, whether suggestions wait, or a panel is open (two apps side by
 	// side read as two sizes otherwise; user 2026-11-25). The approval card
