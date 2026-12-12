@@ -48,3 +48,17 @@ export function liveRunLine(row: { queued?: boolean; job?: { site?: string; stat
 	}
 	return `Running${on}`;
 }
+
+/** The pressed runs (identity /me/runs/in-flight) the rail's Running box shows as their own tile: those of
+ *  this app whose workflow isn't drawn already by a feed or queue tile, newest first (2026-12-12, operator:
+ *  "the running job box not appearing" — a pressed run reached the feed only at its end). */
+export function pressedRunsToShow<T extends { app: string; loop: string; ts: string }>(
+	runs: readonly T[] | null | undefined, app: string, shownLoops: Iterable<string>,
+): T[] {
+	const shown = new Set(shownLoops);
+	const seen = new Set<string>();
+	return [...(runs ?? [])]
+		.filter((r) => r.app === app && !shown.has(r.loop))
+		.sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0))
+		.filter((r) => { const k = `${r.loop}|${r.ts}`; if (seen.has(k)) return false; seen.add(k); return true; });
+}

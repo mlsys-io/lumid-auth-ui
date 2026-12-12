@@ -3,6 +3,8 @@ import {
 	cleanLogMessage, cycleSeconds, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveStepsLine, liveStepWord, liveWhereWords, logEntriesOf, stepProgressAge, stepProgressFraction, stepProgressWords, logTone, measurementName, measurementState, measurementTimes, mergeLog,
 	runFacts, servedWords, stageJobs, stageTimeline, usageTotals, type RunMeasurement,
 } from "./run-details";
+import { pressedRunsToShow } from "./run-live";
+import { fromCycleId, toCycleId } from "./cycle-id";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -11,6 +13,17 @@ function eq(actual: unknown, expected: unknown, what = "") {
 	if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${what || "value"}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
 }
 function ok(cond: boolean, what: string) { if (!cond) throw new Error(what); }
+
+check("the rail shows a pressed run of this app until a feed or queue tile draws its workflow", () => {
+	const r = (loop: string, ts: string, app = "mlsys-research") => ({ app, loop, ts });
+	eq(pressedRunsToShow([r("simulate", "20261212T135300Z"), r("sandbox", "20261212T135400Z"), r("x", "20261212T135500Z", "other")], "mlsys-research", []).map((x) => x.loop),
+		["sandbox", "simulate"], "newest first, this app only");
+	eq(pressedRunsToShow([r("simulate", "20261212T135300Z")], "mlsys-research", ["simulate"]), [], "already drawn");
+	eq(pressedRunsToShow(null, "a", []), [], "nothing");
+	eq(pressedRunsToShow([r("w", "1"), r("w", "1")], "mlsys-research", []).length, 1, "one tile per press");
+	eq(toCycleId(fromCycleId("20261212T135339Z")), "20261212T135339Z", "press time round-trips");
+	ok(Number.isNaN(fromCycleId("nope")), "a bad id is no time");
+});
 
 check("a measurement is named by its service, else its instrument's last word", () => {
 	eq(measurementName({ title: "Sandbox measurement", instrument: "x/mlsys-research.sandbox" }), "Sandbox measurement");
