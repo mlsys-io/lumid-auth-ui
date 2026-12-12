@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Bot, Copy, KeyRound } from "lucide-react";
-import { FLEET_API, FLEET_SITES, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls, type FleetSite } from "../../lib/fleet-api";
+import { AMD_ACCESS, AMD_FLEET_BASE, FLEET_API, FLEET_SITES, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls, type FleetSite } from "../../lib/fleet-api";
 
 const METHOD_TONE: Record<string, string> = {
 	GET: "bg-lagoon-50 text-lagoon-700", POST: "bg-gold-50 text-gold-700",
@@ -69,6 +69,41 @@ export default function ApiTab() {
 					It holds <code className="font-mono">$LUMID_TOKEN</code>, never a real token.
 				</p>
 				<pre className="mt-3 max-h-96 min-w-0 overflow-auto whitespace-pre rounded bg-ink-50 px-3 py-2 font-mono text-caption text-ink-800">{agentGuide(site)}</pre>
+			</section>
+
+			{/* AMD boxes: a different KIND of site — no sandbox-control, so the site
+			    pills and the endpoint list above do not describe them at all. Kept in
+			    its own section rather than added to FLEET_SITES, which would have
+			    generated /sbx/amd/api and a gw@lum.id port for a site with neither. */}
+			<section className="rounded-lg border border-ember-200 bg-card p-4" data-testid="api-amd">
+				<h3 className="text-title font-medium text-ink-900">AMD SHC2-395 boxes — how to access them</h3>
+				<p className="mt-1 max-w-3xl text-caption text-ink-700">{AMD_ACCESS.intro}</p>
+				{AMD_ACCESS.steps.map((s) => (
+					<div key={s.title} className="mt-3">
+						<h4 className="text-sm font-medium text-ink-800">{s.title}</h4>
+						{s.body && <p className="mt-0.5 max-w-3xl text-caption text-ink-700">{s.body}</p>}
+						{s.code && (
+							<div className="mt-1.5 flex min-w-0 items-start gap-2">
+								<pre className="min-w-0 flex-1 overflow-x-auto rounded bg-ink-50 px-2 py-1.5 font-mono text-caption text-ink-800">{s.code}</pre>
+								<button type="button" onClick={() => void copy(s.code ?? "")} aria-label={`copy ${s.title}`}
+									className="mt-1 shrink-0 rounded p-1 text-ink-600 hover:bg-ink-100 hover:text-ink-900">
+									<Copy className="h-3.5 w-3.5" aria-hidden />
+								</button>
+							</div>
+						)}
+					</div>
+				))}
+				<div className="mt-3">
+					<h4 className="text-sm font-medium text-ink-800">Limits — read before relying on a box</h4>
+					<ul className="mt-1 list-disc pl-5 text-caption text-ink-700">
+						{AMD_ACCESS.limits.map((l) => <li key={l}>{l}</li>)}
+					</ul>
+				</div>
+				<p className="mt-3 text-caption text-ink-700">
+					The AMD site's FlowMesh API is real and admin-only:{" "}
+					<code className="rounded bg-ink-50 px-1 font-mono text-caption">{AMD_FLEET_BASE}</code> (workers, nodes, tasks —
+					the same endpoints as the FlowMesh list below, scoped to this site).
+				</p>
 			</section>
 
 			{FLEET_API.map((g) => (
