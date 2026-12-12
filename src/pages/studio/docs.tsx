@@ -21,7 +21,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import 'github-markdown-css/github-markdown-light.css';
 import {
-	ArrowUpRight, Zap, FileCode2, Activity, CandlestickChart, Compass, ArrowLeft, Cpu, Database, TerminalSquare, Bot, GraduationCap, Server, Workflow, Rocket, HardDrive,
+	ArrowUpRight, Zap, FileCode2, Activity, CandlestickChart, Compass, ArrowLeft, Cpu, Database, TerminalSquare, Bot, GraduationCap, Server, Workflow, Rocket, HardDrive, Hammer,
 } from 'lucide-react';
 import StudioHow from './how';
 import { useAuth } from '../../hooks/useAuth';
@@ -123,6 +123,17 @@ const DOCS: DocEntry[] = [
 		group: 'Guides',
 		icon: Activity,
 		companion: { to: '/studio/apps/mbb-consultant?surface=experiments', label: 'Experiments tab' },
+	},
+	{
+		// A worked build, every screen taken by Playwright on live Studio (2026-12-12, operator: "put it on the doc
+		// page"). It's the one guide that walks the New workflow editor node by node, then Settings (YAML) for what has
+		// no form yet. Screens: public/docs/img/build-an-app/; scripts that took them: qlab/g1–g7.
+		slug: 'build-an-app',
+		title: 'Build an app in Studio: KOL Lab',
+		description: 'A research app built end to end in the Studio UI: create the app, draw a five-step workflow (three Python steps, a model step, a backtest), say how a run is judged, add an experiment with six versions, and run it. Every screen shown, every value to type.',
+		md: 'build-an-app.md',
+		group: 'Guides',
+		icon: Hammer,
 	},
 	{
 		// RETIRED 2026-09-20 — this page WAS `experiments`; it absorbed
