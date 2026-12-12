@@ -1083,6 +1083,14 @@ export interface SocUsageSummary {
 	stream_tps: number;
 	avg_ttft_ms: number;
 	window_minutes: number;
+	// Failed requests by cause over the same window, most frequent first
+	// (identity soc_usage_errors). Absent for errors from older proxies.
+	error_reasons?: SocErrorReason[];
+}
+
+export interface SocErrorReason {
+	reason: string; // e.g. "HTTP 503: public model dispatch queue is full"
+	count: number;
 }
 
 export interface SocRelayLive {
