@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { capacityLine, capacityRows, machinesLine, queueItems, shortKind } from "./compute";
+import { capacityLine, capacityRows, experimentsAtWork, experimentWorkWords, machinesLine, queueItems, shortKind } from "./compute";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -44,6 +44,17 @@ check("queue: waiting in drain order with their place; running with progress", (
 	]);
 	eq(q.waiting.map((w) => [w.key, w.line]), [["c", "next in line · 3 runs to go"], ["a", "#2 in line"], ["e", "waiting · retrying after an error"]]);
 	eq(q.running.map((r) => [r.key, r.version, r.line]), [["b", "c32", "1 done, 2 runs to go"]]);
+});
+
+check("an experiment at work: its running and waiting versions, in words", () => {
+	const row = (experiment_id: string | null, state: string) => ({ req_id: Math.random().toString(), loop: "w", experiment_id, state });
+	const m = experimentsAtWork([row("a", "running"), row("a", "running"), row("a", "queued"), row("b", "queued"), row("c", "done"), row(null, "running")]);
+	eq([...m.entries()], [["a", { running: 2, waiting: 1 }], ["b", { running: 0, waiting: 1 }]]);
+	eq(experimentWorkWords(m.get("a")), "Running now · 2 versions · 1 waiting");
+	eq(experimentWorkWords(m.get("b")), "1 version waiting to run");
+	eq(experimentWorkWords({ running: 1, waiting: 0 }), "Running now · 1 version");
+	eq(experimentWorkWords(m.get("c")), "");
+	eq(experimentsAtWork(null).size, 0);
 });
 
 check("machines in one line", () => {

@@ -662,6 +662,14 @@ step / `liveRunLine`, linked to `…/r/<press ts>?live=1`; a workflow a feed or 
 (`run-live pressedRunsToShow`, tested). Check: `qlab/r157.mjs` (local, the endpoint mocked), `qlab/r156.mjs` (prod, one
 free Simulate press).
 
+**An experiment with runs going looks running on the map (2026-12-12**, operator: "when job running, the experiment
+node appearance should look different"). `useExperimentsAtWork` (ResearchMap) reads the app's queue (`me.appQueue`)
+every 10 s, and at once (then 2, 5, 10 s) on `studio:run-pressed`; `lib/compute experimentsAtWork` counts each
+experiment's running and waiting requests. An experiment with a version running gets the lagoon ping ring, a
+breathing lagoon dot, a lagoon panel border and a breathing mark before its name (`data-exp-running-mark`); a words
+line says "Running now · 2 versions · 1 waiting" or "1 version waiting to run" (`experimentWorkWords`,
+`data-exp-at-work`; a compact name-only label drops it). Check: `qlab/r159.mjs` (local, queue mocked).
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on

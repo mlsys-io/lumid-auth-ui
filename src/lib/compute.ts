@@ -79,3 +79,27 @@ export function queueItems(rows: QueueRow[]): { waiting: QueueItem[]; running: Q
 }
 
 export const versionLabel = (v: string | null) => (v ? humanize(v) : null);
+
+/** Each experiment's runs at work right now, from the app's queue: versions running and waiting (2026-12-12,
+ *  operator: "when job running, the experiment node appearance should look different"). */
+export interface ExperimentWork { running: number; waiting: number }
+export function experimentsAtWork(rows: readonly QueueRow[] | null | undefined): Map<string, ExperimentWork> {
+	const out = new Map<string, ExperimentWork>();
+	for (const r of rows ?? []) {
+		if (!r.experiment_id) continue;
+		const kind = r.state === "running" ? "running" : r.state === "queued" ? "waiting" : null;
+		if (!kind) continue;
+		const w = out.get(r.experiment_id) ?? { running: 0, waiting: 0 };
+		w[kind]++;
+		out.set(r.experiment_id, w);
+	}
+	return out;
+}
+
+/** "Running now · 2 versions · 3 waiting", "3 versions waiting to run", or "" when nothing is at work. */
+export function experimentWorkWords(w: ExperimentWork | undefined): string {
+	if (!w || (w.running === 0 && w.waiting === 0)) return "";
+	const v = (n: number) => `${n} version${n === 1 ? "" : "s"}`;
+	if (w.running > 0) return `Running now · ${v(w.running)}${w.waiting ? ` · ${w.waiting} waiting` : ""}`;
+	return `${v(w.waiting)} waiting to run`;
+}
