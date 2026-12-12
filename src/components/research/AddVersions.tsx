@@ -88,7 +88,7 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 	const [about, setAbout] = useState("");
 	const [edits, setEdits] = useState<Record<string, string | boolean>>({});
 	const [added, setAdded] = useState<string[]>([]);
-	const base = useMemo(() => firstVersionSettings(arms, template), [arms, template]);
+	const base = useMemo(() => firstVersionSettings(arms, template, inputs), [arms, template, inputs]);
 	const baseFields = useMemo(() => settingFields(base), [base]);
 	const fields = useMemo(() => [...baseFields, ...added.map((k) => addedField(k, defaults[k] ?? ""))], [baseFields, added, defaults]);
 	const addable = inputs.filter((k) => !(k in base) && !added.includes(k));
