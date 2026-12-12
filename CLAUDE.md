@@ -652,6 +652,16 @@ progress other than just running…"; "the workflow panel, runs section, can con
   the miss stays on record, the run isn't filtered), Through defaults to all the way, and the panel says
   "4B · concurrency 4 didn't pass Simulate; it goes on anyway." Check: `qlab/r153.mjs`.
 
+**A pressed run shows in Running at once (2026-12-12**, operator: "the running job box not appearing" after Run). The
+runs feed (and its stream) lists a run only when the run store has it, at its END — a 6 s Simulate's first sighting was
+already "succeeded", and a long run showed only on its own workflow's Runs. The rail's Running box now also reads
+identity `GET /me/runs/in-flight?app=` (#299: open run_loop intents, queued or running, with the fleet job;
+`me.runsInFlight`, 404 → none) every 10 s, and at once (then 1, 3, 6, 10 s) on `studio:run-pressed`, which every Run
+call in `api/me.ts` dispatches (`runLoopNow`, `launchRun`, `enqueueRuns`). `PressedRunTile`: "Queued", then the live
+step / `liveRunLine`, linked to `…/r/<press ts>?live=1`; a workflow a feed or queue tile already draws is left out
+(`run-live pressedRunsToShow`, tested). Check: `qlab/r157.mjs` (local, the endpoint mocked), `qlab/r156.mjs` (prod, one
+free Simulate press).
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on
