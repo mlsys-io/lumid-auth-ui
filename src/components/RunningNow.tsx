@@ -21,7 +21,7 @@
 // queue on app pages (GET /me/apps/:app/queue), machines (GET /me/compute).
 // A source that isn't there is left out, never faked.
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { RailHeading } from "@/components/rail/RailSection";
@@ -42,7 +42,7 @@ import { dataJobs } from "@/api/dataJobs";
 import { jobElapsedS, jobStatusLabel, type Job } from "@/lib/data-jobs";
 import { fleet, type FleetJob } from "@/api/fleet";
 import { asLiveSteps, liveStepsLine, liveWhereWords } from "@/lib/run-details";
-import { liveRunLine, pressedRunsToShow } from "@/lib/run-live";
+import { liveRunLine, pressSeen, pressedRunsToShow, pressesToShow, queueTilesToShow, PRESS_HOLD_S, type LocalPress } from "@/lib/run-live";
 import { fromCycleId } from "@/lib/cycle-id";
 import { railAction, railFleetJobs, railToConfirm, type FleetFresh } from "@/lib/fleet-view";
 import { useWorkflowColors } from "@/hooks/useWorkflowColors";
@@ -149,12 +149,13 @@ function QueueRunTile({ app, row, now }: { app: string; row: QueueRow; now: numb
 	const elapsed = Math.max(0, now - startedAt);
 	const version = versionLabel(row.branch_label || row.variant_id || null);
 	const wfName = loopLabel("", row.loop);
-	const live = useLiveRun({ app, workflow: row.loop, ts: toCycleId(Math.floor(pressedAt)) });
+	const waiting = row.state === "queued";
+	const live = useLiveRun(waiting ? null : { app, workflow: row.loop, ts: toCycleId(Math.floor(pressedAt)) });
 	return (
-		<Tile to={runPath(app, row.loop, toCycleId(Math.floor(pressedAt)), { live: "1" })} startedAt={startedAt} now={now} live where={live.where}
-			label={`${wfName}${version ? `, ${version}` : ""} — running for ${fmtDuration(elapsed)}`}
+		<Tile to={runPath(app, row.loop, toCycleId(Math.floor(pressedAt)), { live: "1" })} startedAt={waiting ? pressedAt : startedAt} now={now} live={!waiting} where={live.where}
+			label={`${wfName}${version ? `, ${version}` : ""} — ${waiting ? "waiting its turn" : `running for ${fmtDuration(elapsed)}`}`}
 			title={<>{wfName}{version && <span className="font-normal text-ink-600"> · {version}</span>}</>}
-			action={<><span className="lumen-shine">{live.step || "Running"}</span><WorkingDots /></>}
+			action={waiting ? <span className="text-ink-700">Waiting its turn</span> : <><span className="lumen-shine">{live.step || "Running"}</span><WorkingDots /></>}
 			cells={<ProgressCells p={null} elapsed={elapsed} late={false} />}
 		/>
 	);
@@ -333,21 +334,70 @@ function RunTile({ item, now }: { item: RunningItem; now: number; showApp?: bool
 	);
 }
 
-function usePoll<T>(fn: () => Promise<T>, everyMs: number, key: string, enabled = true): T | null {
+/** Poll `fn`; with `pressedApp`, also read at once (then 1, 3, 6, 10 and 15 s later) when a Run of that app is
+ *  pressed — the queue lists a press ~8 s after it, and a 10 s poll left the box empty for up to half a minute. */
+function usePoll<T>(fn: () => Promise<T>, everyMs: number, key: string, enabled = true, pressedApp?: string): T | null {
 	const [data, setData] = useState<T | null>(null);
 	useEffect(() => {
 		if (!enabled) { setData(null); return; }
 		let live = true;
 		let timer: ReturnType<typeof setTimeout> | null = null;
+		const bursts: number[] = [];
+		const read = async () => { try { const d = await fn(); if (live) setData(d); } catch { /* left out */ } };
 		const tick = async () => {
-			if (!document.hidden) { try { const d = await fn(); if (live) setData(d); } catch { /* left out */ } }
+			if (!document.hidden) await read();
 			if (live) timer = setTimeout(tick, everyMs);
 		};
+		const onPressed = (e: Event) => {
+			const d = (e as CustomEvent<{ app?: string }>).detail;
+			if (d?.app && d.app !== pressedApp) return;
+			for (const ms of [0, 1000, 3000, 6000, 10_000, 15_000]) bursts.push(window.setTimeout(() => { void read(); }, ms));
+		};
 		tick();
-		return () => { live = false; if (timer) clearTimeout(timer); };
+		if (pressedApp) window.addEventListener("studio:run-pressed", onPressed);
+		return () => {
+			live = false; if (timer) clearTimeout(timer); bursts.forEach((t) => window.clearTimeout(t));
+			if (pressedApp) window.removeEventListener("studio:run-pressed", onPressed);
+		};
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [key, everyMs, enabled]);
+	}, [key, everyMs, enabled, pressedApp]);
 	return data;
+}
+
+/** The Run presses this page saw for `app` in the last `PRESS_HOLD_S` (the event's own word, before lum.id lists
+ *  anything). */
+function useLocalPresses(app: string | undefined): [LocalPress[], (seen: (p: LocalPress) => boolean) => void] {
+	const [presses, setPresses] = useState<LocalPress[]>([]);
+	useEffect(() => {
+		if (!app) { setPresses([]); return; }
+		const onPressed = (e: Event) => {
+			const d = (e as CustomEvent<{ app?: string; loop?: string; versions?: string[]; at?: number }>).detail;
+			if (!d?.app || d.app !== app || !d.loop) return;
+			const p: LocalPress = { app: d.app, loop: d.loop, versions: d.versions ?? [], at: d.at ?? Date.now() / 1000 };
+			setPresses((xs) => [...xs.filter((x) => Date.now() / 1000 - x.at <= PRESS_HOLD_S), p]);
+		};
+		window.addEventListener("studio:run-pressed", onPressed);
+		return () => window.removeEventListener("studio:run-pressed", onPressed);
+	}, [app]);
+	// A press lum.id has listed is done with for good: when the queue empties again it must not come back.
+	const drop = useCallback((seen: (p: LocalPress) => boolean) => {
+		setPresses((xs) => (xs.some(seen) ? xs.filter((x) => !seen(x)) : xs));
+	}, []);
+	return [presses, drop];
+}
+
+/** A press nothing on lum.id lists yet: "Starting", linked to the run page that finds it in flight. */
+function LocalPressTile({ app, press, now }: { app: string; press: { loop: string; version: string | null; at: number }; now: number }) {
+	const wfName = loopLabel("", press.loop);
+	const version = press.version ? versionLabel(press.version) : "";
+	return (
+		<Tile to={runPath(app, press.loop, toCycleId(Math.floor(press.at)), { live: "1" })} startedAt={press.at} now={now} live={false}
+			label={`${wfName}${version ? `, ${version}` : ""} — starting`}
+			title={<>{wfName}{version && <span className="font-normal text-ink-600"> · {version}</span>}</>}
+			action={<><span className="text-ink-700">Starting</span><WorkingDots /></>}
+			cells={<ProgressCells p={null} elapsed={0} late={false} />}
+		/>
+	);
 }
 
 
@@ -372,20 +422,33 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 	const allJobs = useActiveJobs(jobs);
 	const activeJobs = useMemo(() => (app && onlyApp ? allJobs.filter((j) => j.app === app) : allJobs), [allJobs, app, onlyApp]);
 	const fleetJobs = useActiveFleetJobs(jobs && !(app && onlyApp));
-	const queue = usePoll(() => me.appQueue(app!), 10_000, `q:${app}`, !!app);
+	const queue = usePoll(() => me.appQueue(app!), 10_000, `q:${app}`, !!app, app);
 	const cap = usePoll(() => me.computeSummary(), 30_000, "compute");
 	// On an app's own panel: queue requests that are running but not in the feed yet.
 	const queueRunning = useMemo(() => {
 		if (!(app && onlyApp) || !queue) return [];
-		const fed = new Set(running.map((it) => it.wf.loop));
-		return (queue.rows as QueueRow[]).filter((r) => r.state === "running" && !fed.has(r.loop));
+		return queueTilesToShow(queue.rows as QueueRow[], running.map((it) => it.wf.loop));
 	}, [app, onlyApp, queue, running]);
 	// Pressed runs neither the feed nor the queue draws yet (the feed lists a run only at its end).
 	const inFlight = usePressedRuns(app, !!(app && onlyApp && runs));
 	const pressedRuns = useMemo(() => (app && onlyApp
 		? pressedRunsToShow(inFlight, app, [...running.map((it) => it.wf.loop), ...queueRunning.map((r) => r.loop)])
 		: []), [app, onlyApp, inFlight, running, queueRunning]);
-	const total = running.length + queueRunning.length + pressedRuns.length + activeJobs.length + fleetJobs.length;
+	// Presses nothing on lum.id lists yet, drawn on the press's own word.
+	const [presses, dropPresses] = useLocalPresses(app && onlyApp ? app : undefined);
+	const nowTick = useNowSec(presses.length > 0);
+	const seenWork = useMemo(() => {
+		if (!(app && onlyApp) || !presses.length) return [];
+		return [
+			...((queue?.rows as QueueRow[] | undefined) ?? []).map((r) => ({ loop: r.loop, at: typeof r.submitted_at === "number" ? r.submitted_at : Date.parse(String(r.submitted_at ?? "")) / 1000 })),
+			...inFlight.map((r) => ({ loop: r.loop, at: fromCycleId(r.ts) })),
+			...running.map((it) => ({ loop: it.wf.loop, at: Number(it.run.started_at) })),
+		];
+	}, [app, onlyApp, presses.length, queue, inFlight, running]);
+	useEffect(() => { if (seenWork.length) dropPresses((p) => pressSeen(p, seenWork)); }, [seenWork, dropPresses]);
+	const localPresses = useMemo(() => (app && onlyApp ? pressesToShow(presses, app, nowTick, seenWork) : []),
+		[app, onlyApp, presses, nowTick, seenWork]);
+	const total = running.length + queueRunning.length + pressedRuns.length + localPresses.length + activeJobs.length + fleetJobs.length;
 	const now = useNowSec(total > 0);
 	const [runCollapsed, toggleRun] = useCollapse("studio-rail:running", false);
 	// The tabbed rail panel shows "Running N" on its tab; tell it the count.
@@ -393,7 +456,7 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 
 	// Nothing loaded yet: render nothing, so the rail doesn't flash a state the
 	// first answer immediately contradicts.
-	if (runs && feed.runs === null && activeJobs.length === 0 && fleetJobs.length === 0 && queueRunning.length === 0 && pressedRuns.length === 0) return null;
+	if (runs && feed.runs === null && activeJobs.length === 0 && fleetJobs.length === 0 && queueRunning.length === 0 && pressedRuns.length === 0 && localPresses.length === 0) return null;
 	// Nothing running: no panel at all — the chat takes the rail ("if none
 	// running, hide the running panel totally", 2026-11-27). It comes back the
 	// moment a run or job starts.
@@ -407,19 +470,22 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 	const fit = overflow ? room - 1 : room;
 	const shownRuns = running.slice(0, fit);
 	const shownPressed = pressedRuns.slice(0, Math.max(0, fit - shownRuns.length));
-	const shownQueued = queueRunning.slice(0, Math.max(0, fit - shownRuns.length - shownPressed.length));
-	const before = shownRuns.length + shownPressed.length + shownQueued.length;
+	const shownLocal = localPresses.slice(0, Math.max(0, fit - shownRuns.length - shownPressed.length));
+	const shownQueued = queueRunning.slice(0, Math.max(0, fit - shownRuns.length - shownPressed.length - shownLocal.length));
+	const before = shownRuns.length + shownPressed.length + shownLocal.length + shownQueued.length;
 	const shownJobs = activeJobs.slice(0, Math.max(0, fit - before));
 	const shownFleet = fleetJobs.slice(0, Math.max(0, fit - before - shownJobs.length));
 	const shown = before + shownJobs.length + shownFleet.length;
 	const more = total - shown;
 	const freeSlots = Math.max(0, room - shown - (overflow ? 1 : 0));
-	const next = queue ? queueItems(queue.rows as QueueRow[]).waiting : [];
+	// On an app's own panel the waiting versions have their own boxes, so the free slot doesn't name one again.
+	const queuedTiles = app && onlyApp && queueRunning.some((r) => r.state === "queued");
+	const next = queue && !queuedTiles ? queueItems(queue.rows as QueueRow[]).waiting : [];
 	const machines = cap ? capacityRows(cap.capacity as ComputeCapacity[]) : [];
 	const mLine = machinesLine(machines);
 	const slotText = next[0]
 		? <><span className="text-ink-600">Starts next{next.length > 1 ? ` (+${next.length - 1})` : ""}: </span><span className="font-medium text-ink-800">{loopLabel("", next[0].loop)}{next[0].version ? ` · ${versionLabel(next[0].version)}` : ""}</span></>
-		: <span className="text-ink-600">Nothing waiting — the next run starts here.</span>;
+		: <span className="text-ink-600">{queuedTiles ? "Free — the next run starts here." : "Nothing waiting — the next run starts here."}</span>;
 
 	return (
 		<section aria-label="Running now" className={cn("space-y-1.5", bare ? "pt-0.5" : "py-1.5")} title={bare && mLine ? `Machines: ${mLine}` : undefined}>
@@ -429,6 +495,7 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 				<div className="grid grid-cols-2 gap-2">
 					{shownRuns.map((it) => <RunTile key={it.run.run_id} item={it} now={now} showApp={!app || it.run.app !== app} />)}
 					{shownPressed.map((r) => <PressedRunTile key={`${r.loop}|${r.ts}`} run={r} now={now} />)}
+					{shownLocal.map((p) => <LocalPressTile key={`${p.loop}|${p.version}|${p.at}`} app={app!} press={p} now={now} />)}
 					{shownQueued.map((r) => <QueueRunTile key={r.req_id} app={app!} row={r} now={now} />)}
 					{shownJobs.map((j) => <JobTile key={j.job_id} job={j} now={now} />)}
 					{shownFleet.map((j) => <FleetTile key={j.id} job={j} now={now} />)}

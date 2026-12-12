@@ -62,3 +62,46 @@ export function pressedRunsToShow<T extends { app: string; loop: string; ts: str
 		.sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0))
 		.filter((r) => { const k = `${r.loop}|${r.ts}`; if (seen.has(k)) return false; seen.add(k); return true; });
 }
+
+/** A Run press this page saw (`studio:run-pressed`), before lum.id lists anything for it. */
+export interface LocalPress { app: string; loop: string; versions: string[]; at: number }
+/** Something lum.id lists for a workflow (a queue row, a pressed run, a feed run), and when it was asked for. */
+export interface SeenWork { loop: string; at: number }
+
+/** How long a press stays drawn on its own word, with nothing on lum.id listing it yet. */
+export const PRESS_HOLD_S = 90;
+
+/** The presses the rail draws as "Starting" tiles: this app's, younger than `PRESS_HOLD_S`, that nothing lum.id
+ *  lists yet (a row of that workflow asked for since the press, 10 s of clock slack), one tile per version
+ *  (2026-12-12, operator: "after hit run, the running job boxes don't appear until I refresh the page" — the
+ *  scheduler takes a queued press ~8 s later, and the box waited for the queue's next poll). */
+/** Whether lum.id lists something for this press: a row of its workflow asked for since it (10 s of clock slack). */
+export function pressSeen(p: LocalPress, seen: readonly SeenWork[]): boolean {
+	return seen.some((s) => s.loop === p.loop && Number.isFinite(s.at) && s.at >= p.at - 10);
+}
+
+export function pressesToShow(
+	presses: readonly LocalPress[], app: string, now: number, seen: readonly SeenWork[],
+): Array<{ loop: string; version: string | null; at: number }> {
+	const out: Array<{ loop: string; version: string | null; at: number }> = [];
+	for (const p of presses) {
+		if (p.app !== app || now - p.at > PRESS_HOLD_S) continue;
+		if (pressSeen(p, seen)) continue;
+		const vs = p.versions.length ? p.versions : [null];
+		for (const v of vs) out.push({ loop: p.loop, version: v, at: p.at });
+	}
+	return out.sort((a, b) => b.at - a.at);
+}
+
+type QueueLike = { loop: string; state: string; submitted_at?: number | string | null };
+const askedAt = (r: QueueLike) => typeof r.submitted_at === "number" ? r.submitted_at : r.submitted_at ? Date.parse(String(r.submitted_at)) / 1000 : 0;
+
+/** The app's queue rows the rail draws as tiles: running ones whose workflow no feed tile draws, then the ones
+ *  waiting their turn, oldest first (a queued version had no box at all until it started). */
+export function queueTilesToShow<T extends QueueLike>(rows: readonly T[] | null | undefined, fedLoops: Iterable<string>): T[] {
+	const fed = new Set(fedLoops);
+	const all = [...(rows ?? [])];
+	const running = all.filter((r) => r.state === "running" && !fed.has(r.loop));
+	const waiting = all.filter((r) => r.state === "queued").sort((a, b) => askedAt(a) - askedAt(b));
+	return [...running, ...waiting];
+}

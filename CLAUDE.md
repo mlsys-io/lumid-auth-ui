@@ -662,6 +662,16 @@ step / `liveRunLine`, linked to `…/r/<press ts>?live=1`; a workflow a feed or 
 (`run-live pressedRunsToShow`, tested). Check: `qlab/r157.mjs` (local, the endpoint mocked), `qlab/r156.mjs` (prod, one
 free Simulate press).
 
+**A press shows in Running at once, queued versions too (2026-12-12**, operator: "after hit run, the running job
+boxes don't appear until I refresh the page"). Measured on prod (`qlab/r160.mjs`): the queue listed a "Run each
+version" press ~8 s later as `queued`, then `running` ~10 s after that, and the box came ~34 s after the press —
+queued rows had no box, and the queue read waited for its 10 s poll. Now: `studio:run-pressed` carries the press's
+`versions` and `at` (`enqueueRuns` → its `branch_label` / each variant's `arm`); the rail draws each as **Starting**
+at once (`run-live pressesToShow`, held ≤ 90 s, dropped for good once the queue, in-flight list or feed lists that
+workflow since the press — `pressSeen`), the queue is read at once and 1/3/6/10/15 s after a press, and a queued
+row is a **Waiting its turn** box after the running ones (`queueTilesToShow`); the free slot then says "Free — the
+next run starts here." instead of naming a version that has its own box. Check: `qlab/r161.mjs` (local, mocked).
+
 **An experiment with runs going looks running on the map (2026-12-12**, operator: "when job running, the experiment
 node appearance should look different"). `useExperimentsAtWork` (ResearchMap) reads the app's queue (`me.appQueue`)
 every 10 s, and at once (then 2, 5, 10 s) on `studio:run-pressed`; `lib/compute experimentsAtWork` counts each

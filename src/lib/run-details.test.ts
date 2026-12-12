@@ -3,7 +3,7 @@ import {
 	cleanLogMessage, cycleSeconds, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveStepsLine, liveStepWord, liveWhereWords, logEntriesOf, stepProgressAge, stepProgressFraction, stepProgressWords, logTone, measurementName, measurementState, measurementTimes, mergeLog,
 	runFacts, servedWords, stageJobs, stageTimeline, usageTotals, type RunMeasurement,
 } from "./run-details";
-import { pressedRunsToShow } from "./run-live";
+import { pressedRunsToShow, pressSeen, pressesToShow, queueTilesToShow, PRESS_HOLD_S } from "./run-live";
 import { fromCycleId, toCycleId } from "./cycle-id";
 
 type Check = { name: string; run: () => void };
@@ -23,6 +23,24 @@ check("the rail shows a pressed run of this app until a feed or queue tile draws
 	eq(pressedRunsToShow([r("w", "1"), r("w", "1")], "mlsys-research", []).length, 1, "one tile per press");
 	eq(toCycleId(fromCycleId("20261212T135339Z")), "20261212T135339Z", "press time round-trips");
 	ok(Number.isNaN(fromCycleId("nope")), "a bad id is no time");
+});
+
+check("a press shows at once, one tile per version, until lum.id lists it", () => {
+	const p = { app: "lab", loop: "gpu_check", versions: ["v1", "v2"], at: 1000 };
+	eq(pressesToShow([p], "lab", 1002, []).map((x) => x.version), ["v1", "v2"], "both versions at once");
+	eq(pressesToShow([p], "other", 1002, []), [], "another app's press");
+	eq(pressesToShow([p], "lab", 1000 + PRESS_HOLD_S + 1, []), [], "too old");
+	eq(pressesToShow([p], "lab", 1010, [{ loop: "gpu_check", at: 995 }]), [], "the queue lists it (clock slack)");
+	eq(pressesToShow([p], "lab", 1010, [{ loop: "gpu_check", at: 900 }]).length, 2, "an older row is not this press");
+	eq(pressesToShow([{ ...p, versions: [] }], "lab", 1001, []).map((x) => x.version), [null], "a plain Run: one tile");
+	ok(pressSeen(p, [{ loop: "gpu_check", at: 1008 }]) && !pressSeen(p, [{ loop: "other", at: 1008 }]), "seen by its own workflow only");
+});
+
+check("queued versions get a box too, after the running ones", () => {
+	const r = (loop: string, state: string, submitted_at = 0) => ({ loop, state, submitted_at, req_id: loop + state + submitted_at });
+	eq(queueTilesToShow([r("b", "queued", 20), r("a", "running"), r("c", "queued", 10), r("d", "done")], []).map((x) => x.loop), ["a", "c", "b"]);
+	eq(queueTilesToShow([r("a", "running"), r("a", "queued", 5)], ["a"]).map((x) => x.state), ["queued"], "a fed workflow's running row is drawn by the feed");
+	eq(queueTilesToShow(null, []), [], "nothing");
 });
 
 check("a measurement is named by its service, else its instrument's last word", () => {

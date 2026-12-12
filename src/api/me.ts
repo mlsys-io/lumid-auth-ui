@@ -356,9 +356,11 @@ export interface InFlightRun {
 
 /** Tell the page a run was just pressed (`studio:run-pressed`), so the rail's Running box looks at once
  *  instead of at its next poll (2026-12-12, operator: "the running job box not appearing"). */
-function runPressed<T>(app: string, loop: string): (r: T) => T {
+function runPressed<T>(app: string, loop: string, versions: string[] = []): (r: T) => T {
   return (r: T) => {
-    try { window.dispatchEvent(new CustomEvent("studio:run-pressed", { detail: { app, loop } })); } catch { /* no window */ }
+    try {
+      window.dispatchEvent(new CustomEvent("studio:run-pressed", { detail: { app, loop, versions, at: Date.now() / 1000 } }));
+    } catch { /* no window */ }
     return r;
   };
 }
@@ -668,7 +670,8 @@ export const me = {
       "POST",
       `/agents/${encodeURIComponent(app)}/workflows/${encodeURIComponent(loop)}/run`,
       { ...body, mode: "queue" },
-    ).then(runPressed(app, loop)),
+    ).then(runPressed(app, loop, body.branch_label ? [body.branch_label]
+      : body.variants.map((v) => String((v as { arm?: unknown }).arm ?? "")).filter(Boolean))),
   // POST /me/runs/:run_id/feedback {verdict: "promote"} — mark this
   //   run/branch's learning as KEPT (its memories/config become the champion
   //   lineage going forward). The workflow part of the id may be empty.
