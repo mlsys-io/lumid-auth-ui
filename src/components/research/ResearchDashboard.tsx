@@ -49,8 +49,7 @@ import { useAppGraph } from "@/hooks/useAppGraph";
 import { useCollapse } from "@/hooks/useCollapse";
 import { createPortal } from "react-dom";
 import { usePortalTarget } from "@/hooks/usePortalTarget";
-import { RAIL_TILE_TABS_ID, RailTab, RailTabCount } from "@/components/rail/RailSection";
-import { setRailTab, useRailSummaryShown, useRailTab } from "@/lib/rail-top";
+import { RailStackHeading, RailTabCount } from "@/components/rail/RailSection";
 import { goalChatPrompt } from "@/lib/variant-form";
 import { experimentSteps } from "@/lib/evidence";
 import { lastStepPoints, seriesFromRows, versionStepWords } from "@/lib/evolution";
@@ -119,9 +118,6 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 	// preference, kept in this browser for every app — not saved into the app
 	// (the spec's `dashboard:` is what changes which tiles an app has, for everyone).
 	const [tilesHidden, toggleTiles] = useCollapse("research-tiles-hidden", false);
-	const tileTabs = usePortalTarget(RAIL_TILE_TABS_ID, inRail);
-	const railTab = useRailTab();
-	const summaryShown = useRailSummaryShown();
 	// In the rail (two to a row) the tiles that hold lists — goals, best results, a pinned
 	// metric — take the whole row, or their values get cut off.
 	const wide = (t: DashTile) => inRail && (t.tile === "goal" || t.tile === "best" || t.tile === "metric");
@@ -168,38 +164,37 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 			const rest = railable.filter((t) => t.tile !== "needs" && t.tile !== "week");
 			return [...rest.slice(0, at), railable.find((t) => t.tile === "week")!, ...rest.slice(at)];
 		})() : railable;
-		const kept = merged && railTab === "tile:needs" ? "tile:week" : railTab;
-		const activeKey = railTiles.some((t) => `tile:${tileKey(t)}` === kept) ? kept!.slice(5) : railTiles[0] ? tileKey(railTiles[0]) : null;
-		const active = railTiles.find((t) => tileKey(t) === activeKey) ?? null;
 		const showsNeeds = (t: DashTile) => t.tile === "needs" || (merged && t.tile === "week");
-		// The week's counts ride on its tab, not on a line under it (2026-12-11, operator: '"this week" chip merge
-		// with "112 runs 8 failed"'): "This week · 112 runs · 8 failed"; WeekTile drops that line in the rail.
+		// The week's counts ride on its heading (2026-12-11, operator: '"this week" chip merge with "112 runs 8 failed"'):
+		// "This week · 112 runs · 8 failed"; WeekTile drops that line in the rail.
 		const wk = runs ? weekSummary(app, runs, rows) : null;
+		// No tabs (2026-12-12, operator: "put them above the this week dots? no tabs then"): every tile, one under
+		// another, each under its heading. What runs now sits above them (RailTop).
 		return (
-			<section aria-label={active ? tabOf(active) : "Summary"} className="space-y-1.5" data-rail-summary>
-				{tileTabs && createPortal(<>{railTiles.map((t) => (
-					<RailTab key={tileKey(t)} tab={`tile:${tileKey(t)}`} active={summaryShown && tileKey(t) === activeKey} onClick={() => setRailTab(`tile:${tileKey(t)}`)}>
-						<span className="max-w-[9rem] truncate">{tabOf(t)}</span>
-						{t.tile === "week" && wk && (
-							<span className="-ml-0.5 font-normal tabular-nums" data-rail-week-counts>
-								<span className="text-ink-600">· {wk.runs} run{wk.runs === 1 ? "" : "s"}</span>
-								{wk.failed > 0 && <span className="text-brick-700"> · {wk.failed} failed</span>}
-							</span>
-						)}
-						{showsNeeds(t) && needsN > 0 && <RailTabCount n={needsN} />}
-					</RailTab>
-				))}</>, tileTabs)}
-				{active && (
-					<TileBare.Provider value={true}>
-						{merged && active.tile === "week" && needsN > 0 && (
-							<div className="mb-2 border-b border-ink-100 pb-2" data-rail-needs>
-								<NeedsTile pending={pending} failing={failing} onSelect={onSelect} />
-							</div>
-						)}
-						{tileOf(active)}
-					</TileBare.Provider>
-				)}
-			</section>
+			<div className="space-y-3" data-rail-summary>
+				{railTiles.map((t) => (
+					<section key={tileKey(t)} aria-label={tabOf(t)} data-rail-tile={tileKey(t)}>
+						<RailStackHeading>
+							<span className="min-w-0 truncate">{tabOf(t)}</span>
+							{t.tile === "week" && wk && (
+								<span className="font-normal tabular-nums" data-rail-week-counts>
+									<span className="text-ink-600">· {wk.runs} run{wk.runs === 1 ? "" : "s"}</span>
+									{wk.failed > 0 && <span className="text-brick-700"> · {wk.failed} failed</span>}
+								</span>
+							)}
+							{showsNeeds(t) && needsN > 0 && <RailTabCount n={needsN} />}
+						</RailStackHeading>
+						<TileBare.Provider value={true}>
+							{merged && t.tile === "week" && needsN > 0 && (
+								<div className="mb-2 border-b border-ink-100 pb-2" data-rail-needs>
+									<NeedsTile pending={pending} failing={failing} onSelect={onSelect} />
+								</div>
+							)}
+							{tileOf(t)}
+						</TileBare.Provider>
+					</section>
+				))}
+			</div>
 		);
 	}
 	return (

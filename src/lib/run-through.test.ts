@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { estimateThrough, throughChoices } from "./run-through";
+import { estimateThrough, runPressLabel, pastGate, throughChoices } from "./run-through";
 import type { MeExperimentRow } from "@/api/me";
 
 type Check = { name: string; run: () => void };
@@ -8,6 +8,32 @@ const check = (name: string, run: () => void) => checks.push({ name, run });
 function eq(actual: unknown, expected: unknown, what = "") {
 	if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${what || "value"}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
 }
+
+check("run button words: one ticked version, several, the untried, each once more, a version's own panel", () => {
+	const labelOf = (id: string) => ({ llm_0_6b_c16: "0.6B · concurrency 16", llm_0_6b_c8: "0.6B · concurrency 8" } as Record<string, string>)[id] ?? id;
+	eq(runPressLabel({ ids: ["llm_0_6b_c16"], untried: false, selected: true, labelOf }), "Run 0.6B · concurrency 16 once more");
+	eq(runPressLabel({ ids: ["llm_0_6b_c16", "llm_0_6b_c8"], untried: false, selected: true, labelOf }), "Run the 2 selected versions once more");
+	eq(runPressLabel({ ids: ["a", "b", "c"], untried: true, labelOf }), "Run the 3 untried versions");
+	eq(runPressLabel({ ids: ["a"], untried: true, labelOf }), "Run the untried version (a)");
+	eq(runPressLabel({ ids: ["a", "b"], untried: false, labelOf }), "Run each version once more (2 runs)");
+	eq(runPressLabel({ ids: ["llm_0_6b_c16"], untried: false, only: "llm_0_6b_c16", labelOf }), "Run 0.6B · concurrency 16 once");
+});
+
+check("past the gate: ticked versions that stopped at a gate go on anyway, said in words", () => {
+	const labelOf = (id: string) => id.toUpperCase();
+	const prog = new Map([
+		["a", { tag: "stopped", step: "screen" }],
+		["b", { tag: "passed", step: "screen" }],
+		["c", { tag: "stopped", step: "screen" }],
+		["d", { tag: "stopped", step: "sandbox" }],
+	]);
+	eq(pastGate(["b"], prog, labelOf), null);
+	eq(pastGate(["x"], prog, labelOf), null, "never run");
+	eq(pastGate(["a", "b"], prog, labelOf), { ids: ["a"], text: "A didn't pass Screen; it goes on anyway." });
+	eq(pastGate(["a", "c"], prog, labelOf)!.text, "These didn't pass Screen; they go on anyway.");
+	eq(pastGate(["a", "b", "c"], prog, labelOf)!.text, "2 of these didn't pass Screen; they go on anyway.");
+	eq(pastGate(["a", "d"], prog, labelOf)!.text, "These didn't pass a gate; they go on anyway.");
+});
 
 const STEPS = [{ step: "data_check", metrics: [] }, { step: "bar_backtest", metrics: [] }, { step: "robustness", metrics: [] }];
 

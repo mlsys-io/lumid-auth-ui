@@ -78,7 +78,7 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 			<table className="w-full border-separate border-spacing-0 text-caption">
 				<thead>
 					<tr className="text-micro text-ink-600">
-						{ticks && <th scope="col" className="w-5 pb-1"><span className="sr-only">Compare</span></th>}
+						{ticks && <th scope="col" className="w-5 pb-1"><span className="sr-only">Pick</span></th>}
 						<th scope="col" className="pb-1 text-left font-medium">{a.header}</th>
 						<th scope="col" className="pb-1 text-right font-medium">{a.metricLabel}{!a.higherIsBetter && <span className="font-normal"> (lower is better)</span>}</th>
 					</tr>
@@ -91,7 +91,7 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 								<td className="border-t border-ink-100 py-1 pr-1 align-top" onClick={(ev) => ev.stopPropagation()}>
 									{ticks.ids.has(r.id) && (
 										<input type="checkbox" checked={ticks.picked.includes(r.id)} onChange={() => ticks.onToggle(r.id)}
-											aria-label={`Compare ${r.label}`} className="mt-0.5 h-3.5 w-3.5 cursor-pointer accent-plum-700" data-compare-tick={r.id} />
+											aria-label={`Pick ${r.label}`} title="Run it again (with the button below) or compare it" className="mt-0.5 h-3.5 w-3.5 cursor-pointer accent-plum-700" data-compare-tick={r.id} />
 									)}
 								</td>
 							)}
@@ -129,7 +129,7 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 				{ticks && (ticks.href && ticks.picked.length >= 2 ? (
 					<Link to={ticks.href} data-compare-link
 						className="ml-auto rounded-md bg-plum-700 px-2 py-0.5 font-medium text-white hover:bg-plum-800">Compare {ticks.picked.length} →</Link>
-				) : <span className="ml-auto">tick two to compare</span>)}
+				) : <span className="ml-auto">{ticks.picked.length ? "tick another to compare" : "tick to run again or compare"}</span>)}
 			</div>
 			{action}
 		</section>

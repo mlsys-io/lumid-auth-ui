@@ -778,6 +778,9 @@ function InFlightRun({ app, workflow, row, onCancel, cancelling, lineWords, href
 	);
 }
 
+// What tells a run apart: its version, else the inputs it ran with ("city=Singapore").
+const runWhat = (c: MeCycleListItem): string => c.branch_label || (c.args ? inputsWords(c.args) : "");
+
 export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }: {
 	app: string; wf: SpecWorkflow; cycles: MeCycleListItem[] | null;
 	canMore: boolean; onMore: () => void; onChanged: () => void;
@@ -797,17 +800,22 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 	const [detail, setDetail] = useState<MeCycleDetail | null | false>(null);
 	const [picked, setPicked] = useState<string[]>([]);
 	const [busy, setBusy] = useState<string | null>(null);
+	const autoOpen = open === "" ? null : open ?? cycles?.find((c) => c.running && !c.in_flight)?.ts ?? null;
 	useEffect(() => {
-		if (!open) { setDetail(null); return; }
+		if (!autoOpen) { setDetail(null); return; }
 		let live = true;
 		setDetail(null);
-		me.cycleDetail(app, wf.id, open).then((d) => { if (live) setDetail(d); }).catch(() => { if (live) setDetail(false); });
+		me.cycleDetail(app, wf.id, autoOpen).then((d) => { if (live) setDetail(d); }).catch(() => { if (live) setDetail(false); });
 		return () => { live = false; };
-	}, [app, wf.id, open]);
+	}, [app, wf.id, autoOpen]);
 	if (cycles === null) return <p className="text-caption text-ink-600" role="status">Reading its runs…</p>;
 	if (!cycles.length) return <p className="text-caption text-ink-600">{empty ?? "No runs yet. Press Run to start one."}</p>;
 	const ordered = [...cycles.filter((c) => c.running), ...cycles.filter((c) => !c.running)];
 	const inFlight = ordered.filter((c) => c.in_flight);
+	const done = ordered.filter((c) => !c.in_flight);
+	// The open run; a running one opens by itself so its steps show ("" = closed on purpose).
+	const shownTs = open === "" ? null : open ?? done.find((c) => c.running)?.ts ?? null;
+	const shown = done.find((c) => c.ts === shownTs) ?? null;
 	const pick = (ts: string) => setPicked((p) => (p.includes(ts) ? p.filter((x) => x !== ts) : p.length >= 5 ? p : [...p, ts]));
 	const cancel = async () => {
 		setBusy("cancel");
@@ -829,86 +837,95 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 			{inFlight.length > 0 && <ul className="space-y-1" aria-label="Pressed, not finished">
 				{inFlight.map((c, i) => <InFlightRun key={`live-${c.ts}`} app={app} workflow={wf.id} row={c} onCancel={cancel} cancelling={busy === "cancel"} lineWords={i === 0 ? lineWords : null} href={runPath(app, wf.id, c.ts, { live: "1" })} />)}
 			</ul>}
-			{/* One list, rows divided by a hairline (2026-12-09: a bordered card per run
-			    made 40 runs read as 40 boxes). */}
-			<ul className="divide-y divide-ink-100 overflow-hidden rounded-lg border border-ink-100" aria-label={`Runs of ${wfLabel(wf)}`}>
-				{ordered.filter((c) => !c.in_flight).map((c) => {
+			{/* Small boxes, one per run (2026-12-12, operator: "the workflow panel, runs section, can
+			    consolidate — maybe into small boxes"): status, what it ran with, its number, when. The open
+			    run's answer, steps, log and actions show once, under the boxes. */}
+			<ul className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-1" aria-label={`Runs of ${wfLabel(wf)}`}>
+				{done.map((c) => {
 					const sec = dirIdToSec(c.ts);
 					const v = keyValue(c);
 					const label = c.running ? "Running" : c.ok ? "Succeeded" : c.ok === false ? "Failed" : "Ended";
-					// What tells this run apart: its version, else the inputs it ran with ("city=Singapore").
-					const what = c.branch_label || (c.args ? inputsWords(c.args) : "");
-					const isOpen = open === c.ts;
+					const what = runWhat(c);
+					const isOpen = shownTs === c.ts;
+					const isPicked = picked.includes(c.ts);
+					const when = sec ? fmtAgo(sec) : c.ts;
 					return (
-						<li key={c.ts} className={cn(isOpen ? "bg-plum-50/40" : c.running ? "bg-lagoon-50/40" : "hover:bg-ink-50/60")}>
-							<div className="flex items-start gap-2 px-2 py-1.5 text-caption">
-								{!c.running ? (
-									<input type="checkbox" checked={picked.includes(c.ts)} onChange={() => pick(c.ts)} aria-label={`Compare the run from ${sec ? fmtAgo(sec) : c.ts}`}
-										className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 accent-plum-700" />
-								) : <span className="w-3.5 flex-shrink-0" />}
-								{/* Two lines (2026-12-09): what it ran with on top, whole; how it went
-								    under it. One line truncated the version to "sta…". */}
-								<button type="button" onClick={() => setOpen(isOpen ? null : c.ts)} aria-expanded={isOpen}
-									className="group min-w-0 flex-1 text-left" data-run-row>
-									<span className="flex items-center gap-1.5">
-										<span className={cn("h-2 w-2 flex-shrink-0 rounded-[2px]", c.running ? "bg-lagoon-500 animate-lumen-breathe" : c.ok ? "bg-gold-500" : "bg-brick-500")} />
-										<span className={cn("min-w-0 truncate group-hover:underline decoration-ink-300", what ? "text-ink-900" : c.running ? "font-medium text-lagoon-700" : c.ok ? "font-medium text-ink-900" : "font-medium text-brick-700", what && c.args && !c.branch_label && "font-mono text-micro")}
-											title={c.args ? inputsWords(c.args, 12) : what || undefined} data-run-inputs-line={c.args ? "" : undefined}>{what || label}</span>
-										{c.reused && <span className="flex-shrink-0 rounded-full bg-plum-50 px-1.5 text-nano text-plum-700" title={c.measured_on || "Answered by an identical earlier measurement"}>reused</span>}
-									</span>
-									<span className="mt-0.5 block truncate pl-3.5 text-micro text-ink-600">
-										{what && <span className={cn(c.running ? "text-lagoon-700" : c.ok ? "text-ink-700" : "text-brick-700")}>{label} · </span>}
-										{sec ? fmtAgo(sec) : c.ts}{c.duration_s ? ` · took ${fmtDuration(c.duration_s)}` : ""}
-									</span>
-								</button>
-								{v != null && <span className="flex-shrink-0 self-start pt-px font-mono text-caption tabular-nums text-ink-900">{mVal(typeof c.key_metric === "object" ? c.key_metric?.name ?? "" : "", v)}</span>}
-								{c.running && (
-									<button type="button" onClick={cancel} disabled={busy === "cancel"}
-										className="flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-brick-300 hover:text-brick-700 disabled:opacity-50">Cancel</button>
-								)}
-							</div>
-							{/* A running run shows its steps as they fill in. */}
-							{c.running && (
-								<div className="border-t border-ink-100 px-2.5 py-2">
-									<RunSteps app={app} loop={wf.id} ts={c.ts} running />
-								</div>
-							)}
-							{isOpen && (
-								<div className="space-y-2 border-t border-ink-100 px-2.5 py-2">
-									{detail === null ? <p className="text-micro text-ink-600" role="status">Reading the run…</p>
-										: detail === false ? <p className="text-micro text-ink-600">This run's details aren't kept here — only its outcome{c.duration_s ? ` and time (${fmtDuration(c.duration_s)})` : ""}.</p>
-										: <>
-											{!c.running && (() => { const st = stepsFromCycle(detail, { app }); return st.length > 1 ? <StepProgress steps={st} /> : null; })()}
-											<RunAnswerCard app={app} loop={wf.id} runId={c.ts} detail={detail} listRow={c} cycles={cycles} durationS={c.duration_s} />
-										</>}
-									<div className="flex flex-wrap items-center gap-1.5">
-										{!c.running && <>
-											<button type="button" onClick={() => mark(c.ts, "keep")} disabled={busy === c.ts} title="What this run learned carries forward"
-												className="rounded-md border border-gold-300 bg-gold-50 px-2 py-0.5 text-micro font-medium text-gold-800 hover:bg-gold-100 disabled:opacity-50">Keep it</button>
-											<button type="button" onClick={() => mark(c.ts, "discard")} disabled={busy === c.ts} title="What this run learned is dropped"
-												className="rounded-md border border-ink-200 px-2 py-0.5 text-micro text-ink-800 hover:bg-ink-50 disabled:opacity-50">Discard it</button>
-										</>}
-										{!c.running && (
-											<button type="button" onClick={() => setLogOf(logOf === c.ts ? null : c.ts)} aria-expanded={logOf === c.ts} data-run-log-toggle
-												className="rounded-md border border-ink-200 px-2 py-0.5 text-micro text-ink-800 hover:bg-ink-50">{logOf === c.ts ? "Hide its log" : "Its log"}</button>
-										)}
-										<Link to={runPath(app, wf.id, c.ts)} className="ml-auto inline-flex items-center gap-1 text-micro text-ink-700 hover:text-ink-900 hover:underline">
-											Open the run page <ArrowRight className="h-3 w-3" />
-										</Link>
-									</div>
-									{logOf === c.ts && (
-										<div className="h-80 overflow-hidden rounded-lg border border-ink-100" data-run-log>
-											<Suspense fallback={<p className="p-2 text-micro text-ink-600" role="status">Reading its log…</p>}>
-												<RunLog app={app} loop={wf.id} ts={c.ts} onBack={() => setLogOf(null)} backLabel="Hide" />
-											</Suspense>
-										</div>
-									)}
-								</div>
+						<li key={c.ts} className="group/run relative min-w-0">
+							<button type="button" onClick={(ev) => (ev.shiftKey && !c.running ? pick(c.ts) : setOpen(isOpen ? "" : c.ts))} aria-expanded={isOpen}
+								aria-label={`${label}${what ? ` · ${what}` : ""} · ${when}`}
+								title={[`${label}${what ? ` · ${c.args && !c.branch_label ? inputsWords(c.args, 12) : what}` : ""}`,
+									`${when}${c.duration_s ? ` · took ${fmtDuration(c.duration_s)}` : ""}`,
+									c.reused ? "Reused an identical earlier measurement" : "",
+									c.running ? "" : "Shift-click to pick it for Compare"].filter(Boolean).join("\n")}
+								className={cn("flex h-full w-full min-w-0 flex-col gap-px rounded-md border px-1.5 py-1 text-left transition-colors",
+									isOpen ? "border-plum-400 bg-plum-50" : isPicked ? "border-plum-300" : c.running ? "border-lagoon-300 bg-lagoon-50" : "border-ink-100 hover:border-ink-300 hover:bg-ink-50")}
+								data-run-row data-run-box={c.running ? "running" : c.ok ? "ok" : c.ok === false ? "failed" : "ended"}>
+								<span className="flex min-w-0 items-center gap-1 pr-2.5">
+									<span className={cn("h-2 w-2 flex-shrink-0 rounded-[2px]", c.running ? "bg-lagoon-500 animate-lumen-breathe" : c.ok ? "bg-gold-500" : c.ok === false ? "bg-brick-500" : "bg-ink-300")} aria-hidden />
+									<span className={cn("min-w-0 truncate text-caption", c.running ? "text-lagoon-700" : c.ok === false ? "text-brick-700" : "text-ink-900", c.args && !c.branch_label && "font-mono text-micro")} data-run-inputs-line={c.args ? "" : undefined}>{what || label}</span>
+								</span>
+								<span className="flex min-w-0 items-baseline gap-1 text-micro text-ink-600">
+									{v != null && <span className="flex-shrink-0 font-mono tabular-nums text-ink-800">{mVal(typeof c.key_metric === "object" ? c.key_metric?.name ?? "" : "", v)}</span>}
+									<span className="min-w-0 truncate">{c.running ? "running" : c.ok === false ? `failed ${when}` : when}{c.reused ? " · reused" : ""}</span>
+								</span>
+							</button>
+							{!c.running && (
+								<input type="checkbox" checked={isPicked} onChange={() => pick(c.ts)} aria-label={`Compare the run from ${when}`}
+									className={cn("absolute right-1 top-1 h-3 w-3 cursor-pointer accent-plum-700", !isPicked && "opacity-0 focus:opacity-100 group-hover/run:opacity-100")} />
 							)}
 						</li>
 					);
 				})}
 			</ul>
+			{shown && (() => {
+				const c = shown;
+				const sec = dirIdToSec(c.ts);
+				const label = c.running ? "Running" : c.ok ? "Succeeded" : c.ok === false ? "Failed" : "Ended";
+				const what = runWhat(c);
+				return (
+					<div className="space-y-2 rounded-lg border border-ink-100 px-2.5 py-2" data-run-open={c.ts}>
+						<div className="flex items-start gap-2 text-caption">
+							<div className="min-w-0 flex-1">
+								<p className={cn("truncate font-medium", c.running ? "text-lagoon-700" : c.ok === false ? "text-brick-700" : "text-ink-900")} title={c.args ? inputsWords(c.args, 12) : what || undefined}>{label}{what ? ` · ${what}` : ""}</p>
+								<p className="text-micro text-ink-600">{sec ? fmtAgo(sec) : c.ts}{c.duration_s ? ` · took ${fmtDuration(c.duration_s)}` : ""}{c.reused ? ` · reused${c.measured_on ? ` (${c.measured_on})` : ""}` : ""}</p>
+							</div>
+							{c.running && (
+								<button type="button" onClick={cancel} disabled={busy === "cancel"}
+									className="flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-brick-300 hover:text-brick-700 disabled:opacity-50">Cancel</button>
+							)}
+							<button type="button" onClick={() => setOpen("")} aria-label="Close this run" className="flex-shrink-0 rounded-md p-0.5 text-ink-600 hover:bg-ink-100 hover:text-ink-900"><X className="h-3.5 w-3.5" /></button>
+						</div>
+						{/* A running run shows its steps as they fill in. */}
+						{c.running && <RunSteps app={app} loop={wf.id} ts={c.ts} running />}
+						{detail === null ? <p className="text-micro text-ink-600" role="status">Reading the run…</p>
+							: detail === false ? <p className="text-micro text-ink-600">This run&apos;s details aren&apos;t kept here — only its outcome{c.duration_s ? ` and time (${fmtDuration(c.duration_s)})` : ""}.</p>
+							: <>
+								{!c.running && (() => { const st = stepsFromCycle(detail, { app }); return st.length > 1 ? <StepProgress steps={st} /> : null; })()}
+								<RunAnswerCard app={app} loop={wf.id} runId={c.ts} detail={detail} listRow={c} cycles={cycles} durationS={c.duration_s} />
+							</>}
+						<div className="flex flex-wrap items-center gap-1.5">
+							{!c.running && <>
+								<button type="button" onClick={() => mark(c.ts, "keep")} disabled={busy === c.ts} title="What this run learned carries forward"
+									className="rounded-md border border-gold-300 bg-gold-50 px-2 py-0.5 text-micro font-medium text-gold-800 hover:bg-gold-100 disabled:opacity-50">Keep it</button>
+								<button type="button" onClick={() => mark(c.ts, "discard")} disabled={busy === c.ts} title="What this run learned is dropped"
+									className="rounded-md border border-ink-200 px-2 py-0.5 text-micro text-ink-800 hover:bg-ink-50 disabled:opacity-50">Discard it</button>
+								<button type="button" onClick={() => setLogOf(logOf === c.ts ? null : c.ts)} aria-expanded={logOf === c.ts} data-run-log-toggle
+									className="rounded-md border border-ink-200 px-2 py-0.5 text-micro text-ink-800 hover:bg-ink-50">{logOf === c.ts ? "Hide its log" : "Its log"}</button>
+							</>}
+							<Link to={runPath(app, wf.id, c.ts, c.running ? { live: "1" } : undefined)} className="ml-auto inline-flex items-center gap-1 text-micro text-ink-700 hover:text-ink-900 hover:underline">
+								Open the run page <ArrowRight className="h-3 w-3" />
+							</Link>
+						</div>
+						{logOf === c.ts && (
+							<div className="h-80 overflow-hidden rounded-lg border border-ink-100" data-run-log>
+								<Suspense fallback={<p className="p-2 text-micro text-ink-600" role="status">Reading its log…</p>}>
+									<RunLog app={app} loop={wf.id} ts={c.ts} onBack={() => setLogOf(null)} backLabel="Hide" />
+								</Suspense>
+							</div>
+						)}
+					</div>
+				);
+			})()}
 			{canMore && <button type="button" onClick={onMore} className="w-full rounded-lg border border-dashed border-ink-200 py-1.5 text-caption text-ink-700 hover:bg-ink-50">Load 40 more</button>}
 			{picked.length > 0 && (
 				<div className="sticky bottom-0 flex items-center gap-2 rounded-lg border border-plum-200 bg-plum-50 px-2.5 py-1.5 text-caption text-plum-900">

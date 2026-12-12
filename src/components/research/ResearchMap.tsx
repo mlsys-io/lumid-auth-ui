@@ -883,7 +883,7 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 					</div>
 				</div>
 				<div className="space-y-1 border-t border-ink-100 bg-muted/30 px-3 py-2">
-					<RunVersions app={app} e={e} tried={seriesData?.tried} compact />
+					<RunVersions app={app} e={e} tried={seriesData?.tried} selected={picked} compact />
 					{(addVersions || onCompare) && (
 						<div className="flex flex-wrap items-center justify-end gap-1.5">
 							{addVersions}

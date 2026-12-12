@@ -41,6 +41,7 @@ import { cn } from "@/lib/utils";
 import { dataJobs } from "@/api/dataJobs";
 import { jobElapsedS, jobStatusLabel, type Job } from "@/lib/data-jobs";
 import { fleet, type FleetJob } from "@/api/fleet";
+import { asLiveSteps, liveStepsLine, liveWhereWords } from "@/lib/run-details";
 import { railAction, railFleetJobs, railToConfirm, type FleetFresh } from "@/lib/fleet-view";
 import { useWorkflowColors } from "@/hooks/useWorkflowColors";
 
@@ -146,14 +147,38 @@ function QueueRunTile({ app, row, now }: { app: string; row: QueueRow; now: numb
 	const elapsed = Math.max(0, now - startedAt);
 	const version = versionLabel(row.branch_label || row.variant_id || null);
 	const wfName = loopLabel("", row.loop);
+	const live = useLiveRun({ app, workflow: row.loop, ts: toCycleId(Math.floor(pressedAt)) });
 	return (
-		<Tile to={runPath(app, row.loop, toCycleId(Math.floor(pressedAt)), { live: "1" })} startedAt={startedAt} now={now} live
+		<Tile to={runPath(app, row.loop, toCycleId(Math.floor(pressedAt)), { live: "1" })} startedAt={startedAt} now={now} live where={live.where}
 			label={`${wfName}${version ? `, ${version}` : ""} — running for ${fmtDuration(elapsed)}`}
 			title={<>{wfName}{version && <span className="font-normal text-ink-600"> · {version}</span>}</>}
-			action={<><span className="lumen-shine">Running</span><WorkingDots /></>}
+			action={<><span className="lumen-shine">{live.step || "Running"}</span><WorkingDots /></>}
 			cells={<ProgressCells p={null} elapsed={elapsed} late={false} />}
 		/>
 	);
+}
+
+/** A run in flight, live (2026-12-12, operator: "on what GPU? on what machine?", "what progress other than
+ *  just 'running…'"): its step ("Step 2 of 2 · sandbox, running · 7 of 20 cases") and where its measurement
+ *  runs ("Sandbox measurement · RTX 5080 · luyaomini3 · home"), from /me/runs/measurements every 10 s. */
+function useLiveRun(q: { run_id: string } | { app: string; workflow: string; ts: string } | null): { step: string; where: string } {
+	const [out, setOut] = useState({ step: "", where: "" });
+	const key = q ? JSON.stringify(q) : "";
+	useEffect(() => {
+		if (!key) return;
+		let stop = false, timer = 0;
+		const tick = async () => {
+			try {
+				const r = await me.runMeasurements(JSON.parse(key));
+				if (!stop) setOut({ step: liveStepsLine(asLiveSteps(r.steps)), where: liveWhereWords(r.items) });
+			} catch { /* keep the last words; the next read may answer */ }
+			if (!stop && document.visibilityState !== "hidden") timer = window.setTimeout(tick, 10_000);
+			else if (!stop) timer = window.setTimeout(tick, 30_000);
+		};
+		void tick();
+		return () => { stop = true; window.clearTimeout(timer); };
+	}, [key]);
+	return out;
 }
 
 // ── Tiles ────────────────────────────────────────────────────────────────
@@ -169,7 +194,7 @@ const CELL_GRID = "grid grid-cols-[repeat(14,minmax(0,1fr))] gap-[2px]";
 // Tile height, shared by run tiles, "+N more" and free slots (was 118px; the
 // panel read tall — squeezed 2026-11-26). Cells are fixed-height bars, not
 // squares, so a wide rail doesn't grow them.
-const TILE_H = "h-[100px]";
+const TILE_H = "h-[116px]";
 const CELL = "h-1.5 rounded-[2px]";
 const hhmm = (sec: number) => new Date(sec * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
 function minsAgo(sec: number, now: number): string {
@@ -177,8 +202,10 @@ function minsAgo(sec: number, now: number): string {
 	return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`;
 }
 
-function Tile({ to, label, startedAt, now, live, title, action, cells, late, bar, app }: {
+function Tile({ to, label, startedAt, now, live, title, action, cells, late, bar, app, where }: {
 	to: string; label: string; startedAt: number; now: number; live: boolean;
+	/** Where it runs now: the measurement, its GPU, machine and site, or its place in line. */
+	where?: string;
 	/** The app it belongs to, named on the tile's top line (2026-11-27: "running
 	 *  jobs don't show which app"). */
 	app?: string;
@@ -197,7 +224,8 @@ function Tile({ to, label, startedAt, now, live, title, action, cells, late, bar
 				<span className="ml-auto flex-shrink-0 truncate" title={`Started ${hhmm(startedAt)}`}>{minsAgo(startedAt, now)}</span>
 			</div>
 			<div className="mt-0.5 line-clamp-2 text-caption font-medium leading-snug text-ink-900">{title}</div>
-			<div className="mt-0.5 truncate text-micro italic text-ink-600">{action}</div>
+			<div className="mt-0.5 truncate text-micro italic text-ink-600" title={typeof action === "string" ? action : undefined}>{action}</div>
+			{where && <div className="truncate text-micro text-ink-700" title={where} data-tile-where>{where}</div>}
 			<div className="mt-auto">{cells}</div>
 		</Link>
 	);
@@ -243,9 +271,10 @@ function RunTile({ item, now }: { item: RunningItem; now: number; showApp?: bool
 	const tpl = useLastRunSteps(wf);
 	const est = tpl ? estimateSteps(tpl, elapsed, wf.loop) : null;
 	const wfName = loopLabel(wf.name, wf.loop);
-	const doing = est?.now && !est.beyond ? est.now.name : "Running";
+	const liveRun = useLiveRun(/^scheduled:/.test(run.run_id || "") ? { run_id: run.run_id } : { app: wf.app, workflow: wf.loop, ts: toCycleId(Math.floor(startedAt)) });
+	const doing = liveRun.step || (est?.now && !est.beyond ? est.now.name : "Running");
 	return (
-		<Tile to={runRowHref(run.run_id)} startedAt={startedAt} now={now} live late={late} bar={colorOf(wf.app, wf.loop)?.bar}
+		<Tile to={runRowHref(run.run_id)} startedAt={startedAt} now={now} live late={late} bar={colorOf(wf.app, wf.loop)?.bar} where={liveRun.where}
 			label={`${appTitle(wf.app)}, ${wfName} — running for ${fmtDuration(elapsed)}`}
 			app={appTitle(wf.app)} title={wfName}
 			action={late
