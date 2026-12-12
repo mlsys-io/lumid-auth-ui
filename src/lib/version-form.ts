@@ -244,14 +244,26 @@ export function startsFromWords(firstLabel: string, count: number): string {
 
 /** The first version's settings: the served one, else the spec's own (the
  *  YAML template), so the form has a real example either way. */
-export function firstVersionSettings(arms: Obj[] | undefined, templateYaml: string): Obj {
-	if (arms && arms.length) return versionSettings(arms[0]);
-	try {
-		const t = parse(templateYaml || "");
-		return versionSettings(Array.isArray(t) && isObj(t[0]) ? t[0] : {});
-	} catch {
-		return {};
+export function firstVersionSettings(arms: Obj[] | undefined, templateYaml: string, inputNames?: string[]): Obj {
+	let out: Obj;
+	if (arms && arms.length) out = versionSettings(arms[0]);
+	else {
+		try {
+			const t = parse(templateYaml || "");
+			out = versionSettings(Array.isArray(t) && isObj(t[0]) ? t[0] : {});
+		} catch {
+			out = {};
+		}
 	}
+	// Only the workflow's own inputs. Identity's version record also carries the
+	// experiment's tag (`study: serve_9_2`); copied in as a field, it made every
+	// new version of MLSys Research's experiments fail the dialog's own check
+	// ("study isn't an input of this experiment's workflow", 2026-12-12).
+	if (inputNames && inputNames.length) {
+		const ok = new Set(inputNames);
+		out = Object.fromEntries(Object.entries(out).filter(([k]) => ok.has(k)));
+	}
+	return out;
 }
 
 /** Why Add waits on the name, or null. */

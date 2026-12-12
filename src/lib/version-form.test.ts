@@ -122,6 +122,9 @@ check("version form: inputs the first version leaves at the workflow's value", (
 check("version form: the first version from the served list, else the spec's template", () => {
 	eq(firstVersionSettings([{ id: "a", spec: { x: 1 } }, { id: "b" }], ""), { spec: { x: 1 } });
 	eq(firstVersionSettings([], "- id: a_2\n  about: x\n  inputs:\n    spec: {x: 2}\n"), { spec: { x: 2 } });
+	// Identity's record carries the experiment's tag; it is not a setting of the workflow (MLSys Serve 9.2, 2026-12-12).
+	eq(firstVersionSettings([{ id: "llm_1_7b_c32", base: "baseline", task: "9.2", study: "serve_9_2", title: "1.7B" }], "", ["task", "base", "overrides", "design"]), { base: "baseline", task: "9.2" });
+	eq(firstVersionSettings([{ id: "a", study: "s", spec: 1 }], ""), { study: "s", spec: 1 }, "no input list: nothing is dropped");
 	eq(firstVersionSettings(undefined, "- id: [\n"), {});
 	eq([nameHint(" "), nameHint("Six-month")], ["Give it a name first — that is what the map and the panel show.", null]);
 });
