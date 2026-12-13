@@ -30,7 +30,7 @@ import { experimentLabel, shortStatus, workflowPress } from "@/lib/research-map"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { humanMetric, fmtMetricValue, runSaid } from "@/lib/run-answer";
 import { instrumentName } from "@/lib/measure";
-import { stepFacts, type StepFacts } from "@/lib/service-steps";
+import { serviceOf, stepFacts, type StepFacts } from "@/lib/service-steps";
 import { isBranched, settingsWords, stageKind, stepReadsWords } from "@/lib/step-graph";
 import { opLabel } from "@/components/research/StepNodePanel";
 import { useMeasureServices } from "@/hooks/useMeasureServices";
@@ -684,9 +684,13 @@ export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWo
 						inputs: node,
 						services: stepCards.map((f, i) => ({ use: f.id, title: f.title, needs: stages[i]?.needs, role: stages[i] ? stageKind(stages[i]) : undefined,
 							said: stages[i] ? stepReadsWords(stages[i], opLabel(String(stages[i].op?.op ?? ""))) : undefined,
-							badge: (stages[i] && settingsWords(stages[i])) || undefined })),
+							badge: (stages[i] && settingsWords(stages[i])) || undefined,
+							about: (stages[i] && serviceOf(stages[i].module, services)?.about) || undefined })),
 						own,
-						measures: measureCards.map((f) => ({ step: f.id, title: f.title, said: f.said })),
+						measures: measureCards.map((f) => {
+							const fb = wf.feedback.find((x) => x.step === f.id);
+							return { step: f.id, title: f.title, said: f.said, metrics: fb?.metrics.map((m) => mLabel(m.name)), gate: fb?.gate || undefined };
+						}),
 					}, "TB");
 	const builtHeight = 24 + dagRanks(builtGraph) * 92; // a step card is 78 tall, a rank gap 34 — fitView shrinks it a little
 	return (

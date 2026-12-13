@@ -28,6 +28,7 @@ import { WfNodeCard, type WfCardData } from "./nodes/WfNodeCard";
 import { WfEdge } from "./nodes/WfEdge";
 import { StageBand, StageLabel } from "./nodes/StageBand";
 import { CanvasControls, DiagnosticsStrip } from "./nodes/CanvasChrome";
+import { NodeHoverCard, type HoverAt } from "./nodes/NodeHoverCard";
 import { isPill, layoutGraph, layoutKey, LAYOUT_GEOMETRY } from "./layout";
 import { applyOverlay, type WfEdit, type WfNode, type WfOverlay, type WfRun, type WorkflowGraph } from "./model";
 import { ACCENT, CANVAS_DOT, EDGE_LABEL, accentOf, edgeDash, edgeStroke, edgeWidth } from "./theme";
@@ -84,6 +85,14 @@ function WorkflowCanvasInner({
 	const editing = mode === "edit";
 	const rf = useRef<ReactFlowInstance | null>(null);
 	const wrap = useRef<HTMLDivElement | null>(null);
+	// The node under the mouse and where it sits on screen: a card says what it is (NodeHoverCard).
+	const [hoverAt, setHoverAt] = useState<HoverAt | null>(null);
+	useEffect(() => {
+		if (!hoverAt) return;
+		const clear = () => setHoverAt(null);
+		window.addEventListener("scroll", clear, true); window.addEventListener("wheel", clear, { passive: true });
+		return () => { window.removeEventListener("scroll", clear, true); window.removeEventListener("wheel", clear); };
+	}, [hoverAt]);
 	const selectionRef = useRef(selection);
 	selectionRef.current = selection;
 	// Focus-by-dimming keys off SELECTION, not hover.
@@ -347,6 +356,15 @@ function WorkflowCanvasInner({
 					if (found) onNodeDoubleClick?.(found);
 				}}
 				onPaneClick={showcase ? undefined : () => onSelectionChange?.(null)}
+				onNodeMouseEnter={(_e, n) => {
+					if (n.type !== "wf") return;
+					const found = g.nodes.find((x) => x.id === n.id);
+					const el = wrap.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(n.id)}"]`);
+					if (found && el) setHoverAt({ node: found, rect: el.getBoundingClientRect() });
+				}}
+				onNodeMouseLeave={(_e, n) => setHoverAt((h) => (h?.node.id === n.id ? null : h))}
+				onNodeDragStart={() => setHoverAt(null)}
+				onMoveStart={() => setHoverAt(null)}
 			>
 				{showBackground && (
 					<Background variant={BackgroundVariant.Dots} gap={16} size={1} color={CANVAS_DOT} />
@@ -368,6 +386,7 @@ function WorkflowCanvasInner({
 				{showControls && <CanvasControls />}
 				{showDiagnostics && <DiagnosticsStrip diagnostics={g.diagnostics} />}
 			</ReactFlow>
+			{hoverAt && <NodeHoverCard at={hoverAt} />}
 		</div>
 	);
 }

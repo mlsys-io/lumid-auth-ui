@@ -691,7 +691,20 @@ progress other than just running…"; "the workflow panel, runs section, can con
   grid draws as a surface; a row or column (one setting, or experiments that each vary one) as a line with a curtain
   to the floor. Runs stay dots you click; the legend says each surface's number and experiments, and which
   experiments vary other settings. On screen it is "surface" — "mesh" is a retired word (`glossary.ts`). A workflow
-  whose experiments vary no setting keeps the setups cloud. Check: `qlab/r174.mjs`.
+  whose experiments vary no setting keeps the setups cloud. Check: `qlab/r174.mjs`. **Layout, measured** (same day,
+  operator: "optimize layout using playwright"; `qlab/r175.mjs` counts overlapping labels, clipped labels and labels
+  under the controls per view at two panel widths): every text goes through `declutter` (tested) by priority — height
+  titles, upper height ticks, setting names, floor values, the best run, then the height ticks at the floor, which a
+  floor value meets at a corner (was 1–2 overlaps per view, now 0); the pickers show the setting's name only (its
+  experiments in the tooltip) and share one row with + / − / ⟲ / help, which left the plot's corner.
+- **A workflow DAG node says what it is on hover** (2026-12-13, operator: "the workflow dag need to show something when
+  mouse hover over nodes"). Every `WorkflowCanvas` (the panel's How it's built, the editor, the run page) shows a card
+  beside the node under the mouse (`workflow/nodes/NodeHoverCard.tsx`, portaled so the panel's clipped box can't cut
+  it; a node in the lower half grows it upward; 8 lines at most). Words: `lib/workflow-dag nodeHover` — the panel's
+  builder writes `params.hover` per node: a step's service description, what it reads, its settings and what it runs
+  after; every input with its value and who reads it; what a measurement reports and its gate; Data's datasets. Any
+  other node shows its label, kind and whole subtitle. Scrolling, panning or dragging clears it. Check:
+  `qlab/r176.mjs` (every node of KOL and GPU run: a card, in view, not over its node, gone on leave).
 - **Map panels resize** (2026-12-13, operator: "workflow, experiment panel should be resizable"): a drag handle on the
   panel's left edge (`data-panel-resize`, role separator; ←/→ move 32 px, double-click resets), kept per browser as
   `studio:panel-px`; Wider clears it. Shown when the map is wider than 640 px.

@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { inputsNode, setMeasureInput } from "./workflow-graph";
-import { dagPick, dagRanks, workflowDag, DAG_DATA, DAG_INPUTS, DAG_ADD, DAG_MEASURE_NEW } from "./workflow-dag";
+import { dagPick, dagRanks, dagMeasureId, dagServiceId, nodeHover, workflowDag, DAG_DATA, DAG_INPUTS, DAG_ADD, DAG_MEASURE_NEW } from "./workflow-dag";
 import { innerKnobs, inputChoices, inputOrigin, valueWords, type MeasureService } from "./measure-service";
 import { dropArg, fixStepRefs, moveStage, placeLastAfter, removeStage, renameArg, wireOf, wireValue, type Stage } from "./service-steps";
 import { addNode, afterMeasure, freeFileName, ancestors, askIsEmpty, askParts, asRunSummary, parentsReads, readParentsIfEmpty, changeKind, connect, disconnect, fixStepRefs as fixGraphRefs, graphProblems, isBranched, refsIn, removeNode, renameNode, setNeeds, settingsWords, sinks, toSpecNodes, topo, withNeeds } from "./step-graph";
@@ -445,6 +445,21 @@ check("summary: the DAG draws Measure → the step after it, and only the other 
 	ok(es.includes("lumid:measure:simulate->lumid:service:ask"), es.join(" "));
 	ok(!es.includes("lumid:service:ask->lumid:measure:simulate"), "the summary doesn't feed the measurement");
 	ok(!es.some((e) => e.endsWith("->lumid:service:ask") && e.startsWith("lumid:inputs")), "nor is it fed by Inputs");
+});
+
+
+check("a DAG node says more when hovered: a step's reads, settings and parents; inputs with values; what a measurement reports", () => {
+	const g = workflowDag({ data: [], inputs: [{ name: "task", value: "9.2", kind: "number", readBy: ["Workload"] }, { name: "profile", value: "", kind: "text", readBy: [] }],
+		services: [{ use: "workload", title: "Workload", said: "reads task", about: "Builds the request mix." }, { use: "hw", title: "Hardware", badge: "2 tries · 60 s" }],
+		measures: [{ step: "simulate", title: "Simulate", metrics: ["TTFT p99", "Goodput"], gate: "TTFT p99 ≤ 700 ms" }] }, "TB");
+	const of = (id: string) => nodeHover(g.nodes.find((n) => n.id === id)!)!;
+	eq(of(dagServiceId("workload")).lines, [["", "Builds the request mix."], ["Reads", "task"], ["Runs after", "its inputs"]]);
+	eq(of(dagServiceId("hw")).lines, [["Settings", "2 tries · 60 s"], ["Runs after", "Workload"]]);
+	eq(of(DAG_INPUTS).lines, [["task", "9.2 · read by Workload"], ["profile", "its default"]]);
+	eq(of(DAG_DATA).lines, [["", "None: its steps read only their inputs."]]);
+	eq(of(dagMeasureId("simulate")).lines.slice(1), [["Reports", "TTFT p99, Goodput"], ["Goes on only if", "TTFT p99 ≤ 700 ms"]]);
+	eq(nodeHover({ id: "op1", kind: { family: "lumid", role: "op" }, label: "Ask", subtitle: "a long prompt, whole", params: {}, path: [], inputs: [], outputs: [] }),
+		{ title: "Ask", kind: "An op step", lines: [["", "a long prompt, whole"]] }, "any other node: label, kind, whole subtitle");
 });
 
 export function run(): number {

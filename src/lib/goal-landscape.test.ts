@@ -1,6 +1,6 @@
 // goal-landscape.test.ts — the workflow panel's 3D plot: runs placed by setup, raised by the goal.
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
-import { armSettings, BASE_TICK, branchShades, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, type LandscapeRun } from "./goal-landscape";
+import { armSettings, BASE_TICK, declutter, branchShades, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, type LandscapeRun } from "./goal-landscape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -155,6 +155,16 @@ check("a run without the setting ran the workflow's own value: the default tick"
 	eq(p.x.ticks, [BASE_TICK, 16, 64]);
 	eq(p.y?.ticks, [BASE_TICK, 4, 8, 16]);
 	eq(layoutMeshes(gRuns, [grid], goodGoal, []), null);
+});
+
+check("labels that would overlap: the lower priority one is left out", () => {
+	const kept = declutter([
+		{ id: "tick32", x: 300, y: 200, anchor: "middle", text: "32", prio: 2 },
+		{ id: "h0", x: 302, y: 202, anchor: "start", text: "1.53", prio: 4 },
+		{ id: "h1", x: 302, y: 100, anchor: "start", text: "0.57", prio: 1 },
+		{ id: "far", x: 20, y: 200, anchor: "end", text: "llm-4b", prio: 2 },
+	]);
+	eq([...kept].sort(), ["far", "h1", "tick32"]);
 });
 
 export function run(): number {
