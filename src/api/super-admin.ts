@@ -488,8 +488,16 @@ export interface ClaudeUserUsageResp {
 	openrouter_spend_cents_7d?: number;
 }
 
-export async function fetchClaudeUserUsage(): Promise<ClaudeUserUsageResp> {
-	const r = await apiClient.get<DataResponse<ClaudeUserUsageResp>>('/api/v1/admin/claude-user-usage');
+// fresh=true bypasses identity's shared 60 s table cache (?fresh=1). Use it only
+// right after a write that the table must reflect (a quota reset). The routine
+// 2-minute refresh must stay cached: the uncached query takes 6-11 s against a
+// 10 s DB timeout. Without it, the refetch after a reset got the PRE-reset table
+// back from the cache, and the reset buttons looked like they did nothing.
+// Each identity replica keeps its own cache, so clearing it on the server during
+// the reset would only fix the pod that handled the reset.
+export async function fetchClaudeUserUsage(fresh = false): Promise<ClaudeUserUsageResp> {
+	const r = await apiClient.get<DataResponse<ClaudeUserUsageResp>>(
+		'/api/v1/admin/claude-user-usage', fresh ? { params: { fresh: 1 } } : undefined);
 	return r.data.data;
 }
 

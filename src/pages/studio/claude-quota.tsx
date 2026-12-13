@@ -2971,8 +2971,8 @@ export default function StudioClaudeQuota() {
 	// A failed load used to be swallowed, so the per-user table simply never appeared (2026-11-29:
 	// the query hit the server's 10 s DB timeout). Keep the last table and SAY what happened.
 	const [userUsageErr, setUserUsageErr] = useState<string | null>(null);
-	const loadUserUsage = useCallback(() => {
-		fetchClaudeUserUsage()
+	const loadUserUsage = useCallback((fresh = false) => {
+		fetchClaudeUserUsage(fresh)
 			.then((d) => { setUserUsage(d); setUserUsageErr(null); })
 			.catch((e: any) => setUserUsageErr(plainCause(e?.response?.status ? `HTTP ${e.response.status}` : e?.message)));
 	}, []);
@@ -3163,10 +3163,10 @@ export default function StudioClaudeQuota() {
 					{!userUsage && userUsageErr && (
 						<p className="mb-2 text-caption text-ember-700" data-testid="user-usage-error">
 							Per-user usage could not load ({userUsageErr}). Retrying every 2 minutes —{" "}
-							<button type="button" className="underline" onClick={loadUserUsage}>retry now</button>.
+							<button type="button" className="underline" onClick={() => loadUserUsage()}>retry now</button>.
 						</p>
 					)}
-					{userUsage && <UserUsageSection usage={userUsage} countdown={countdown} onReset={loadUserUsage} isSuper={isSuper} pools={pools} />}
+					{userUsage && <UserUsageSection usage={userUsage} countdown={countdown} onReset={() => loadUserUsage(true)} isSuper={isSuper} pools={pools} />}
 
 					{/* Per-field-box traffic + relay health (which box each user's account egresses through). */}
 					<FieldBoxPanel />
