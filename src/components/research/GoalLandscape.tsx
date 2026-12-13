@@ -10,7 +10,8 @@
  * mesh per metric, at most two, each on its own scale (operator, same day: "let user
  * pick one or two experiment dimensions and show a mesh (or two …)"). A workflow whose
  * experiments vary no setting keeps the earlier cloud (floor = setups by MDS). The
- * gold plane = the goal's line. Colour = the experiment's shade of its branch's hue.
+ * gold plane = the goal's line. Colour = the experiment's shade of its branch's hue; with two metrics, one colour per
+ * surface (its runs and its height axis too).
  * Layout and words: `lib/goal-landscape.ts` (tested).
  */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -19,7 +20,7 @@ import { Minus, Plus, RotateCcw } from "lucide-react";
 import { PlotMouseHelp } from "@/components/research/MapHelp";
 import type { MeExperiment } from "@/api/me";
 import { keptRows, readRows } from "@/hooks/useExperimentRows";
-import { BASE_TICK, branchShades, cellPlace, declutter, defaultPick, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
+import { BASE_TICK, branchShades, surfaceShades, cellPlace, declutter, defaultPick, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
 import { experimentLabel, versionLabel, humanId } from "@/lib/research-map";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
 import { dirIdToSec, fmtAgo } from "@/lib/activity";
@@ -169,6 +170,9 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 	const branchFill = colorOf(app, branch ?? loop)?.fill ?? null;
 	const shades = useMemo(() => branchShades(branchFill, exps.length), [branchFill, exps.length]);
 	const shadeOf = (exp: string) => { const i = expIdx.get(exp) ?? 0; return shades?.[i] ?? { fill: FILL[i % 8], line: STROKE[i % 8] }; };
+	// Two surfaces (two metrics): two colours, one per surface, its runs wearing it too; else a shade per experiment.
+	const twoSurfaces = useMemo(() => surfaceShades(branchFill, M?.meshes.length ?? 0), [branchFill, M?.meshes.length]);
+	const runShade = (exp: string, li: number) => twoSurfaces?.[li] ?? shadeOf(exp);
 	const expOf = useMemo(() => new Map(exps.map((e) => [e.id, e])), [exps]);
 
 	if (!g || !exps.length) return null;
@@ -289,7 +293,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 			}
 		}
 		fills.sort((a, b) => b.pts.reduce((s, q) => s + q.depth, 0) - a.pts.reduce((s, q) => s + q.depth, 0));
-		return { li, shade: shadeOf(m.exps[0]), fills, wires, lone: m.cells.length === 1 };
+		return { li, shade: twoSurfaces?.[li] ?? shadeOf(m.exps[0]), fills, wires, lone: m.cells.length === 1 };
 	});
 
 	const dot = ({ p, li, q, base }: (typeof pts)[number]) => {
@@ -301,8 +305,8 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 				<circle cx={base.x} cy={base.y} r={1.1} className="fill-ink-400" />
 				{/* Filled meets, hollow misses — as the map's run dots say done and failed. */}
 				{p.meets === false
-					? <circle cx={q.x} cy={q.y} r={r - 0.4} className={cn("fill-card", shadeOf(p.exp).line)} strokeWidth={1.6} />
-					: <circle cx={q.x} cy={q.y} r={r} className={cn(shadeOf(p.exp).fill, "stroke-card")} strokeWidth={1} />}
+					? <circle cx={q.x} cy={q.y} r={r - 0.4} className={cn("fill-card", runShade(p.exp, li).line)} strokeWidth={1.6} />
+					: <circle cx={q.x} cy={q.y} r={r} className={cn(runShade(p.exp, li).fill, "stroke-card")} strokeWidth={1} />}
 				<circle cx={q.x} cy={q.y} r={Math.max(9, r + 4)} className="fill-transparent" />
 			</g>
 		);
@@ -419,7 +423,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 						const lo = axisAt(0, li), hi = axisAt(1, li), right = li === 1;
 						return (
 							<g key={li} data-landscape-axis={li}>
-								<line x1={lo.x} y1={lo.y} x2={hi.x} y2={hi.y} className="stroke-ink-400" strokeWidth={1} />
+								<line x1={lo.x} y1={lo.y} x2={hi.x} y2={hi.y} className={twoSurfaces?.[li].line ?? "stroke-ink-400"} strokeWidth={twoSurfaces ? 2 : 1} data-landscape-axis-colour={twoSurfaces?.[li].line} />
 								{TICKS.map((t) => { const q = axisAt(t, li); return (
 									<g key={t}>
 										<line x1={right ? q.x : q.x - 3} y1={q.y} x2={right ? q.x + 3 : q.x} y2={q.y} className="stroke-ink-400" strokeWidth={1} />
@@ -462,7 +466,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 					<div className="pointer-events-none absolute z-10 w-max max-w-[14rem] rounded-md border border-ink-200 bg-card px-2 py-1.5 text-micro text-ink-800 shadow-e2"
 						style={{ left: `${Math.min(62, (hov.q.x / W) * 100)}%`, top: `${(hov.q.y / H) * 100}%`, transform: hov.q.y < H * 0.4 ? "translate(10px, 10px)" : "translate(10px, calc(-100% - 10px))" }}>
 						<p className="font-medium text-ink-900">{versionLabel(expOf.get(hov.p.exp)!, hov.p.version)}</p>
-						<p className="flex items-center gap-1 text-ink-600"><svg viewBox="0 0 8 8" className="h-2 w-2 flex-shrink-0" aria-hidden><circle cx="4" cy="4" r="4" className={shadeOf(hov.p.exp).fill} /></svg>{experimentLabel(expOf.get(hov.p.exp)!)}</p>
+						<p className="flex items-center gap-1 text-ink-600"><svg viewBox="0 0 8 8" className="h-2 w-2 flex-shrink-0" aria-hidden><circle cx="4" cy="4" r="4" className={runShade(hov.p.exp, hov.li).fill} /></svg>{experimentLabel(expOf.get(hov.p.exp)!)}</p>
 						<p>{words[hov.li].label} <span className="font-mono tabular-nums text-ink-900">{words[hov.li].fmt(hov.p.value)}</span>{hov.p.meets === true ? (layers[hov.li].meetsBy === "constraints" ? " · meets its constraints" : " · meets the goal") : hov.p.meets === false ? (layers[hov.li].meetsBy === "constraints" ? " · misses its constraints" : " · misses the goal") : ""}</p>
 						{meshMode && <p className="text-ink-600">{[M!.x.key, M!.y?.key].filter(Boolean).map((k) => `${dimName(k!)} ${tickWords(hov.p.settings[k!] ?? BASE_TICK)}`).join(" · ")}</p>}
 						<p className="text-ink-600">{(() => { const s = dirIdToSec(hov.p.id); return s ? fmtAgo(s) : hov.p.id; })()} · click to open the run</p>

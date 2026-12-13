@@ -476,6 +476,23 @@ export function branchShades(fill: string | null | undefined, n: number): Shade[
 	return Array.from({ length: n }, (_, i) => { const [f, l, b, e] = table[order[i % order.length]]; return { fill: f, line: l, bar: b, border: e }; });
 }
 
+/** The hue a second surface wears beside each branch hue: far from it on the wheel, and never the goal plane's gold. */
+const SECOND_HUE: Record<string, string> = { lagoon: "plum", gold: "lagoon", plum: "lagoon", ink: "lagoon" };
+
+/**
+ * The colours of two surfaces (2026-12-13, operator: "3d plot if two metrics, use 2 colors"): the first metric's surface
+ * and its runs keep the branch's own colour, the second gets another hue (`SECOND_HUE`), so the two read apart at a
+ * glance — shades of one hue didn't. One surface (or none): null, and each experiment keeps its shade.
+ */
+export function surfaceShades(fill: string | null | undefined, n: number): Shade[] | null {
+	if (n < 2) return null;
+	const m = /^fill-([a-z]+)-(\d+)$/.exec(fill ?? "");
+	const hue = m && SHADE_CLASSES[m[1]] ? m[1] : "lagoon";
+	const step = m && SHADE_CLASSES[m[1]] ? SHADE_STEPS.reduce((a, s) => (Math.abs(s - Number(m[2])) < Math.abs(a - Number(m[2])) ? s : a), SHADE_STEPS[0]) : 600;
+	const pick = (h: string, st: number): Shade => { const [f, l, b, e] = SHADE_CLASSES[h][st]; return { fill: f, line: l, bar: b, border: e }; };
+	return [pick(hue, step), pick(SECOND_HUE[hue] ?? "plum", 600)];
+}
+
 /**
  * Each experiment's place among its workflow's experiments (the workflow it runs: `dispatch.loop`, else its first
  * loop), in the app's list order — the index into `branchShades`. The map's experiment nodes and the workflow panel's
