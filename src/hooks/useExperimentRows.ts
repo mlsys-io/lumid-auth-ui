@@ -9,7 +9,7 @@ import { useStudioRefetch } from "@/hooks/useStudioRefetch";
 // rows show at once on a revisit; a fresh read replaces them when it lands.
 const rowsKept = new Map<string, MeExperimentRow[]>();
 const rowsReading = new Map<string, Promise<MeExperimentRow[]>>();
-function readRows(app: string, id: string): Promise<MeExperimentRow[]> {
+export function readRows(app: string, id: string): Promise<MeExperimentRow[]> {
 	const key = `${app}\u0000${id}`;
 	const busy = rowsReading.get(key);
 	if (busy) return busy;

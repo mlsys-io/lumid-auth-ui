@@ -48,6 +48,7 @@ import { compareHref, runPath } from "@/lib/run-routes";
 import { loopLabel } from "@/lib/workflow-names";
 import { appTitle } from "@/components/workflow/AppCard";
 import WorkflowInsights from "@/components/workflow/WorkflowInsights";
+import GoalLandscape from "@/components/research/GoalLandscape";
 // A panel's own forms (New variant, New experiment) open IN the panel, with
 // Back — never as a popup over it (operator, 2026-11-28).
 const VariantSheetBody = lazy(() => import("@/components/research/VariantSheet").then((m) => ({ default: m.VariantSheetBody })));
@@ -595,6 +596,13 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 					</p>
 				)}
 			</section>
+			{/* Its experiments' runs in 3D, the goal in view (2026-12-13; GoalLandscape). */}
+			{ownExpsHere.length > 0 && (
+				<section aria-label="Its experiments, by setup and goal" className="space-y-1.5">
+					<h3 className="eyebrow">Its experiments, against the goal</h3>
+					<GoalLandscape app={app} loop={wf.id} goal={wf.goal} exps={ownExpsHere} />
+				</section>
+			)}
 			{strip && <StepStrip app={app} wf={wf} detail={latestDetail} onEdit={onEditSteps} />}
 			{/* Its experiments are not listed here (2026-12-13, operator: "workflow panel, its experiments section not
 			    needed"): they hang under it on the map, and Run ▾ lists their versions. */}
