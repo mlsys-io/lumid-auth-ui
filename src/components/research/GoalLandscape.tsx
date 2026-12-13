@@ -4,10 +4,13 @@
  * experiments, with different dimensions … like t-SNE … but should still have the
  * workflow goal in mind"; picked "Goal landscape", one point per run).
  *
- * Floor = the run's setup (PCA over every setting its experiments vary; similar
- * setups sit together). Height = the goal's metric, up is better. The gold plane =
- * the goal's line: points above it meet the goal. Colour = experiment (chart-1…8,
- * in order). Drag turns it; double-click puts it back; a point opens its run.
+ * The floor's two axes are the settings the user picks (one or two of those its
+ * experiments vary; the most-run experiment's by default, kept per browser), ticked
+ * at the values runs tried. Height = each experiment's own metric, up is better: one
+ * mesh per metric, at most two, each on its own scale (operator, same day: "let user
+ * pick one or two experiment dimensions and show a mesh (or two …)"). A workflow whose
+ * experiments vary no setting keeps the earlier cloud (floor = setups by MDS). The
+ * gold plane = the goal's line. Colour = the experiment's shade of its branch's hue.
  * Layout and words: `lib/goal-landscape.ts` (tested).
  */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -16,7 +19,7 @@ import { Minus, Plus, RotateCcw } from "lucide-react";
 import { PlotMouseHelp } from "@/components/research/MapHelp";
 import type { MeExperiment } from "@/api/me";
 import { keptRows, readRows } from "@/hooks/useExperimentRows";
-import { branchShades, landscapeGoal, layoutLandscape, runsFromRows, type LandscapeGoalIn, type LandscapePoint, type LandscapeRun } from "@/lib/goal-landscape";
+import { BASE_TICK, branchShades, cellPlace, defaultPick, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, type DimOption, type LandscapeGoalIn, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
 import { experimentLabel, versionLabel, humanId } from "@/lib/research-map";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
 import { dirIdToSec, fmtAgo } from "@/lib/activity";
@@ -28,8 +31,12 @@ const FILL = ["fill-chart-1", "fill-chart-2", "fill-chart-3", "fill-chart-4", "f
 const STROKE = ["stroke-chart-1", "stroke-chart-2", "stroke-chart-3", "stroke-chart-4", "stroke-chart-5", "stroke-chart-6", "stroke-chart-7", "stroke-chart-8"] as const;
 
 const W = 360, H = 240, TALL = 1.25, EDGE = 1.15;
-/** Room kept free round the box: tick labels on the left, the axis title above. */
-const PAD = { l: 34, r: 8, t: 20, b: 6 };
+/** Room kept free round the box: tick labels on the left (and the right for a second mesh), the axis title above,
+ *  the floor's tick labels below. */
+type Pad = { l: number; r: number; t: number; b: number };
+const PAD: Pad = { l: 34, r: 8, t: 20, b: 6 };
+const PAD_MESH: Pad = { l: 34, r: 10, t: 20, b: 16 };
+const PAD_TWO: Pad = { l: 34, r: 34, t: 20, b: 16 };
 const HOME_CAM = { yaw: 0.62, pitch: 0.4 };
 
 type Cam = { yaw: number; pitch: number };
@@ -59,7 +66,7 @@ function projRaw(x: number, y: number, z: number, cam: Cam) {
 }
 /** Scale and place the box so it fits the frame at every turn of this tilt: turning never
  *  zooms it or pushes a wall or a label out of the frame. */
-function fitFor(pitch: number): Fit {
+function fitFor(pitch: number, pad: Pad = PAD): Fit {
 	let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
 	for (let i = 0; i < 24; i++) {
 		const cam = { yaw: (i / 24) * Math.PI * 2, pitch };
@@ -68,8 +75,8 @@ function fitFor(pitch: number): Fit {
 			x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
 		}
 	}
-	const k = Math.min((W - PAD.l - PAD.r) / (x1 - x0), (H - PAD.t - PAD.b) / (y1 - y0));
-	return { k, ox: PAD.l + (W - PAD.l - PAD.r - (x1 - x0) * k) / 2 - x0 * k, oy: PAD.t + (H - PAD.t - PAD.b - (y1 - y0) * k) / 2 - y0 * k };
+	const k = Math.min((W - pad.l - pad.r) / (x1 - x0), (H - pad.t - pad.b) / (y1 - y0));
+	return { k, ox: pad.l + (W - pad.l - pad.r - (x1 - x0) * k) / 2 - x0 * k, oy: pad.t + (H - pad.t - pad.b - (y1 - y0) * k) / 2 - y0 * k };
 }
 function proj(x: number, y: number, z: number, cam: Cam, fit: Fit) {
 	const q = projRaw(x, y, z, cam);
@@ -81,6 +88,13 @@ function tickNum(v: number) {
 	const t = a >= 1000 ? v.toLocaleString(undefined, { maximumFractionDigits: 0 }) : a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : v.toFixed(2);
 	return t.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 }
+/** A setting value as a floor tick: numbers short, words cut, the workflow's own value said so. */
+function tickWords(v: string | number) {
+	if (v === BASE_TICK) return "default";
+	if (typeof v === "number") return tickNum(v);
+	return v.length > 10 ? `${v.slice(0, 9)}…` : v;
+}
+const dimName = (key: string) => humanId(key.replace(/^.*\./, ""));
 
 /** `branch` = the top workflow of the map branch this one hangs from: the dots wear that branch's hue, as on the map. */
 export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: string; loop: string; branch?: string; goal: LandscapeGoalIn | null | undefined; exps: MeExperiment[] }) {
@@ -107,8 +121,17 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 	const keys = useMemo(() => [...new Set((runs ?? []).flatMap((r) => Object.keys(r.metrics)))], [runs]);
 	const g = useMemo(() => landscapeGoal(goal, exps, keys), [goal, exps, keys]);
 	const L = useMemo(() => (g && runs ? layoutLandscape(runs, g) : null), [g, runs]);
+	// The settings on the floor: picked by the user (kept per browser), else the most-run experiment's.
+	const dims = useMemo(() => (runs ? landscapeDims(exps, runs) : []), [exps, runs]);
+	const pickKey = `goal-landscape:pick:${app}:${loop}`;
+	const [kept, setKept] = useState<string[] | null>(() => { try { const v = JSON.parse(localStorage.getItem(pickKey) || "null"); return Array.isArray(v) ? v : null; } catch { return null; } });
+	const pick = useMemo(() => (runs ? defaultPick(dims, runs, kept) : []), [dims, runs, kept]);
+	const setPick = (next: string[]) => { const p = next.filter(Boolean); setKept(p); try { localStorage.setItem(pickKey, JSON.stringify(p)); } catch { /* a convenience only */ } };
+	const M = useMemo(() => (g && runs && pick.length ? layoutMeshes(runs, exps, g, pick) : null), [g, runs, exps, pick]);
+	const meshMode = !!M && M.meshes.length > 0;
+	const pad = !meshMode ? PAD : M!.meshes.length > 1 ? PAD_TWO : PAD_MESH;
 	const [cam, setCam] = useState<Cam>(HOME_CAM);
-	const fit0 = useMemo(() => fitFor(cam.pitch), [cam.pitch]);
+	const fit0 = useMemo(() => fitFor(cam.pitch, pad), [cam.pitch, pad]);
 	const [view, setView] = useState<View>(HOME_VIEW);
 	const fit: Fit = { k: fit0.k * view.z, ox: fit0.ox * view.z + view.px, oy: fit0.oy * view.z + view.py };
 	const svgRef = useRef<SVGSVGElement | null>(null);
@@ -159,15 +182,36 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 			<button type="button" onClick={() => setAttempt((a) => a + 1)} className="underline hover:text-ink-900">Try again</button>
 		</p>
 	);
-	if (!L || !L.points.length) return missed > 0 ? <>{missedLine}</> : <p className="text-caption text-ink-600">No runs with {mLabel} yet: run versions of an experiment to see them here.</p>;
+	if (!meshMode && (!L || !L.points.length)) return missed > 0 ? <>{missedLine}</> : <p className="text-caption text-ink-600">No runs with {mLabel} yet: run versions of an experiment to see them here.</p>;
 
+	// What stands on the floor: the picked settings' meshes (one per metric), else the cloud of setups (`L`).
+	type Layer = Pick<Mesh, "metric" | "better" | "lo" | "hi" | "line" | "lineH" | "best" | "meetsBy" | "points"> & { exps: string[] };
+	const layers: Layer[] = meshMode ? M!.meshes
+		: [{ metric: g.metric, better: g.better, lo: L!.lo, hi: L!.hi, line: g.line, lineH: L!.lineH, best: L!.best, meetsBy: L!.meetsBy, points: L!.points, exps: exps.map((e) => e.id) }];
+	const words = layers.map((ly) => { const h = humanMetric(ly.metric); return { ...h, fmt: (v: number) => fmtMetricValue(v, h.unit, ly.metric) }; });
 	const at = (p: LandscapePoint) => proj(p.fx * EDGE * 0.85, p.h * TALL, p.fy * EDGE * 0.85, cam, fit);
+	const floorAt = (fx: number, fy: number) => proj(fx * EDGE * 0.85, 0, fy * EDGE * 0.85, cam, fit);
 	const XZ = [[-EDGE, -EDGE], [EDGE, -EDGE], [EDGE, EDGE], [-EDGE, EDGE]] as const;
 	const corners = (y: number) => XZ.map(([x, z]) => proj(x, y, z, cam, fit));
 	const poly = (pts: Array<{ x: number; y: number }>) => pts.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(" ");
 	const floor = corners(0);
-	const plane = L.lineH != null ? corners(L.lineH * TALL) : null;
-	const grid = [-2, -1, 0, 1, 2].map((k) => (k * EDGE) / 3).flatMap((t) => [[proj(t, 0, -EDGE, cam, fit), proj(t, 0, EDGE, cam, fit)], [proj(-EDGE, 0, t, cam, fit), proj(EDGE, 0, t, cam, fit)]]);
+	const planeI = layers.findIndex((ly) => ly.lineH != null);
+	const planeLayer = planeI >= 0 ? layers[planeI] : null;
+	const plane = planeLayer ? corners(planeLayer.lineH! * TALL) : null;
+	const planeWords = planeLayer && planeLayer.line != null ? `${words[planeI].label} ${planeLayer.better === "lower" ? "≤" : "≥"} ${words[planeI].fmt(planeLayer.line)}` : lineWords;
+	// Floor: the settings' ticks (mesh), else an even grid. Tick labels run along the edges nearer the viewer.
+	const P = M?.x.ticks.length ?? 0, Q = M?.y?.ticks.length ?? 1;
+	const xs = meshMode ? M!.x.ticks.map((_, i) => cellPlace(M!, i, 0)[0]) : [];
+	const ys = meshMode && M!.y ? M!.y.ticks.map((_, j) => cellPlace(M!, 0, j)[1]) : [];
+	const nearZ = proj(0, 0, EDGE, cam, fit).depth < proj(0, 0, -EDGE, cam, fit).depth ? 1 : -1;
+	const nearX = proj(EDGE, 0, 0, cam, fit).depth < proj(-EDGE, 0, 0, cam, fit).depth ? 1 : -1;
+	const grid = meshMode
+		? [...xs.map((x) => [floorAt(x, -1 / 0.85), floorAt(x, 1 / 0.85)]), ...ys.map((y) => [floorAt(-1 / 0.85, y), floorAt(1 / 0.85, y)])]
+		: [-2, -1, 0, 1, 2].map((k) => (k * EDGE) / 3).flatMap((t) => [[proj(t, 0, -EDGE, cam, fit), proj(t, 0, EDGE, cam, fit)], [proj(-EDGE, 0, t, cam, fit), proj(EDGE, 0, t, cam, fit)]]);
+	const xTicks = meshMode ? M!.x.ticks.map((v, i) => ({ v, q: proj(xs[i] * EDGE * 0.85, 0, nearZ * EDGE * 1.14, cam, fit) })) : [];
+	const yTicks = meshMode && M!.y ? M!.y.ticks.map((v, j) => ({ v, q: proj(nearX * EDGE * 1.14, 0, ys[j] * EDGE * 0.85, cam, fit) })) : [];
+	const xName = meshMode ? proj(0, 0, nearZ * EDGE * 1.4, cam, fit) : null;
+	const yName = meshMode && M!.y ? proj(nearX * EDGE * 1.4, 0, 0, cam, fit) : null;
 	// Two walls stand on the floor's far edges (the ones meeting at its farthest corner),
 	// with a level line at each tick, so a point's height reads against them.
 	const farI = floor.reduce((bi, q, i) => (q.depth > floor[bi].depth ? i : bi), 0);
@@ -178,29 +222,59 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 		quad: [proj(XZ[a][0], 0, XZ[a][1], cam, fit), proj(XZ[b][0], 0, XZ[b][1], cam, fit), proj(XZ[b][0], TALL, XZ[b][1], cam, fit), proj(XZ[a][0], TALL, XZ[a][1], cam, fit)],
 		levels: TICKS.slice(1).map((t) => [proj(XZ[a][0], t * TALL, XZ[a][1], cam, fit), proj(XZ[b][0], t * TALL, XZ[b][1], cam, fit)] as const),
 	}));
-	// The height axis is the wall corner farthest left on screen, clear of the points.
-	const axisI = [wallIs[0][0], farI, wallIs[1][1]].sort((a, b) => floor[a].x - floor[b].x)[0];
-	const axisAt = (t: number) => proj(XZ[axisI][0], t * TALL, XZ[axisI][1], cam, fit);
-	const axisLo = axisAt(0), axisHi = axisAt(1);
-	const pts = L.points.map((p) => ({ p, q: at(p), base: proj(p.fx * EDGE * 0.85, 0, p.fy * EDGE * 0.85, cam, fit) })).sort((a, b) => b.q.depth - a.q.depth);
+	// Height axes on the wall corners: the first layer's farthest left on screen, a second's farthest right.
+	const wallCorners = [wallIs[0][0], farI, wallIs[1][1]].sort((a, b) => floor[a].x - floor[b].x);
+	const axisCorner = [wallCorners[0], wallCorners[wallCorners.length - 1]];
+	const axisAt = (t: number, li = 0) => { const c = axisCorner[li] ?? axisCorner[0]; return proj(XZ[c][0], t * TALL, XZ[c][1], cam, fit); };
+	const tickValue = (t: number, li = 0) => { const ly = layers[li]; const top = ly.better === "lower" ? ly.lo : ly.hi, bottom = ly.better === "lower" ? ly.hi : ly.lo; return bottom + t * (top - bottom); };
+	const pts = layers.flatMap((ly, li) => ly.points.map((p) => ({ p, li, q: at(p), base: floorAt(p.fx, p.fy) }))).sort((a, b) => b.q.depth - a.q.depth);
 	// Farther points are fainter, so the eye sorts them by depth.
 	const dLo = Math.min(...pts.map((x) => x.q.depth)), dHi = Math.max(...pts.map((x) => x.q.depth));
 	const nearness = (d: number) => (dHi - dLo < 1e-9 ? 1 : (dHi - d) / (dHi - dLo));
-	const below = pts.filter((x) => L.lineH == null || x.p.h < L.lineH);
-	const above = pts.filter((x) => L.lineH != null && x.p.h >= L.lineH);
-	const best = L.points.find((p) => p.id === L.best) ?? null;
+	const isAbove = (x: (typeof pts)[number]) => planeLayer != null && x.li === planeI && x.p.h >= planeLayer.lineH!;
+	const below = pts.filter((x) => !isAbove(x));
+	const above = pts.filter(isAbove);
+	const best = layers[0].points.find((p) => p.id === layers[0].best) ?? null;
 	const hov = hover ? pts.find((x) => x.p.id === hover) ?? null : null;
-	const topValue = g.better === "lower" ? L.lo : L.hi, bottomValue = g.better === "lower" ? L.hi : L.lo;
-	const tickValue = (t: number) => bottomValue + t * (topValue - bottomValue);
-	const counts = exps.map((e) => ({ e, n: L.points.filter((p) => p.exp === e.id).length, met: L.points.filter((p) => p.exp === e.id && p.meets).length })).filter((c) => c.n);
-	const met = L.points.filter((p) => p.meets).length;
-	const meetWords = L.meetsBy === "line" ? `meet the goal (${lineWords})` : L.meetsBy === "constraints" ? "meet their constraints" : "";
-	const dimWords = L.dims.map((d) => humanId(d.replace(/^.*\./, ""))).slice(0, 4).join(", ");
+	const allPoints = layers.flatMap((ly) => ly.points);
+	const counts = exps.map((e) => ({ e, n: allPoints.filter((p) => p.exp === e.id).length })).filter((c) => c.n);
+	const met = layers[0].points.filter((p) => p.meets).length;
+	const meetWords = layers[0].meetsBy === "line" ? `meet the goal (${planeWords})` : layers[0].meetsBy === "constraints" ? "meet their constraints" : "";
+	const expName = (id: string) => (expOf.get(id) ? experimentLabel(expOf.get(id)!) : humanId(id));
+	const dimOption = (d: DimOption) => `${dimName(d.key)} (${d.exps.map(expName).join(", ")})`;
 
-	const dot = ({ p, q, base }: (typeof pts)[number]) => {
-		const r = Math.max(2.4, 3.7 * q.s) * Math.sqrt(view.z);
+	// Each mesh: the cells' averages joined — a surface over a full grid, a line with a curtain down to the floor
+	// along one setting (or where only a row or column was tried).
+	const meshShapes = !meshMode ? [] : M!.meshes.map((m, li) => {
+		const cell = new Map(m.cells.map((c) => [`${c.i},${c.j}`, c]));
+		const V = (i: number, j: number) => { const c = cell.get(`${i},${j}`)!; const [fx, fy] = cellPlace(M!, i, j); return proj(fx * EDGE * 0.85, c.h * TALL, fy * EDGE * 0.85, cam, fit); };
+		const F = (i: number, j: number) => { const [fx, fy] = cellPlace(M!, i, j); return floorAt(fx, fy); };
+		const has = (i: number, j: number) => cell.has(`${i},${j}`);
+		const fills: Array<{ pts: Array<{ x: number; y: number; depth: number }>; curtain: boolean }> = [];
+		const wires: Array<[{ x: number; y: number }, { x: number; y: number }]> = [];
+		if (Q <= 1) {
+			const row = m.cells.map((c) => c.i).sort((a, b) => a - b);
+			for (let k = 0; k + 1 < row.length; k++) {
+				const a = row[k], b = row[k + 1];
+				fills.push({ pts: [V(a, 0), V(b, 0), F(b, 0), F(a, 0)], curtain: true });
+				wires.push([V(a, 0), V(b, 0)]);
+			}
+		} else {
+			for (let i = 0; i < P; i++) for (let j = 0; j < Q; j++) {
+				if (!has(i, j)) continue;
+				if (i + 1 < P && has(i + 1, j)) wires.push([V(i, j), V(i + 1, j)]);
+				if (j + 1 < Q && has(i, j + 1)) wires.push([V(i, j), V(i, j + 1)]);
+				if (i + 1 < P && j + 1 < Q && has(i + 1, j) && has(i, j + 1) && has(i + 1, j + 1)) fills.push({ pts: [V(i, j), V(i + 1, j), V(i + 1, j + 1), V(i, j + 1)], curtain: false });
+			}
+		}
+		fills.sort((a, b) => b.pts.reduce((s, q) => s + q.depth, 0) - a.pts.reduce((s, q) => s + q.depth, 0));
+		return { li, shade: shadeOf(m.exps[0]), fills, wires, lone: m.cells.length === 1 };
+	});
+
+	const dot = ({ p, li, q, base }: (typeof pts)[number]) => {
+		const r = Math.max(2.4, 3.7 * q.s) * Math.sqrt(view.z) * (meshMode ? 0.8 : 1);
 		return (
-			<g key={p.id} className="cursor-pointer transition-opacity" opacity={hover && hover !== p.id ? 0.25 : 0.55 + 0.45 * nearness(q.depth)} onPointerEnter={() => setHover(p.id)} onPointerLeave={() => setHover((h) => (h === p.id ? null : h))}
+			<g key={`${li}:${p.id}`} className="cursor-pointer transition-opacity" opacity={hover && hover !== p.id ? 0.25 : 0.55 + 0.45 * nearness(q.depth)} onPointerEnter={() => setHover(p.id)} onPointerLeave={() => setHover((h) => (h === p.id ? null : h))}
 				onClick={() => { if (!suppressClick.current) navigate(runPath(app, loop, p.id)); }} data-landscape-point={p.meets ? "meets" : "misses"} data-exp={p.exp}>
 				<line x1={base.x} y1={base.y} x2={q.x} y2={q.y} className="stroke-ink-400" strokeWidth={0.75} strokeDasharray="2 1.5" />
 				<circle cx={base.x} cy={base.y} r={1.1} className="fill-ink-400" />
@@ -215,9 +289,28 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 
 	return (
 		<div className="space-y-1.5" data-goal-landscape>
+			{dims.length > 0 && (
+				<div className="mx-auto flex max-w-[26rem] flex-wrap items-center gap-x-1.5 gap-y-1 text-micro text-ink-700" data-landscape-pick>
+					<span>Across</span>
+					<select value={pick[0] ?? ""} onChange={(ev) => setPick([ev.target.value, ...(pick[1] && pick[1] !== ev.target.value ? [pick[1]] : [])])} aria-label="The first setting on the floor"
+						className="min-w-0 max-w-[11rem] truncate rounded border border-ink-200 bg-card px-1 py-0.5 text-micro text-ink-900" data-landscape-pick-x>
+						{dims.map((d) => <option key={d.key} value={d.key}>{dimOption(d)}</option>)}
+					</select>
+					{dims.length > 1 && (<>
+						<span>and</span>
+						<select value={pick[1] ?? ""} onChange={(ev) => setPick([pick[0], ev.target.value])} aria-label="The second setting on the floor"
+							className="min-w-0 max-w-[11rem] truncate rounded border border-ink-200 bg-card px-1 py-0.5 text-micro text-ink-900" data-landscape-pick-y>
+							<option value="">nothing else</option>
+							{dims.filter((d) => d.key !== pick[0]).map((d) => <option key={d.key} value={d.key}>{dimOption(d)}</option>)}
+						</select>
+					</>)}
+				</div>
+			)}
 			<div className="relative mx-auto max-w-[26rem]">
 				<svg viewBox={`0 0 ${W} ${H}`} className={cn("block w-full touch-none select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/40", "cursor-grab active:cursor-grabbing")} role="img"
-					aria-label={`${L.points.length} runs of ${counts.length} experiment${counts.length === 1 ? "" : "s"}, by setup and ${mLabel}${meetWords ? `; ${met} ${meetWords}` : ""}`}
+					aria-label={meshMode
+						? `${allPoints.length} runs of ${counts.length} experiment${counts.length === 1 ? "" : "s"} across ${dimName(M!.x.key)}${M!.y ? ` and ${dimName(M!.y.key)}` : ""}; height ${words.map((w) => w.label).join(" and ")}${meetWords ? `; ${met} ${meetWords}` : ""}`
+						: `${allPoints.length} runs of ${counts.length} experiment${counts.length === 1 ? "" : "s"}, by setup and ${mLabel}${meetWords ? `; ${met} ${meetWords}` : ""}`}
 					ref={svgRef}
 					onPointerDown={(ev) => {
 						pointers.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
@@ -284,34 +377,51 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 					))}
 					<polygon points={poly(floor)} className="fill-ink-100 stroke-ink-300" strokeWidth={1} />
 					{grid.map(([a, b], i) => <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="stroke-ink-200" strokeWidth={0.75} />)}
-					<line x1={axisLo.x} y1={axisLo.y} x2={axisHi.x} y2={axisHi.y} className="stroke-ink-400" strokeWidth={1} />
-					{TICKS.map((t) => { const q = axisAt(t); return (
-						<g key={t}>
-							<line x1={q.x - 3} y1={q.y} x2={q.x} y2={q.y} className="stroke-ink-400" strokeWidth={1} />
-							<text x={q.x - 5} y={q.y + 3} textAnchor="end" className="fill-ink-600 text-nano tabular-nums">{tickNum(tickValue(t))}</text>
-						</g>
-					); })}
-					<text x={Math.max(4, axisHi.x - 30)} y={axisHi.y - 10} className="fill-ink-700 text-nano font-medium">↑ {mLabel}{unit ? ` (${unit})` : ""}</text>
+					{xTicks.map(({ v, q }, i) => <text key={`x${i}`} x={q.x} y={q.y + 3} textAnchor="middle" className="fill-ink-600 text-nano tabular-nums" data-landscape-xtick>{tickWords(v)}</text>)}
+					{yTicks.map(({ v, q }, i) => <text key={`y${i}`} x={q.x} y={q.y + 3} textAnchor="middle" className="fill-ink-600 text-nano tabular-nums" data-landscape-ytick>{tickWords(v)}</text>)}
+					{xName && <text x={xName.x} y={xName.y + 3} textAnchor="middle" className="fill-ink-800 stroke-card text-nano font-medium" strokeWidth={3} style={{ paintOrder: "stroke" }}>{dimName(M!.x.key)}</text>}
+					{yName && <text x={yName.x} y={yName.y + 3} textAnchor="middle" className="fill-ink-800 stroke-card text-nano font-medium" strokeWidth={3} style={{ paintOrder: "stroke" }}>{dimName(M!.y!.key)}</text>}
+					{layers.slice(0, 2).map((ly, li) => {
+						const lo = axisAt(0, li), hi = axisAt(1, li), right = li === 1;
+						return (
+							<g key={li} data-landscape-axis={li}>
+								<line x1={lo.x} y1={lo.y} x2={hi.x} y2={hi.y} className="stroke-ink-400" strokeWidth={1} />
+								{TICKS.map((t) => { const q = axisAt(t, li); return (
+									<g key={t}>
+										<line x1={right ? q.x : q.x - 3} y1={q.y} x2={right ? q.x + 3 : q.x} y2={q.y} className="stroke-ink-400" strokeWidth={1} />
+										<text x={right ? q.x + 5 : q.x - 5} y={q.y + 3} textAnchor={right ? "start" : "end"} className="fill-ink-600 text-nano tabular-nums">{tickNum(tickValue(t, li))}</text>
+									</g>
+								); })}
+								<text x={layers.length > 1 ? (right ? W - 4 : 4) : Math.max(4, hi.x - 30)} y={layers.length > 1 ? 10 : hi.y - 10} textAnchor={right ? "end" : "start"} className="fill-ink-700 text-nano font-medium">↑ {words[li].label}{words[li].unit ? ` (${words[li].unit})` : ""}</text>
+							</g>
+						);
+					})}
 					{/* Each run's shadow on the floor, under every point, softer and wider the higher it floats. */}
 					<g filter={`url(#${shadowId})`} aria-hidden>
-						{pts.map(({ p, q, base }) => { const r = Math.max(2.6, 4.2 * q.s) * (1 + 0.5 * p.h); return <ellipse key={p.id} cx={base.x} cy={base.y} rx={r} ry={r * 0.42} className="fill-ink-900" fillOpacity={0.16 - 0.06 * p.h} />; })}
+						{pts.map(({ p, li, q, base }) => { const r = Math.max(2.6, 4.2 * q.s) * (1 + 0.5 * p.h); return <ellipse key={`${li}:${p.id}`} cx={base.x} cy={base.y} rx={r} ry={r * 0.42} className="fill-ink-900" fillOpacity={0.16 - 0.06 * p.h} />; })}
 					</g>
+					{meshShapes.map((m) => (
+						<g key={m.li} className="pointer-events-none" data-landscape-mesh={m.li} opacity={hover ? 0.45 : 1}>
+							{m.fills.map((f, i) => <polygon key={i} points={poly(f.pts)} className={cn(m.shade.fill, m.shade.line)} fillOpacity={f.curtain ? 0.14 : 0.24} strokeOpacity={0.35} strokeWidth={0.5} />)}
+							{m.wires.map(([a, b], i) => <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={m.shade.line} strokeWidth={1.6} strokeLinecap="round" />)}
+						</g>
+					))}
 					{below.map(dot)}
 					{plane && (
 						<g data-goal-plane>
 							<polygon points={poly(plane)} className="fill-gold-200 stroke-gold-500" fillOpacity={0.38} strokeWidth={1} strokeDasharray="4 3" />
-							<text x={Math.min(...plane.map((q) => q.x)) + 4} y={plane.reduce((a, q) => (q.x < a.x ? q : a)).y - 4} className="fill-gold-800 text-nano font-medium">Goal: {lineWords}</text>
+							<text x={Math.min(...plane.map((q) => q.x)) + 4} y={plane.reduce((a, q) => (q.x < a.x ? q : a)).y - 4} className="fill-gold-800 text-nano font-medium">Goal: {planeWords}</text>
 						</g>
 					)}
 					{above.map(dot)}
-					{hov && (() => { const a = axisAt(hov.p.h); return (
+					{hov && (() => { const a = axisAt(hov.p.h, Math.min(hov.li, 1)); const right = hov.li === 1; return (
 						<g className="pointer-events-none" data-landscape-guide>
 							<line x1={hov.q.x} y1={hov.q.y} x2={a.x} y2={a.y} className="stroke-ink-500" strokeWidth={0.75} strokeDasharray="3 2" />
 							<line x1={hov.q.x} y1={hov.q.y} x2={hov.base.x} y2={hov.base.y} className="stroke-ink-700" strokeWidth={1} />
-							<text x={a.x - 5} y={a.y + 3} textAnchor="end" className="fill-ink-900 stroke-card text-nano font-medium tabular-nums" strokeWidth={3} style={{ paintOrder: "stroke" }}>{tickNum(hov.p.value)}</text>
+							<text x={right ? a.x + 5 : a.x - 5} y={a.y + 3} textAnchor={right ? "start" : "end"} className="fill-ink-900 stroke-card text-nano font-medium tabular-nums" strokeWidth={3} style={{ paintOrder: "stroke" }}>{tickNum(hov.p.value)}</text>
 						</g>
 					); })()}
-					{best && !hov && (() => { const q = at(best); const left = q.x > W * 0.7; return <text x={left ? q.x - 7 : q.x + 7} y={q.y - 7} textAnchor={left ? "end" : "start"} className="pointer-events-none fill-ink-900 stroke-card text-nano font-medium" strokeWidth={3} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>★ Best {fmt(best.value)}</text>; })()}
+					{best && !hov && (() => { const q = at(best); const left = q.x > W * 0.7; return <text x={left ? q.x - 7 : q.x + 7} y={q.y - 7} textAnchor={left ? "end" : "start"} className="pointer-events-none fill-ink-900 stroke-card text-nano font-medium" strokeWidth={3} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>★ Best {words[0].fmt(best.value)}</text>; })()}
 				</svg>
 				<div className="absolute bottom-0 right-0 flex gap-1" data-landscape-zoom>
 					{([
@@ -324,33 +434,67 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 							<Icon className="h-3 w-3" aria-hidden />
 						</button>
 					))}
-					<PlotMouseHelp metric={mLabel} className="grid h-5 w-5 place-items-center rounded border border-ink-200 bg-card/90 text-ink-700 hover:bg-ink-50 hover:text-ink-900" />
+					<PlotMouseHelp metric={words.map((w) => w.label).join(" / ")} meshes={meshMode} className="grid h-5 w-5 place-items-center rounded border border-ink-200 bg-card/90 text-ink-700 hover:bg-ink-50 hover:text-ink-900" />
 				</div>
 				{hov && (
 					<div className="pointer-events-none absolute z-10 w-max max-w-[14rem] rounded-md border border-ink-200 bg-card px-2 py-1.5 text-micro text-ink-800 shadow-e2"
 						style={{ left: `${Math.min(62, (hov.q.x / W) * 100)}%`, top: `${(hov.q.y / H) * 100}%`, transform: hov.q.y < H * 0.4 ? "translate(10px, 10px)" : "translate(10px, calc(-100% - 10px))" }}>
 						<p className="font-medium text-ink-900">{versionLabel(expOf.get(hov.p.exp)!, hov.p.version)}</p>
 						<p className="flex items-center gap-1 text-ink-600"><svg viewBox="0 0 8 8" className="h-2 w-2 flex-shrink-0" aria-hidden><circle cx="4" cy="4" r="4" className={shadeOf(hov.p.exp).fill} /></svg>{experimentLabel(expOf.get(hov.p.exp)!)}</p>
-						<p>{mLabel} <span className="font-mono tabular-nums text-ink-900">{fmt(hov.p.value)}</span>{hov.p.meets === true ? (L.meetsBy === "constraints" ? " · meets its constraints" : " · meets the goal") : hov.p.meets === false ? (L.meetsBy === "constraints" ? " · misses its constraints" : " · misses the goal") : ""}</p>
+						<p>{words[hov.li].label} <span className="font-mono tabular-nums text-ink-900">{words[hov.li].fmt(hov.p.value)}</span>{hov.p.meets === true ? (layers[hov.li].meetsBy === "constraints" ? " · meets its constraints" : " · meets the goal") : hov.p.meets === false ? (layers[hov.li].meetsBy === "constraints" ? " · misses its constraints" : " · misses the goal") : ""}</p>
+						{meshMode && <p className="text-ink-600">{[M!.x.key, M!.y?.key].filter(Boolean).map((k) => `${dimName(k!)} ${tickWords(hov.p.settings[k!] ?? BASE_TICK)}`).join(" · ")}</p>}
 						<p className="text-ink-600">{(() => { const s = dirIdToSec(hov.p.id); return s ? fmtAgo(s) : hov.p.id; })()} · click to open the run</p>
 					</div>
 				)}
 			</div>
+			{meshMode && (
+				<div className="mx-auto max-w-[26rem] space-y-0.5 text-micro text-ink-700" data-landscape-legend>
+					{M!.meshes.map((m, li) => (
+						<p key={m.metric} className="flex items-start gap-1.5">
+							<svg viewBox="0 0 12 8" className="mt-0.5 h-2 w-3 flex-shrink-0" aria-hidden><line x1="0" y1="4" x2="12" y2="4" className={meshShapes[li].shade.line} strokeWidth={2.5} /></svg>
+							<span className="min-w-0">{words[li].label}{words[li].unit ? ` (${words[li].unit})` : ""}, {m.better === "lower" ? "lower" : "higher"} is better · {m.exps.map(expName).join(", ")}</span>
+						</p>
+					))}
+					{M!.dropped.length > 0 && <p className="text-ink-600">Also scored, not drawn (two surfaces at most): {M!.dropped.map((d) => humanMetric(d).label).join(", ")}.</p>}
+					{M!.notShown.length > 0 && <p className="text-ink-600">Not on these settings: {M!.notShown.map(expName).join(", ")}.</p>}
+				</div>
+			)}
 			{missedLine}
 			<details className="text-micro text-ink-700">
 				<summary className="cursor-pointer text-ink-600 hover:text-ink-900">As a table</summary>
-				<table className="mt-1 w-full text-left">
-					<thead><tr className="text-ink-600"><th className="font-normal">Version</th><th className="font-normal">{mLabel}</th><th className="font-normal">Goal</th></tr></thead>
-					<tbody>
-						{[...L.points].sort((a, b) => b.h - a.h).map((p) => (
-							<tr key={p.id}>
-								<td className="truncate pr-2">{versionLabel(expOf.get(p.exp)!, p.version)}</td>
-								<td className="font-mono tabular-nums">{fmt(p.value)}</td>
-								<td>{p.meets === true ? "meets" : p.meets === false ? "misses" : "—"}</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
+				{meshMode ? (
+					<table className="mt-1 w-full text-left" data-landscape-table="cells">
+						<thead><tr className="text-ink-600">
+							<th className="font-normal">{dimName(M!.x.key)}</th>
+							{M!.y && <th className="font-normal">{dimName(M!.y.key)}</th>}
+							<th className="font-normal">Number</th><th className="font-normal">Average</th><th className="font-normal">Runs</th>
+						</tr></thead>
+						<tbody>
+							{M!.meshes.flatMap((m, li) => m.cells.map((c) => (
+								<tr key={`${li}:${c.i},${c.j}`}>
+									<td className="pr-2 tabular-nums">{tickWords(M!.x.ticks[c.i])}</td>
+									{M!.y && <td className="pr-2 tabular-nums">{tickWords(M!.y.ticks[c.j])}</td>}
+									<td className="pr-2">{words[li].label}</td>
+									<td className="pr-2 font-mono tabular-nums">{words[li].fmt(c.value)}</td>
+									<td className="tabular-nums">{c.n}</td>
+								</tr>
+							)))}
+						</tbody>
+					</table>
+				) : (
+					<table className="mt-1 w-full text-left">
+						<thead><tr className="text-ink-600"><th className="font-normal">Version</th><th className="font-normal">{mLabel}</th><th className="font-normal">Goal</th></tr></thead>
+						<tbody>
+							{[...L!.points].sort((a, b) => b.h - a.h).map((p) => (
+								<tr key={p.id}>
+									<td className="truncate pr-2">{versionLabel(expOf.get(p.exp)!, p.version)}</td>
+									<td className="font-mono tabular-nums">{fmt(p.value)}</td>
+									<td>{p.meets === true ? "meets" : p.meets === false ? "misses" : "—"}</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				)}
 			</details>
 		</div>
 	);

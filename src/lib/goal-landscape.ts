@@ -267,6 +267,165 @@ export function layoutLandscape(runs: LandscapeRun[], goal: LandscapeGoal): Land
 		meetsBy: goal.line != null ? "line" : byConstraints ? "constraints" : null, dims: keys };
 }
 
+/**
+ * Meshes over the settings the user picks (2026-12-13, operator: "the experiments are optimizing one or two
+ * dimensions, and the workflow is an aggregate of the experiments … let user pick one or two experiment dimensions
+ * and show a mesh (or two, depending on if these dimension metrics are the same or not)"; "use two axes for these
+ * dimensions, and the 3rd one for the one or two meshes"). The floor's axes ARE the picked settings, ticked at the
+ * values runs tried; height is each experiment's own metric, up is better. Experiments that score the same metric
+ * share one mesh; a second metric gets a second mesh on its own scale (more than two: the rest are named, not drawn).
+ */
+export const BASE_TICK = "default";
+
+export interface DimOption {
+	key: string;
+	/** The experiments that vary it, in the workflow's order. */
+	exps: string[];
+	/** Runs of those experiments. */
+	runs: number;
+}
+
+/** Each experiment's varied settings: keys whose value differs between its runs (a run without the key ran the workflow's own value). */
+export function variedByExp(runs: LandscapeRun[]): Map<string, string[]> {
+	const byExp = new Map<string, LandscapeRun[]>();
+	for (const r of runs) byExp.set(r.exp, [...(byExp.get(r.exp) ?? []), r]);
+	const out = new Map<string, string[]>();
+	for (const [exp, list] of byExp) {
+		const keys = [...new Set(list.flatMap((r) => Object.keys(r.settings)))].sort();
+		out.set(exp, keys.filter((k) => new Set(list.map((r) => String(r.settings[k] ?? BASE_TICK))).size > 1));
+	}
+	return out;
+}
+
+/** The settings a user can put on an axis: every one an experiment varies, the most-run first. */
+export function landscapeDims(exps: Array<{ id: string }>, runs: LandscapeRun[]): DimOption[] {
+	const varied = variedByExp(runs);
+	const order = new Map(exps.map((e, i) => [e.id, i]));
+	const dims = new Map<string, DimOption>();
+	for (const [exp, keys] of varied) for (const k of keys) {
+		const d = dims.get(k) ?? { key: k, exps: [], runs: 0 };
+		d.exps.push(exp); d.runs += runs.filter((r) => r.exp === exp).length;
+		dims.set(k, d);
+	}
+	for (const d of dims.values()) d.exps.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+	return [...dims.values()].sort((a, b) => b.runs - a.runs || a.key.localeCompare(b.key));
+}
+
+/** The first pick: the settings of the most-run experiment (one or two), else the top one or two. Keeps a still-valid `kept`. */
+export function defaultPick(dims: DimOption[], runs: LandscapeRun[], kept?: string[] | null): string[] {
+	const have = new Set(dims.map((d) => d.key));
+	const ok = (kept ?? []).filter((k) => have.has(k)).slice(0, 2);
+	if (ok.length) return ok;
+	const varied = variedByExp(runs);
+	const n = new Map<string, number>();
+	for (const r of runs) n.set(r.exp, (n.get(r.exp) ?? 0) + 1);
+	const top = [...varied.entries()].filter(([, k]) => k.length).sort((a, b) => (n.get(b[0]) ?? 0) - (n.get(a[0]) ?? 0))[0];
+	return top ? top[1].slice(0, 2) : dims.slice(0, 2).map((d) => d.key);
+}
+
+export interface MeshAxis { key: string; ticks: Array<string | number>; }
+export interface MeshCell { i: number; j: number; value: number; n: number; h: number }
+export interface Mesh {
+	metric: string; better: "higher" | "lower";
+	/** The experiments it is drawn from. */
+	exps: string[];
+	lo: number; hi: number;
+	/** The goal's line, on the goal's metric only. */
+	line: number | null; lineH: number | null;
+	cells: MeshCell[];
+	/** One per run, at its cell (a small spiral when several share it); fx/fy in [-1, 1], h on this mesh's scale. */
+	points: LandscapePoint[];
+	best: string | null;
+	meetsBy: "line" | "constraints" | null;
+}
+export interface MeshPlot {
+	x: MeshAxis; y: MeshAxis | null;
+	meshes: Mesh[];
+	/** Metrics of picked experiments not drawn (past two). */
+	dropped: string[];
+	/** Experiments with runs that vary none of the picked settings. */
+	notShown: string[];
+}
+
+function axisFor(key: string, runs: LandscapeRun[]): MeshAxis {
+	const vals = [...new Set(runs.map((r) => r.settings[key] ?? BASE_TICK))];
+	const base = vals.includes(BASE_TICK);
+	const nums = vals.filter((v): v is number => typeof v === "number").sort((a, b) => a - b);
+	const strs = vals.filter((v): v is string => typeof v === "string" && v !== BASE_TICK).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+	return { key, ticks: [...(base ? [BASE_TICK] : []), ...nums, ...strs] };
+}
+const tickAt = (ax: MeshAxis, r: LandscapeRun) => ax.ticks.indexOf(r.settings[ax.key] ?? BASE_TICK);
+const place = (i: number, n: number) => (n <= 1 ? 0 : -1 + (2 * i) / (n - 1));
+
+/** The experiment's own metric and its way; one without a metric stands on the goal's. */
+function expMetric(e: MeExperiment | undefined, goal: LandscapeGoal): { metric: string; better: "higher" | "lower" } {
+	const m = e?.metric?.name || e?.metric_name || goal.metric;
+	if (m === goal.metric) return { metric: m, better: goal.better };
+	const hib = e?.metric?.higher_is_better ?? e?.higher_is_better;
+	return { metric: m, better: hib === false ? "lower" : hib === true ? "higher" : /(^|_)(ms|s|cost|usd|energy|j)(_|$)/.test(m) ? "lower" : "higher" };
+}
+
+export function layoutMeshes(runs: LandscapeRun[], exps: MeExperiment[], goal: LandscapeGoal, pick: string[]): MeshPlot | null {
+	const keys = pick.filter(Boolean).slice(0, 2);
+	if (!keys.length) return null;
+	const varied = variedByExp(runs);
+	const inPick = (exp: string) => (varied.get(exp) ?? []).some((k) => keys.includes(k));
+	const byId = new Map(exps.map((e) => [e.id, e]));
+	const withRuns = [...new Set(runs.map((r) => r.exp))];
+	const picked = withRuns.filter(inPick);
+	const notShown = withRuns.filter((e) => !inPick(e));
+	// Group the picked experiments by the metric they score; the goal's first, then the most-run.
+	const groups = new Map<string, { metric: string; better: "higher" | "lower"; exps: string[] }>();
+	for (const id of picked) {
+		const m = expMetric(byId.get(id), goal);
+		const g = groups.get(m.metric) ?? { ...m, exps: [] };
+		g.exps.push(id); groups.set(m.metric, g);
+	}
+	const usableOf = (g: { metric: string; exps: string[] }) => runs.filter((r) => g.exps.includes(r.exp) && Number.isFinite(r.metrics[g.metric]));
+	const ordered = [...groups.values()].filter((g) => usableOf(g).length)
+		.sort((a, b) => Number(b.metric === goal.metric) - Number(a.metric === goal.metric) || usableOf(b).length - usableOf(a).length || a.metric.localeCompare(b.metric));
+	const drawn = ordered.slice(0, 2);
+	const all = drawn.flatMap(usableOf);
+	if (!all.length) return { x: { key: keys[0], ticks: [] }, y: null, meshes: [], dropped: ordered.slice(2).map((g) => g.metric), notShown };
+	const x = axisFor(keys[0], all), y = keys[1] ? axisFor(keys[1], all) : null;
+	const meshes = drawn.map((g): Mesh => {
+		const usable = usableOf(g);
+		const values = usable.map((r) => r.metrics[g.metric]);
+		const line = g.metric === goal.metric ? goal.line : null;
+		const span = line != null ? [...values, line] : values;
+		const lo = Math.min(...span), hi = Math.max(...span);
+		const up = (v: number) => (hi > lo ? (g.better === "lower" ? (hi - v) / (hi - lo) : (v - lo) / (hi - lo)) : 0.5);
+		const byC = line == null && usable.some((r) => Number.isFinite(r.metrics.meets_constraints));
+		const meets = (r: LandscapeRun, v: number): boolean | null => (line != null ? (g.better === "lower" ? v <= line : v >= line)
+			: byC && Number.isFinite(r.metrics.meets_constraints) ? r.metrics.meets_constraints >= 1 : null);
+		const cellRuns = new Map<string, LandscapeRun[]>();
+		for (const r of usable) { const k = `${tickAt(x, r)},${y ? tickAt(y, r) : 0}`; cellRuns.set(k, [...(cellRuns.get(k) ?? []), r]); }
+		const cells: MeshCell[] = [...cellRuns.entries()].map(([k, list]) => {
+			const [i, j] = k.split(",").map(Number);
+			const value = list.reduce((s, r) => s + r.metrics[g.metric], 0) / list.length;
+			return { i, j, value, n: list.length, h: up(value) };
+		}).sort((a, b) => a.i - b.i || a.j - b.j);
+		const points: LandscapePoint[] = [];
+		for (const list of cellRuns.values()) list.forEach((r, k) => {
+			const i = tickAt(x, r), j = y ? tickAt(y, r) : 0;
+			const rad = k ? 0.05 * Math.sqrt(k) : 0;
+			const value = r.metrics[g.metric];
+			points.push({ ...r, fx: place(i, x.ticks.length) + rad * Math.cos(k * GOLDEN), fy: place(j, y?.ticks.length ?? 1) + rad * Math.sin(k * GOLDEN), h: up(value), value, meets: meets(r, value) });
+		});
+		const pool = points.some((p) => p.meets) ? points.filter((p) => p.meets) : points;
+		let best: LandscapePoint | null = null;
+		for (const p of pool) if (!best || p.h > best.h) best = p;
+		return { metric: g.metric, better: g.better, exps: g.exps, lo, hi, line, lineH: line != null ? up(line) : null, cells, points, best: best?.id ?? null,
+			meetsBy: line != null ? "line" : byC ? "constraints" : null };
+	});
+	return { x, y, meshes, dropped: ordered.slice(2).map((g) => g.metric), notShown };
+}
+
+/** A cell's floor place, each in [-1, 1]. */
+export function cellPlace(plot: MeshPlot, i: number, j: number): [number, number] {
+	return [place(i, plot.x.ticks.length), place(j, plot.y?.ticks.length ?? 1)];
+}
+
 /** Literal classes [fill, outline, background, left border] per hue and step (Tailwind finds only literal names). */
 const SHADE_CLASSES: Record<string, Record<number, readonly [string, string, string, string]>> = {
 	lagoon: { 300: ["fill-lagoon-300", "stroke-lagoon-300", "bg-lagoon-300", "border-l-lagoon-300"], 400: ["fill-lagoon-400", "stroke-lagoon-400", "bg-lagoon-400", "border-l-lagoon-400"], 500: ["fill-lagoon-500", "stroke-lagoon-500", "bg-lagoon-500", "border-l-lagoon-500"], 600: ["fill-lagoon-600", "stroke-lagoon-600", "bg-lagoon-600", "border-l-lagoon-600"], 700: ["fill-lagoon-700", "stroke-lagoon-700", "bg-lagoon-700", "border-l-lagoon-700"], 800: ["fill-lagoon-800", "stroke-lagoon-800", "bg-lagoon-800", "border-l-lagoon-800"] },

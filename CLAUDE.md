@@ -679,6 +679,19 @@ progress other than just running…"; "the workflow panel, runs section, can con
   that ends a drag doesn't open a run (capturing at once sent every click to the SVG, so a dot never opened). No legend (operator: "hover will show details"), and
   the panel's Latest results show only for a workflow with no experiments (operator: "latest results not needed").
   Check: `qlab/r167.mjs`.
+- **The goal landscape's floor is the settings you pick** (2026-12-13, operator: "the experiments are optimizing one or
+  two dimensions, and the workflow is an aggregate of the experiments … let user pick one or two experiment dimensions
+  and show a mesh (or two …)"; "two axes for these dimensions, and the 3rd one for the one or two meshes"). Above the
+  plot, **Across ▾ and ▾** lists every setting an experiment varies, with the experiments that vary it
+  (`landscapeDims`); the first pick is the most-run experiment's settings (`defaultPick`), kept per browser
+  (`goal-landscape:pick:<app>:<loop>`). The floor's axes are ticked at the values runs tried ("default" = a run that
+  left the setting at the workflow's own value). Height is each experiment's OWN metric, up is better: experiments
+  scoring the same metric share one surface (the mean of the runs per cell), a second metric gets a second surface
+  on its own scale with its axis on the right, more than two are named, not drawn (`layoutMeshes`, tested). A full
+  grid draws as a surface; a row or column (one setting, or experiments that each vary one) as a line with a curtain
+  to the floor. Runs stay dots you click; the legend says each surface's number and experiments, and which
+  experiments vary other settings. On screen it is "surface" — "mesh" is a retired word (`glossary.ts`). A workflow
+  whose experiments vary no setting keeps the setups cloud. Check: `qlab/r174.mjs`.
 - **Map panels resize** (2026-12-13, operator: "workflow, experiment panel should be resizable"): a drag handle on the
   panel's left edge (`data-panel-resize`, role separator; ←/→ move 32 px, double-click resets), kept per browser as
   `studio:panel-px`; Wider clears it. Shown when the map is wider than 640 px.

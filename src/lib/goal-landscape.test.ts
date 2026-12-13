@@ -1,6 +1,6 @@
 // goal-landscape.test.ts — the workflow panel's 3D plot: runs placed by setup, raised by the goal.
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
-import { armSettings, branchShades, experimentShadeSlots, landscapeGoal, layoutLandscape, runsFromRows, statementMetric } from "./goal-landscape";
+import { armSettings, BASE_TICK, branchShades, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, type LandscapeRun } from "./goal-landscape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -107,6 +107,56 @@ check("an experiment's shade slot is its place among its workflow's experiments"
 });
 
 export const caseCount = checks.length;
+
+// Meshes over picked settings (2026-12-13): two axes = the settings, height = each experiment's metric.
+const lr = (id: string, exp: string, settings: Record<string, string | number>, metrics: Record<string, number>): LandscapeRun =>
+	({ id, exp, version: id, settings, metrics, passed: null });
+const grid = { id: "grid", metric: { name: "goodput_tok_s", higher_is_better: true } } as unknown as MeExperiment;
+const batch = { id: "batch", metric: { name: "goodput_tok_s", higher_is_better: true } } as unknown as MeExperiment;
+const lat = { id: "lat", metric: { name: "ttft_ms_p99", higher_is_better: false } } as unknown as MeExperiment;
+const gRuns = [
+	lr("1", "grid", { conc: 4, gpu: "5080" }, { goodput_tok_s: 10 }), lr("2", "grid", { conc: 8, gpu: "5080" }, { goodput_tok_s: 14 }),
+	lr("3", "grid", { conc: 4, gpu: "PRO" }, { goodput_tok_s: 12 }), lr("4", "grid", { conc: 8, gpu: "PRO" }, { goodput_tok_s: 20 }),
+	lr("5", "grid", { conc: 8, gpu: "PRO" }, { goodput_tok_s: 18 }),
+	lr("6", "batch", { batch: 16 }, { goodput_tok_s: 11 }), lr("7", "batch", { batch: 64 }, { goodput_tok_s: 13 }),
+	lr("8", "lat", { conc: 4 }, { ttft_ms_p99: 300 }), lr("9", "lat", { conc: 16 }, { ttft_ms_p99: 900 }),
+];
+const goodGoal = { metric: "goodput_tok_s", better: "higher" as const, line: 15 };
+
+check("the settings experiments vary, most-run first; the first pick is the most-run experiment's", () => {
+	const dims = landscapeDims([grid, batch, lat], gRuns);
+	eq(dims.map((d) => [d.key, d.exps]), [["conc", ["grid", "lat"]], ["gpu", ["grid"]], ["batch", ["batch"]]]);
+	eq(defaultPick(dims, gRuns), ["conc", "gpu"]);
+	eq(defaultPick(dims, gRuns, ["batch", "gone"]), ["batch"], "a kept pick that still exists");
+});
+
+check("two settings, one metric: one mesh over the grid, a cell = the mean of its runs", () => {
+	const p = layoutMeshes(gRuns.filter((r) => r.exp === "grid"), [grid], goodGoal, ["conc", "gpu"])!;
+	eq([p.x.ticks, p.y?.ticks], [[4, 8], ["5080", "PRO"]]);
+	eq(p.meshes.length, 1);
+	const m = p.meshes[0];
+	eq(m.cells.map((c) => [c.i, c.j, c.value, c.n]), [[0, 0, 10, 1], [0, 1, 12, 1], [1, 0, 14, 1], [1, 1, 19, 2]]);
+	eq([m.lo, m.hi, m.lineH], [10, 20, 0.5], "the goal's line on its scale");
+	eq(m.points.find((q) => q.id === "1")!.fx, -1);
+	eq(m.best, "4", "the highest that meets the goal");
+});
+
+check("settings from experiments that score different metrics: two meshes, each on its own scale, the goal's first", () => {
+	const p = layoutMeshes(gRuns, [grid, batch, lat], goodGoal, ["conc"])!;
+	eq(p.meshes.map((m) => [m.metric, m.exps]), [["goodput_tok_s", ["grid"]], ["ttft_ms_p99", ["lat"]]]);
+	eq(p.x.ticks, [4, 8, 16]);
+	const t = p.meshes[1];
+	eq([t.better, t.line, t.cells.map((c) => [c.i, c.h])], ["lower", null, [[0, 1], [2, 0]]], "lower is better: the fast one up");
+	eq(p.notShown, ["batch"], "an experiment varying neither is said");
+});
+
+check("a run without the setting ran the workflow's own value: the default tick", () => {
+	const p = layoutMeshes(gRuns, [grid, batch, lat], goodGoal, ["batch", "conc"])!;
+	eq(p.x.ticks, [BASE_TICK, 16, 64]);
+	eq(p.y?.ticks, [BASE_TICK, 4, 8, 16]);
+	eq(layoutMeshes(gRuns, [grid], goodGoal, []), null);
+});
+
 export function run(): number {
 	let failed = 0;
 	for (const c of checks) { try { c.run(); } catch (e) { failed++; console.error(`✗ goal-landscape: ${c.name}\n  ${(e as Error).message}`); } }
