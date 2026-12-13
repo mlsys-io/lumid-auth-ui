@@ -558,7 +558,7 @@ html {
 	 * get a still UI. */
 	.animate-bounce, .animate-pulse, .animate-ping,
 	[class*="animate-in"], [class*="fade-in"], [class*="slide-in"],
-	.animate-lumen-rise, .animate-lumen-roll, .animate-lumen-breathe,
+	.animate-lumen-rise, .animate-lumen-roll, .animate-lumen-breathe, .animate-lumen-unfold,
 	.lumen-lift, .lumen-press, .lumen-sweep::after, .strand-draw path, .strand-drift {
 		animation: none !important;
 		transition: none !important;
