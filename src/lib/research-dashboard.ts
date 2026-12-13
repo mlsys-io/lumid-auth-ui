@@ -187,6 +187,14 @@ export interface WeekSummary {
 }
 
 /** The app's last seven days of runs, and its spend this month. */
+/** How far along the week a dot sits, 0 (oldest) … 4 (newest): the This week strip shades its dots by it, so a
+ *  week of all-succeeded runs still reads as time moving left to right (2026-12-13, operator: "this week dots all
+ *  same color — put some variance to clearly show moving progress"). */
+export function weekDotStep(i: number, n: number): 0 | 1 | 2 | 3 | 4 {
+	if (n <= 1) return 4;
+	return Math.max(0, Math.min(4, Math.round((i / (n - 1)) * 4))) as 0 | 1 | 2 | 3 | 4;
+}
+
 export function weekSummary(app: string, runs: MeRunRow[] | null, rows: Map<string, MeWorkflowRow>, now = Date.now() / 1000): WeekSummary {
 	const mine = (runs || []).filter((r) => (r.app === app || r.workflow_slug.startsWith(`${app}:`)) && now - r.started_at < WEEK_S)
 		.sort((a, b) => a.started_at - b.started_at);

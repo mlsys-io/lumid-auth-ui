@@ -913,7 +913,7 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 									className="rounded-md border border-ink-200 px-2 py-0.5 text-micro text-ink-800 hover:bg-ink-50">{logOf === c.ts ? "Hide its log" : "Its log"}</button>
 							</>}
 							<Link to={runPath(app, wf.id, c.ts, c.running ? { live: "1" } : undefined)} className="ml-auto inline-flex items-center gap-1 text-micro text-ink-700 hover:text-ink-900 hover:underline">
-								Open the run page <ArrowRight className="h-3 w-3" />
+								Open the run <ArrowRight className="h-3 w-3" />
 							</Link>
 						</div>
 						{logOf === c.ts && (

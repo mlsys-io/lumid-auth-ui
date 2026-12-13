@@ -680,6 +680,25 @@ breathing lagoon dot, a lagoon panel border and a breathing mark before its name
 line says "Running now · 2 versions · 1 waiting" or "1 version waiting to run" (`experimentWorkWords`,
 `data-exp-at-work`; a compact name-only label drops it). Check: `qlab/r159.mjs` (local, queue mocked).
 
+**A run is a panel on the map; the workflow page is gone (2026-12-13**, operator: "the run page … make it a pop up
+panel on the graph. the data page is useless (`?tab=data`) … the experiment page is the same as data" → "the run page
+also must be redesigned to simplify"). `/w/:loop/r/:runId` renders the research map with **`RunPanel`** open
+(selection `run:<loop>:<ts>`, which lights its workflow; `ResearchMap` syncs it with the address: leaving the panel —
+another node, ✕, Esc — goes back to `/studio/apps/<app>`; ← goes to the workflow's panel). The panel is ONE column:
+the status line (status · when · how long · version), then in flight: where it is + Cancel; done: its step dots, the
+answer (`RunAnswerCard`), what it said, **Run again · Keep · Discard**; then ONE **Details** fold (`RunDetails`: what it
+used · logs · every number, plus What it produced when there is something) — open while the run is going. Gone: the
+runs table, the tabs, Run with changes…, Compare with… (tick runs in the workflow panel), the five-stage view, the
+three columns. **A press time resolves to its run** (`lib/run-details resolveRun`, tested): an in-flight row within
+2 min → live; else the earliest finished run ≤ 10 min after → that run (the address is replaced); a running row → it;
+pressed < 30 min ago and not listed → "Starting" (the list is re-read); else the run is read by id and a 404 says
+"no such run". It never shows "Skipped" or an endless skeleton for a press (the old page did both). **`/w/:loop`, with
+any `?tab=`, redirects to `/studio/apps/<app>?wf=<loop>`** (the map, that workflow's panel); `WorkflowPage` and
+`WorkflowObservabilityPanel` are no longer mounted. The This week dots shade oldest → newest (`weekDotStep`, gold /
+brick 300 → 700, the newest a little taller; operator, same day: "all same color — put some variance to clearly show
+moving progress") and open `runRowHref` (the run panel). Check: `qlab/r164.mjs` (local :5214, writes
+blocked; `LIVE=1` mocks an in-flight row).
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on

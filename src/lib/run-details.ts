@@ -312,6 +312,54 @@ export function liveRunNear(ts: string, cycles: Array<{ ts: string; in_flight?: 
 	return best?.ts ?? null;
 }
 
+/** What a run address opens on the map's run panel (2026-12-13, operator: "make [the run page] a pop up panel on
+ *  the graph"). An address may name a run's own id, or the time Run now was pressed (the running tiles and the
+ *  in-flight card link to the press): that press is a run in flight until the run lands, a moment later, under its
+ *  own id. Never "Skipped" for a press, never a skeleton that never ends.
+ *   - reading:  the runs list hasn't come yet
+ *   - run:      a run with a record (finished, or running with its folder)
+ *   - live:     pressed, not finished, no record yet (the in-flight row)
+ *   - starting: pressed a moment ago and not listed yet — keep reading the list
+ *   - lookup:   not in the list (older than it, or mistyped): read the run itself, which answers 404 when there's none */
+export type RunResolution =
+	| { kind: "reading" }
+	| { kind: "run"; ts: string }
+	| { kind: "live"; ts: string }
+	| { kind: "starting" }
+	| { kind: "lookup"; ts: string };
+
+export const PRESS_STARTING_S = 30 * 60;
+
+export function resolveRun(
+	ts: string,
+	cycles: Array<{ ts: string; in_flight?: boolean; running?: boolean; queued?: boolean }> | null,
+	nowSec: number,
+): RunResolution {
+	if (cycles === null) return { kind: "reading" };
+	const exact = cycles.find((c) => c.ts === ts);
+	if (exact) return exact.in_flight || exact.queued ? { kind: "live", ts } : { kind: "run", ts };
+	const p = cycleSeconds(ts);
+	if (p == null) return { kind: "lookup", ts };
+	// The in-flight row of this press: listed at the press, a few seconds off the tile's time.
+	let near: { ts: string; d: number } | null = null;
+	for (const c of cycles) {
+		if (!c.in_flight && !c.queued) continue;
+		const t = cycleSeconds(c.ts);
+		if (t == null) continue;
+		const d = Math.abs(t - p);
+		if (d <= 120 && (!near || d < near.d)) near = { ts: c.ts, d };
+	}
+	if (near) return { kind: "live", ts: near.ts };
+	// The run it became: the earliest finished one at or after the press.
+	const done = finishedRunFor(ts, cycles);
+	if (done) return { kind: "run", ts: done };
+	// Still going under its own id (a running row has its folder).
+	const running = liveRunNear(ts, cycles.filter((c) => c.running && !c.in_flight));
+	if (running) return { kind: "run", ts: running };
+	if (nowSec - p >= 0 && nowSec - p < PRESS_STARTING_S) return { kind: "starting" };
+	return { kind: "lookup", ts };
+}
+
 // ── live step progress (LumidOS run_progress.py → identity → /me/runs/measurements `steps`) ─────────
 
 export type LiveStepStatus = "pending" | "running" | "done" | "failed" | "skipped" | "filtered" | "held" | "reused";
