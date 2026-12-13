@@ -15,8 +15,8 @@
 import { skipKind } from "@/lib/run-skip";
 import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, FlaskConical, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ArrowLeft, ChevronDown, ChevronRight, FlaskConical, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { useCollapse } from "@/hooks/useCollapse";
 import { openNewWorkflow, useEditWorkflowRequests, useNewWorkflowParam, useNewWorkflowRequests, type EditTab } from "@/components/research/new-workflow";
@@ -37,7 +37,7 @@ import { RAIL_SUMMARY_ID } from "@/components/rail/RailSection";
 import { bestResult, workflowTagLines } from "@/lib/research-dashboard";
 import ResearchTable from "@/components/research/ResearchTable";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { compareHref } from "@/lib/run-routes";
+import { compareHref, runPath } from "@/lib/run-routes";
 import { TaxonomyHelp } from "@/components/research/MapHelp";
 import { Segmented } from "@/components/ui/segmented";
 import { useWorkflowColors, type WfSwatch } from "@/hooks/useWorkflowColors";
@@ -65,7 +65,6 @@ import {
 	type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
 	shortStatus, rowStatus, triedVersions, experimentLoop, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver} from "@/lib/research-map";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
-import { workflowPath } from "@/lib/run-routes";
 import { loopLabel } from "@/lib/workflow-names";
 import { appTitle } from "@/components/workflow/AppCard";
 import { StrandAvatar } from "@/components/illustrations/StrandAvatar";
@@ -82,6 +81,7 @@ import { familyStatus, versionFamilies, type VersionFamily } from "@/lib/version
 import FamilyPanel from "@/components/research/FamilyPanel";
 
 const NeedsFixingMenu = lazy(() => import("@/components/activity/NeedsFixingMenu"));
+const RunPanel = lazy(() => import("@/components/research/RunPanel"));
 
 const TONE_TEXT: Record<Tone, string> = {
 	ok: "text-gold-700", running: "text-lagoon-700", failing: "text-brick-700", attention: "text-ember-700", idle: "text-ink-600",
@@ -286,7 +286,8 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	}), [app, exps, workflows, groups]);
 	// A version has no dot of its own (2026-12-06): picked in its experiment's
 	// panel, it lights its experiment on the map.
-	const drawnOf = (k: string) => tree.drawnAs.get(k) ?? (k.startsWith("ver:") ? `exp:${k.split(":")[1]}` : k);
+	// A run lights its workflow.
+	const drawnOf = (k: string) => tree.drawnAs.get(k) ?? (k.startsWith("ver:") ? `exp:${k.split(":")[1]}` : k.startsWith("run:") ? `wf:${k.split(":")[1]}` : k);
 	const shown = selected ? drawnOf(selected) : null;
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	const shownMarks = useMemo(() => new Map([...marks].map(([k, v]) => [drawnOf(k), v] as const)), [marks, tree]);
@@ -784,8 +785,6 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 					<button type="button" aria-label="Ask about it" title="Ask the chat where it stands and what to do next"
 						onClick={() => window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt: `Where does the ${experimentLabel(e)} experiment stand, and what should I do next?`, context: { app, loop } } }))}
 						className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900"><MessagesSquare className="h-3.5 w-3.5" /></button>
-					{loop && <Link to={workflowPath(app, loop, { tab: "experiments" })} aria-label={`Open ${loopLabel("", loop)}`} title={`Open ${loopLabel("", loop)}`}
-						className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900"><ArrowRight className="h-3.5 w-3.5" /></Link>}
 					{onDelete && <button type="button" onClick={onDelete} aria-label="Delete this experiment" title="Delete this experiment (asks first)" data-delete-experiment
 						className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-brick-50 hover:text-brick-700"><Trash2 className="h-3.5 w-3.5" /></button>}
 					<button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)"
@@ -856,11 +855,6 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 		<>
 			{onCompare && (
 				<Button size="sm" variant="ghost" onClick={onCompare}>Compare with…</Button>
-			)}
-			{loop && !onCompare && (
-				<Button asChild size="sm" variant={panel ? "ghost" : "secondary"}>
-					<Link to={workflowPath(app, loop, { tab: "experiments" })}>Open {loopLabel("", loop)} <ArrowRight className="w-3.5 h-3.5" /></Link>
-				</Button>
 			)}
 			<Button size="sm" variant="ghost"
 				onClick={() => window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt: `Where does the ${experimentLabel(e)} experiment stand, and what should I do next?`, context: { app, loop } } }))}>
@@ -1077,6 +1071,18 @@ export default function ResearchMap({ app }: { app: string }) {
 	const live = useShellActivity()?.runningApps.includes(app) ?? false;
 	const grow = useOncePerSession(`research-map:${app}`);
 	const [selected, setSelected] = useState<string | null>(null);
+	// A run is a panel on the map too (2026-12-13, operator: "the run page … make it a pop up panel on the graph").
+	// Its address stays /w/:loop/r/:runId: the address opens the panel, and leaving the panel (another node, ✕,
+	// Esc) takes the address back to the app.
+	const navigate = useNavigate();
+	const { loop: routeLoop, runId: routeRunId } = useParams<{ loop?: string; runId?: string }>();
+	const routeRun = routeLoop && routeRunId ? `run:${routeLoop}:${routeRunId}` : null;
+	useEffect(() => { if (routeRun) setSelected(routeRun); }, [routeRun]);
+	const runShown = useRef<string | null>(null);
+	useEffect(() => {
+		if (routeRun && runShown.current === routeRun && selected !== routeRun) navigate(`/studio/apps/${encodeURIComponent(app)}`);
+		runShown.current = selected === routeRun ? routeRun : null;
+	}, [selected, routeRun, app, navigate]);
 	// Leaders seen at the previous visit — read during render, before the
 	// dashboard's effect records today's. A changed leader rings once.
 	const [seenLeaders] = useState<Record<string, string> | null>(() => { try { return JSON.parse(localStorage.getItem(`research-leaders-seen:${app}`) || "null"); } catch { return null; } });
@@ -1183,7 +1189,11 @@ export default function ResearchMap({ app }: { app: string }) {
 	const [setupsFor, setSetupsFor] = useState<SpecWorkflow | null>(null);
 	const [notNow, setNotNow] = useState<string[]>(() => readNotNow(app));
 	const [pIndex, setPIndex] = useState(0);
-	useEffect(() => { setSelected(null); setCompareB(null); setPicking(false); setNotNow(readNotNow(app)); setPIndex(0); }, [app]);
+	// Another app: nothing stays selected — except the run its address names (this runs on mount too, after the
+	// route's own effect above, and used to clear the run panel it had just opened).
+	const routeRunRef = useRef(routeRun);
+	routeRunRef.current = routeRun;
+	useEffect(() => { setSelected(routeRunRef.current); setCompareB(null); setPicking(false); setNotNow(readNotNow(app)); setPIndex(0); }, [app]);
 	useEffect(() => {
 		const down = (e: KeyboardEvent) => { if (e.key === "Shift") shift.current = true; };
 		const up = (e: KeyboardEvent) => { if (e.key === "Shift") shift.current = false; };
@@ -1306,7 +1316,8 @@ export default function ResearchMap({ app }: { app: string }) {
 	// Clicking a workflow, node, experiment or version opens its panel OVER the
 	// map, at the right edge; the camera frames the path in the space left.
 	const selProposalIdx = selKind === "sug" ? pending.findIndex((p) => `sug:${p.id}` === selected) : -1;
-	const panelOpen = !!(selWf || selNode || (selExp && (selKind !== "fam" || selFam)) || selProposalIdx >= 0 || selKind === "app");
+	const selRun = selKind === "run" ? { loop: selected!.split(":")[1], ts: selected!.split(":").slice(2).join(":") } : null;
+	const panelOpen = !!(selRun || selWf || selNode || (selExp && (selKind !== "fam" || selFam)) || selProposalIdx >= 0 || selKind === "app");
 	// An idea's card needs a little more width for its three answers.
 	// The side panel takes a third of the stage (2026-11-27: "the experiment
 	// panel can take 1/3 of the graph space"), between 352 and 600 px; the graph
@@ -1320,7 +1331,16 @@ export default function ResearchMap({ app }: { app: string }) {
 	const basePx = panelWide && stage.width ? Math.max(narrowPx, Math.min(960, stage.width - 24)) : narrowPx;
 	const sidePx = formOpen ? Math.max(basePx, stage.width ? Math.min(600, stage.width - 24) : 600) : basePx;
 	const panelStyle = { bottom: 12, width: sidePx, maxWidth: "calc(100% - 1.5rem)" };
-	const panel = selWf && graph ? (
+	const runWf = selRun ? workflows.find((w) => w.id === selRun.loop) : undefined;
+	const panel = selRun ? (
+		<Suspense fallback={null}>
+			{/* Keyed by workflow: a press resolving to its run swaps the id, not the panel. */}
+			<RunPanel key={selRun.loop} app={app} loop={selRun.loop} runId={selRun.ts} style={panelStyle}
+				title={runWf ? wfLabel(runWf) : loopLabel("", selRun.loop)} onClose={close}
+				{...(runWf ? { onBack: () => onSelect(`wf:${runWf.id}`), backLabel: `Back to ${wfLabel(runWf)}` } : {})}
+				onResolved={(ts, live) => navigate(runPath(app, selRun.loop, ts, live ? { live: "1" } : undefined), { replace: true })} />
+		</Suspense>
+	) : selWf && graph ? (
 		<WorkflowPanel key={selWf.id} app={app} wf={selWf} spec={graph.spec} row={rows.get(selWf.id)} exps={exps}
 			view={view} onView={setView} compareWith={sideOf(compareB)} onPickCompare={() => setPicking(true)}
 			onMakeVariant={() => setVariantFor(selWf)} onTrySetups={() => setSetupsFor(selWf)} onSelect={(id) => onSelect(id)}

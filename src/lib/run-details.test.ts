@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import {
-	cleanLogMessage, cycleSeconds, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveStepsLine, liveStepWord, liveWhereWords, logEntriesOf, stepProgressAge, stepProgressFraction, stepProgressWords, logTone, measurementName, measurementState, measurementTimes, mergeLog,
+	cleanLogMessage, cycleSeconds, resolveRun, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveStepsLine, liveStepWord, liveWhereWords, logEntriesOf, stepProgressAge, stepProgressFraction, stepProgressWords, logTone, measurementName, measurementState, measurementTimes, mergeLog,
 	runFacts, servedWords, stageJobs, stageTimeline, usageTotals, type RunMeasurement,
 } from "./run-details";
 import { pressedRunsToShow, pressSeen, pressesToShow, queueTilesToShow, PRESS_HOLD_S } from "./run-live";
@@ -212,6 +212,21 @@ check("progress inside a step: words, a bar only with a total, its age", () => {
 		{ id: "score", status: "running", started_at: 20, progress: { done: 7, total: 20, unit: "cases" } },
 	]);
 	eq(liveStepsLine(steps), "Step 2 of 2 · score, running · 7 of 20 cases");
+});
+
+check("a run address opens the run it names, or the run a press became (the run panel)", () => {
+	const now = cycleSeconds("20261213T020000Z")!;
+	eq(resolveRun("20261213T014549Z", null, now), { kind: "reading" }, "list not read yet");
+	const landed = [{ ts: "20261213T014728Z", ok: true }, { ts: "20261212T230000Z" }];
+	eq(resolveRun("20261213T014549Z", landed, now), { kind: "run", ts: "20261213T014728Z" }, "the press became 014728Z");
+	eq(resolveRun("20261213T014728Z", landed, now), { kind: "run", ts: "20261213T014728Z" }, "its own id");
+	eq(resolveRun("20261213T014549Z", [{ ts: "20261213T014549Z", in_flight: true }, ...landed.slice(1)], now), { kind: "live", ts: "20261213T014549Z" }, "still in flight");
+	eq(resolveRun("20261213T014549Z", [{ ts: "20261213T014553Z", in_flight: true, queued: true }], now), { kind: "live", ts: "20261213T014553Z" }, "a queued row a few seconds off");
+	eq(resolveRun("20261213T014549Z", [{ ts: "20261213T014600Z", running: true }], now), { kind: "run", ts: "20261213T014600Z" }, "running under its own id");
+	eq(resolveRun("20261213T015900Z", [{ ts: "20261212T230000Z" }], now), { kind: "starting" }, "pressed a minute ago, not listed yet");
+	eq(resolveRun("20261201T000000Z", [{ ts: "20261212T230000Z" }], now), { kind: "lookup", ts: "20261201T000000Z" }, "older than the list");
+	eq(resolveRun("nope", [], now), { kind: "lookup", ts: "nope" }, "not a time");
+	eq(resolveRun("20261213T014549Z", [{ ts: "20261213T020500Z" }], now + 3600), { kind: "lookup", ts: "20261213T014549Z" }, "a later run 19 min after is not this press");
 });
 
 export function run(): number {

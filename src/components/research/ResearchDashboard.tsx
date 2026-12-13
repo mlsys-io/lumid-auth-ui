@@ -38,7 +38,8 @@ import { me, type MeExperiment, type MeExperimentRow, type MeWorkflowRow } from 
 import type { Proposal } from "@/lib/research-map";
 import { humanId } from "@/lib/research-map";
 import { agoWords } from "@/lib/progress-dots";
-import { bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, goalStanding, goalTermsWords, phoneSummary, researchHeadline, weekSummary, type BestResult } from "@/lib/research-dashboard";
+import { runRowHref } from "@/lib/run-routes";
+import { bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, goalStanding, goalTermsWords, phoneSummary, researchHeadline, weekSummary, weekDotStep, type BestResult } from "@/lib/research-dashboard";
 import { useRunsFeed } from "@/components/activity/hooks";
 import { groupActivity } from "@/lib/activity";
 import { cn } from "@/lib/utils";
@@ -418,6 +419,9 @@ function useWeekRows(app: string, exps: MeExperiment[]): MeExperimentRow[] | nul
 }
 
 const RUN_DOT_WORDS = { done: "Succeeded", failed: "Failed", running: "Running", skipped: "Skipped" } as const;
+// Oldest → newest, light → strong (weekDotStep): the status stays in the hue, time in the shade.
+const DONE_SHADES = ["bg-gold-300", "bg-gold-400", "bg-gold-500", "bg-gold-600", "bg-gold-700"] as const;
+const FAILED_SHADES = ["bg-brick-300", "bg-brick-400", "bg-brick-500", "bg-brick-600", "bg-brick-700"] as const;
 
 function WeekTile({ app, exps, rows, usage, instruments }: { app: string; exps: MeExperiment[]; rows: Map<string, MeWorkflowRow>; usage: MeUsage | null; instruments: string[] }) {
 	// What the week's step rows used (each row carries its own metered usage),
@@ -444,7 +448,7 @@ function WeekTile({ app, exps, rows, usage, instruments }: { app: string; exps: 
 					<span className="font-semibold text-ink-900">{runs === null ? "…" : `${w.runs} run${w.runs === 1 ? "" : "s"}`}</span>
 					{w.running > 0 && <span className="text-lagoon-700"><CircleDot className="mr-0.5 inline h-3 w-3 -translate-y-px" aria-hidden />{w.running} running</span>}
 					{w.failed > 0 && (w.lastFailed
-						? <Link to={`/studio/runs/${encodeURIComponent(w.lastFailed)}`} title="Open the newest failed run" className="text-brick-700 hover:underline" data-week-failed>{w.failed} failed</Link>
+						? <Link to={runRowHref(w.lastFailed)} title="Open the newest failed run" className="text-brick-700 hover:underline" data-week-failed>{w.failed} failed</Link>
 						: <span className="text-brick-700">{w.failed} failed</span>)}
 				</div>}
 				{w.dots.length > 0 && (
@@ -452,13 +456,16 @@ function WeekTile({ app, exps, rows, usage, instruments }: { app: string; exps: 
 					// Spread over the tile's width, one column per run of the last 20 (2026-12-13, operator: '"this week"
 					// takes only half of the width' — fixed 10 px squares filled ~280 px of the rail).
 					<div className="grid min-w-0 grid-cols-[repeat(20,minmax(0,1fr))] items-center gap-1" aria-label={`The last ${w.dots.length} runs`}>
-						{w.dots.map((d) => {
+						{w.dots.map((d, i) => {
 							const words = `${RUN_DOT_WORDS[d.state]} · ${rows.get(d.loop)?.title || humanId(d.loop)} · ${agoWords(d.at)}`;
+							const step = weekDotStep(i, w.dots.length);
 							return (
-								<Link key={d.id} to={`/studio/runs/${encodeURIComponent(d.id)}`} title={words} aria-label={words} data-week-dot={d.state}
+								<Link key={d.id} to={runRowHref(d.id)} title={words} aria-label={words} data-week-dot={d.state} data-week-step={step}
 									className="group -m-0.5 min-w-0 rounded p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
-									<span className={cn("block h-2.5 w-full rounded-sm transition-transform group-hover:scale-y-125",
-										d.state === "done" ? "bg-gold-500" : d.state === "failed" ? "bg-brick-500" : d.state === "running" ? "bg-lagoon-500 animate-lumen-breathe" : "border border-ink-300")} />
+									<span className={cn("block w-full rounded-sm transition-transform group-hover:scale-y-125",
+										// The newest few stand a little taller: the strip leans toward now.
+										step === 4 ? "h-3" : "h-2.5",
+										d.state === "done" ? DONE_SHADES[step] : d.state === "failed" ? FAILED_SHADES[step] : d.state === "running" ? "bg-lagoon-500 animate-lumen-breathe" : "border border-ink-300")} />
 								</Link>
 							);
 						})}

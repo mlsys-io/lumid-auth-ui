@@ -671,7 +671,7 @@ export function RunDetail({
 }
 
 /** What the run said (its outputs): the plain line first, as a quote; records as label/value rows. */
-function RunSaid({ parts }: { parts: RunSaidPart[] }) {
+export function RunSaid({ parts }: { parts: RunSaidPart[] }) {
 	return (
 		<section aria-label="What it said" className="space-y-2 rounded-lg border border-ink-200 bg-card p-2.5" data-run-said>
 			<h3 className="text-micro font-semibold uppercase tracking-wide text-ink-600">It said</h3>

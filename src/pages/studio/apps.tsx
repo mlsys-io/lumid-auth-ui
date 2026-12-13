@@ -37,7 +37,6 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import { TONES, workflowTone } from "@/lib/tones";
 import { describeSchedule } from "@/lib/schedule";
 import { Skeleton, loopLabel } from "@/pages/app-revamp/loops";
-import { deleteWorkflow } from "@/lib/delete-workflow";
 import AppCard, { appTitle, type AppIdentity } from "@/components/workflow/AppCard";
 import type { LoopHealth } from "@/components/workflow/WorkflowObservabilityPanel";
 import NeedsAttentionRail from "@/components/workflow/NeedsAttentionRail";
@@ -48,8 +47,6 @@ import { useInAppSurface } from "@/components/app-surface/surfaceContext";
 // charts (recharts → vendor-charts) that only the per-app overview renders.
 // They load on demand when an overview actually mounts them.
 const ResearchHome = lazy(() => import("@/components/research/ResearchHome"));
-const WorkflowObservabilityPanel = lazy(() => import("@/components/workflow/WorkflowObservabilityPanel"));
-const WorkflowPage = lazy(() => import("@/components/research/WorkflowPage"));
 // Markdown renderer (named export) for the per-app Overview story copy.
 // An app with no scheduled workflows is a UI-surface app (GPU Rentals, Lumid
 // Market, …). Rather than a dead-end "no workflows" message, show its actual
@@ -413,7 +410,6 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 	// app in the tenant tree OR the operator-shared root and moves it to
 	// .xp/.trash (recoverable). Per-LOOP delete below stays tenant-only.
 	// Async via the uninstall intent; we navigate home optimistically.
-	const isTenantApp = !!rows && rows.some((r) => r.wf.tenant);
 	const del = async () => {
 		if (deleting) return;
 		if (!window.confirm(
@@ -431,22 +427,6 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 		} catch (e) {
 			toast.error(`Delete failed: ${e instanceof Error ? e.message : String(e)}`);
 			setDeleting(false);
-		}
-	};
-
-	// Per-workflow (loop) hard-delete — only for the user's own apps, and never
-	// the last loop (the backend blocks that; we also hide the button then).
-	const [deletingLoop, setDeletingLoop] = useState<string | null>(null);
-	const delLoop = async (loop: string, label: string) => {
-		if (deletingLoop) return;
-		setDeletingLoop(loop);
-		try {
-			if (!(await deleteWorkflow(app, appTitle(app), loop, label))) return;
-			rowsCache.delete(app);
-			if (selected === loop) navigate(`/studio/apps/${encodeURIComponent(app)}`, { replace: true });
-			await load();
-		} finally {
-			setDeletingLoop(null);
 		}
 	};
 
@@ -482,7 +462,10 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 	// address opens it; a workflow opens only when the address names one
 	// (/w/:loop, or ?selected=<loop>). Defaulting to the freshest workflow made
 	// the "Graph" tab lead back into the workflow it was leaving.
-	const overviewMode = selected ? selected === OVERVIEW_SEL : !routeLoop;
+	// A run (/w/:loop/r/:runId) is a panel on the research map (2026-12-13), so its address is the map too —
+	// unless the workflow isn't this app's (the "not here" answer below, or a helper's redirect).
+	const runOnMap = !!(routeLoop && routeRunId) && !routeLoopMissing(routeLoop, rows ? rows.map((r) => r.loop) : null);
+	const overviewMode = runOnMap || (selected ? selected === OVERVIEW_SEL : !routeLoop);
 	const validSelected = selected && rows?.some((r) => r.loop === selected) ? selected : null;
 	const validInitial = initialLoop && rows?.some((r) => r.loop === initialLoop) ? initialLoop : null;
 	// A /w/:loop address that names no workflow of this app is NOT a request
@@ -510,6 +493,13 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 		const owner = helperOwner(missingLoop);
 		if (owner && rows?.some((r) => r.loop === owner)) navigate(routeRunId ? runPath(app, owner, routeRunId) : workflowPath(app, owner), { replace: true });
 	}, [nestedInSurface, missingLoop, rows, app, routeRunId, navigate]);
+	// A workflow's own page (/w/:loop, and its ?tab=runs|data|experiments) is the map with that workflow's panel
+	// open (2026-12-13, operator: "the data page is useless … the experiment page is the same as data"): the
+	// panel already says what it reads, its experiments and its runs.
+	useEffect(() => {
+		if (nestedInSurface || !routeLoop || routeRunId || !rows || missingLoop) return;
+		navigate(`/studio/apps/${encodeURIComponent(app)}?wf=${encodeURIComponent(routeLoop)}`, { replace: true });
+	}, [nestedInSurface, routeLoop, routeRunId, rows, missingLoop, app, navigate]);
 	useEffect(() => {
 		if (nestedInSurface || routeLoop) return;
 		const legacy = legacyAppQueryTarget(app, location.search);
@@ -741,21 +731,8 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 								{missingLoop && (
 									<WorkflowNotFound app={app} loop={missingLoop} runId={routeRunId ?? null} />
 								)}
-								{/* A workflow's page is the graph's panel, full width; a run's own
-								    page keeps the detailed run view. */}
-								{selectedRow && !(routeLoop && effSelected === routeLoop && routeRunId) && (
-									<Suspense fallback={<Skeleton lines={4} />}><WorkflowPage app={app} loop={selectedRow.loop} /></Suspense>
-								)}
-								{selectedRow && routeLoop && effSelected === routeLoop && routeRunId && (
-									<WorkflowObservabilityPanel
-										app={app} loop={selectedRow.loop} wf={selectedRow.wf} loopHealth={selectedRow.lh}
-										identity={identity}
-										onChanged={load}
-										runId={routeLoop && effSelected === routeLoop ? (routeRunId ?? null) : null}
-										canDelete={isTenantApp}
-										onDelete={() => delLoop(selectedRow.loop, loopLabel(selectedRow.wf.name, selectedRow.loop))}
-									/>
-								)}
+								{/* A workflow's address moves to the map, its panel open (the effect above). */}
+								{selectedRow && !missingLoop && <Skeleton lines={4} />}
 							</div>
 						)}
 					</Suspense>

@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeExperiment, MeRunRow, MeWorkflowRow } from "@/api/me";
-import { metricText, bestResult, bestResultValue, bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, isYesNoMetric, phoneSummary, researchHeadline, weekSummary, yesNoWords, goalStanding, goalTermsWords, workflowTagLines } from "./research-dashboard";
+import { metricText, bestResult, bestResultValue, bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, isYesNoMetric, phoneSummary, researchHeadline, weekSummary, weekDotStep, yesNoWords, goalStanding, goalTermsWords, workflowTagLines } from "./research-dashboard";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -62,6 +62,15 @@ check("failing workflows and the week", () => {
 	eq([w.dots[1].id, w.dots[1].loop, w.dots[1].at, w.lastFailed], ["2", "bt", NOW - 1800, "2"], "a dot opens its run");
 	eq(dollars(410), "$4.10");
 });
+check("the week's dots shade from oldest to newest", () => {
+	eq(weekDotStep(0, 20), 0, "the oldest is the lightest");
+	eq(weekDotStep(19, 20), 4, "the newest is the strongest");
+	eq(weekDotStep(0, 1), 4, "a lone run is the newest");
+	const steps = Array.from({ length: 20 }, (_, i) => weekDotStep(i, 20));
+	eq(steps.every((s, i) => i === 0 || s >= steps[i - 1]), true, "never lighter to the right");
+	eq(new Set(steps).size, 5, "all five shades on a full strip");
+});
+
 check("a top number a gate stopped is not a lead", () => {
 	const mk = (id: string, extra: Record<string, unknown>) => ({ id, best_variant: "a", n_results: 5, metric: { name: "sharpe" }, variants: { a: { n: 5, mean: 1 } }, ...extra }) as unknown as MeExperiment;
 	const stopped = mk("s", { best_failed_gate: true, best_stopped_at: "robustness" });
