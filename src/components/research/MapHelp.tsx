@@ -155,7 +155,7 @@ export function MouseHelp() {
 /** The goal landscape's mouse help (2026-12-13, operator: "the narrative under the 3d plot is not necessary; now a mouse
  *  operation button like the research graph"): the map's moves, then how to read the plot — what used to be its
  *  sentence under it. */
-export function PlotMouseHelp({ className, metric }: { className?: string; metric: string }) {
+export function PlotMouseHelp({ className, metric, meshes }: { className?: string; metric: string; meshes?: boolean }) {
 	const rows: Array<[ReactNode, ReactNode]> = [
 		[<MouseGlyph left className="w-4 h-6" />, "Drag to move the plot."],
 		[<MouseGlyph wheel className="w-4 h-6" />, "Scroll the wheel to zoom in and out, about the pointer."],
@@ -164,7 +164,9 @@ export function PlotMouseHelp({ className, metric }: { className?: string; metri
 		[<span className="font-mono text-caption text-ink-700">←→</span>, "Arrow keys move it; shift and an arrow turn it. + and − zoom."],
 		[<RotateCcw className="h-4 w-4" aria-hidden />, "Back to the start (or double-click the plot)."],
 		[<span className="inline-block h-3 w-3 rounded-full bg-ink-700" />, <>Point at a dot for its run; click it to open the run.</>],
-		[<span className="font-mono text-caption text-ink-700">↑</span>, <>Height is <b className="font-medium">{metric}</b>, better up. Runs with alike setups sit close on the floor.</>],
+		[<span className="font-mono text-caption text-ink-700">↑</span>, meshes
+			? <>The floor&apos;s axes are the settings you picked; height is <b className="font-medium">{metric}</b>, better up. A surface joins the average of the runs at each setting; experiments scoring another number get a second surface, on its own scale.</>
+			: <>Height is <b className="font-medium">{metric}</b>, better up. Runs with alike setups sit close on the floor.</>],
 		[<span className="inline-flex gap-0.5"><span className="inline-block h-2.5 w-2.5 rounded-full bg-gold-500" /><span className="inline-block h-2.5 w-2.5 rounded-full border-[1.5px] border-gold-600 bg-card" /></span>,
 			<>Each experiment is a shade of its workflow&apos;s colour, as on the map. Filled meets the goal; hollow misses it.</>],
 	];
