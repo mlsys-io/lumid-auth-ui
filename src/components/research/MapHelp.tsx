@@ -53,14 +53,14 @@ const btnCls = "w-7 h-7 inline-flex items-center justify-center rounded-lg borde
 // a click inside must not select or deselect a node, a key must not move it.
 const stop = (e: SyntheticEvent) => e.stopPropagation();
 
-function HelpButton({ label, glyph, title, description, children, testId }: {
-	label: string; glyph: ReactNode; title: string; description: string; children: ReactNode; testId: string;
+function HelpButton({ label, glyph, title, description, children, testId, className }: {
+	label: string; glyph: ReactNode; title: string; description: string; children: ReactNode; testId: string; className?: string;
 }) {
 	const [open, setOpen] = useState(false);
 	return (
 		<>
 			<button type="button" aria-label={label} title={label} aria-haspopup="dialog" aria-expanded={open}
-				onClick={(e) => { e.stopPropagation(); setOpen(true); }} className={btnCls}>
+				onClick={(e) => { e.stopPropagation(); setOpen(true); }} className={className ?? btnCls}>
 				{glyph}
 			</button>
 			{open && (
@@ -140,6 +140,37 @@ export function MouseHelp() {
 		<HelpButton testId="move" label="How to move around the map" title="Moving around the map"
 			description="The map never turns on its own — it moves only when you move it."
 			glyph={<MouseGlyph left right />}>
+			<ul className="grid gap-3">
+				{rows.map(([icon, words], i) => (
+					<li key={i} className="flex items-center gap-3 text-meta text-ink-800">
+						<span className="inline-flex w-7 shrink-0 justify-center text-ink-600">{icon}</span>
+						<span className="min-w-0">{words}</span>
+					</li>
+				))}
+			</ul>
+		</HelpButton>
+	);
+}
+
+/** The goal landscape's mouse help (2026-12-13, operator: "the narrative under the 3d plot is not necessary; now a mouse
+ *  operation button like the research graph"): the map's moves, then how to read the plot — what used to be its
+ *  sentence under it. */
+export function PlotMouseHelp({ className, metric }: { className?: string; metric: string }) {
+	const rows: Array<[ReactNode, ReactNode]> = [
+		[<MouseGlyph left className="w-4 h-6" />, "Drag to move the plot."],
+		[<MouseGlyph wheel className="w-4 h-6" />, "Scroll the wheel to zoom in and out, about the pointer."],
+		[<MouseGlyph right className="w-4 h-6" />, "Right-drag, or hold shift and drag, to turn and tilt it."],
+		[<TwoFingerGlyph className="w-5 h-5" />, "On a trackpad or a phone: pinch to zoom, drag with two fingers to move."],
+		[<span className="font-mono text-caption text-ink-700">←→</span>, "Arrow keys move it; shift and an arrow turn it. + and − zoom."],
+		[<RotateCcw className="h-4 w-4" aria-hidden />, "Back to the start (or double-click the plot)."],
+		[<span className="inline-block h-3 w-3 rounded-full bg-ink-700" />, <>Point at a dot for its run; click it to open the run.</>],
+		[<span className="font-mono text-caption text-ink-700">↑</span>, <>Height is <b className="font-medium">{metric}</b>, better up. Runs with alike setups sit close on the floor.</>],
+		[<span className="inline-flex gap-0.5"><span className="inline-block h-2.5 w-2.5 rounded-full bg-gold-500" /><span className="inline-block h-2.5 w-2.5 rounded-full border-[1.5px] border-gold-600 bg-card" /></span>,
+			<>Each experiment is a shade of its workflow&apos;s colour, as on the map. Filled meets the goal; hollow misses it.</>],
+	];
+	return (
+		<HelpButton testId="plot-move" label="How to move around the plot" title="Moving around the plot"
+			description="Each dot is one run of this workflow's experiments." glyph={<MouseGlyph left right className="w-2.5 h-3.5" />} className={className}>
 			<ul className="grid gap-3">
 				{rows.map(([icon, words], i) => (
 					<li key={i} className="flex items-center gap-3 text-meta text-ink-800">

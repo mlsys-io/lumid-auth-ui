@@ -30,6 +30,7 @@ import {
 import { toast } from "sonner";
 import { me, type MeWorkflowRow, type MeAppCard } from "@/api/me";
 import { iconFor, APP_NAV_INVALIDATE } from "@/components/useAppNav";
+import { forgetApp, wasDeleted } from "@/lib/deleted-apps";
 import { setStudioSelection } from "@/components/StudioContext";
 import { usePortalTarget } from "@/hooks/usePortalTarget";
 import { useAuth } from "@/hooks/useAuth";
@@ -62,7 +63,7 @@ import { cn } from "@/lib/utils";
 // this the grid shows it until the next poll/refresh. The grid filters these
 // out, and drops an entry once the backend stops returning that app (so
 // re-installing a same-named app later isn't hidden).
-const recentlyDeleted = new Set<string>();
+const recentlyDeleted = { add: forgetApp, has: wasDeleted };
 
 // me.loopsHealth() is typed {apps} in the client, but the handler also
 // returns `loops` (per-loop schedule/status). Read both via this shape.
@@ -102,6 +103,7 @@ function SurfaceAppCard({ app, onOpen, onRemoved }: {
 		try {
 			setBusy(true);
 			await me.uninstallApp(app.name);
+			forgetApp(app.name);
 			toast.success(`Removing ${label}…`);
 			window.dispatchEvent(new Event(APP_NAV_INVALIDATE)); // refresh the sidebar too
 			onRemoved();
@@ -423,7 +425,8 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 			recentlyDeleted.add(app);   // hide from the grid immediately (async uninstall)
 			rowsCache.delete(app);
 			identCache.delete(app);
-			window.setTimeout(() => navigate("/studio/apps"), 1200);
+			window.dispatchEvent(new Event(APP_NAV_INVALIDATE)); // the sidebar drops it too
+			navigate("/studio/apps", { replace: true });
 		} catch (e) {
 			toast.error(`Delete failed: ${e instanceof Error ? e.message : String(e)}`);
 			setDeleting(false);

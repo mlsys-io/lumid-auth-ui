@@ -183,6 +183,8 @@ export interface WeekSummary {
 	dots: Array<{ id: string; state: "done" | "failed" | "running" | "skipped"; loop: string; at: number }>;
 	/** The newest failed run of the week, to open from "N failed". */
 	lastFailed: string | null;
+	/** The newest run of the week, to open from "N runs". */
+	lastRun: string | null;
 	spendCents: number;
 }
 
@@ -206,6 +208,7 @@ export function weekSummary(app: string, runs: MeRunRow[] | null, rows: Map<stri
 		running: mine.filter((r) => r.state === "running").length,
 		dots: mine.slice(-20).map((r) => ({ id: r.run_id, state: state(r), loop: r.workflow_slug.startsWith(`${app}:`) ? r.workflow_slug.slice(app.length + 1) : r.workflow_slug, at: r.started_at })),
 		lastFailed: [...mine].reverse().find((r) => r.state === "failed")?.run_id ?? null,
+		lastRun: mine[mine.length - 1]?.run_id ?? null,
 		spendCents: [...rows.values()].reduce((s, r) => s + (r.cost_cents_mtd || 0), 0),
 	};
 }

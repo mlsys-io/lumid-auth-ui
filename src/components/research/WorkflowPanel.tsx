@@ -306,7 +306,17 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 		<div className="space-y-2">
 			<div className={cn("flex items-center gap-1.5 text-caption font-medium", running ? "text-lagoon-700" : toneCls)}>
 				<span className={cn("h-1.5 w-1.5 rounded-full", running ? "bg-lagoon-500 animate-lumen-breathe" : status.tone === "ok" ? "bg-gold-500" : status.tone === "failing" ? "bg-brick-500" : "bg-ink-400")} />
-				{running ? "Running now" : status.text}
+				{/* The line opens the run it is about (2026-12-13, operator: '"Failing since 02:47 AM today · 4 runs in a
+				    row" not clickable'): failing → the newest failed run, else the newest run. */}
+				{(() => {
+					const text = running ? "Running now" : status.text;
+					const done = (cycles ?? []).filter((c) => !c.running && !c.in_flight);
+					const newest = (pred: (c: (typeof done)[number]) => boolean) => done.filter(pred).sort((a, b) => (a.ts < b.ts ? 1 : -1))[0];
+					const target = running ? null : status.tone === "failing" ? newest((c) => c.ok === false) : newest(() => true);
+					return target
+						? <Link to={runPath(app, wf.id, target.ts)} className="hover:underline" title={status.tone === "failing" ? "Open the newest failed run" : "Open the latest run"} data-wf-status-link>{text}</Link>
+						: text;
+				})()}
 			</div>
 			{/* Two verbs (2026-12-09, operator: "the workflow panel - still need to simplify
 			    and text and layout"): Run ▾ — the press that counts (its experiments'
