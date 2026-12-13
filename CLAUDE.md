@@ -658,7 +658,15 @@ progress other than just running…"; "the workflow panel, runs section, can con
   whose `meets_constraints` is 1. Colour = experiment (`chart-1…8`, legend with "N runs · N meet"). Own SVG projection:
   drag turns, double-click resets, a point opens its run panel; "As a table" lists every point. The goal's metric
   comes from goal.metric → its first limit → the statement's words (`statementMetric`) → the experiments'. Capped at
-  26rem so its text doesn't grow with the panel. Check: `qlab/r167.mjs`.
+  26rem so its text doesn't grow with the panel. **Depth cues** (same day, operator: "the perspective looks not right.
+  need some shadow or lines"): the camera looks DOWN (a far floor point rises and shrinks — the first cut had the sign
+  flipped, so the floor read from underneath); two walls stand on the far edges with a level line per tick; each run
+  casts a soft shadow (blurred, fainter the higher it floats) and drops a dashed stem; farther runs are fainter;
+  hovering one fades the rest and draws a level line to the axis with its value. The box is fitted per tilt over every
+  turn (`fitFor`), so turning never zooms or clips it. **Zoom**: scroll or pinch about the pointer, + / − / ⟲ under
+  the plot, shift-drag moves while zoomed, double-click resets. No legend (operator: "hover will show details"), and
+  the panel's Latest results show only for a workflow with no experiments (operator: "latest results not needed").
+  Check: `qlab/r167.mjs`.
 - **Map panels resize** (2026-12-13, operator: "workflow, experiment panel should be resizable"): a drag handle on the
   panel's left edge (`data-panel-resize`, role separator; ←/→ move 32 px, double-click resets), kept per browser as
   `studio:panel-px`; Wider clears it. Shown when the map is wider than 640 px.

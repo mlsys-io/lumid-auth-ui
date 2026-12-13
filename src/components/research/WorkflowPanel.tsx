@@ -577,8 +577,15 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 					) : null}
 				</div>
 			)}
-			{/* What it found leads: the answer before how it's built (Novix: answer first). */}
-			<section aria-label="Latest results" className="space-y-1.5">
+			{(cost || parent) && (
+				<p className="-mt-2 text-micro text-ink-600">
+					{cost}{cost && parent ? " · " : ""}
+					{parent && <button type="button" onClick={() => onSelect(`wf:${parent.id}`)} className="hover:text-ink-900 hover:underline">a version of {wfLabel(parent)}</button>}
+				</p>
+			)}
+			{/* Latest results only where there is no landscape to show (2026-12-13, operator: "latest results not
+			    needed" beside the goal landscape): a workflow without experiments still says what it found. */}
+			{ownExpsHere.length === 0 && <section aria-label="Latest results" className="space-y-1.5">
 				<h3 className="eyebrow">Latest results</h3>
 				{results}
 				{!strip && measured && <p className={cn("text-micro", measured.measured ? "text-ink-600" : "text-ember-700")}>Measured on {measured.text.replace(/^Measured on:?\s*/i, "")}</p>}
@@ -589,13 +596,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 						{m.gate && <> · goes on only if <span className="font-mono">{m.gate}</span></>}
 					</p>
 				))}
-				{(cost || parent) && (
-					<p className="text-micro text-ink-600">
-						{cost}{cost && parent ? " · " : ""}
-						{parent && <button type="button" onClick={() => onSelect(`wf:${parent.id}`)} className="hover:text-ink-900 hover:underline">a version of {wfLabel(parent)}</button>}
-					</p>
-				)}
-			</section>
+			</section>}
 			{/* Its experiments' runs in 3D, the goal in view (2026-12-13; GoalLandscape). */}
 			{ownExpsHere.length > 0 && (
 				<section aria-label="Its experiments, by setup and goal" className="space-y-1.5">
