@@ -261,3 +261,29 @@ export function layoutLandscape(runs: LandscapeRun[], goal: LandscapeGoal): Land
 	return { goal, points, lineH: goal.line != null ? up(goal.line) : null, lo, hi, best: best?.id ?? null,
 		meetsBy: goal.line != null ? "line" : byConstraints ? "constraints" : null, dims: keys };
 }
+
+/** Literal class pairs [fill, outline] per hue and step (Tailwind finds only literal class names). */
+const SHADE_CLASSES: Record<string, Record<number, readonly [string, string]>> = {
+	lagoon: { 300: ["fill-lagoon-300", "stroke-lagoon-300"], 400: ["fill-lagoon-400", "stroke-lagoon-400"], 500: ["fill-lagoon-500", "stroke-lagoon-500"], 600: ["fill-lagoon-600", "stroke-lagoon-600"], 700: ["fill-lagoon-700", "stroke-lagoon-700"], 800: ["fill-lagoon-800", "stroke-lagoon-800"] },
+	gold: { 300: ["fill-gold-300", "stroke-gold-300"], 400: ["fill-gold-400", "stroke-gold-400"], 500: ["fill-gold-500", "stroke-gold-500"], 600: ["fill-gold-600", "stroke-gold-600"], 700: ["fill-gold-700", "stroke-gold-700"], 800: ["fill-gold-800", "stroke-gold-800"] },
+	plum: { 300: ["fill-plum-300", "stroke-plum-300"], 400: ["fill-plum-400", "stroke-plum-400"], 500: ["fill-plum-500", "stroke-plum-500"], 600: ["fill-plum-600", "stroke-plum-600"], 700: ["fill-plum-700", "stroke-plum-700"], 800: ["fill-plum-800", "stroke-plum-800"] },
+	ink: { 300: ["fill-ink-300", "stroke-ink-300"], 400: ["fill-ink-400", "stroke-ink-400"], 500: ["fill-ink-500", "stroke-ink-500"], 600: ["fill-ink-600", "stroke-ink-600"], 700: ["fill-ink-700", "stroke-ink-700"], 800: ["fill-ink-800", "stroke-ink-800"] },
+};
+const SHADE_STEPS = [300, 400, 500, 600, 700, 800];
+
+/**
+ * The shades `n` experiments wear inside their branch's hue (2026-12-13, operator: "the color coding of the dots can
+ * align with the selected workflow subtree?" — the map paints a branch one hue, from its top workflow). The first
+ * experiment takes the branch's own step; each next one the step farthest from those taken (ties: the darker, which reads better on the floor), so neighbours differ
+ * most. `fill` is the swatch's fill class (`fill-gold-500`); null = an unknown hue (the caller falls back).
+ */
+export function branchShades(fill: string | null | undefined, n: number): Array<{ fill: string; line: string }> | null {
+	const m = /^fill-([a-z]+)-(\d+)$/.exec(fill ?? "");
+	const table = m ? SHADE_CLASSES[m[1]] : undefined;
+	if (!m || !table) return null;
+	const base = Number(m[2]);
+	const order: number[] = [SHADE_STEPS.reduce((a, s) => (Math.abs(s - base) < Math.abs(a - base) ? s : a), SHADE_STEPS[0])];
+	const gap = (x: number) => Math.min(...order.map((o) => Math.abs(o - x)));
+	while (order.length < SHADE_STEPS.length) order.push(SHADE_STEPS.filter((s) => !order.includes(s)).reduce((a, s) => (gap(s) >= gap(a) ? s : a)));
+	return Array.from({ length: n }, (_, i) => { const [f, l] = table[order[i % order.length]]; return { fill: f, line: l }; });
+}

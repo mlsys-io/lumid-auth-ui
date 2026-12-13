@@ -14,16 +14,17 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import type { MeExperiment } from "@/api/me";
-import { readRows } from "@/hooks/useExperimentRows";
-import { landscapeGoal, layoutLandscape, runsFromRows, type LandscapeGoalIn, type LandscapePoint, type LandscapeRun } from "@/lib/goal-landscape";
+import { keptRows, readRows } from "@/hooks/useExperimentRows";
+import { branchShades, landscapeGoal, layoutLandscape, runsFromRows, type LandscapeGoalIn, type LandscapePoint, type LandscapeRun } from "@/lib/goal-landscape";
 import { experimentLabel, versionLabel, humanId } from "@/lib/research-map";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
 import { dirIdToSec, fmtAgo } from "@/lib/activity";
 import { runPath } from "@/lib/run-routes";
 import { cn } from "@/lib/utils";
+import { useWorkflowColors } from "@/hooks/useWorkflowColors";
 
 const FILL = ["fill-chart-1", "fill-chart-2", "fill-chart-3", "fill-chart-4", "fill-chart-5", "fill-chart-6", "fill-chart-7", "fill-chart-8"] as const;
-const BG = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-chart-4", "bg-chart-5", "bg-chart-6", "bg-chart-7", "bg-chart-8"] as const;
+const STROKE = ["stroke-chart-1", "stroke-chart-2", "stroke-chart-3", "stroke-chart-4", "stroke-chart-5", "stroke-chart-6", "stroke-chart-7", "stroke-chart-8"] as const;
 
 const W = 360, H = 240, TALL = 1.25, EDGE = 1.15;
 /** Room kept free round the box: tick labels on the left, the axis title above. */
@@ -39,8 +40,12 @@ const Z_MAX = 5;
 /** Zoom to `z` about the point `m`, so what is under the pointer stays under it. */
 function zoomAt(v: View, z: number, m: { x: number; y: number }): View {
 	const nz = Math.max(1, Math.min(Z_MAX, z));
-	if (nz <= 1.001) return HOME_VIEW;
-	return { z: nz, px: m.x - (m.x - v.px) * (nz / v.z), py: m.y - (m.y - v.py) * (nz / v.z) };
+	return panned({ z: nz, px: m.x - (m.x - v.px) * (nz / v.z), py: m.y - (m.y - v.py) * (nz / v.z) }, 0, 0);
+}
+/** Move the view by (dx, dy), never so far that the box leaves the frame. */
+function panned(v: View, dx: number, dy: number): View {
+	const lx = W * (0.35 + 0.5 * (v.z - 1)), ly = H * (0.35 + 0.5 * (v.z - 1));
+	return { z: v.z, px: Math.max(-lx * v.z, Math.min(lx * v.z, v.px + dx)), py: Math.max(-ly * v.z, Math.min(ly * v.z, v.py + dy)) };
 }
 function projRaw(x: number, y: number, z: number, cam: Cam) {
 	const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
@@ -76,18 +81,27 @@ function tickNum(v: number) {
 	return t.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 }
 
-export default function GoalLandscape({ app, loop, goal, exps }: { app: string; loop: string; goal: LandscapeGoalIn | null | undefined; exps: MeExperiment[] }) {
+/** `branch` = the top workflow of the map branch this one hangs from: the dots wear that branch's hue, as on the map. */
+export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: string; loop: string; branch?: string; goal: LandscapeGoalIn | null | undefined; exps: MeExperiment[] }) {
 	const navigate = useNavigate();
 	const [runs, setRuns] = useState<LandscapeRun[] | null>(null);
+	/** Experiments whose rows couldn't be read (after one retry): said, never silently left out. */
+	const [missed, setMissed] = useState(0);
+	const [attempt, setAttempt] = useState(0);
 	const ids = exps.map((e) => e.id).join("\u0000");
 	useEffect(() => {
 		let live = true;
-		setRuns(null);
-		Promise.all(exps.map((e) => readRows(app, e.id).then((rows) => runsFromRows(e, rows)).catch(() => [] as LandscapeRun[])))
-			.then((all) => { if (live) setRuns(all.flat()); });
+		// Rows read earlier this session draw at once; a fresh read replaces them.
+		const kept = exps.map((e) => keptRows(app, e.id));
+		setRuns(kept.every(Boolean) ? exps.flatMap((e, i) => runsFromRows(e, kept[i]!)) : null);
+		const once = (id: string) => readRows(app, id);
+		const read = (id: string) => once(id).catch(() => new Promise<void>((r) => setTimeout(r, 1500)).then(() => once(id)));
+		Promise.all(exps.map((e, i) => read(e.id).then((rows) => ({ ok: true, runs: runsFromRows(e, rows) }))
+			.catch(() => ({ ok: false, runs: kept[i] ? runsFromRows(e, kept[i]!) : [] as LandscapeRun[] }))))
+			.then((all) => { if (!live) return; setRuns(all.flatMap((x) => x.runs)); setMissed(all.filter((x) => !x.ok).length); });
 		return () => { live = false; };
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- `ids` stands for `exps`
-	}, [app, ids]);
+	}, [app, ids, attempt]);
 	// A goal said only in words stands on the metric its sentence names among the runs' numbers.
 	const keys = useMemo(() => [...new Set((runs ?? []).flatMap((r) => Object.keys(r.metrics)))], [runs]);
 	const g = useMemo(() => landscapeGoal(goal, exps, keys), [goal, exps, keys]);
@@ -99,6 +113,7 @@ export default function GoalLandscape({ app, loop, goal, exps }: { app: string; 
 	const svgRef = useRef<SVGSVGElement | null>(null);
 	const pointers = useRef(new Map<number, { x: number; y: number }>());
 	const pinch = useRef<{ d: number; view: View; mid: { x: number; y: number } } | null>(null);
+	const atHome = view.z === 1 && view.px === 0 && view.py === 0 && cam.yaw === HOME_CAM.yaw && cam.pitch === HOME_CAM.pitch;
 	/** A client point in viewBox units. */
 	const toBox = (cx: number, cy: number) => {
 		const r = svgRef.current?.getBoundingClientRect();
@@ -112,16 +127,24 @@ export default function GoalLandscape({ app, loop, goal, exps }: { app: string; 
 			ev.preventDefault();
 			const r = el.getBoundingClientRect();
 			const m = { x: ((ev.clientX - r.left) / r.width) * W, y: ((ev.clientY - r.top) / r.height) * H };
-			setView((v) => zoomAt(v, v.z * Math.exp(-Math.max(-120, Math.min(120, ev.deltaY)) * 0.0016), m));
+			const dy = ev.deltaMode === 1 ? ev.deltaY * 33 : ev.deltaMode === 2 ? ev.deltaY * r.height : ev.deltaY;
+			setView((v) => zoomAt(v, v.z * Math.exp(-Math.max(-240, Math.min(240, dy)) * 0.0022), m));
 		};
 		el.addEventListener("wheel", onWheel, { passive: false });
 		return () => el.removeEventListener("wheel", onWheel);
 	});
 
-	const drag = useRef<{ x: number; y: number; cam: Cam; view: View; move: boolean } | null>(null);
+	const drag = useRef<{ x: number; y: number; cam: Cam; view: View; move: boolean; moved: boolean } | null>(null);
+	/** A drag that moved must not also open the run it started on (as on the research map). */
+	const suppressClick = useRef(false);
 	const [hover, setHover] = useState<string | null>(null);
 	const shadowId = `gl-shadow-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
-	const expIdx = useMemo(() => new Map(exps.map((e, i) => [e.id, i % 8])), [exps]);
+	const expIdx = useMemo(() => new Map(exps.map((e, i) => [e.id, i])), [exps]);
+	// The branch's hue, a shade per experiment (as the map paints the subtree); chart colours until the hue is known.
+	const colorOf = useWorkflowColors();
+	const branchFill = colorOf(app, branch ?? loop)?.fill ?? null;
+	const shades = useMemo(() => branchShades(branchFill, exps.length), [branchFill, exps.length]);
+	const shadeOf = (exp: string) => { const i = expIdx.get(exp) ?? 0; return shades?.[i] ?? { fill: FILL[i % 8], line: STROKE[i % 8] }; };
 	const expOf = useMemo(() => new Map(exps.map((e) => [e.id, e])), [exps]);
 
 	if (!g || !exps.length) return null;
@@ -129,7 +152,13 @@ export default function GoalLandscape({ app, loop, goal, exps }: { app: string; 
 	const fmt = (v: number) => fmtMetricValue(v, unit, g.metric);
 	const lineWords = g.line != null ? `${mLabel} ${g.better === "lower" ? "≤" : "≥"} ${fmt(g.line)}` : null;
 	if (runs === null) return <p className="text-caption text-ink-600" role="status">Reading its experiments&apos; runs…</p>;
-	if (!L || !L.points.length) return <p className="text-caption text-ink-600">No runs with {mLabel} yet: run versions of an experiment to see them here.</p>;
+	const missedLine = missed > 0 && (
+		<p className="text-micro text-ember-700" data-landscape-missed>
+			Couldn&apos;t read {missed} of its {exps.length} experiments just now, so their runs aren&apos;t shown.{" "}
+			<button type="button" onClick={() => setAttempt((a) => a + 1)} className="underline hover:text-ink-900">Try again</button>
+		</p>
+	);
+	if (!L || !L.points.length) return missed > 0 ? <>{missedLine}</> : <p className="text-caption text-ink-600">No runs with {mLabel} yet: run versions of an experiment to see them here.</p>;
 
 	const at = (p: LandscapePoint) => proj(p.fx * EDGE * 0.85, p.h * TALL, p.fy * EDGE * 0.85, cam, fit);
 	const XZ = [[-EDGE, -EDGE], [EDGE, -EDGE], [EDGE, EDGE], [-EDGE, EDGE]] as const;
@@ -171,11 +200,13 @@ export default function GoalLandscape({ app, loop, goal, exps }: { app: string; 
 		const r = Math.max(2.4, 3.7 * q.s) * Math.sqrt(view.z);
 		return (
 			<g key={p.id} className="cursor-pointer transition-opacity" opacity={hover && hover !== p.id ? 0.25 : 0.55 + 0.45 * nearness(q.depth)} onPointerEnter={() => setHover(p.id)} onPointerLeave={() => setHover((h) => (h === p.id ? null : h))}
-				onClick={() => navigate(runPath(app, loop, p.id))} data-landscape-point={p.meets ? "meets" : "misses"}>
+				onClick={() => { if (!suppressClick.current) navigate(runPath(app, loop, p.id)); }} data-landscape-point={p.meets ? "meets" : "misses"}>
 				<line x1={base.x} y1={base.y} x2={q.x} y2={q.y} className="stroke-ink-400" strokeWidth={0.75} strokeDasharray="2 1.5" />
 				<circle cx={base.x} cy={base.y} r={1.1} className="fill-ink-400" />
-				{p.meets && <circle cx={q.x} cy={q.y} r={r + 1.9} className="fill-none stroke-gold-600" strokeWidth={1.1} />}
-				<circle cx={q.x} cy={q.y} r={r} className={cn(FILL[expIdx.get(p.exp) ?? 0], "stroke-card")} strokeWidth={1} />
+				{/* Filled meets, hollow misses — as the map's run dots say done and failed. */}
+				{p.meets === false
+					? <circle cx={q.x} cy={q.y} r={r - 0.4} className={cn("fill-card", shadeOf(p.exp).line)} strokeWidth={1.6} />
+					: <circle cx={q.x} cy={q.y} r={r} className={cn(shadeOf(p.exp).fill, "stroke-card")} strokeWidth={1} />}
 				<circle cx={q.x} cy={q.y} r={Math.max(9, r + 4)} className="fill-transparent" />
 			</g>
 		);
@@ -184,11 +215,10 @@ export default function GoalLandscape({ app, loop, goal, exps }: { app: string; 
 	return (
 		<div className="space-y-1.5" data-goal-landscape>
 			<div className="relative mx-auto max-w-[26rem]">
-				<svg viewBox={`0 0 ${W} ${H}`} className="block w-full touch-none select-none" role="img"
+				<svg viewBox={`0 0 ${W} ${H}`} className={cn("block w-full touch-none select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/40", "cursor-grab active:cursor-grabbing")} role="img"
 					aria-label={`${L.points.length} runs of ${counts.length} experiment${counts.length === 1 ? "" : "s"}, by setup and ${mLabel}${meetWords ? `; ${met} ${meetWords}` : ""}`}
 					ref={svgRef}
 					onPointerDown={(ev) => {
-						(ev.currentTarget as Element).setPointerCapture(ev.pointerId);
 						pointers.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
 						if (pointers.current.size === 2) {
 							const [a, b] = [...pointers.current.values()];
@@ -196,8 +226,8 @@ export default function GoalLandscape({ app, loop, goal, exps }: { app: string; 
 							drag.current = null;
 							return;
 						}
-						// Shift-drag (or any drag while zoomed in with the middle button) moves the view; a drag turns it.
-						drag.current = { x: ev.clientX, y: ev.clientY, cam, view, move: ev.shiftKey || ev.button === 1 };
+						// Like the research map: a drag moves it; right- or shift-drag turns and tilts it.
+						drag.current = { x: ev.clientX, y: ev.clientY, cam, view, move: !(ev.shiftKey || ev.button === 2), moved: false };
 					}}
 					onPointerMove={(ev) => {
 						if (!pointers.current.has(ev.pointerId)) return;
@@ -205,20 +235,42 @@ export default function GoalLandscape({ app, loop, goal, exps }: { app: string; 
 						const pz = pinch.current;
 						if (pz && pointers.current.size >= 2) {
 							const [a, b] = [...pointers.current.values()];
-							setView(zoomAt(pz.view, pz.view.z * (Math.hypot(a.x - b.x, a.y - b.y) / pz.d), pz.mid));
+							const mid = toBox((a.x + b.x) / 2, (a.y + b.y) / 2);
+							const z = zoomAt(pz.view, pz.view.z * (Math.hypot(a.x - b.x, a.y - b.y) / pz.d), pz.mid);
+							setView(panned(z, mid.x - pz.mid.x, mid.y - pz.mid.y));
 							return;
 						}
 						const d = drag.current; if (!d) return;
+						if (!d.moved && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 5) return;
+						if (!d.moved) { d.moved = true; (ev.currentTarget as Element).setPointerCapture(ev.pointerId); }
 						if (d.move) {
 							const r = svgRef.current?.getBoundingClientRect();
 							const k = r && r.width ? W / r.width : 1;
-							if (d.view.z > 1) setView({ ...d.view, px: d.view.px + (ev.clientX - d.x) * k, py: d.view.py + (ev.clientY - d.y) * k });
+							setView(panned(d.view, (ev.clientX - d.x) * k, (ev.clientY - d.y) * k));
 							return;
 						}
-						setCam({ yaw: d.cam.yaw + (ev.clientX - d.x) * 0.01, pitch: Math.max(0.05, Math.min(1.35, d.cam.pitch + (ev.clientY - d.y) * 0.008)) });
+						setCam({ yaw: d.cam.yaw + (ev.clientX - d.x) * 0.006, pitch: Math.max(0.05, Math.min(1.35, d.cam.pitch + (ev.clientY - d.y) * 0.004)) });
 					}}
-					onPointerUp={(ev) => { pointers.current.delete(ev.pointerId); if (pointers.current.size < 2) pinch.current = null; drag.current = null; }}
+					onPointerUp={(ev) => {
+						pointers.current.delete(ev.pointerId);
+						const wasPinch = !!pinch.current;
+						if (pointers.current.size < 2) pinch.current = null;
+						if (wasPinch || drag.current?.moved) { suppressClick.current = true; setTimeout(() => { suppressClick.current = false; }, 0); }
+						drag.current = null;
+					}}
 					onPointerCancel={(ev) => { pointers.current.delete(ev.pointerId); pinch.current = null; drag.current = null; }}
+					onContextMenu={(ev) => ev.preventDefault()}
+					tabIndex={0}
+					onKeyDown={(ev) => {
+						const k = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[ev.key];
+						if (k) {
+							ev.preventDefault();
+							if (ev.shiftKey) setCam((c) => ({ yaw: c.yaw + k[0] * 0.2, pitch: Math.max(0.05, Math.min(1.35, c.pitch + k[1] * 0.12)) }));
+							else setView((v) => panned(v, -k[0] * 24, -k[1] * 24));
+						} else if (ev.key === "+" || ev.key === "=") { ev.preventDefault(); setView((v) => zoomAt(v, v.z * 1.2, { x: W / 2, y: H / 2 })); }
+						else if (ev.key === "-") { ev.preventDefault(); setView((v) => zoomAt(v, v.z / 1.2, { x: W / 2, y: H / 2 })); }
+						else if (ev.key === "0") { setCam(HOME_CAM); setView(HOME_VIEW); }
+					}}
 					onDoubleClick={() => { setCam(HOME_CAM); setView(HOME_VIEW); }}>
 					<defs>
 						<filter id={shadowId} x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6" /></filter>
@@ -264,7 +316,7 @@ export default function GoalLandscape({ app, loop, goal, exps }: { app: string; 
 					{([
 						["Zoom in", Plus, () => setView((v) => zoomAt(v, v.z * 1.4, { x: W / 2, y: H / 2 })), view.z >= Z_MAX],
 						["Zoom out", Minus, () => setView((v) => zoomAt(v, v.z / 1.4, { x: W / 2, y: H / 2 })), view.z <= 1],
-						["Back to the start", RotateCcw, () => { setCam(HOME_CAM); setView(HOME_VIEW); }, view.z <= 1 && cam === HOME_CAM],
+						["Back to the start", RotateCcw, () => { setCam(HOME_CAM); setView(HOME_VIEW); }, atHome],
 					] as const).map(([label, Icon, act, off]) => (
 						<button key={label} type="button" onClick={act} disabled={off} aria-label={label} title={label}
 							className="grid h-5 w-5 place-items-center rounded border border-ink-200 bg-card/90 text-ink-700 hover:bg-ink-50 hover:text-ink-900 disabled:opacity-40">
@@ -276,16 +328,17 @@ export default function GoalLandscape({ app, loop, goal, exps }: { app: string; 
 					<div className="pointer-events-none absolute z-10 w-max max-w-[14rem] rounded-md border border-ink-200 bg-card px-2 py-1.5 text-micro text-ink-800 shadow-e2"
 						style={{ left: `${Math.min(62, (hov.q.x / W) * 100)}%`, top: `${(hov.q.y / H) * 100}%`, transform: hov.q.y < H * 0.4 ? "translate(10px, 10px)" : "translate(10px, calc(-100% - 10px))" }}>
 						<p className="font-medium text-ink-900">{versionLabel(expOf.get(hov.p.exp)!, hov.p.version)}</p>
-						<p className="text-ink-600">{experimentLabel(expOf.get(hov.p.exp)!)}</p>
+						<p className="flex items-center gap-1 text-ink-600"><svg viewBox="0 0 8 8" className="h-2 w-2 flex-shrink-0" aria-hidden><circle cx="4" cy="4" r="4" className={shadeOf(hov.p.exp).fill} /></svg>{experimentLabel(expOf.get(hov.p.exp)!)}</p>
 						<p>{mLabel} <span className="font-mono tabular-nums text-ink-900">{fmt(hov.p.value)}</span>{hov.p.meets === true ? (L.meetsBy === "constraints" ? " · meets its constraints" : " · meets the goal") : hov.p.meets === false ? (L.meetsBy === "constraints" ? " · misses its constraints" : " · misses the goal") : ""}</p>
 						<p className="text-ink-600">{(() => { const s = dirIdToSec(hov.p.id); return s ? fmtAgo(s) : hov.p.id; })()} · click to open the run</p>
 					</div>
 				)}
 			</div>
 			<p className="text-micro text-ink-600">
-				<span title={dimWords ? `Placed by ${dimWords}` : undefined}>A dot per run, a colour per experiment; alike setups sit together.</span>{L.meetsBy === "line" ? <> Above the gold plane meets the goal ({met} of {L.points.length}).</> : L.meetsBy === "constraints" ? <> Gold ring: meets its constraints ({met} of {L.points.length}).</> : ""}{" "}
-				<span className="text-ink-600">Drag to turn · scroll to zoom</span>
+				<span title={dimWords ? `Placed by ${dimWords}` : undefined}>A dot per run, in its branch&apos;s colour, a shade per experiment; alike setups sit together.</span>{L.meetsBy === "line" ? <> Above the gold plane meets the goal ({met} of {L.points.length}); hollow misses it.</> : L.meetsBy === "constraints" ? <> Filled meets its constraints ({met} of {L.points.length}); hollow misses them.</> : ""}{" "}
+				<span className="text-ink-600">Drag to move · scroll or pinch to zoom · right-drag to turn · click a dot to open its run</span>
 			</p>
+			{missedLine}
 			<details className="text-micro text-ink-700">
 				<summary className="cursor-pointer text-ink-600 hover:text-ink-900">As a table</summary>
 				<table className="mt-1 w-full text-left">
