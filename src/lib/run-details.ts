@@ -37,6 +37,27 @@ export interface RunMeasurement {
 	has_log?: boolean;
 	/** Where it runs now (identity #298): site and GPU for everyone, the machine for admins. */
 	placement?: RunPlacement;
+	/** Identity #303 (every executor, not only fleet jobs): when it started, how long it waited and ran (seconds),
+	 *  and where it ran in words ("LQT backtest worker · cloud"). A reused one (`reused`, from an earlier identical
+	 *  measurement or joined to one) keeps the original's ran_s / where, says when that ran (`measured_at`), waited 0
+	 *  and cost this run 0 (`saved_usd` = what the original cost). */
+	started_at?: string | null;
+	waited_s?: number | null;
+	ran_s?: number | null;
+	reused?: boolean;
+	measured_at?: string | null;
+	where?: string;
+	saved_usd?: number | null;
+}
+
+/** Reused from an earlier identical measurement (or joined to one another request paid for). */
+export function measurementReused(m: Pick<RunMeasurement, "outcome" | "reused">): boolean {
+	return m.reused === true || m.outcome === "cached";
+}
+
+/** Where it ran, in words: identity's `where` (every executor), else the fleet job's GPU and site. */
+export function measurementWhere(m: Pick<RunMeasurement, "where" | "gpu_type" | "job_site">): string {
+	return m.where?.trim() || [m.gpu_type, m.job_site].filter(Boolean).join(" at ");
 }
 
 export interface RunPlacement { site?: string; gpu?: string; gpus?: number; machine?: string }
@@ -100,8 +121,13 @@ export function measurementState(m: Pick<RunMeasurement, "status" | "admitted_at
 
 /** How long it waited in line and how long it ran (seconds; null when not known yet). */
 export function measurementTimes(m: RunMeasurement, now = Date.now() / 1000): { waited: number | null; ran: number | null } {
-	const asked = secs(m.asked_at), admitted = secs(m.admitted_at), settled = secs(m.settled_at);
-	if (m.outcome === "cached") return { waited: null, ran: null };
+	const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? Math.max(0, x) : null);
+	// A reused one: this run waited for nothing, and the time it shows is the original's (identity #303; an older
+	// identity sent neither, and the row says so with dashes).
+	if (measurementReused(m)) return { waited: num(m.waited_s), ran: num(m.ran_s) };
+	// Settled: identity's own numbers, which know when a non-fleet worker really started and ended.
+	if (m.settled_at && (num(m.ran_s) != null || num(m.waited_s) != null)) return { waited: num(m.waited_s), ran: num(m.ran_s) };
+	const asked = secs(m.asked_at), admitted = secs(m.started_at) ?? secs(m.admitted_at), settled = secs(m.settled_at);
 	const waited = asked != null ? Math.max(0, (admitted ?? (measurementState(m) === "waiting" ? now : settled ?? now)) - asked) : null;
 	const ran = admitted != null ? Math.max(0, (settled ?? now) - admitted) : null;
 	return { waited: waited != null && waited < 1 && admitted == null && settled != null ? null : waited, ran };
@@ -122,7 +148,7 @@ export interface UsageTotals { gpu_s: number; cpu_s: number; cost_usd: number; t
 export function usageTotals(ms: RunMeasurement[]): UsageTotals {
 	const t: UsageTotals = { gpu_s: 0, cpu_s: 0, cost_usd: 0, tokens: 0, measured: 0, cached: 0 };
 	for (const m of ms) {
-		if (m.outcome === "cached") { t.cached++; continue; }
+		if (measurementReused(m)) { t.cached++; continue; }
 		t.measured++;
 		t.gpu_s += m.gpu_s || 0;
 		t.cpu_s += m.cpu_s || 0;
@@ -231,10 +257,13 @@ export function stageJobs(stages: unknown): Array<{ step: string; role: string; 
 	if (!Array.isArray(stages)) return [];
 	const out: Array<{ step: string; role: string; id: string }> = [];
 	for (const s of stages as Stage[]) {
-		const fj = (s.outputs as Record<string, unknown> | undefined)?.fleet_jobs;
-		if (fj && typeof fj === "object") {
+		// A service step names its jobs in its outputs; a model or drawn-graph step on the row itself (LumidOS #237),
+		// so later steps never read them.
+		for (const fj of [(s.outputs as Record<string, unknown> | undefined)?.fleet_jobs, s.fleet_jobs]) {
+			if (!fj || typeof fj !== "object") continue;
 			for (const [role, id] of Object.entries(fj as Record<string, unknown>)) {
-				if (typeof id === "string" && /^[a-z0-9-]+:(fm|ll):[A-Za-z0-9_.-]+$/.test(id)) out.push({ step: stageId(s), role, id });
+				if (typeof id !== "string" || !/^[a-z0-9-]+:(fm|ll):[A-Za-z0-9_.-]+$/.test(id)) continue;
+				if (!out.some((j) => j.id === id)) out.push({ step: stageId(s), role, id });
 			}
 		}
 	}

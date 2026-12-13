@@ -14,9 +14,9 @@
 
 import { skipKind } from "@/lib/run-skip";
 import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ChevronDown, ChevronRight, FlaskConical, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, FlaskConical, Loader2, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { useCollapse } from "@/hooks/useCollapse";
 import { openNewWorkflow, useEditWorkflowRequests, useNewWorkflowParam, useNewWorkflowRequests, type EditTab } from "@/components/research/new-workflow";
@@ -1180,12 +1180,17 @@ export default function ResearchMap({ app }: { app: string }) {
 		else if (sheetWasOpen.current) { sheetWasOpen.current = false; patch({ new: null, edit: null }); }
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [newOpen, editOpen]);
+	const editorLoading = (
+		<div className="flex h-full items-center justify-center rounded-xl border border-ink-200 bg-card shadow-e3" role="status">
+			<p className="flex items-center gap-1.5 text-caption text-ink-600"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />Opening the editor…</p>
+		</div>
+	);
 	const newSheet = newOpen && graph ? (
-		<Suspense fallback={null}>
+		<Suspense fallback={editorLoading}>
 			<WorkflowSheet key={`new:${app}:${newVariantOf ?? ""}`} app={app} spec={graph.spec} save={save} start={newOpen} node={newInto ?? undefined} variantOf={newVariantOf ?? undefined} onClose={() => setNewOpen(false)} onCreated={(id) => { setNewOpen(false); setSelected(`wf:${id}`); }} />
 		</Suspense>
 	) : editOpen && graph ? (
-		<Suspense fallback={null}>
+		<Suspense fallback={editorLoading}>
 			<WorkflowSheet key={`edit:${app}:${editOpen}`} app={app} spec={graph.spec} save={save} edit={editOpen} editTab={editTab} onClose={() => { setSelected(`wf:${editOpen}`); setEditOpen(null); }} />
 		</Suspense>
 	) : null;
@@ -1304,11 +1309,17 @@ export default function ResearchMap({ app }: { app: string }) {
 	const setPanelUserPx = (px: number | null) => { setPanelUserPxState(px); try { if (px == null) localStorage.removeItem("studio:panel-px"); else localStorage.setItem("studio:panel-px", String(Math.round(px))); } catch { /* private mode */ } };
 	const panelDrag = useRef<{ x: number; w: number } | null>(null);
 	if (!data && !graph) return null;
+	// New workflow / Edit is a large pop-up over the research graph, the graph still there behind it (2026-12-13,
+	// operator: "the edit workflow page, can be larger, pop up panel on top of research graph, not individual page").
+	// It took the Research tab's place in the middle canvas from 2026-11-30.
+	const editorPop = newSheet ? (
+		<EditorPopup label={editOpen ? "Edit workflow" : "New workflow"}
+			onEscape={() => { if (newOpen) setNewOpen(false); else if (editOpen) { setSelected(`wf:${editOpen}`); setEditOpen(null); } }}>
+			{newSheet}
+		</EditorPopup>
+	) : null;
 	// Nothing yet: the same stage, showing what will grow there and how to start.
-	// New workflow takes the Research tab's place in the middle canvas, the chat
-	// docked beside it, so the AI can help while it's made (2026-11-30).
-	if (newSheet) return <section aria-label={editOpen ? "Edit workflow" : "New workflow"}>{newSheet}</section>;
-	if (workflows.length === 0 && exps.length === 0 && pending.length === 0) return <EmptyResearchSpace app={app} />;
+	if (workflows.length === 0 && exps.length === 0 && pending.length === 0) return <><EmptyResearchSpace app={app} />{editorPop}</>;
 
 	const selKind = selected?.split(":")[0];
 	const selWf = selKind === "wf" ? workflows.find((w) => `wf:${w.id}` === selected) : undefined;
@@ -1598,7 +1609,71 @@ export default function ResearchMap({ app }: { app: string }) {
 			)}
 			{variantFor && graph && <VariantSlot app={app} parent={variantFor === "new" ? undefined : variantFor} spec={graph.spec} save={save}
 				onClose={() => setVariantFor(null)} onCreated={(ids) => { setVariantFor(null); if (ids[0]) setSelected(`wf:${ids[0]}`); }} />}
+			{editorPop}
 		</section>
+	);
+}
+
+/** The workflow editor as a large pop-up over the page: the graph dims behind it, nothing else moves. Portaled to the
+ *  body under the form dialogs and menus the editor opens (z 100+), so they still land on top. Esc and ✕
+ *  close it; a click on the backdrop does not, so a stray click never drops an edit. */
+function EditorPopup({ label, onEscape, children }: { label: string; onEscape: () => void; children: ReactNode }) {
+	// Esc is the pop-up's, taken before anything behind it hears it (capture, then stopped): the map's panels and the
+	// graph also close on Esc, and the panel closing navigated with ?edit= still in the address, so the editor opened
+	// again at once (2026-12-13). A dialog, menu or list opened over the editor keeps its own Esc; one in a field, or
+	// while saving, does nothing.
+	const escRef = useRef(onEscape);
+	escRef.current = onEscape;
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key !== "Escape") return;
+			if (document.querySelector('[role="dialog"][data-state="open"], [role="menu"], [role="listbox"]')) return;
+			e.stopImmediatePropagation();
+			const t = e.target as HTMLElement | null;
+			if (t?.closest("input, textarea, select, [contenteditable=true]")) return;
+			if (boxRef.current?.querySelector('[data-workflow-sheet][data-busy="true"]')) return;
+			escRef.current();
+		};
+		window.addEventListener("keydown", onKey, true);
+		return () => window.removeEventListener("keydown", onKey, true);
+	}, []);
+	useEffect(() => {
+		const prev = document.body.style.overflow;
+		document.body.style.overflow = "hidden";
+		return () => { document.body.style.overflow = prev; };
+	}, []);
+	// The docked chat stays usable beside it (2026-11-30: the AI helps while a workflow is made): the pop-up stops at
+	// the rail's left edge, following the rail as it is dragged or closed.
+	const [railPx, setRailPx] = useState(0);
+	// Focus moves into the pop-up, so keys (Esc) go to the editor, not to the panel behind it that opened it; it goes
+	// back to what had it when the pop-up closes.
+	const boxRef = useRef<HTMLElement | null>(null);
+	useEffect(() => {
+		const before = document.activeElement as HTMLElement | null;
+		boxRef.current?.focus({ preventScroll: true });
+		return () => { before?.focus?.({ preventScroll: true }); };
+	}, []);
+	useEffect(() => {
+		const rail = () => document.querySelector('[aria-label^="Resize chat panel"]')?.parentElement ?? null;
+		const measure = () => {
+			const r = rail()?.getBoundingClientRect();
+			setRailPx(r && r.width > 0 && r.left > 480 ? Math.max(0, window.innerWidth - r.left) : 0);
+		};
+		measure();
+		const el = rail();
+		const ro = el ? new ResizeObserver(measure) : null;
+		if (el) ro!.observe(el);
+		const t = window.setInterval(measure, 1000); // the rail opening or closing mounts a new element
+		window.addEventListener("resize", measure);
+		return () => { ro?.disconnect(); window.clearInterval(t); window.removeEventListener("resize", measure); };
+	}, []);
+	return createPortal(
+		<div className="fixed inset-y-0 left-0 z-[90] flex bg-ink-900/30 p-3 animate-in fade-in duration-150 sm:p-5 lg:p-6" style={{ right: railPx }} data-editor-popup>
+			<section ref={boxRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label} className="mx-auto flex h-full w-full max-w-[1600px] min-w-0 flex-col outline-none">
+				{children}
+			</section>
+		</div>,
+		document.body,
 	);
 }
 

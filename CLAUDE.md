@@ -689,6 +689,27 @@ progress other than just running…"; "the workflow panel, runs section, can con
   leaves it** (operator: "hit delete app, and deleted, but page doesn't change"): /studio/apps opened the last-opened
   app from localStorage — the one just deleted; `lib/deleted-apps` (`forgetApp`, `pickApp`, tested) drops it, every
   delete path calls it, and the workspace's delete navigates at once. Check: `qlab/r169.mjs`.
+- **Edit / New workflow is a pop-up over the graph** (2026-12-13, operator: "the edit workflow page, can be larger,
+  pop up panel on top of research graph, not individual page"): `ResearchMap EditorPopup`, portaled, z 90 (under the
+  form dialogs and menus the editor opens), stopping at the chat rail's left edge so the chat stays usable; ✕ or Esc
+  closes it, a backdrop click does not. **Esc is the pop-up's**: it listens in the capture phase and stops the event,
+  because the map's panels and the graph also close on Esc — the workflow panel closing navigated with `?edit=` still
+  in the address and the editor opened again at once. A Radix dialog, menu or list open over the editor keeps its own
+  Esc; Esc in a field or while saving (`data-busy` on the Shell) does nothing. Check: `qlab/r171edit.mjs`.
+- **The workflow panel drops `about`, and every workflow shows How it's built** (2026-12-13, operator of Quant Lab's
+  description: "why does it come from? no need"; "'KOL proposes, backtest measures' why no dag in the workflow panel").
+  The goal says what a workflow is for; `StepStrip` now draws for every workflow (Python steps, model steps, a chain or
+  nothing yet), not only one a service measures — the old "Measured on / Measured by" lines under Latest results went
+  with that gate. Check: `qlab/r172.mjs`.
+- **Run details: a reused measurement keeps its numbers, and every run has a log** (2026-12-13, operator of a Backtest
+  row of dashes: "why no those metrics?"; "the kol propose runs also has no logs"). Services it asked for reads identity
+  #303's `waited_s` / `ran_s` / `started_at` / `where` / `reused` / `measured_at` / `saved_usd` (every executor, not
+  only fleet jobs): a reused row says when the original ran, shows its run time greyed, waited "none", cost "free"
+  (what the original cost in the tooltip); zero GPU / CPU reads "none". Logs opens on **This run** (finished runs):
+  the run's own log (`fetchCycleConversation`) — each step's row, what a Python step printed (`event: "log"`, LumidOS
+  #237) and each model turn, drawn by `TrajectoryLogView`'s exported `LogRow`; a model / graph step's job (stage row
+  `fleet_jobs`, #237) is a source of its own (`stageJobs`). The old empty line pointed at a "Run log above" that the
+  run panel no longer has. Check: `qlab/r173.mjs`.
 - **A workflow's Runs are small boxes** (`RunsView`): two lines each (what it ran with; number · when), shift-click or
   the corner tick picks for Compare, and **a click opens that run's panel on the map** (2026-12-13, operator: "workflow
   panel runs, boxes are not clickable" — the open run used to show under ALL the boxes, 17 rows down on Real GPU run,

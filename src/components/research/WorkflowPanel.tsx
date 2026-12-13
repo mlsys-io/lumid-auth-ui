@@ -28,9 +28,8 @@ import { compareVerdict, runMetricValues, sideStats, type SideStats } from "@/li
 import { workflowStatusLine, fmtAgo, fmtDuration, dirIdToSec } from "@/lib/activity";
 import { experimentLabel, shortStatus, workflowPress } from "@/lib/research-map";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { humanMetric, fmtMetricValue, measuredLine, runSaid } from "@/lib/run-answer";
+import { humanMetric, fmtMetricValue, runSaid } from "@/lib/run-answer";
 import { instrumentName } from "@/lib/measure";
-import { measurementSummaries, stageMeasuredOn } from "@/lib/measure-service";
 import { stepFacts, type StepFacts } from "@/lib/service-steps";
 import { isBranched, settingsWords, stageKind, stepReadsWords } from "@/lib/step-graph";
 import { opLabel } from "@/components/research/StepNodePanel";
@@ -532,17 +531,11 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 }) {
 	const latestDetail = useLatestDetail(app, wf.id, cycles);
 	const latest = (latestDetail?.summary?.metrics as Record<string, unknown> | undefined) ?? null;
-	const stageOn = stageMeasuredOn(latestDetail?.summary);
-	const measured = measuredLine(latest) ?? (stageOn ? { measured: true, text: stageOn } : null);
-	// What measures it, called with what (the measurement's parameters).
-	const measures = measurementSummaries(wf.feedback);
 	// A finished run whose detail is still loading is not "no results".
 	const loadingLatest = !latestDetail && (cycles ?? []).some((c) => !c.running && !c.in_flight && c.ok !== undefined);
 	const found = feedbackSteps(wf).flatMap((st) => st.metrics.map((m) => ({ m, l: metricLine(m.name, latest?.[m.name], m.target, m.better) }))).filter((x) => x.l.has);
 	const parent = wf.parent ? spec.workflows.find((w) => w.id === wf.parent) : undefined;
 	const cost = row?.cost_cents_mtd ? `$${(row.cost_cents_mtd / 100).toFixed(2)} this month` : null;
-	// A workflow a service measures (or whose steps are services) shows how it's built.
-	const strip = wf.feedback.some((f) => f.module?.trim()) || chainStages(wf.steps).some((x) => x.module);
 	const goal = wf.goal?.statement;
 	// No metrics, but the run said something (2026-12-01: Summary read "recorded
 	// no results" beside an umbrella answer): say what it said.
@@ -576,10 +569,11 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 	);
 	return (
 		<div className="space-y-4">
-			{/* What it asks and what it aims for, as plain text — no label column. */}
-			{(wf.about || goal || onEditGoal) && (
+			{/* What it aims for, as plain text — no label column. The workflow's own description (`about`) is not shown
+			    (2026-12-13, operator, of Quant Lab's "The week of a KOL's tweets … → a .lqts strategy → …": "why does it
+			    come from? no need"): the goal says what it is for and How it's built shows what it does. */}
+			{(goal || onEditGoal) && (
 				<div className="space-y-1.5 text-caption" data-wf-about>
-					{wf.about && <p className="line-clamp-3 leading-relaxed text-ink-800" title={wf.about}>{wf.about}</p>}
 					{goal ? (
 						<p className="flex items-start gap-1.5 text-ink-900" data-wf-goal><Target className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-gold-700" aria-label="Goal" /><span className="line-clamp-2" title={goal}>{goal}</span></p>
 					) : onEditGoal ? (
@@ -598,14 +592,6 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 			{ownExpsHere.length === 0 && <section aria-label="Latest results" className="space-y-1.5">
 				<h3 className="eyebrow">Latest results</h3>
 				{results}
-				{!strip && measured && <p className={cn("text-micro", measured.measured ? "text-ink-600" : "text-ember-700")}>Measured on {measured.text.replace(/^Measured on:?\s*/i, "")}</p>}
-				{!strip && measures.map((m) => (
-					<p key={m.by + m.calledWith} className="text-micro text-ink-600" data-measured-by>
-						Measured by <span className="text-ink-800" title={m.module}>{m.by}</span>
-						{m.calledWith && <> with <span className="font-mono text-ink-700" title="What it's called with — Edit to change">{m.calledWith}</span></>}
-						{m.gate && <> · goes on only if <span className="font-mono">{m.gate}</span></>}
-					</p>
-				))}
 			</section>}
 			{/* Its experiments' runs in 3D, the goal in view (2026-12-13; GoalLandscape). */}
 			{ownExpsHere.length > 0 && (
@@ -614,7 +600,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 					<GoalLandscape app={app} loop={wf.id} branch={branchRoot(spec.workflows, wf)} goal={wf.goal} exps={ownExpsHere} />
 				</section>
 			)}
-			{strip && <StepStrip app={app} wf={wf} detail={latestDetail} onEdit={onEditSteps} />}
+			<StepStrip app={app} wf={wf} detail={latestDetail} onEdit={onEditSteps} />
 			{/* Its experiments are not listed here (2026-12-13, operator: "workflow panel, its experiments section not
 			    needed"): they hang under it on the map, and Run ▾ lists their versions. */}
 			{variants.length > 0 && (
@@ -642,8 +628,8 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
  *  Read-only, with Edit as its one action (2026-12-08, operator: "How it's
  *  built - simplify that, only go to edit"; "Force everything into a workflow,
  *  even with only measurement … input node connected to a simulator node").
- *  Adding steps lives in Edit → Steps. Drawn for any workflow a service
- *  measures, or whose steps are services. */
+ *  Adding steps lives in Edit → Steps. Drawn for every workflow (2026-12-13;
+ *  until then only for one a service measured or whose steps were services). */
 const DAG_STATUS: Record<StepFacts["status"], WfStatus | undefined> = { done: "succeeded", reused: "succeeded", failed: "failed", held: "skipped", filtered: "skipped", skipped: "skipped", waiting: undefined };
 
 export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWorkflow; detail: MeCycleDetail | null; onEdit?: () => void }) {
@@ -652,7 +638,9 @@ export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWo
 	// Drawn node by node: any service / op / Python / graph step, or branches. A plain
 	// line of other workflows stays one card ("2 workflows: a → b").
 	const serviceSteps = stages.some((s) => stageKind(s) !== "workflow") || isBranched(stages);
-	const shown = serviceSteps || measures.length > 0;
+	// Drawn for every workflow (2026-12-13): a Python step, a step graph or a chain of workflows is a card of its own,
+	// and a workflow with nothing yet still shows its Inputs and where steps go.
+	const shown = true;
 	const services = useMeasureServices(app, shown);
 	// A step graph's file, read once: drawn or empty, and the inputs it declares.
 	const kind = readShape(wf).kind;
