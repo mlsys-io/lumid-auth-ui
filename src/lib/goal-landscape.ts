@@ -69,15 +69,20 @@ export interface Landscape {
 }
 
 /** The metric a goal's SENTENCE names, among the runs' own numbers: "Most goodput that meets the SLA" → goodput_tok_s
- *  (its label "Goodput" is in the sentence; the plainest key wins over measured_/simulated_ copies). */
-export function statementMetric(statement: string | undefined, keys: string[]): string | null {
+ *  (its label "Goodput" is in the sentence; the plainest key wins over measured_/simulated_ copies). Among several
+ *  named, one the experiments themselves score (`prefer`) wins, then the one named FIRST: "Most goodput … on each
+ *  GPU" is about goodput, not `gpu_s` (label "GPU", seconds) — which drew GPU check's plot as all zeros (2026-12-13). */
+export function statementMetric(statement: string | undefined, keys: string[], prefer: string[] = []): string | null {
 	const text = ` ${(statement || "").toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
 	if (!text.trim()) return null;
-	const hits = keys.filter((k) => {
+	const hits = keys.flatMap((k) => {
 		const label = humanMetric(k).label.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-		return label.length >= 3 && text.includes(` ${label} `);
+		const at = label.length >= 3 ? text.indexOf(` ${label} `) : -1;
+		return at >= 0 ? [{ k, at }] : [];
 	});
-	return hits.sort((a, b) => a.length - b.length || a.localeCompare(b))[0] ?? null;
+	const rank = (h: { k: string; at: number }) => (prefer.includes(h.k) ? 0 : 1);
+	hits.sort((a, b) => rank(a) - rank(b) || a.at - b.at || a.k.length - b.k.length || a.k.localeCompare(b.k));
+	return hits[0]?.k ?? null;
 }
 
 /** Which way a goal's sentence wants a metric: "most / highest / maximise" up, "least / lowest / minimise" down. */
@@ -94,7 +99,7 @@ function statementWay(statement: string | undefined): "higher" | "lower" | null 
 export function landscapeGoal(goal: LandscapeGoalIn | null | undefined, exps: MeExperiment[], keys: string[] = []): LandscapeGoal | null {
 	const lim = goal?.limits ?? [];
 	const expMetric = exps.map((e) => e.metric?.name || e.metric_name).find(Boolean) || "";
-	const said = !goal?.metric && !lim.length ? statementMetric(goal?.statement, keys) : null;
+	const said = !goal?.metric && !lim.length ? statementMetric(goal?.statement, keys, exps.map((e) => e.metric?.name || e.metric_name || "").filter(Boolean)) : null;
 	const metric = goal?.metric || lim[0]?.metric || said || expMetric;
 	if (!metric) return null;
 	const limOn = lim.find((l) => l.metric === metric);
@@ -262,12 +267,12 @@ export function layoutLandscape(runs: LandscapeRun[], goal: LandscapeGoal): Land
 		meetsBy: goal.line != null ? "line" : byConstraints ? "constraints" : null, dims: keys };
 }
 
-/** Literal class pairs [fill, outline] per hue and step (Tailwind finds only literal class names). */
-const SHADE_CLASSES: Record<string, Record<number, readonly [string, string]>> = {
-	lagoon: { 300: ["fill-lagoon-300", "stroke-lagoon-300"], 400: ["fill-lagoon-400", "stroke-lagoon-400"], 500: ["fill-lagoon-500", "stroke-lagoon-500"], 600: ["fill-lagoon-600", "stroke-lagoon-600"], 700: ["fill-lagoon-700", "stroke-lagoon-700"], 800: ["fill-lagoon-800", "stroke-lagoon-800"] },
-	gold: { 300: ["fill-gold-300", "stroke-gold-300"], 400: ["fill-gold-400", "stroke-gold-400"], 500: ["fill-gold-500", "stroke-gold-500"], 600: ["fill-gold-600", "stroke-gold-600"], 700: ["fill-gold-700", "stroke-gold-700"], 800: ["fill-gold-800", "stroke-gold-800"] },
-	plum: { 300: ["fill-plum-300", "stroke-plum-300"], 400: ["fill-plum-400", "stroke-plum-400"], 500: ["fill-plum-500", "stroke-plum-500"], 600: ["fill-plum-600", "stroke-plum-600"], 700: ["fill-plum-700", "stroke-plum-700"], 800: ["fill-plum-800", "stroke-plum-800"] },
-	ink: { 300: ["fill-ink-300", "stroke-ink-300"], 400: ["fill-ink-400", "stroke-ink-400"], 500: ["fill-ink-500", "stroke-ink-500"], 600: ["fill-ink-600", "stroke-ink-600"], 700: ["fill-ink-700", "stroke-ink-700"], 800: ["fill-ink-800", "stroke-ink-800"] },
+/** Literal classes [fill, outline, background, left border] per hue and step (Tailwind finds only literal names). */
+const SHADE_CLASSES: Record<string, Record<number, readonly [string, string, string, string]>> = {
+	lagoon: { 300: ["fill-lagoon-300", "stroke-lagoon-300", "bg-lagoon-300", "border-l-lagoon-300"], 400: ["fill-lagoon-400", "stroke-lagoon-400", "bg-lagoon-400", "border-l-lagoon-400"], 500: ["fill-lagoon-500", "stroke-lagoon-500", "bg-lagoon-500", "border-l-lagoon-500"], 600: ["fill-lagoon-600", "stroke-lagoon-600", "bg-lagoon-600", "border-l-lagoon-600"], 700: ["fill-lagoon-700", "stroke-lagoon-700", "bg-lagoon-700", "border-l-lagoon-700"], 800: ["fill-lagoon-800", "stroke-lagoon-800", "bg-lagoon-800", "border-l-lagoon-800"] },
+	gold: { 300: ["fill-gold-300", "stroke-gold-300", "bg-gold-300", "border-l-gold-300"], 400: ["fill-gold-400", "stroke-gold-400", "bg-gold-400", "border-l-gold-400"], 500: ["fill-gold-500", "stroke-gold-500", "bg-gold-500", "border-l-gold-500"], 600: ["fill-gold-600", "stroke-gold-600", "bg-gold-600", "border-l-gold-600"], 700: ["fill-gold-700", "stroke-gold-700", "bg-gold-700", "border-l-gold-700"], 800: ["fill-gold-800", "stroke-gold-800", "bg-gold-800", "border-l-gold-800"] },
+	plum: { 300: ["fill-plum-300", "stroke-plum-300", "bg-plum-300", "border-l-plum-300"], 400: ["fill-plum-400", "stroke-plum-400", "bg-plum-400", "border-l-plum-400"], 500: ["fill-plum-500", "stroke-plum-500", "bg-plum-500", "border-l-plum-500"], 600: ["fill-plum-600", "stroke-plum-600", "bg-plum-600", "border-l-plum-600"], 700: ["fill-plum-700", "stroke-plum-700", "bg-plum-700", "border-l-plum-700"], 800: ["fill-plum-800", "stroke-plum-800", "bg-plum-800", "border-l-plum-800"] },
+	ink: { 300: ["fill-ink-300", "stroke-ink-300", "bg-ink-300", "border-l-ink-300"], 400: ["fill-ink-400", "stroke-ink-400", "bg-ink-400", "border-l-ink-400"], 500: ["fill-ink-500", "stroke-ink-500", "bg-ink-500", "border-l-ink-500"], 600: ["fill-ink-600", "stroke-ink-600", "bg-ink-600", "border-l-ink-600"], 700: ["fill-ink-700", "stroke-ink-700", "bg-ink-700", "border-l-ink-700"], 800: ["fill-ink-800", "stroke-ink-800", "bg-ink-800", "border-l-ink-800"] },
 };
 const SHADE_STEPS = [300, 400, 500, 600, 700, 800];
 
@@ -277,7 +282,8 @@ const SHADE_STEPS = [300, 400, 500, 600, 700, 800];
  * experiment takes the branch's own step; each next one the step farthest from those taken (ties: the darker, which reads better on the floor), so neighbours differ
  * most. `fill` is the swatch's fill class (`fill-gold-500`); null = an unknown hue (the caller falls back).
  */
-export function branchShades(fill: string | null | undefined, n: number): Array<{ fill: string; line: string }> | null {
+export interface Shade { fill: string; line: string; bar: string; border: string }
+export function branchShades(fill: string | null | undefined, n: number): Shade[] | null {
 	const m = /^fill-([a-z]+)-(\d+)$/.exec(fill ?? "");
 	const table = m ? SHADE_CLASSES[m[1]] : undefined;
 	if (!m || !table) return null;
@@ -285,5 +291,19 @@ export function branchShades(fill: string | null | undefined, n: number): Array<
 	const order: number[] = [SHADE_STEPS.reduce((a, s) => (Math.abs(s - base) < Math.abs(a - base) ? s : a), SHADE_STEPS[0])];
 	const gap = (x: number) => Math.min(...order.map((o) => Math.abs(o - x)));
 	while (order.length < SHADE_STEPS.length) order.push(SHADE_STEPS.filter((s) => !order.includes(s)).reduce((a, s) => (gap(s) >= gap(a) ? s : a)));
-	return Array.from({ length: n }, (_, i) => { const [f, l] = table[order[i % order.length]]; return { fill: f, line: l }; });
+	return Array.from({ length: n }, (_, i) => { const [f, l, b, e] = table[order[i % order.length]]; return { fill: f, line: l, bar: b, border: e }; });
+}
+
+/**
+ * Each experiment's place among its workflow's experiments (the workflow it runs: `dispatch.loop`, else its first
+ * loop), in the app's list order — the index into `branchShades`. The map's experiment nodes and the workflow panel's
+ * goal landscape both read it, so a node and its dots wear the same shade (2026-12-13, operator: "the graph nodes
+ * color didn't change, need to align with the 3d plot color").
+ */
+export function experimentShadeSlots(exps: Array<{ id: string; dispatch?: { loop?: string } | null; loops?: string[] | null }>): Map<string, { i: number; n: number; loop: string }> {
+	const byLoop = new Map<string, string[]>();
+	for (const e of exps) { const l = e.dispatch?.loop || e.loops?.[0] || ""; byLoop.set(l, [...(byLoop.get(l) ?? []), e.id]); }
+	const out = new Map<string, { i: number; n: number; loop: string }>();
+	for (const [loop, ids] of byLoop) ids.forEach((id, i) => out.set(id, { i, n: ids.length, loop }));
+	return out;
 }

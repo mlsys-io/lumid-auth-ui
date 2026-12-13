@@ -1,6 +1,6 @@
 // goal-landscape.test.ts — the workflow panel's 3D plot: runs placed by setup, raised by the goal.
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
-import { armSettings, branchShades, landscapeGoal, layoutLandscape, runsFromRows, statementMetric } from "./goal-landscape";
+import { armSettings, branchShades, experimentShadeSlots, landscapeGoal, layoutLandscape, runsFromRows, statementMetric } from "./goal-landscape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -27,6 +27,10 @@ check("a goal said in words stands on the metric it names", () => {
 	const keys = ["measured_goodput_tok_s", "goodput_tok_s", "simulated_goodput_tok_s", "ttft_ms_p99", "throughput_tok_s"];
 	eq(statementMetric("Most goodput that meets the SLA on each GPU", keys), "goodput_tok_s", "the plainest key");
 	eq(statementMetric("Tell me whether I need an umbrella", keys), null);
+	// GPU check (2026-12-13): "each GPU" also names gpu_s (label "GPU", in seconds, 0 on every run).
+	const gk = ["gpu_s", "gpus", "gpu_memory_gib", "goodput_tok_s", "measured_goodput_tok_s", "ttft_ms_p99"];
+	eq(statementMetric("Most goodput that meets the SLA on each GPU", gk), "goodput_tok_s", "the metric named first");
+	eq(statementMetric("On each GPU, most goodput", gk, ["goodput_tok_s"]), "goodput_tok_s", "one the experiments score wins");
 	eq(landscapeGoal({ statement: "Most goodput that meets the SLA" }, [conc], keys), { metric: "goodput_tok_s", better: "higher", line: null });
 	eq(landscapeGoal({ statement: "Lowest TTFT p99 on the 5080" }, [conc], keys), { metric: "ttft_ms_p99", better: "lower", line: null });
 	eq(landscapeGoal({ statement: "An umbrella each morning" }, [conc], keys), { metric: "ttft_ms_p99", better: "lower", line: null }, "names none: the experiments' metric");
@@ -89,10 +93,17 @@ check("no line: a run's own constraints say whether it meets the goal; the best 
 
 check("dots wear their branch's hue, a shade per experiment", () => {
 	eq(branchShades("fill-gold-500", 4)?.map((x) => x.fill), ["fill-gold-500", "fill-gold-800", "fill-gold-300", "fill-gold-700"], "base first, then the farthest steps");
-	eq(branchShades("fill-lagoon-700", 2), [{ fill: "fill-lagoon-700", line: "stroke-lagoon-700" }, { fill: "fill-lagoon-300", line: "stroke-lagoon-300" }]);
+	eq(branchShades("fill-lagoon-700", 2), [{ fill: "fill-lagoon-700", line: "stroke-lagoon-700", bar: "bg-lagoon-700", border: "border-l-lagoon-700" }, { fill: "fill-lagoon-300", line: "stroke-lagoon-300", bar: "bg-lagoon-300", border: "border-l-lagoon-300" }]);
 	eq(branchShades("fill-plum-500", 8)?.length, 8, "more experiments than steps cycle");
 	eq(branchShades(null, 2), null, "unknown colour: the caller falls back");
 	eq(branchShades("fill-chart-1", 2), null);
+});
+
+check("an experiment's shade slot is its place among its workflow's experiments", () => {
+	const s = experimentShadeSlots([{ id: "a", dispatch: { loop: "w1" } }, { id: "b", loops: ["w2"] }, { id: "c", dispatch: { loop: "w1" }, loops: ["w2"] }]);
+	eq(s.get("a"), { i: 0, n: 2, loop: "w1" });
+	eq(s.get("c"), { i: 1, n: 2, loop: "w1" }, "dispatch.loop wins over loops");
+	eq(s.get("b"), { i: 0, n: 1, loop: "w2" });
 });
 
 export const caseCount = checks.length;

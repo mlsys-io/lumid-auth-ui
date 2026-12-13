@@ -41,6 +41,7 @@ import { compareHref, runPath } from "@/lib/run-routes";
 import { TaxonomyHelp } from "@/components/research/MapHelp";
 import { Segmented } from "@/components/ui/segmented";
 import { useWorkflowColors, type WfSwatch } from "@/hooks/useWorkflowColors";
+import { branchShades, experimentShadeSlots } from "@/lib/goal-landscape";
 import { useStageHeight } from "@/components/research/stage-height";
 import EmptyResearchSpace from "@/components/research/EmptyResearchSpace";
 import Space3D from "@/components/research/Space3D";
@@ -380,6 +381,13 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		}
 		return out;
 	}, [tree, app, colorOf]);
+	// An experiment wears a shade of its branch's hue — the same shade its runs wear in the workflow panel's goal
+	// landscape (2026-12-13, operator: "the graph nodes color didn't change, need to align with the 3d plot color").
+	const shadeSlots = useMemo(() => experimentShadeSlots(exps), [exps]);
+	const expShade = useCallback((n: MapNode) => {
+		const slot = shadeSlots.get(n.ref);
+		return slot ? branchShades(branchOf.get(n.id)?.fill, slot.n)?.[slot.i] ?? null : null;
+	}, [shadeSlots, branchOf]);
 	const edgeClass = useCallback((e: MapEdge) => (branchOf.get(e.target) ?? branchOf.get(e.source))?.stroke, [branchOf]);
 	// An experiment's runs as small leaves scattered round it, in the experiment's own colour (2026-12-11, operator:
 	// "same color as the experiment node"; "make them look like leafs"): done filled, failed an outline, running
@@ -388,13 +396,13 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		if (n.kind !== "experiment") return null;
 		const d = runDotsBy.get(n.ref);
 		if (!d || d.total <= 0) return null;
-		const sw = branchOf.get(n.id);
-		const fill = sw?.fill ?? "fill-plum-400", line = sw?.line ?? "stroke-plum-400";
+		const sw = branchOf.get(n.id), sh = expShade(n);
+		const fill = sh?.fill ?? sw?.fill ?? "fill-plum-400", line = sh?.line ?? sw?.line ?? "stroke-plum-400";
 		return { count: d.total, className: "", dots: d.dots.map((k) => {
 			const look = runDotLook(k);
 			return { className: look.hollow ? cn("fill-none", line) : fill, live: look.breathe, hollow: look.hollow };
 		}) };
-	}, [runDotsBy, branchOf]);
+	}, [runDotsBy, branchOf, expShade]);
 	const renderDot = useCallback((n: MapNode) => {
 		const mark = shownMarks.get(n.id);
 		if (n.kind === "app") return <Dot size={DOT_SIZE.app} rings={running ? "live" : true} className="bg-plum-600" label={appTitle(app)} labelClass="text-meta font-semibold text-ink-900"
@@ -477,8 +485,9 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 					)}
 				</>
 			);
-			return <Dot size={DOT_SIZE.experiment} className={cn(sw?.bar ?? "bg-plum-400", st?.tone === "failing" && "!ring-brick-500", busy && "!ring-lagoon-300 animate-lumen-breathe")} ringClass={sw?.ring} label={e ? experimentLabel(e) : n.ref} labelClass="text-micro font-medium text-ink-900"
-				panel={panel} panelClass={sw ? cn("border-l-[3px]", sw.border, busy && "!border-lagoon-400") : busy ? "border-l-[3px] border-lagoon-400" : undefined} mark={mark}
+			const sh = expShade(n);
+			return <Dot size={DOT_SIZE.experiment} className={cn(sh?.bar ?? sw?.bar ?? "bg-plum-400", st?.tone === "failing" && "!ring-brick-500", busy && "!ring-lagoon-300 animate-lumen-breathe")} ringClass={sw?.ring} label={e ? experimentLabel(e) : n.ref} labelClass="text-micro font-medium text-ink-900"
+				panel={panel} panelClass={sw ? cn("border-l-[3px]", sh?.border ?? sw.border, busy && "!border-lagoon-400") : busy ? "border-l-[3px] border-lagoon-400" : undefined} mark={mark}
 				ping={busy ? "running" : !!e && !!fresh?.has(e.id)} />;
 		}
 		if (n.kind === "version") {
@@ -517,7 +526,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		}
 		return <Dot size={DOT_SIZE.suggested} orb={false} className="bg-card border border-dashed border-gold-600" label={`Suggested: ${humanId(n.ref)}`} labelClass="text-micro font-medium text-gold-700" mark={mark} />;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [app, running, mainCount, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf, atWork]);
+	}, [app, running, mainCount, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf, atWork, expShade]);
 	// One stage size for every app, set by the screen alone (window height less
 	// where the stage starts) — never by what's in it, whether suggestions wait, or a panel is open (two apps side by
 	// side read as two sizes otherwise; user 2026-11-25). The approval card

@@ -200,7 +200,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 		const r = Math.max(2.4, 3.7 * q.s) * Math.sqrt(view.z);
 		return (
 			<g key={p.id} className="cursor-pointer transition-opacity" opacity={hover && hover !== p.id ? 0.25 : 0.55 + 0.45 * nearness(q.depth)} onPointerEnter={() => setHover(p.id)} onPointerLeave={() => setHover((h) => (h === p.id ? null : h))}
-				onClick={() => { if (!suppressClick.current) navigate(runPath(app, loop, p.id)); }} data-landscape-point={p.meets ? "meets" : "misses"}>
+				onClick={() => { if (!suppressClick.current) navigate(runPath(app, loop, p.id)); }} data-landscape-point={p.meets ? "meets" : "misses"} data-exp={p.exp}>
 				<line x1={base.x} y1={base.y} x2={q.x} y2={q.y} className="stroke-ink-400" strokeWidth={0.75} strokeDasharray="2 1.5" />
 				<circle cx={base.x} cy={base.y} r={1.1} className="fill-ink-400" />
 				{/* Filled meets, hollow misses — as the map's run dots say done and failed. */}
