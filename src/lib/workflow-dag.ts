@@ -35,12 +35,16 @@ export interface DagParts {
 	 *  said on the latest run. `needs` = its parents (absent = the step before);
 	 *  `role` = its type's icon; `badge` = its settings in words ("2 tries · 60 s"). */
 	services?: Array<{ use: string; title: string; said?: string; status?: WfNode["status"]; needs?: string[];
-		role?: "service" | "op" | "python" | "graph" | "workflow"; badge?: string }>;
+		role?: "service" | "op" | "python" | "graph" | "workflow"; badge?: string;
+		/** Hover only: what the step is, in its service's or op's words. */
+		about?: string }>;
 	/** A drawn step graph (lumilake/flowmesh projection): its op nodes and edges are drawn as they are. */
 	drawn?: WorkflowGraph | null;
 	/** A Python step, or any other steps shown as one node. */
 	own?: { title: string; words: string } | null;
-	measures: Array<{ step: string; title: string; said?: string; status?: WfNode["status"] }>;
+	measures: Array<{ step: string; title: string; said?: string; status?: WfNode["status"];
+		/** Hover only: the numbers it reports, in words, and its gate. */
+		metrics?: string[]; gate?: string }>;
 	/** Offer the dashed "Add a step" / "Measure each run" nodes (the editor, not the panel). */
 	placeholders?: boolean;
 	/** Steps only, no Data / Inputs pills (the run page draws what ran). */
@@ -57,6 +61,29 @@ const node = (id: string, role: Extract<WfNode["kind"], { family: "lumid" }>["ro
 	inputs: role === "data" || role === "inputs" ? [] : IN, outputs: OUT, ...extra,
 });
 const edge = (source: string, target: string): WfEdge => ({ id: `${source}->${target}`, source, target, rel: "data" });
+
+/**
+ * What a node says when the mouse is over it (2026-12-13, operator: "the workflow dag need to show something when
+ * mouse hover over nodes"): its name, what kind of node it is, and a few labelled lines — the full text a card
+ * shortens, what a step reads and runs after, every input with its value, what a measurement reports. The panel's
+ * builder (`workflowDag`) writes `params.hover`; any other node (a drawn op, an imported graph) falls back to its
+ * label, kind and whole subtitle (`nodeHover`).
+ */
+export interface NodeHover { title: string; kind: string; lines: Array<[string, string]> }
+const ROLE_WORDS: Record<string, string> = {
+	data: "What it reads", inputs: "Its inputs", service: "A service step", op: "An op step", python: "A Python step",
+	graph: "A step graph", workflow: "Runs another workflow", steps: "Its steps", measure: "The measurement", add: "Add a step",
+};
+export function nodeHover(n: WfNode): NodeHover | null {
+	const h = n.params?.hover as NodeHover | undefined;
+	if (h && typeof h === "object" && Array.isArray(h.lines)) return h;
+	if (n.synthetic || n.params?.placeholder) return null;
+	const kind = n.kind.family === "lumid" ? ROLE_WORDS[n.kind.role] ?? "A step" : "kind" in n.kind && typeof (n.kind as { kind?: unknown }).kind === "string" ? String((n.kind as { kind: string }).kind) : "A step";
+	const lines: Array<[string, string]> = [];
+	if (n.subtitle) lines.push(["", n.subtitle]);
+	if (n.status && n.status !== "declared") lines.push(["Last run", n.status]);
+	return { title: n.label, kind, lines };
+}
 
 /** The few values that matter, on the node itself: "task 9.2 · profile protocol-v1.21 · +3". */
 export function inputsSubtitle(inputs: NodeInput[], show = 2): string {
@@ -93,8 +120,12 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 	// Optional parts with nothing in them draw dashed (WfNodeCard's pill).
 	const none = { params: { empty: true } };
 	if (!p.bare) {
-		nodes.push(node(DAG_DATA, "data", "Data", p.data.length ? p.data.join(", ") : "optional · none", { ...start, ...(p.data.length ? {} : none) }));
-		nodes.push(node(DAG_INPUTS, "inputs", "Inputs", inputsSubtitle(p.inputs, 1), { ...start, ...(p.inputs.length ? {} : none) }));
+		const dataHover: NodeHover = { title: "Data", kind: ROLE_WORDS.data, lines: p.data.length ? p.data.map((d) => ["", d] as [string, string]) : [["", "None: its steps read only their inputs."]] };
+		const inputsHover: NodeHover = { title: "Inputs", kind: ROLE_WORDS.inputs, lines: p.inputs.length
+			? p.inputs.map((i) => [i.name, `${i.value.trim() ? i.value.split("\n")[0] : "its default"}${i.readBy.length ? ` · read by ${i.readBy.join(", ")}` : ""}`] as [string, string])
+			: [["", "None: every step runs with its own defaults."]] };
+		nodes.push(node(DAG_DATA, "data", "Data", p.data.length ? p.data.join(", ") : "optional · none", { ...start, ...(p.data.length ? { params: { hover: dataHover } } : { params: { empty: true, hover: dataHover } }) }));
+		nodes.push(node(DAG_INPUTS, "inputs", "Inputs", inputsSubtitle(p.inputs, 1), { ...start, ...(p.inputs.length ? { params: { hover: inputsHover } } : { params: { empty: true, hover: inputsHover } }) }));
 	}
 	const sources = p.bare ? [] : [DAG_DATA, DAG_INPUTS];
 	// The steps: entries (fed by Data + Inputs) and exits (feed the measurement).
@@ -121,7 +152,15 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 		list.forEach((s, i) => {
 			const id = dagServiceId(s.use);
 			const line = [s.said, s.badge].filter(Boolean).join(" · ");
-			nodes.push(node(id, s.role ?? "service", s.title, line || undefined, s.status ? { status: s.status } : {}));
+			const runsAfter = all(s, i).map((x) => list.find((y) => y.use === x)?.title ?? (measured.has(x) ? "the measurement" : x));
+			const hover: NodeHover = { title: s.title, kind: ROLE_WORDS[s.role ?? "service"], lines: [
+				...(s.about ? [["", s.about] as [string, string]] : []),
+				// `said` is the card's line ("reads task, base" or "Python · reads task…"): labelled when it is only the reads.
+				...(s.said ? [/^reads\s+/i.test(s.said) ? ["Reads", s.said.replace(/^reads\s+/i, "")] as [string, string] : ["", s.said] as [string, string]] : []),
+				...(s.badge ? [["Settings", s.badge] as [string, string]] : []),
+				["Runs after", runsAfter.length ? runsAfter.join(", ") : "its inputs"],
+			] };
+			nodes.push(node(id, s.role ?? "service", s.title, line || undefined, { ...(s.status ? { status: s.status } : {}), params: { hover } }));
 			for (const from of parents(s, i)) { edges.push(edge(dagServiceId(from), id)); if (!after.has(s.use)) used.add(from); }
 			for (const m of all(s, i).filter((x) => measured.has(x))) late.push(edge(dagMeasureId(m), id));
 		});
@@ -135,7 +174,7 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 		entries = drawnOps.filter((n) => !inner.some((e) => e.target === n.id)).map((n) => n.id);
 		exits = drawnOps.filter((n) => !inner.some((e) => e.source === n.id)).map((n) => n.id);
 	} else if (p.own) {
-		nodes.push(node(DAG_OWN, "steps", p.own.title, p.own.words));
+		nodes.push(node(DAG_OWN, "steps", p.own.title, p.own.words, { params: { hover: { title: p.own.title, kind: ROLE_WORDS.steps, lines: [["", p.own.words]] } } }));
 		entries = exits = [DAG_OWN];
 	} else if (p.placeholders) {
 		nodes.push(node(DAG_ADD, "add", "Add a step", "a service, a step graph or code"));
@@ -143,7 +182,14 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 	}
 	for (const s of sources) for (const t of entries) edges.push(edge(s, t));
 	const measureIds = p.measures.map((m) => dagMeasureId(m.step));
-	p.measures.forEach((m) => nodes.push(node(dagMeasureId(m.step), "measure", m.title, m.said ?? "measures each run", m.status ? { status: m.status } : {})));
+	p.measures.forEach((m) => {
+		const hover: NodeHover = { title: m.title, kind: ROLE_WORDS.measure, lines: [
+			["", "Runs after the steps, on every run; its numbers are the run's results."],
+			...(m.metrics?.length ? [["Reports", m.metrics.join(", ")] as [string, string]] : []),
+			...(m.gate ? [["Goes on only if", m.gate] as [string, string]] : []),
+		] };
+		nodes.push(node(dagMeasureId(m.step), "measure", m.title, m.said ?? "measures each run", { ...(m.status ? { status: m.status } : {}), params: { hover } }));
+	});
 	if (!p.measures.length && p.placeholders) {
 		nodes.push(node(DAG_MEASURE_NEW, "measure", "Measure each run", "optional"));
 		measureIds.push(DAG_MEASURE_NEW);
