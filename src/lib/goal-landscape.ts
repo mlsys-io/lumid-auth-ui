@@ -426,6 +426,29 @@ export function cellPlace(plot: MeshPlot, i: number, j: number): [number, number
 	return [place(i, plot.x.ticks.length), place(j, plot.y?.ticks.length ?? 1)];
 }
 
+/**
+ * Which of a plot's labels to draw so none overlaps another (2026-12-13, operator: "optimize layout using playwright":
+ * floor ticks sat on the height axis's lowest label at the corners). Greedy by priority (lower first): a label that
+ * would touch one already kept is left out. Boxes are estimated from the text (`charW` per character, `h` tall, the
+ * baseline at `y`), in the plot's own units.
+ */
+export interface PlotLabel { id: string; x: number; y: number; anchor: "start" | "middle" | "end"; text: string; prio: number }
+export function declutter(labels: PlotLabel[], charW = 5.6, h = 10, gap = 1): Set<string> {
+	const box = (l: PlotLabel) => {
+		const w = l.text.length * charW;
+		const left = l.anchor === "start" ? l.x : l.anchor === "end" ? l.x - w : l.x - w / 2;
+		return { l: left - gap, r: left + w + gap, t: l.y - h * 0.8 - gap, b: l.y + h * 0.2 + gap };
+	};
+	const kept: Array<ReturnType<typeof box>> = [];
+	const out = new Set<string>();
+	for (const l of [...labels].sort((a, b) => a.prio - b.prio)) {
+		const b = box(l);
+		if (kept.some((k) => b.l < k.r && k.l < b.r && b.t < k.b && k.t < b.b)) continue;
+		kept.push(b); out.add(l.id);
+	}
+	return out;
+}
+
 /** Literal classes [fill, outline, background, left border] per hue and step (Tailwind finds only literal names). */
 const SHADE_CLASSES: Record<string, Record<number, readonly [string, string, string, string]>> = {
 	lagoon: { 300: ["fill-lagoon-300", "stroke-lagoon-300", "bg-lagoon-300", "border-l-lagoon-300"], 400: ["fill-lagoon-400", "stroke-lagoon-400", "bg-lagoon-400", "border-l-lagoon-400"], 500: ["fill-lagoon-500", "stroke-lagoon-500", "bg-lagoon-500", "border-l-lagoon-500"], 600: ["fill-lagoon-600", "stroke-lagoon-600", "bg-lagoon-600", "border-l-lagoon-600"], 700: ["fill-lagoon-700", "stroke-lagoon-700", "bg-lagoon-700", "border-l-lagoon-700"], 800: ["fill-lagoon-800", "stroke-lagoon-800", "bg-lagoon-800", "border-l-lagoon-800"] },

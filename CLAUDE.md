@@ -691,7 +691,12 @@ progress other than just running…"; "the workflow panel, runs section, can con
   grid draws as a surface; a row or column (one setting, or experiments that each vary one) as a line with a curtain
   to the floor. Runs stay dots you click; the legend says each surface's number and experiments, and which
   experiments vary other settings. On screen it is "surface" — "mesh" is a retired word (`glossary.ts`). A workflow
-  whose experiments vary no setting keeps the setups cloud. Check: `qlab/r174.mjs`.
+  whose experiments vary no setting keeps the setups cloud. Check: `qlab/r174.mjs`. **Layout, measured** (same day,
+  operator: "optimize layout using playwright"; `qlab/r175.mjs` counts overlapping labels, clipped labels and labels
+  under the controls per view at two panel widths): every text goes through `declutter` (tested) by priority — height
+  titles, upper height ticks, setting names, floor values, the best run, then the height ticks at the floor, which a
+  floor value meets at a corner (was 1–2 overlaps per view, now 0); the pickers show the setting's name only (its
+  experiments in the tooltip) and share one row with + / − / ⟲ / help, which left the plot's corner.
 - **Map panels resize** (2026-12-13, operator: "workflow, experiment panel should be resizable"): a drag handle on the
   panel's left edge (`data-panel-resize`, role separator; ←/→ move 32 px, double-click resets), kept per browser as
   `studio:panel-px`; Wider clears it. Shown when the map is wider than 640 px.

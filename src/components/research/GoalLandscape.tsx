@@ -19,7 +19,7 @@ import { Minus, Plus, RotateCcw } from "lucide-react";
 import { PlotMouseHelp } from "@/components/research/MapHelp";
 import type { MeExperiment } from "@/api/me";
 import { keptRows, readRows } from "@/hooks/useExperimentRows";
-import { BASE_TICK, branchShades, cellPlace, defaultPick, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, type DimOption, type LandscapeGoalIn, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
+import { BASE_TICK, branchShades, cellPlace, declutter, defaultPick, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
 import { experimentLabel, versionLabel, humanId } from "@/lib/research-map";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
 import { dirIdToSec, fmtAgo } from "@/lib/activity";
@@ -210,8 +210,8 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 		: [-2, -1, 0, 1, 2].map((k) => (k * EDGE) / 3).flatMap((t) => [[proj(t, 0, -EDGE, cam, fit), proj(t, 0, EDGE, cam, fit)], [proj(-EDGE, 0, t, cam, fit), proj(EDGE, 0, t, cam, fit)]]);
 	const xTicks = meshMode ? M!.x.ticks.map((v, i) => ({ v, q: proj(xs[i] * EDGE * 0.85, 0, nearZ * EDGE * 1.14, cam, fit) })) : [];
 	const yTicks = meshMode && M!.y ? M!.y.ticks.map((v, j) => ({ v, q: proj(nearX * EDGE * 1.14, 0, ys[j] * EDGE * 0.85, cam, fit) })) : [];
-	const xName = meshMode ? proj(0, 0, nearZ * EDGE * 1.4, cam, fit) : null;
-	const yName = meshMode && M!.y ? proj(nearX * EDGE * 1.4, 0, 0, cam, fit) : null;
+	const xName = meshMode ? proj(0, 0, nearZ * EDGE * 1.45, cam, fit) : null;
+	const yName = meshMode && M!.y ? proj(nearX * EDGE * 1.45, 0, 0, cam, fit) : null;
 	// Two walls stand on the floor's far edges (the ones meeting at its farthest corner),
 	// with a level line at each tick, so a point's height reads against them.
 	const farI = floor.reduce((bi, q, i) => (q.depth > floor[bi].depth ? i : bi), 0);
@@ -242,6 +242,27 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 	const meetWords = layers[0].meetsBy === "line" ? `meet the goal (${planeWords})` : layers[0].meetsBy === "constraints" ? "meet their constraints" : "";
 	const expName = (id: string) => (expOf.get(id) ? experimentLabel(expOf.get(id)!) : humanId(id));
 	const dimOption = (d: DimOption) => `${dimName(d.key)} (${d.exps.map(expName).join(", ")})`;
+
+	// Every text label, placed by priority so none overlaps another (`declutter`): the height titles, then the upper
+	// height ticks, the settings' names, the floor's values, the best run, and last the height ticks at the floor (the
+	// ones a floor value meets at a corner).
+	const titleOf = (li: number) => `↑ ${words[li].label}${words[li].unit ? ` (${words[li].unit})` : ""}`;
+	const bestQ = best && !hover ? at(best) : null;
+	const plotLabels: Array<PlotLabel & { cls: string; halo?: boolean; tag?: string }> = [
+		...layers.slice(0, 2).flatMap((_, li) => {
+			const right = li === 1, hi = axisAt(1, li);
+			return [
+				{ id: `title${li}`, x: layers.length > 1 ? (right ? W - 4 : 4) : Math.max(4, hi.x - 30), y: layers.length > 1 ? 10 : hi.y - 10, anchor: (right ? "end" : "start") as PlotLabel["anchor"], text: titleOf(li), prio: 0, cls: "fill-ink-700 font-medium" },
+				...TICKS.map((t) => { const q = axisAt(t, li); return { id: `h${li}:${t}`, x: right ? q.x + 5 : q.x - 5, y: q.y + 3, anchor: (right ? "start" : "end") as PlotLabel["anchor"], text: tickNum(tickValue(t, li)), prio: t === 0 ? 5 : 1, cls: "fill-ink-600 tabular-nums" }; }),
+			];
+		}),
+		...xTicks.map(({ v, q }, i) => ({ id: `x${i}`, x: q.x, y: q.y + 3, anchor: "middle" as const, text: tickWords(v), prio: 2, cls: "fill-ink-600 tabular-nums", tag: "x" })),
+		...yTicks.map(({ v, q }, i) => ({ id: `y${i}`, x: q.x, y: q.y + 3, anchor: "middle" as const, text: tickWords(v), prio: 2, cls: "fill-ink-600 tabular-nums", tag: "y" })),
+		...(xName ? [{ id: "xname", x: xName.x, y: xName.y + 3, anchor: "middle" as const, text: dimName(M!.x.key), prio: 1.5, cls: "fill-ink-800 font-medium", halo: true }] : []),
+		...(yName ? [{ id: "yname", x: yName.x, y: yName.y + 3, anchor: "middle" as const, text: dimName(M!.y!.key), prio: 1.5, cls: "fill-ink-800 font-medium", halo: true }] : []),
+		...(bestQ ? [{ id: "best", x: bestQ.x > W * 0.7 ? bestQ.x - 7 : bestQ.x + 7, y: bestQ.y - 7, anchor: (bestQ.x > W * 0.7 ? "end" : "start") as PlotLabel["anchor"], text: `★ Best ${words[0].fmt(best!.value)}`, prio: 4, cls: "pointer-events-none fill-ink-900 font-medium", halo: true }] : []),
+	];
+	const shown = declutter(plotLabels);
 
 	// Each mesh: the cells' averages joined — a surface over a full grid, a line with a curtain down to the floor
 	// along one setting (or where only a row or column was tried).
@@ -289,23 +310,40 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 
 	return (
 		<div className="space-y-1.5" data-goal-landscape>
-			{dims.length > 0 && (
-				<div className="mx-auto flex max-w-[26rem] flex-wrap items-center gap-x-1.5 gap-y-1 text-micro text-ink-700" data-landscape-pick>
-					<span>Across</span>
-					<select value={pick[0] ?? ""} onChange={(ev) => setPick([ev.target.value, ...(pick[1] && pick[1] !== ev.target.value ? [pick[1]] : [])])} aria-label="The first setting on the floor"
-						className="min-w-0 max-w-[11rem] truncate rounded border border-ink-200 bg-card px-1 py-0.5 text-micro text-ink-900" data-landscape-pick-x>
-						{dims.map((d) => <option key={d.key} value={d.key}>{dimOption(d)}</option>)}
-					</select>
-					{dims.length > 1 && (<>
-						<span>and</span>
-						<select value={pick[1] ?? ""} onChange={(ev) => setPick([pick[0], ev.target.value])} aria-label="The second setting on the floor"
-							className="min-w-0 max-w-[11rem] truncate rounded border border-ink-200 bg-card px-1 py-0.5 text-micro text-ink-900" data-landscape-pick-y>
-							<option value="">nothing else</option>
-							{dims.filter((d) => d.key !== pick[0]).map((d) => <option key={d.key} value={d.key}>{dimOption(d)}</option>)}
+			<div className="mx-auto flex max-w-[26rem] items-center gap-2">
+				{dims.length > 0 && (
+					<div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-micro text-ink-700" data-landscape-pick>
+						<span>Across</span>
+						<select value={pick[0] ?? ""} onChange={(ev) => setPick([ev.target.value, ...(pick[1] && pick[1] !== ev.target.value ? [pick[1]] : [])])} aria-label="The first setting on the floor"
+							title={dims.find((d) => d.key === pick[0]) ? dimOption(dims.find((d) => d.key === pick[0])!) : undefined}
+							className="min-w-0 max-w-[7.25rem] truncate rounded border border-ink-200 bg-card px-1 py-0.5 text-micro text-ink-900" data-landscape-pick-x>
+							{dims.map((d) => <option key={d.key} value={d.key} title={dimOption(d)}>{dimName(d.key)}</option>)}
 						</select>
-					</>)}
-				</div>
-			)}
+						{dims.length > 1 && (<>
+							<span>and</span>
+							<select value={pick[1] ?? ""} onChange={(ev) => setPick([pick[0], ev.target.value])} aria-label="The second setting on the floor"
+								title={dims.find((d) => d.key === pick[1]) ? dimOption(dims.find((d) => d.key === pick[1])!) : undefined}
+								className="min-w-0 max-w-[7.25rem] truncate rounded border border-ink-200 bg-card px-1 py-0.5 text-micro text-ink-900" data-landscape-pick-y>
+								<option value="">nothing else</option>
+								{dims.filter((d) => d.key !== pick[0]).map((d) => <option key={d.key} value={d.key} title={dimOption(d)}>{dimName(d.key)}</option>)}
+							</select>
+						</>)}
+					</div>
+				)}
+						<div className="ml-auto flex flex-shrink-0 gap-1" data-landscape-zoom>
+						{([
+							["Zoom in", Plus, () => setView((v) => zoomAt(v, v.z * 1.4, { x: W / 2, y: H / 2 })), view.z >= Z_MAX],
+							["Zoom out", Minus, () => setView((v) => zoomAt(v, v.z / 1.4, { x: W / 2, y: H / 2 })), view.z <= 1],
+							["Back to the start", RotateCcw, () => { setCam(HOME_CAM); setView(HOME_VIEW); }, atHome],
+						] as const).map(([label, Icon, act, off]) => (
+							<button key={label} type="button" onClick={act} disabled={off} aria-label={label} title={label}
+								className="grid h-5 w-5 place-items-center rounded border border-ink-200 bg-card/90 text-ink-700 hover:bg-ink-50 hover:text-ink-900 disabled:opacity-40">
+								<Icon className="h-3 w-3" aria-hidden />
+							</button>
+						))}
+						<PlotMouseHelp metric={words.map((w) => w.label).join(" / ")} meshes={meshMode} className="grid h-5 w-5 place-items-center rounded border border-ink-200 bg-card/90 text-ink-700 hover:bg-ink-50 hover:text-ink-900" />
+					</div>
+			</div>
 			<div className="relative mx-auto max-w-[26rem]">
 				<svg viewBox={`0 0 ${W} ${H}`} className={cn("block w-full touch-none select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/40", "cursor-grab active:cursor-grabbing")} role="img"
 					aria-label={meshMode
@@ -377,10 +415,6 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 					))}
 					<polygon points={poly(floor)} className="fill-ink-100 stroke-ink-300" strokeWidth={1} />
 					{grid.map(([a, b], i) => <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="stroke-ink-200" strokeWidth={0.75} />)}
-					{xTicks.map(({ v, q }, i) => <text key={`x${i}`} x={q.x} y={q.y + 3} textAnchor="middle" className="fill-ink-600 text-nano tabular-nums" data-landscape-xtick>{tickWords(v)}</text>)}
-					{yTicks.map(({ v, q }, i) => <text key={`y${i}`} x={q.x} y={q.y + 3} textAnchor="middle" className="fill-ink-600 text-nano tabular-nums" data-landscape-ytick>{tickWords(v)}</text>)}
-					{xName && <text x={xName.x} y={xName.y + 3} textAnchor="middle" className="fill-ink-800 stroke-card text-nano font-medium" strokeWidth={3} style={{ paintOrder: "stroke" }}>{dimName(M!.x.key)}</text>}
-					{yName && <text x={yName.x} y={yName.y + 3} textAnchor="middle" className="fill-ink-800 stroke-card text-nano font-medium" strokeWidth={3} style={{ paintOrder: "stroke" }}>{dimName(M!.y!.key)}</text>}
 					{layers.slice(0, 2).map((ly, li) => {
 						const lo = axisAt(0, li), hi = axisAt(1, li), right = li === 1;
 						return (
@@ -389,10 +423,8 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 								{TICKS.map((t) => { const q = axisAt(t, li); return (
 									<g key={t}>
 										<line x1={right ? q.x : q.x - 3} y1={q.y} x2={right ? q.x + 3 : q.x} y2={q.y} className="stroke-ink-400" strokeWidth={1} />
-										<text x={right ? q.x + 5 : q.x - 5} y={q.y + 3} textAnchor={right ? "start" : "end"} className="fill-ink-600 text-nano tabular-nums">{tickNum(tickValue(t, li))}</text>
 									</g>
 								); })}
-								<text x={layers.length > 1 ? (right ? W - 4 : 4) : Math.max(4, hi.x - 30)} y={layers.length > 1 ? 10 : hi.y - 10} textAnchor={right ? "end" : "start"} className="fill-ink-700 text-nano font-medium">↑ {words[li].label}{words[li].unit ? ` (${words[li].unit})` : ""}</text>
 							</g>
 						);
 					})}
@@ -421,21 +453,11 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 							<text x={right ? a.x + 5 : a.x - 5} y={a.y + 3} textAnchor={right ? "start" : "end"} className="fill-ink-900 stroke-card text-nano font-medium tabular-nums" strokeWidth={3} style={{ paintOrder: "stroke" }}>{tickNum(hov.p.value)}</text>
 						</g>
 					); })()}
-					{best && !hov && (() => { const q = at(best); const left = q.x > W * 0.7; return <text x={left ? q.x - 7 : q.x + 7} y={q.y - 7} textAnchor={left ? "end" : "start"} className="pointer-events-none fill-ink-900 stroke-card text-nano font-medium" strokeWidth={3} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>★ Best {words[0].fmt(best.value)}</text>; })()}
-				</svg>
-				<div className="absolute bottom-0 right-0 flex gap-1" data-landscape-zoom>
-					{([
-						["Zoom in", Plus, () => setView((v) => zoomAt(v, v.z * 1.4, { x: W / 2, y: H / 2 })), view.z >= Z_MAX],
-						["Zoom out", Minus, () => setView((v) => zoomAt(v, v.z / 1.4, { x: W / 2, y: H / 2 })), view.z <= 1],
-						["Back to the start", RotateCcw, () => { setCam(HOME_CAM); setView(HOME_VIEW); }, atHome],
-					] as const).map(([label, Icon, act, off]) => (
-						<button key={label} type="button" onClick={act} disabled={off} aria-label={label} title={label}
-							className="grid h-5 w-5 place-items-center rounded border border-ink-200 bg-card/90 text-ink-700 hover:bg-ink-50 hover:text-ink-900 disabled:opacity-40">
-							<Icon className="h-3 w-3" aria-hidden />
-						</button>
+					{plotLabels.filter((l) => shown.has(l.id)).map((l) => (
+						<text key={l.id} x={l.x} y={l.y} textAnchor={l.anchor} className={cn("text-nano", l.cls, l.halo && "stroke-card")} strokeWidth={l.halo ? 3 : undefined} strokeLinejoin="round"
+							style={l.halo ? { paintOrder: "stroke" } : undefined} data-landscape-xtick={l.tag === "x" ? "" : undefined} data-landscape-ytick={l.tag === "y" ? "" : undefined} data-landscape-label={l.id}>{l.text}</text>
 					))}
-					<PlotMouseHelp metric={words.map((w) => w.label).join(" / ")} meshes={meshMode} className="grid h-5 w-5 place-items-center rounded border border-ink-200 bg-card/90 text-ink-700 hover:bg-ink-50 hover:text-ink-900" />
-				</div>
+				</svg>
 				{hov && (
 					<div className="pointer-events-none absolute z-10 w-max max-w-[14rem] rounded-md border border-ink-200 bg-card px-2 py-1.5 text-micro text-ink-800 shadow-e2"
 						style={{ left: `${Math.min(62, (hov.q.x / W) * 100)}%`, top: `${(hov.q.y / H) * 100}%`, transform: hov.q.y < H * 0.4 ? "translate(10px, 10px)" : "translate(10px, calc(-100% - 10px))" }}>
