@@ -649,6 +649,19 @@ progress other than just running…"; "the workflow panel, runs section, can con
   (`ExperimentRuns`, `research-map runsOfExperiment`: named by `args.study`, or unnamed and one of its versions) uses the
   same boxes. The workflow panel has no Runs and no experiments list (they hang under it on the map; Run ▾ lists their
   versions). Check: `qlab/r166.mjs`.
+- **The workflow panel plots its experiments against the goal** (2026-12-13, operator: "the workflow panel needs to
+  show a plotting of different experiments, with different dimensions … like t-SNE … but should still have the
+  workflow goal in mind"; picked "Goal landscape", one point per run). `GoalLandscape.tsx`, maths in
+  `lib/goal-landscape.ts` (tested): the floor places each run by its setup (numeric settings min-max scaled, log2 past
+  8×; categorical one-hot; distinct setups by metric MDS — SMACOF from a PCA start — and a setup's runs spiral round
+  it), height = the goal's metric with better up, a gold plane at the goal's target or limit, else a gold ring on runs
+  whose `meets_constraints` is 1. Colour = experiment (`chart-1…8`, legend with "N runs · N meet"). Own SVG projection:
+  drag turns, double-click resets, a point opens its run panel; "As a table" lists every point. The goal's metric
+  comes from goal.metric → its first limit → the statement's words (`statementMetric`) → the experiments'. Capped at
+  26rem so its text doesn't grow with the panel. Check: `qlab/r167.mjs`.
+- **Map panels resize** (2026-12-13, operator: "workflow, experiment panel should be resizable"): a drag handle on the
+  panel's left edge (`data-panel-resize`, role separator; ←/→ move 32 px, double-click resets), kept per browser as
+  `studio:panel-px`; Wider clears it. Shown when the map is wider than 640 px.
 - **A workflow's Runs are small boxes** (`RunsView`): two lines each (what it ran with; number · when), shift-click or
   the corner tick picks for Compare, and **a click opens that run's panel on the map** (2026-12-13, operator: "workflow
   panel runs, boxes are not clickable" — the open run used to show under ALL the boxes, 17 rows down on Real GPU run,

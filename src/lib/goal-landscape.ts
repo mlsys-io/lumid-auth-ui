@@ -1,0 +1,263 @@
+/**
+ * The goal landscape: a workflow's experiment runs in 3D, with its goal in view
+ * (2026-12-13, operator: "the workflow panel needs to show a plotting of different
+ * experiments, with different dimensions … like t-SNE … but should still have the
+ * workflow goal in mind"; picked "Goal landscape", one point per run).
+ *
+ * - The FLOOR places each run by its setup: every setting any of the workflow's
+ *   experiments varies is a dimension (numbers scaled, choices one-hot), projected
+ *   to 2D by metric MDS (SMACOF from a PCA start): distances between setups kept, so
+ *   each experiment's setting runs out from the shared base in its own direction. Not
+ *   t-SNE/UMAP: a workflow has tens of runs, where those are unstable (a new picture
+ *   per seed); this is deterministic. Runs of one version share a setup, so they sit
+ *   in a small spiral round it.
+ * - The HEIGHT is the goal's metric, turned so UP IS BETTER (a lower-is-better TTFT
+ *   puts its fastest runs highest).
+ * - The PLANE is the goal's line (its target, else a limit on that metric): runs
+ *   above it meet the goal.
+ *
+ * Pure and tested; drawing is `GoalLandscape.tsx`.
+ */
+import type { MeExperiment, MeExperimentRow } from "@/api/me";
+import { humanMetric } from "@/lib/run-answer";
+
+export interface LandscapeGoalIn {
+	statement?: string; metric?: string; better?: "higher" | "lower";
+	limits?: Array<{ metric: string; op: string; value: number }>; target?: number;
+}
+
+export interface LandscapeGoal {
+	metric: string;
+	better: "higher" | "lower";
+	/** The goal's line on that metric (target, else a limit), or null when it names none. */
+	line: number | null;
+}
+
+export interface LandscapeRun {
+	/** The run's dir id (`cycle_ts`), which opens its run panel. */
+	id: string;
+	exp: string;
+	version: string;
+	metrics: Record<string, number>;
+	settings: Record<string, string | number>;
+	/** The last step's gate said it passed (true), didn't (false), or didn't say (null). */
+	passed: boolean | null;
+}
+
+export interface LandscapePoint extends LandscapeRun {
+	/** Floor position, each in [-1, 1]. */
+	fx: number; fy: number;
+	/** Height in [0, 1]; up is better. */
+	h: number;
+	value: number;
+	/** Meets the goal's line (null: the goal names no line). */
+	meets: boolean | null;
+}
+
+export interface Landscape {
+	goal: LandscapeGoal;
+	points: LandscapePoint[];
+	/** The plane's height in [0, 1], or null. */
+	lineH: number | null;
+	lo: number; hi: number;
+	best: string | null;
+	/** What "meets the goal" was judged by: the goal's line, the run's own constraints (`meets_constraints`, an
+	 *  app's SLA check) when the goal has no line, or nothing. */
+	meetsBy: "line" | "constraints" | null;
+	/** The settings the floor is made of, in words order ("serving.max_concurrency", "gpu", …). */
+	dims: string[];
+}
+
+/** The metric a goal's SENTENCE names, among the runs' own numbers: "Most goodput that meets the SLA" → goodput_tok_s
+ *  (its label "Goodput" is in the sentence; the plainest key wins over measured_/simulated_ copies). */
+export function statementMetric(statement: string | undefined, keys: string[]): string | null {
+	const text = ` ${(statement || "").toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+	if (!text.trim()) return null;
+	const hits = keys.filter((k) => {
+		const label = humanMetric(k).label.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+		return label.length >= 3 && text.includes(` ${label} `);
+	});
+	return hits.sort((a, b) => a.length - b.length || a.localeCompare(b))[0] ?? null;
+}
+
+/** Which way a goal's sentence wants a metric: "most / highest / maximise" up, "least / lowest / minimise" down. */
+function statementWay(statement: string | undefined): "higher" | "lower" | null {
+	const t = (statement || "").toLowerCase();
+	if (/\b(least|lowest|minimi[sz]e|fewest|smallest|cheapest|fastest)\b/.test(t)) return "lower";
+	if (/\b(most|highest|maximi[sz]e|largest|more)\b/.test(t)) return "higher";
+	return null;
+}
+
+/** The metric the landscape stands on, which way is better, and the goal's line on it. A goal that names a metric
+ *  wins; else its first limit's; else the one its sentence names among the runs' numbers (`keys`); else the
+ *  experiments' own metric. */
+export function landscapeGoal(goal: LandscapeGoalIn | null | undefined, exps: MeExperiment[], keys: string[] = []): LandscapeGoal | null {
+	const lim = goal?.limits ?? [];
+	const expMetric = exps.map((e) => e.metric?.name || e.metric_name).find(Boolean) || "";
+	const said = !goal?.metric && !lim.length ? statementMetric(goal?.statement, keys) : null;
+	const metric = goal?.metric || lim[0]?.metric || said || expMetric;
+	if (!metric) return null;
+	const limOn = lim.find((l) => l.metric === metric);
+	const expOn = exps.find((e) => (e.metric?.name || e.metric_name) === metric);
+	const unitWay: "higher" | "lower" = /(^|_)(ms|s|cost|usd|energy|j)(_|$)/.test(metric) ? "lower" : "higher";
+	const better: "higher" | "lower" = goal?.better
+		?? (limOn ? (limOn.op.startsWith("<") ? "lower" : "higher") : undefined)
+		?? (said ? statementWay(goal?.statement) ?? unitWay : undefined)
+		?? (expOn ? ((expOn.metric?.higher_is_better ?? expOn.higher_is_better) === false ? "lower" : "higher") : unitWay);
+	const line = goal?.metric === metric && goal.target != null && Number.isFinite(goal.target) ? goal.target
+		: limOn && Number.isFinite(limOn.value) ? limOn.value : null;
+	return { metric, better, line };
+}
+
+/** An arm's settings as flat key → value (numbers kept as numbers): `{overrides: {"serving.max_concurrency": 4}}` → `{"serving.max_concurrency": 4}`. */
+export function armSettings(arm: Record<string, unknown> | undefined): Record<string, string | number> {
+	const out: Record<string, string | number> = {};
+	const put = (k: string, v: unknown) => {
+		if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+		else if (typeof v === "string" || typeof v === "boolean") out[k] = String(v);
+		else if (Array.isArray(v)) out[k] = v.map(String).join(",");
+		else if (v && typeof v === "object") for (const [k2, v2] of Object.entries(v as Record<string, unknown>)) put(k === "overrides" || k === "setup" || k === "inputs" ? k2 : `${k}.${k2}`, v2);
+	};
+	for (const [k, v] of Object.entries(arm || {})) {
+		if (["id", "description", "about", "title", "arm", "label"].includes(k)) continue;
+		put(k, v);
+	}
+	return out;
+}
+
+/** One experiment's runs from its result rows: a run writes a row per step, merged here (later steps win). */
+export function runsFromRows(e: MeExperiment, rows: MeExperimentRow[]): LandscapeRun[] {
+	const arms = new Map((e.arms ?? []).map((a) => [a.id, a as Record<string, unknown>]));
+	const byRun = new Map<string, MeExperimentRow[]>();
+	for (const r of rows) {
+		const id = r.cycle_ts || r.ts;
+		if (!id) continue;
+		const list = byRun.get(id);
+		if (list) list.push(r); else byRun.set(id, [r]);
+	}
+	const out: LandscapeRun[] = [];
+	for (const [id, list] of byRun) {
+		list.sort((a, b) => (Number(a.dims?.stage_index) || 0) - (Number(b.dims?.stage_index) || 0));
+		const metrics: Record<string, number> = {};
+		for (const r of list) for (const [k, v] of Object.entries(r.metrics || {})) if (Number.isFinite(v)) metrics[k] = v;
+		const last = list[list.length - 1];
+		const p = last.dims?.passed;
+		const version = list.find((r) => r.variant_id)?.variant_id || "";
+		out.push({ id, exp: e.id, version, metrics, settings: armSettings(arms.get(version)), passed: p === "1" ? true : p === "0" ? false : null });
+	}
+	return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** The first two principal components of `X` (rows = runs), by power iteration — deterministic, signs fixed. */
+function pca2(X: number[][]): Array<[number, number]> {
+	const n = X.length, d = X[0]?.length ?? 0;
+	if (!n || !d) return X.map(() => [0, 0]);
+	const mean = Array.from({ length: d }, (_, j) => X.reduce((s, r) => s + r[j], 0) / n);
+	const C = X.map((r) => r.map((v, j) => v - mean[j]));
+	const cov = Array.from({ length: d }, (_, a) => Array.from({ length: d }, (_, b) => C.reduce((s, r) => s + r[a] * r[b], 0) / Math.max(1, n - 1)));
+	const comps: number[][] = [];
+	const M = cov.map((r) => r.slice());
+	for (let c = 0; c < 2; c++) {
+		let v = Array.from({ length: d }, (_, j) => 1 / Math.sqrt(d) + j * 1e-3);
+		let lambda = 0;
+		for (let it = 0; it < 200; it++) {
+			const w = M.map((row) => row.reduce((s, x, j) => s + x * v[j], 0));
+			const norm = Math.hypot(...w);
+			if (norm < 1e-12) { lambda = 0; break; }
+			v = w.map((x) => x / norm); lambda = norm;
+		}
+		if (lambda < 1e-9) { comps.push(new Array(d).fill(0)); continue; }
+		// Fix the sign: the largest entry is positive, so the picture doesn't flip between renders.
+		let big = 0; v.forEach((x, j) => { if (Math.abs(x) > Math.abs(v[big])) big = j; });
+		if (v[big] < 0) v = v.map((x) => -x);
+		comps.push(v);
+		for (let a = 0; a < d; a++) for (let b = 0; b < d; b++) M[a][b] -= lambda * v[a] * v[b];
+	}
+	return C.map((r) => [r.reduce((s, x, j) => s + x * comps[0][j], 0), r.reduce((s, x, j) => s + x * comps[1][j], 0)]);
+}
+
+/** Metric MDS (SMACOF, Guttman transform) from a starting layout: 2D positions whose distances match `D`. Unlike
+ *  PCA, which keeps the two strongest directions and flattens the rest onto the centre, this lays settings that
+ *  different experiments vary along different directions — each experiment an arm out from the shared base.
+ *  Deterministic: the start is PCA plus a fixed nudge. */
+function smacof(D: number[][], start: Array<[number, number]>, iters = 300): Array<[number, number]> {
+	const n = D.length;
+	let Y = start.map(([a, b], i) => [a + 1e-3 * Math.cos(i * 2.39996), b + 1e-3 * Math.sin(i * 2.39996)] as [number, number]);
+	for (let it = 0; it < iters; it++) {
+		const next = Y.map(() => [0, 0] as [number, number]);
+		for (let i = 0; i < n; i++) {
+			let bii = 0;
+			for (let j = 0; j < n; j++) {
+				if (i === j) continue;
+				const d = Math.hypot(Y[i][0] - Y[j][0], Y[i][1] - Y[j][1]);
+				const b = d > 1e-12 ? -D[i][j] / d : 0;
+				bii -= b;
+				next[i][0] += b * Y[j][0]; next[i][1] += b * Y[j][1];
+			}
+			next[i][0] = (next[i][0] + bii * Y[i][0]) / n; next[i][1] = (next[i][1] + bii * Y[i][1]) / n;
+		}
+		Y = next;
+	}
+	return Y;
+}
+
+const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+
+/** Lay the runs out: floor by setup (PCA), height by the goal's metric (up = better), the goal's plane. */
+export function layoutLandscape(runs: LandscapeRun[], goal: LandscapeGoal): Landscape {
+	const usable = runs.filter((r) => Number.isFinite(r.metrics[goal.metric]));
+	// Dimensions: each setting key; numbers scaled to [0, 1] (log when they span ≥ 8×), choices one-hot.
+	const keys = [...new Set(usable.flatMap((r) => Object.keys(r.settings)))].sort();
+	const cols: Array<(r: LandscapeRun) => number> = [];
+	for (const k of keys) {
+		const vals = usable.map((r) => r.settings[k]).filter((v) => v !== undefined);
+		if (vals.length && vals.every((v) => typeof v === "number")) {
+			const nums = vals as number[];
+			const logIt = nums.every((x) => x > 0) && Math.max(...nums) / Math.min(...nums) >= 8;
+			const f = (x: number) => (logIt ? Math.log2(x) : x);
+			const lo = Math.min(...nums.map(f)), hi = Math.max(...nums.map(f));
+			const mid = (lo + hi) / 2;
+			cols.push((r) => { const v = r.settings[k]; return typeof v === "number" && hi > lo ? (f(v) - lo) / (hi - lo) : hi > lo ? (mid - lo) / (hi - lo) : 0; });
+		} else {
+			for (const c of [...new Set(vals.map(String))].sort()) cols.push((r) => (r.settings[k] !== undefined && String(r.settings[k]) === c ? 1 : 0));
+		}
+	}
+	// Lay out each distinct SETUP once (runs of a version share one), then the runs round it.
+	const vecs = usable.map((r) => cols.map((f) => f(r)));
+	const setupKey = vecs.map((v) => v.map((x) => x.toFixed(4)).join(","));
+	const setups = [...new Set(setupKey)];
+	const setupVec = setups.map((k) => vecs[setupKey.indexOf(k)]);
+	let setupPos = pca2(setupVec);
+	if (setups.length > 2 && setups.length <= 400) {
+		const D = setupVec.map((a) => setupVec.map((b) => Math.hypot(...a.map((x, j) => x - b[j]))));
+		setupPos = smacof(D, setupPos);
+	}
+	const cx = setupPos.reduce((s, [a]) => s + a, 0) / Math.max(1, setupPos.length), cy = setupPos.reduce((s, [, b]) => s + b, 0) / Math.max(1, setupPos.length);
+	setupPos = setupPos.map(([a, b]) => [a - cx, b - cy]);
+	const proj = setupKey.map((k) => setupPos[setups.indexOf(k)]);
+	const span = Math.max(1e-9, ...proj.flatMap(([a, b]) => [Math.abs(a), Math.abs(b)]));
+	// Runs of one version share a setup: a small golden-angle spiral round it, in run order.
+	const seen = new Map<string, number>();
+	const values = usable.map((r) => r.metrics[goal.metric]);
+	const all = goal.line != null ? [...values, goal.line] : values;
+	const lo = all.length ? Math.min(...all) : 0, hi = all.length ? Math.max(...all) : 1;
+	const up = (v: number) => (hi > lo ? (goal.better === "lower" ? (hi - v) / (hi - lo) : (v - lo) / (hi - lo)) : 0.5);
+	// No line on the goal's metric: a run that checked its own constraints (the SLA) says whether it meets them.
+	const byConstraints = goal.line == null && usable.some((r) => Number.isFinite(r.metrics.meets_constraints));
+	const meetsRun = (r: LandscapeRun, v: number): boolean | null => (goal.line != null ? (goal.better === "lower" ? v <= goal.line : v >= goal.line)
+		: byConstraints && Number.isFinite(r.metrics.meets_constraints) ? r.metrics.meets_constraints >= 1 : null);
+	const points: LandscapePoint[] = usable.map((r, i) => {
+		const key = `${r.exp}\u0000${r.version}`;
+		const k = seen.get(key) ?? 0; seen.set(key, k + 1);
+		const rad = k ? 0.07 * Math.sqrt(k) : 0;
+		const [a, b] = proj[i];
+		const value = r.metrics[goal.metric];
+		return { ...r, fx: Math.max(-1.1, Math.min(1.1, (a / span) * 0.85 + rad * Math.cos(k * GOLDEN))), fy: Math.max(-1.1, Math.min(1.1, (b / span) * 0.85 + rad * Math.sin(k * GOLDEN))), h: up(value), value, meets: meetsRun(r, value) };
+	});
+	// The best is the highest run that meets the goal ("most goodput that meets the SLA"); with none meeting it, the highest.
+	const pool = points.some((p) => p.meets) ? points.filter((p) => p.meets) : points;
+	let best: LandscapePoint | null = null;
+	for (const p of pool) if (!best || p.h > best.h) best = p;
+	return { goal, points, lineH: goal.line != null ? up(goal.line) : null, lo, hi, best: best?.id ?? null,
+		meetsBy: goal.line != null ? "line" : byConstraints ? "constraints" : null, dims: keys };
+}

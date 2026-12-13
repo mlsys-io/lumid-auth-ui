@@ -1289,6 +1289,11 @@ export default function ResearchMap({ app }: { app: string }) {
 	useEffect(() => { setFormOpen(false); }, [selected]);
 	const [panelWide, setPanelWideState] = useState(() => { try { return localStorage.getItem("studio:panel-wide") === "1"; } catch { return false; } });
 	const setPanelWide = (w: boolean) => { setPanelWideState(w); try { localStorage.setItem("studio:panel-wide", w ? "1" : "0"); } catch { /* private mode */ } };
+	// A width the person dragged the panel's left edge to (2026-12-13, operator: "workflow, experiment panel should be
+	// resizable"), kept per browser; double-click on the edge goes back to the default. It wins over Wider.
+	const [panelUserPx, setPanelUserPxState] = useState<number | null>(() => { try { const v = Number(localStorage.getItem("studio:panel-px")); return Number.isFinite(v) && v > 0 ? v : null; } catch { return null; } });
+	const setPanelUserPx = (px: number | null) => { setPanelUserPxState(px); try { if (px == null) localStorage.removeItem("studio:panel-px"); else localStorage.setItem("studio:panel-px", String(Math.round(px))); } catch { /* private mode */ } };
+	const panelDrag = useRef<{ x: number; w: number } | null>(null);
 	if (!data && !graph) return null;
 	// Nothing yet: the same stage, showing what will grow there and how to start.
 	// New workflow takes the Research tab's place in the middle canvas, the chat
@@ -1347,7 +1352,9 @@ export default function ResearchMap({ app }: { app: string }) {
 	// A form in the panel (Add versions, New variant, New experiment) widens it
 	// to 600 px. The map owns that width so the list, the camera and the
 	// Wider button all move with the panel's real edge.
-	const basePx = panelWide && stage.width ? Math.max(narrowPx, Math.min(960, stage.width - 24)) : narrowPx;
+	const maxPanelPx = stage.width ? Math.max(PANEL_PX, stage.width - 24 - 160) : 960;
+	const basePx = panelUserPx != null ? Math.max(PANEL_PX, Math.min(maxPanelPx, panelUserPx))
+		: panelWide && stage.width ? Math.max(narrowPx, Math.min(960, stage.width - 24)) : narrowPx;
 	const sidePx = formOpen ? Math.max(basePx, stage.width ? Math.min(600, stage.width - 24) : 600) : basePx;
 	const panelStyle = { bottom: 12, width: sidePx, maxWidth: "calc(100% - 1.5rem)" };
 	const runWf = selRun ? workflows.find((w) => w.id === selRun.loop) : undefined;
@@ -1491,8 +1498,24 @@ export default function ResearchMap({ app }: { app: string }) {
 				</div>
 			)}
 			{panel}
+			{panel && stage.width > 640 && (
+				<div role="separator" aria-orientation="vertical" aria-label="Resize the panel" tabIndex={0}
+					aria-valuemin={PANEL_PX} aria-valuemax={maxPanelPx} aria-valuenow={Math.round(sidePx)}
+					title="Drag to resize · double-click for the default width"
+					style={{ right: `calc(0.75rem + ${sidePx}px - 4px)` }}
+					className="group absolute bottom-3 top-12 z-[6150] w-2 cursor-col-resize touch-none outline-none" data-panel-resize
+					onPointerDown={(ev) => { ev.stopPropagation(); (ev.currentTarget as Element).setPointerCapture(ev.pointerId); panelDrag.current = { x: ev.clientX, w: sidePx }; }}
+					onPointerMove={(ev) => { const d = panelDrag.current; if (d) setPanelUserPx(Math.max(PANEL_PX, Math.min(maxPanelPx, d.w + (d.x - ev.clientX)))); }}
+					onPointerUp={() => { panelDrag.current = null; }} onPointerCancel={() => { panelDrag.current = null; }}
+					onDoubleClick={() => { setPanelUserPx(null); setPanelWide(false); }}
+					onKeyDown={(ev) => {
+						if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") { ev.preventDefault(); setPanelUserPx(Math.max(PANEL_PX, Math.min(maxPanelPx, sidePx + (ev.key === "ArrowLeft" ? 32 : -32)))); }
+					}}>
+					<span aria-hidden className="absolute inset-y-6 left-1/2 w-0.5 -translate-x-1/2 rounded-full bg-ink-300 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+				</div>
+			)}
 			{panel && stage.width > 900 && (
-				<button type="button" onClick={() => setPanelWide(!panelWide)} aria-pressed={panelWide}
+				<button type="button" onClick={() => { setPanelUserPx(null); setPanelWide(!panelWide); }} aria-pressed={panelWide}
 					aria-label={panelWide ? "Narrower panel" : "Wider panel"} title={panelWide ? "Narrower panel" : "Wider panel"}
 					style={{ right: `calc(0.75rem + ${sidePx}px + 0.375rem)` }}
 					className="absolute top-12 z-[6100] inline-flex h-7 w-7 items-center justify-center rounded-md border border-ink-200 bg-card text-ink-700 shadow-e1 hover:bg-ink-50 hover:text-ink-900">
