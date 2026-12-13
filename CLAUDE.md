@@ -682,6 +682,13 @@ progress other than just running…"; "the workflow panel, runs section, can con
 - **Map panels resize** (2026-12-13, operator: "workflow, experiment panel should be resizable"): a drag handle on the
   panel's left edge (`data-panel-resize`, role separator; ←/→ move 32 px, double-click resets), kept per browser as
   `studio:panel-px`; Wider clears it. Shown when the map is wider than 640 px.
+- **Small fixes, 2026-12-13.** The goal landscape has no sentence under it; its words live in a mouse-help button
+  beside + / − / ⟲ (`MapHelp PlotMouseHelp`, the map's `HelpButton`). The workflow panel's status line links to the run
+  it is about (failing → the newest failed run, else the newest; `data-wf-status-link`), and the rail's "This week ·
+  N runs · N failed" counts link to the newest run / newest failed run (`weekSummary lastRun`). **Deleting an app
+  leaves it** (operator: "hit delete app, and deleted, but page doesn't change"): /studio/apps opened the last-opened
+  app from localStorage — the one just deleted; `lib/deleted-apps` (`forgetApp`, `pickApp`, tested) drops it, every
+  delete path calls it, and the workspace's delete navigates at once. Check: `qlab/r169.mjs`.
 - **A workflow's Runs are small boxes** (`RunsView`): two lines each (what it ran with; number · when), shift-click or
   the corner tick picks for Compare, and **a click opens that run's panel on the map** (2026-12-13, operator: "workflow
   panel runs, boxes are not clickable" — the open run used to show under ALL the boxes, 17 rows down on Real GPU run,

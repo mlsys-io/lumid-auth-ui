@@ -16,6 +16,7 @@ import { CardMetrics } from "@/components/workflow/MetricTrend";
 import { loopLabel } from "@/lib/workflow-names";
 import { iconFor, APP_NAV_INVALIDATE } from "@/components/useAppNav";
 import { cn } from "@/lib/utils";
+import { forgetApp } from "@/lib/deleted-apps";
 
 export interface AppIdentity {
 	version?: string;
@@ -143,6 +144,7 @@ export default function AppCard({
 		try {
 			setRemoving(true);
 			await me.uninstallApp(app);
+			forgetApp(app);
 			toast.success(`Removing ${label}…`);
 			window.dispatchEvent(new Event(APP_NAV_INVALIDATE)); // refresh the sidebar too
 			onRemoved?.();

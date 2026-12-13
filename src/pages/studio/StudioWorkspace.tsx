@@ -25,10 +25,10 @@ import RailTop from "@/components/rail/RailTop";
 import { APPS_KEY } from "@/components/StudioChat";
 import { APP_NAV_INVALIDATE, useAppNav } from "@/components/useAppNav";
 import { pendingInstallNames } from "@/lib/just-installed";
+import { FEATURED_KEY, pickApp } from "@/lib/deleted-apps";
 import { appTitle } from "@/components/workflow/AppCard";
 import { AppOverview } from "@/pages/studio/apps";
 
-const FEATURED_KEY = "studio_featured_app";
 
 export default function StudioWorkspace() {
 	const { app: paramApp } = useParams<{ app?: string }>();
@@ -37,7 +37,7 @@ export default function StudioWorkspace() {
 	const installed = useMemo(() => appNav.flatMap((s) => s.items.map((i) => i.app)), [appNav]);
 
 	const stored = (() => { try { return localStorage.getItem(FEATURED_KEY) || ""; } catch { return ""; } })();
-	const app = paramApp || stored || installed[0] || "";
+	const app = pickApp(paramApp, stored, installed);
 
 	// Stash the CURRENT app for the docked chat SYNCHRONOUSLY (during render),
 	// before the child StudioChat mounts. React runs child mount effects before

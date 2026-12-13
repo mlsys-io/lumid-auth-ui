@@ -31,6 +31,8 @@ import { LumidMarkdown } from "./LumidMarkdown";
 import { resolveNativeSurface } from "./native-registry";
 import { InAppSurfaceContext } from "./surfaceContext";
 import { appDocForSurface, fetchAppDoc, type AppDoc } from "@/lib/app-docs";
+import { forgetApp } from "@/lib/deleted-apps";
+import { APP_NAV_INVALIDATE } from "@/components/useAppNav";
 
 // Pull a leading "# Title" (+ the first plain paragraph as subtitle) out of
 // a surface markdown. When the top-strip slot is available, that header
@@ -205,6 +207,8 @@ function AppSurfaceImpl({
     setRemoving(true);
     try {
       await me.uninstallApp(app);
+      forgetApp(app);
+      window.dispatchEvent(new Event(APP_NAV_INVALIDATE));
       toast.success(`Removing ${app}…`);
       navigate("/studio/apps");
     } catch (e) {

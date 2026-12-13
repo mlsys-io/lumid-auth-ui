@@ -179,8 +179,14 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 							<span className="min-w-0 truncate">{tabOf(t)}</span>
 							{t.tile === "week" && wk && (
 								<span className="font-normal tabular-nums" data-rail-week-counts>
-									<span className="text-ink-600">· {wk.runs} run{wk.runs === 1 ? "" : "s"}</span>
-									{wk.failed > 0 && <span className="text-brick-700"> · {wk.failed} failed</span>}
+									{/* Both counts open a run (2026-12-13, operator: "This week · 135 runs · 8 failed should be clickable"):
+									    the newest run, the newest failed run — as the dots and the cards above the map do. */}
+									<span className="text-ink-600">· {wk.lastRun
+										? <Link to={runRowHref(wk.lastRun)} title="Open the newest run" className="hover:text-ink-900 hover:underline" data-rail-week-runs>{wk.runs} run{wk.runs === 1 ? "" : "s"}</Link>
+										: <>{wk.runs} run{wk.runs === 1 ? "" : "s"}</>}</span>
+									{wk.failed > 0 && <span className="text-brick-700"> · {wk.lastFailed
+										? <Link to={runRowHref(wk.lastFailed)} title="Open the newest failed run" className="hover:underline" data-rail-week-failed>{wk.failed} failed</Link>
+										: <>{wk.failed} failed</>}</span>}
 								</span>
 							)}
 							{showsNeeds(t) && needsN > 0 && <RailTabCount n={needsN} />}

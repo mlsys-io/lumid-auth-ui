@@ -13,6 +13,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Minus, Plus, RotateCcw } from "lucide-react";
+import { PlotMouseHelp } from "@/components/research/MapHelp";
 import type { MeExperiment } from "@/api/me";
 import { keptRows, readRows } from "@/hooks/useExperimentRows";
 import { branchShades, landscapeGoal, layoutLandscape, runsFromRows, type LandscapeGoalIn, type LandscapePoint, type LandscapeRun } from "@/lib/goal-landscape";
@@ -323,6 +324,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 							<Icon className="h-3 w-3" aria-hidden />
 						</button>
 					))}
+					<PlotMouseHelp metric={mLabel} className="grid h-5 w-5 place-items-center rounded border border-ink-200 bg-card/90 text-ink-700 hover:bg-ink-50 hover:text-ink-900" />
 				</div>
 				{hov && (
 					<div className="pointer-events-none absolute z-10 w-max max-w-[14rem] rounded-md border border-ink-200 bg-card px-2 py-1.5 text-micro text-ink-800 shadow-e2"
@@ -334,10 +336,6 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 					</div>
 				)}
 			</div>
-			<p className="text-micro text-ink-600">
-				<span title={dimWords ? `Placed by ${dimWords}` : undefined}>A dot per run, in its branch&apos;s colour, a shade per experiment; alike setups sit together.</span>{L.meetsBy === "line" ? <> Above the gold plane meets the goal ({met} of {L.points.length}); hollow misses it.</> : L.meetsBy === "constraints" ? <> Filled meets its constraints ({met} of {L.points.length}); hollow misses them.</> : ""}{" "}
-				<span className="text-ink-600">Drag to move · scroll or pinch to zoom · right-drag to turn · click a dot to open its run</span>
-			</p>
 			{missedLine}
 			<details className="text-micro text-ink-700">
 				<summary className="cursor-pointer text-ink-600 hover:text-ink-900">As a table</summary>
