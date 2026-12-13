@@ -1,6 +1,6 @@
 // goal-landscape.test.ts — the workflow panel's 3D plot: runs placed by setup, raised by the goal.
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
-import { armSettings, landscapeGoal, layoutLandscape, runsFromRows, statementMetric } from "./goal-landscape";
+import { armSettings, branchShades, landscapeGoal, layoutLandscape, runsFromRows, statementMetric } from "./goal-landscape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -85,6 +85,14 @@ check("no line: a run's own constraints say whether it meets the goal; the best 
 	eq(L.points.map((p) => [p.id, p.meets]), [["r1", false], ["r2", true], ["r3", null]]);
 	eq(L.best, "r2", "the highest that meets it, not the highest");
 	eq(layoutLandscape(runsFromRows(conc, [row("x", "c8", 2, { goodput: 3 })]), { metric: "goodput", better: "higher", line: null }).meetsBy, null);
+});
+
+check("dots wear their branch's hue, a shade per experiment", () => {
+	eq(branchShades("fill-gold-500", 4)?.map((x) => x.fill), ["fill-gold-500", "fill-gold-800", "fill-gold-300", "fill-gold-700"], "base first, then the farthest steps");
+	eq(branchShades("fill-lagoon-700", 2), [{ fill: "fill-lagoon-700", line: "stroke-lagoon-700" }, { fill: "fill-lagoon-300", line: "stroke-lagoon-300" }]);
+	eq(branchShades("fill-plum-500", 8)?.length, 8, "more experiments than steps cycle");
+	eq(branchShades(null, 2), null, "unknown colour: the caller falls back");
+	eq(branchShades("fill-chart-1", 2), null);
 });
 
 export const caseCount = checks.length;

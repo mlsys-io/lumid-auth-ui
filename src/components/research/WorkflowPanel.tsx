@@ -601,7 +601,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 			{ownExpsHere.length > 0 && (
 				<section aria-label="Its experiments, by setup and goal" className="space-y-1.5">
 					<h3 className="eyebrow">Its experiments, against the goal</h3>
-					<GoalLandscape app={app} loop={wf.id} goal={wf.goal} exps={ownExpsHere} />
+					<GoalLandscape app={app} loop={wf.id} branch={branchRoot(spec.workflows, wf)} goal={wf.goal} exps={ownExpsHere} />
 				</section>
 			)}
 			{strip && <StepStrip app={app} wf={wf} detail={latestDetail} onEdit={onEditSteps} />}
@@ -1092,3 +1092,11 @@ export function NodePanel({ app, node, spec, save, editable, onSelect, onClose, 
 
 // Re-exported for the variant sheet and tests.
 export { addWorkflows };
+
+/** The top workflow of the map branch `wf` hangs from (its `parent` chain): the map paints the branch its colour. */
+function branchRoot(all: Array<{ id: string; parent?: string }>, wf: { id: string; parent?: string }): string {
+	const byId = new Map(all.map((w) => [w.id, w]));
+	let cur: { id: string; parent?: string } = wf;
+	for (let i = 0; i < 32 && cur.parent && byId.has(cur.parent); i++) cur = byId.get(cur.parent)!;
+	return cur.id;
+}

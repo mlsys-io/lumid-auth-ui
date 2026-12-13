@@ -655,7 +655,11 @@ progress other than just running…"; "the workflow panel, runs section, can con
   `lib/goal-landscape.ts` (tested): the floor places each run by its setup (numeric settings min-max scaled, log2 past
   8×; categorical one-hot; distinct setups by metric MDS — SMACOF from a PCA start — and a setup's runs spiral round
   it), height = the goal's metric with better up, a gold plane at the goal's target or limit, else a gold ring on runs
-  whose `meets_constraints` is 1. Colour = experiment (`chart-1…8`, legend with "N runs · N meet"). Own SVG projection:
+  whose `meets_constraints` is 1. Colour = the map branch's hue (its top workflow's swatch, `useWorkflowColors`), a shade per experiment
+  (`branchShades`: the branch's step first, then the farthest steps 300–800; operator: "the color coding of the dots
+  can align with the selected workflow subtree?"); filled meets, hollow misses — the map's run-dot language, and a gold
+  ring would vanish on a gold branch. An experiment whose rows can't be read (prod 504s) is retried once, then said
+  ("Couldn't read 3 of its 4 experiments … Try again"), never silently left out. Own SVG projection:
   drag turns, double-click resets, a point opens its run panel; "As a table" lists every point. The goal's metric
   comes from goal.metric → its first limit → the statement's words (`statementMetric`) → the experiments'. Capped at
   26rem so its text doesn't grow with the panel. **Depth cues** (same day, operator: "the perspective looks not right.
@@ -663,8 +667,11 @@ progress other than just running…"; "the workflow panel, runs section, can con
   flipped, so the floor read from underneath); two walls stand on the far edges with a level line per tick; each run
   casts a soft shadow (blurred, fainter the higher it floats) and drops a dashed stem; farther runs are fainter;
   hovering one fades the rest and draws a level line to the axis with its value. The box is fitted per tilt over every
-  turn (`fitFor`), so turning never zooms or clips it. **Zoom**: scroll or pinch about the pointer, + / − / ⟲ under
-  the plot, shift-drag moves while zoomed, double-click resets. No legend (operator: "hover will show details"), and
+  turn (`fitFor`), so turning never zooms or clips it. **Controls are the research map's** (operator: "no way to pan
+  move" → "use the same operation like the research graph"): drag moves, right- or shift-drag turns and tilts, wheel
+  or pinch zooms about the pointer (two fingers also move), arrows move, shift+arrows turn, + / − / 0, double-click
+  resets; + / − / ⟲ sit under the plot. As on the map, the pointer is captured only after a 5 px drag and the click
+  that ends a drag doesn't open a run (capturing at once sent every click to the SVG, so a dot never opened). No legend (operator: "hover will show details"), and
   the panel's Latest results show only for a workflow with no experiments (operator: "latest results not needed").
   Check: `qlab/r167.mjs`.
 - **Map panels resize** (2026-12-13, operator: "workflow, experiment panel should be resizable"): a drag handle on the
