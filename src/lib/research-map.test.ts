@@ -5,7 +5,7 @@ import { rowVersionFailure, feedVersionFailure } from "./version-failure";
 import { workflowTone } from "./tones";
 import { failingWorkflows } from "./research-dashboard";
 import { appPages, pageHref } from "./app-pages";
-import { workflowPress, experimentSettings, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId } from "./research-map";
+import { workflowPress, experimentSettings, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId, runsOfExperiment } from "./research-map";
 import { childrenOf, layoutTree } from "./research-tree";
 import { TAXONOMY, TAXONOMY_EXAMPLE } from "./research-taxonomy";
 import { RETIRED_TERMS } from "./glossary";
@@ -56,6 +56,18 @@ check("a failure on one version is that version's, not the workflow's", () => {
 	eq(feedVersionFailure([run("failed", "v1"), run("failed", "v2")]), null);
 	eq(feedVersionFailure([run("failed")]), null);
 });
+check("an experiment's runs: its own, and unnamed runs of its versions", () => {
+	const e = { id: "conc", arms: [{ id: "c8" }, { id: "c16" }] } as unknown as MeExperiment;
+	const runs = [
+		{ ts: "1", branch_label: "c8", args: { study: "conc" } },
+		{ ts: "2", branch_label: "c8", args: { study: "other" } },
+		{ ts: "3", branch_label: "c16", args: null },
+		{ ts: "4", branch_label: null, args: { city: "SF" } },
+		{ ts: "5", branch_label: "c32", args: {} },
+	];
+	eq(runsOfExperiment(runs, e).map((r) => r.ts), ["1", "3"], "named here, or unnamed and one of its versions");
+});
+
 check("a failed experiments read is said, never counted as 0", () => {
 	const wf = [{ id: "screen" }] as unknown as Parameters<typeof mapSummary>[2];
 	eq(mapSummary([], [], wf, true), "1 workflow · experiments didn't load");

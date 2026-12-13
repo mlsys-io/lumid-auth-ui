@@ -644,6 +644,11 @@ progress other than just running…"; "the workflow panel, runs section, can con
   ("Step 2 of 2 · sandbox, running · 7 of 20 cases"), and a line under it is `liveWhereWords` ("Sandbox measurement ·
   RTX 5080 · luyaomini3 · home"; the machine is shown to admins only, identity #298 `placement`), else the measurement's
   place in line. Tiles are 116 px.
+- **Runs live in the experiment panel, not the workflow panel** (2026-12-13, operator: "workflow panel don't show runs,
+  but move them to the experiment panel"; "its experiments section not needed"). The experiment panel's **Its runs**
+  (`ExperimentRuns`, `research-map runsOfExperiment`: named by `args.study`, or unnamed and one of its versions) uses the
+  same boxes. The workflow panel has no Runs and no experiments list (they hang under it on the map; Run ▾ lists their
+  versions). Check: `qlab/r166.mjs`.
 - **A workflow's Runs are small boxes** (`RunsView`): two lines each (what it ran with; number · when), shift-click or
   the corner tick picks for Compare, and **a click opens that run's panel on the map** (2026-12-13, operator: "workflow
   panel runs, boxes are not clickable" — the open run used to show under ALL the boxes, 17 rows down on Real GPU run,
@@ -695,9 +700,9 @@ three columns. **A press time resolves to its run** (`lib/run-details resolveRun
 pressed < 30 min ago and not listed → "Starting" (the list is re-read); else the run is read by id and a 404 says
 "no such run". It never shows "Skipped" or an endless skeleton for a press (the old page did both). **`/w/:loop`, with
 any `?tab=`, redirects to `/studio/apps/<app>?wf=<loop>`** (the map, that workflow's panel); `WorkflowPage` and
-`WorkflowObservabilityPanel` are no longer mounted. The This week dots shade oldest → newest (`weekDotStep`, gold /
-brick 300 → 700, the newest a little taller; operator, same day: "all same color — put some variance to clearly show
-moving progress") and open `runRowHref` (the run panel). Check: `qlab/r164.mjs` (local :5214, writes
+`WorkflowObservabilityPanel` are no longer mounted. The This week dots each take a random brightness in their status's tone (`weekDotShade`, seeded by the run id so
+it holds across polls; gold / brick 300 → 700; operator, same day: "too uniform — just put each dot a random brightness in
+the same tone", after an oldest → newest ramp) and open `runRowHref` (the run panel). Check: `qlab/r164.mjs` (local :5214, writes
 blocked; `LIVE=1` mocks an in-flight row).
 
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).

@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeExperiment, MeRunRow, MeWorkflowRow } from "@/api/me";
-import { metricText, bestResult, bestResultValue, bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, isYesNoMetric, phoneSummary, researchHeadline, weekSummary, weekDotStep, yesNoWords, goalStanding, goalTermsWords, workflowTagLines } from "./research-dashboard";
+import { metricText, bestResult, bestResultValue, bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, isYesNoMetric, phoneSummary, researchHeadline, weekSummary, weekDotShade, yesNoWords, goalStanding, goalTermsWords, workflowTagLines } from "./research-dashboard";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -62,13 +62,13 @@ check("failing workflows and the week", () => {
 	eq([w.dots[1].id, w.dots[1].loop, w.dots[1].at, w.lastFailed], ["2", "bt", NOW - 1800, "2"], "a dot opens its run");
 	eq(dollars(410), "$4.10");
 });
-check("the week's dots shade from oldest to newest", () => {
-	eq(weekDotStep(0, 20), 0, "the oldest is the lightest");
-	eq(weekDotStep(19, 20), 4, "the newest is the strongest");
-	eq(weekDotStep(0, 1), 4, "a lone run is the newest");
-	const steps = Array.from({ length: 20 }, (_, i) => weekDotStep(i, 20));
-	eq(steps.every((s, i) => i === 0 || s >= steps[i - 1]), true, "never lighter to the right");
-	eq(new Set(steps).size, 5, "all five shades on a full strip");
+check("each week dot has its own brightness, kept across renders", () => {
+	const ids = Array.from({ length: 20 }, (_, i) => `20261213T0${String(10000 + i * 137).slice(0, 5)}Z`);
+	const shades = ids.map(weekDotShade);
+	eq(shades.every((s) => s >= 0 && s <= 4), true, "one of five shades");
+	eq(ids.map(weekDotShade), shades, "the same run keeps its shade");
+	eq(new Set(shades).size >= 4, true, "a strip of 20 mixes the shades");
+	eq(shades.some((s, i) => i > 0 && s !== shades[i - 1]), true, "neighbours differ");
 });
 
 check("a top number a gate stopped is not a lead", () => {

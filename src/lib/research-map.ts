@@ -456,6 +456,18 @@ export function settingRows(arm: Record<string, unknown> | undefined): Array<[st
 	return out;
 }
 
+/** An experiment's runs among its workflow's: a run that names an experiment (`args.study`) belongs to that one; a
+ *  run that names none belongs here when it ran one of its versions (`branch_label`). The same rule as a version's
+ *  runs. Runs of the workflow outside any experiment are left out (2026-12-13, operator: "workflow panel don't show
+ *  runs, but move them to the experiment panel"). */
+export function runsOfExperiment<T extends { branch_label?: string | null; args?: Record<string, unknown> | null }>(runs: T[], e: MeExperiment): T[] {
+	const ids = new Set(versionsOf(e).map((v) => v.id));
+	return runs.filter((r) => {
+		const study = typeof r.args?.study === "string" ? r.args.study : "";
+		return study ? study === e.id : !!r.branch_label && ids.has(r.branch_label);
+	});
+}
+
 export function versionsOf(e: MeExperiment, tried: string[] = []): VersionInfo[] {
 	const declared = (e.arms || []).map((a) => a.id);
 	const observed = [...new Set([...Object.keys(e.variants || {}), ...Object.keys(e.gate_progress || {})])];

@@ -26,7 +26,7 @@ import type { AppSpec, FeedbackStep, SpecNode, SpecWorkflow } from "@/lib/app-sp
 import { addNode, removeNode, renameNode, setWorkflowNode, addWorkflows } from "@/lib/app-spec";
 import { compareVerdict, runMetricValues, sideStats, type SideStats } from "@/lib/compare";
 import { workflowStatusLine, fmtAgo, fmtDuration, dirIdToSec } from "@/lib/activity";
-import { versionsOf, experimentLabel, shortStatus, workflowPress } from "@/lib/research-map";
+import { experimentLabel, shortStatus, workflowPress } from "@/lib/research-map";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { humanMetric, fmtMetricValue, measuredLine, runSaid } from "@/lib/run-answer";
 import { instrumentName } from "@/lib/measure";
@@ -240,7 +240,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	/** Told when a form takes the panel, so the map widens it. */
 	onForm?: (open: boolean) => void;
 }) {
-	const [limit, setLimit] = useState(40);
+	const limit = 40;
 	const { cycles, reload, watch } = useCycles(app, wf.id, limit);
 	// A form shown in this panel in place of its tabs (Back returns).
 	const [form, setForm] = useState<null | "variant" | "setups" | "edit" | "edit-text">(null);
@@ -466,10 +466,8 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 						<OverviewView app={app} wf={wf} spec={spec} row={row} cycles={cycles} variants={variants} exps={ownExps} onSelect={onSelect}
 							onEditGoal={editable && !wf.legacy ? () => onEdit("feedback") : undefined}
 							onEditSteps={editable && !wf.legacy ? () => onEdit("how") : undefined} />
-						<section aria-label="Runs" className="space-y-1.5 border-t border-ink-100 pt-3">
-							<h3 className="eyebrow">Runs</h3>
-							<RunsView app={app} wf={wf} cycles={cycles} canMore={(cycles?.length ?? 0) >= limit} onMore={() => setLimit((l) => l + 40)} onChanged={() => void reload()} />
-						</section>
+						{/* No Runs here (2026-12-13, operator: "workflow panel don't show runs, but move them to the
+						    experiment panel"): an experiment's panel lists its runs; running ones are in the rail. */}
 					</div>
 				)}
 				{shown === "compare" && <CompareView app={app} a={{ kind: "workflow", id: wf.id, label: wfLabel(wf) }} b={compareWith} wf={wf} spec={spec} onPick={onPickCompare} />}
@@ -565,7 +563,6 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 			: cycles.length === 0 ? (workflowPress(ownExpsHere).versions ? "No results yet: run versions of its experiment to get the first." : "No results yet: press Run to get the first.")
 			: workflowPress(ownExpsHere).found}</p>
 	);
-	const under = exps.length && variants.length ? "Experiments and versions" : exps.length ? (exps.length === 1 ? "Its experiment" : "Its experiments") : "Its versions";
 	return (
 		<div className="space-y-4">
 			{/* What it asks and what it aims for, as plain text — no label column. */}
@@ -599,15 +596,11 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 				)}
 			</section>
 			{strip && <StepStrip app={app} wf={wf} detail={latestDetail} onEdit={onEditSteps} />}
-			{(exps.length > 0 || variants.length > 0) && (
-				<section aria-label={under} className="space-y-1">
-					<h3 className="eyebrow">{under}</h3>
-					{exps.map((e) => (
-						<button key={e.id} type="button" onClick={() => onSelect(`exp:${e.id}`)} className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-caption hover:bg-ink-50">
-							<span className="h-2 w-2 flex-shrink-0 rounded-full bg-plum-500" /><span className="min-w-0 truncate text-ink-900">{experimentLabel(e)}</span>
-							<span className="ml-auto flex-shrink-0 text-micro text-ink-600">{versionsOf(e).length} versions</span>
-						</button>
-					))}
+			{/* Its experiments are not listed here (2026-12-13, operator: "workflow panel, its experiments section not
+			    needed"): they hang under it on the map, and Run ▾ lists their versions. */}
+			{variants.length > 0 && (
+				<section aria-label="Its versions" className="space-y-1">
+					<h3 className="eyebrow">Its versions</h3>
 					{variants.map((v) => (
 						<button key={v.id} type="button" onClick={() => onSelect(`wf:${v.id}`)} className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-caption hover:bg-ink-50">
 							<GitBranch className="h-3 w-3 flex-shrink-0 text-plum-600" /><span className="min-w-0 truncate text-ink-900">{wfLabel(v)}</span>
