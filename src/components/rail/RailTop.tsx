@@ -38,7 +38,9 @@ export default function RailTop({ app }: {
 	return (
 		<div data-rail-sections className={cn("flex flex-col", talking ? "max-h-[40vh]" : "max-h-[calc(50dvh-2rem)]", !shown && "hidden")}>
 			<div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-0.5 pb-3">
-				<section hidden={running === 0} aria-label="Running now" data-rail-running>
+				{/* Unfolds rather than snapping in and shoving the chat down (2026-12-13, operator: "the running job
+				    boxes appear very abrupt"); the animation restarts each time the section is shown again. */}
+				<section hidden={running === 0} aria-label="Running now" data-rail-running className="animate-lumen-unfold">
 					<RailStackHeading>
 						<span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-hidden />
 						Running <span className="font-normal tabular-nums text-ink-600">· {running}</span>

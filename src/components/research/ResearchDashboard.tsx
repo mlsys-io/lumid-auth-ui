@@ -449,13 +449,15 @@ function WeekTile({ app, exps, rows, usage, instruments }: { app: string; exps: 
 				</div>}
 				{w.dots.length > 0 && (
 					// A dot is a run; each opens its run page (2026-12-11, operator: "'this week' nodes are not clickable").
-					<div className="flex min-w-0 flex-wrap items-center gap-1" aria-label={`The last ${w.dots.length} runs`}>
+					// Spread over the tile's width, one column per run of the last 20 (2026-12-13, operator: '"this week"
+					// takes only half of the width' — fixed 10 px squares filled ~280 px of the rail).
+					<div className="grid min-w-0 grid-cols-[repeat(20,minmax(0,1fr))] items-center gap-1" aria-label={`The last ${w.dots.length} runs`}>
 						{w.dots.map((d) => {
 							const words = `${RUN_DOT_WORDS[d.state]} · ${rows.get(d.loop)?.title || humanId(d.loop)} · ${agoWords(d.at)}`;
 							return (
 								<Link key={d.id} to={`/studio/runs/${encodeURIComponent(d.id)}`} title={words} aria-label={words} data-week-dot={d.state}
-									className="group -m-0.5 rounded p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
-									<span className={cn("block h-2.5 w-2.5 rounded-sm transition-transform group-hover:scale-125",
+									className="group -m-0.5 min-w-0 rounded p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
+									<span className={cn("block h-2.5 w-full rounded-sm transition-transform group-hover:scale-y-125",
 										d.state === "done" ? "bg-gold-500" : d.state === "failed" ? "bg-brick-500" : d.state === "running" ? "bg-lagoon-500 animate-lumen-breathe" : "border border-ink-300")} />
 								</Link>
 							);

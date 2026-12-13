@@ -264,7 +264,7 @@ function Tile({ to, label, startedAt, now, live, title, action, cells, late, bar
 }) {
 	return (
 		<Link to={to} aria-label={label} data-tile="run"
-			className={cn("group relative flex", TILE_H, "min-w-0 flex-col overflow-hidden rounded-lg border bg-card px-2.5 pb-2 pt-1.5 shadow-e1 animate-lumen-rise transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:shadow-e2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+			className={cn("group relative flex", TILE_H, "min-w-0 flex-col overflow-hidden rounded-lg border bg-card px-2.5 pb-2 pt-1.5 shadow-e1 transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:shadow-e2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
 				late ? "border-ember-200" : "border-ink-200 hover:border-lagoon-300")}>
 			{bar && <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px]", bar)} />}
 			<div className="flex items-center gap-1.5 font-mono text-nano tabular-nums text-ink-600">
@@ -462,10 +462,12 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 	// moment a run or job starts.
 	if (total === 0) return null;
 
-	// Novix's grid: one box per running job, free slots as dashed boxes — a
-	// row of two while one or nothing runs, two rows of two once more do; more
-	// than fit → a "+N" box.
-	const room = total <= 1 ? 2 : 4;
+	// Novix's grid: one box per running job, free slots as dashed boxes only to
+	// finish a row — one job keeps its "the next run starts here" slot, two fill
+	// the row with no empty row under it (2026-12-13, operator: "when two job
+	// running, there is a 2nd line of boxes showing empty"), three get one; more
+	// than four → a "+N" box.
+	const room = Math.min(4, Math.max(2, total + (total % 2)));
 	const overflow = total > room;
 	const fit = overflow ? room - 1 : room;
 	const shownRuns = running.slice(0, fit);
@@ -493,12 +495,23 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 				title={mLine ? `Machines: ${mLine}` : undefined} />}
 			{(bare || !runCollapsed) && (
 				<div className="grid grid-cols-2 gap-2">
-					{shownRuns.map((it) => <RunTile key={it.run.run_id} item={it} now={now} showApp={!app || it.run.app !== app} />)}
-					{shownPressed.map((r) => <PressedRunTile key={`${r.loop}|${r.ts}`} run={r} now={now} />)}
-					{shownLocal.map((p) => <LocalPressTile key={`${p.loop}|${p.version}|${p.at}`} app={app!} press={p} now={now} />)}
-					{shownQueued.map((r) => <QueueRunTile key={r.req_id} app={app!} row={r} now={now} />)}
-					{shownJobs.map((j) => <JobTile key={j.job_id} job={j} now={now} />)}
-					{shownFleet.map((j) => <FleetTile key={j.id} job={j} now={now} />)}
+					{(() => {
+						// One pressed run is drawn by up to four tiles in turn (Starting → Waiting its turn → its step → the
+						// feed's run). Each sits in a box keyed by its workflow and its place among that workflow's boxes, so
+						// the box rises once and its words change in place — a key per tile re-rose it at every stage
+						// (2026-12-13, operator: "when hit run, the running job boxes appear very abrupt").
+						const nth = new Map<string, number>();
+						const slot = (loop: string) => { const n = nth.get(loop) ?? 0; nth.set(loop, n + 1); return `wf:${loop}:${n}`; };
+						const box = (key: string, tile: React.ReactNode) => <div key={key} className="min-w-0 animate-lumen-rise">{tile}</div>;
+						return <>
+							{shownRuns.map((it) => box(slot(it.wf.loop), <RunTile item={it} now={now} showApp={!app || it.run.app !== app} />))}
+							{shownPressed.map((r) => box(slot(r.loop), <PressedRunTile run={r} now={now} />))}
+							{shownLocal.map((p) => box(slot(p.loop), <LocalPressTile app={app!} press={p} now={now} />))}
+							{shownQueued.map((r) => box(slot(r.loop), <QueueRunTile app={app!} row={r} now={now} />))}
+							{shownJobs.map((j) => box(`job:${j.job_id}`, <JobTile job={j} now={now} />))}
+							{shownFleet.map((j) => box(`fleet:${j.id}`, <FleetTile job={j} now={now} />))}
+						</>;
+					})()}
 					{overflow && (
 						<div className={cn("flex flex-col items-center justify-center gap-1 rounded-lg border border-ink-200 bg-muted/40 text-caption text-ink-700", TILE_H)}>
 							<span className="font-mono text-title tabular-nums text-ink-900">+{more}</span>
@@ -508,7 +521,7 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 					{Array.from({ length: freeSlots }, (_, i) => (
 						// The first free slot says what starts next (or that runs start here).
 						<div key={`free${i}`} data-slot={i === 0 ? "next" : "free"}
-							className={cn("flex flex-col justify-end rounded-lg border border-dashed border-ink-200 p-2.5 text-micro leading-snug", TILE_H)}>
+							className={cn("flex flex-col justify-end rounded-lg border border-dashed border-ink-200 p-2.5 text-micro leading-snug animate-in fade-in duration-300", TILE_H)}>
 							{i === 0 ? slotText : null}
 						</div>
 					))}

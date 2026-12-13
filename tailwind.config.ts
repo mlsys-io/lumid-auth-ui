@@ -145,12 +145,19 @@ export default {
         "lumen-shimmer": { from: { backgroundPosition: "200% 0" }, to: { backgroundPosition: "-200% 0" } },
         "lumen-breathe": { "0%,100%": { opacity: "1", transform: "scale(1)" }, "50%": { opacity: "0.45", transform: "scale(0.82)" } },
         "lumen-roll": { from: { opacity: "0", transform: "translateY(60%)" }, to: { opacity: "1", transform: "none" } },
+        // A panel that opens in a column: its height grows from 0 (so what is under it slides down) while it is
+        // revealed top-down. Fill "backwards" only, so no max-height or clip stays once it has opened.
+        "lumen-unfold": {
+          from: { opacity: "0", maxHeight: "0", clipPath: "inset(0 0 100% 0)" },
+          to: { opacity: "1", maxHeight: "24rem", clipPath: "inset(0 0 0 0)" },
+        },
       },
       animation: {
         "lumen-rise": "lumen-rise 240ms cubic-bezier(0.22, 1, 0.36, 1) both",
         "lumen-shimmer": "lumen-shimmer 1.6s linear infinite",
         "lumen-breathe": "lumen-breathe 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite",
         "lumen-roll": "lumen-roll 240ms cubic-bezier(0.22, 1, 0.36, 1) both",
+        "lumen-unfold": "lumen-unfold 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards",
       },
     },
   },
