@@ -645,8 +645,9 @@ progress other than just running…"; "the workflow panel, runs section, can con
   RTX 5080 · luyaomini3 · home"; the machine is shown to admins only, identity #298 `placement`), else the measurement's
   place in line. Tiles are 116 px.
 - **A workflow's Runs are small boxes** (`RunsView`): two lines each (what it ran with; number · when), shift-click or
-  the corner tick picks for Compare, and the open run (a running one opens by itself) shows once under the boxes:
-  steps, answer, Keep / Discard / Its log, the run page. Check: `qlab/r153c.mjs`.
+  the corner tick picks for Compare, and **a click opens that run's panel on the map** (2026-12-13, operator: "workflow
+  panel runs, boxes are not clickable" — the open run used to show under ALL the boxes, 17 rows down on Real GPU run,
+  so a click seemed dead). Check: `qlab/r153c.mjs`, `qlab/r165.mjs` (click → run panel, ← back, shift-click picks).
 - **Ticks in the answer table run or compare**: ticked versions get "Run X once more"; a ticked version that stopped
   at a gate (`run-through pastGate`) goes on anyway — the press sends `past_gates: true` + `from_step` (LumidOS #231:
   the miss stays on record, the run isn't filtered), Through defaults to all the way, and the panel says
