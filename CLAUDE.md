@@ -690,7 +690,7 @@ progress other than just running…"; "the workflow panel, runs section, can con
   on its own scale with its axis on the right, more than two are named, not drawn (`layoutMeshes`, tested). A full
   grid draws as a surface; a row or column (one setting, or experiments that each vary one) as a line with a curtain
   to the floor. Runs stay dots you click; the legend says each surface's number and experiments, and which
-  experiments vary other settings. On screen it is "surface" — "mesh" is a retired word (`glossary.ts`). A workflow
+  experiments vary other settings. **Two metrics, two colours** (same day, operator: "3d plot if two metrics, use 2 colors"): the first surface, its runs and its height axis keep the branch's colour, the second gets another hue (`surfaceShades`: lagoon beside gold, ink or plum; plum beside lagoon; never the goal plane's gold); one surface keeps a shade per experiment. On screen it is "surface" — "mesh" is a retired word (`glossary.ts`). A workflow
   whose experiments vary no setting keeps the setups cloud. Check: `qlab/r174.mjs`. **Layout, measured** (same day,
   operator: "optimize layout using playwright"; `qlab/r175.mjs` counts overlapping labels, clipped labels and labels
   under the controls per view at two panel widths): every text goes through `declutter` (tested) by priority — height

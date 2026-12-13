@@ -1,6 +1,6 @@
 // goal-landscape.test.ts — the workflow panel's 3D plot: runs placed by setup, raised by the goal.
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
-import { armSettings, BASE_TICK, declutter, branchShades, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, type LandscapeRun } from "./goal-landscape";
+import { armSettings, BASE_TICK, declutter, branchShades, surfaceShades, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, type LandscapeRun } from "./goal-landscape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -96,6 +96,10 @@ check("dots wear their branch's hue, a shade per experiment", () => {
 	eq(branchShades("fill-lagoon-700", 2), [{ fill: "fill-lagoon-700", line: "stroke-lagoon-700", bar: "bg-lagoon-700", border: "border-l-lagoon-700" }, { fill: "fill-lagoon-300", line: "stroke-lagoon-300", bar: "bg-lagoon-300", border: "border-l-lagoon-300" }]);
 	eq(branchShades("fill-plum-500", 8)?.length, 8, "more experiments than steps cycle");
 	eq(branchShades(null, 2), null, "unknown colour: the caller falls back");
+	eq(surfaceShades("fill-gold-500", 2)?.map((x) => x.fill), ["fill-gold-500", "fill-lagoon-600"], "two surfaces: the branch's colour, then another hue");
+	eq(surfaceShades("fill-lagoon-700", 2)?.map((x) => x.line), ["stroke-lagoon-700", "stroke-plum-600"]);
+	eq(surfaceShades(null, 2)?.map((x) => x.fill), ["fill-lagoon-600", "fill-plum-600"], "unknown branch colour: two hues still");
+	eq(surfaceShades("fill-plum-500", 1), null, "one surface keeps the experiments' shades");
 	eq(branchShades("fill-chart-1", 2), null);
 });
 
