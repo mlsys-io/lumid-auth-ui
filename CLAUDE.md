@@ -659,7 +659,12 @@ progress other than just running…"; "the workflow panel, runs section, can con
   (`branchShades`: the branch's step first, then the farthest steps 300–800; operator: "the color coding of the dots
   can align with the selected workflow subtree?"); filled meets, hollow misses — the map's run-dot language, and a gold
   ring would vanish on a gold branch. An experiment whose rows can't be read (prod 504s) is retried once, then said
-  ("Couldn't read 3 of its 4 experiments … Try again"), never silently left out. Own SVG projection:
+  ("Couldn't read 3 of its 4 experiments … Try again"), never silently left out. **The map's experiment nodes wear the same
+  shade** (operator: "the graph nodes color didn't change, need to align with the 3d plot color"): node dot, its tag's
+  left edge and its run leaves take `branchShades(branch, n)[i]` at the slot `experimentShadeSlots(exps)` gives it
+  (its place among its workflow's experiments, in the app's list order) — one function on both sides. A goal said in
+  words picks the metric the experiments score, else the one it names FIRST ("Most goodput … on each GPU" had picked
+  `gpu_s`, all zeros). Check: `qlab/r168.mjs` (shades by experiment id). Own SVG projection:
   drag turns, double-click resets, a point opens its run panel; "As a table" lists every point. The goal's metric
   comes from goal.metric → its first limit → the statement's words (`statementMetric`) → the experiments'. Capped at
   26rem so its text doesn't grow with the panel. **Depth cues** (same day, operator: "the perspective looks not right.
