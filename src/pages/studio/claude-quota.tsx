@@ -538,6 +538,13 @@ function fmtTps(v: number): string {
 	return v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` : v >= 10 ? v.toFixed(0) : v.toFixed(1);
 }
 
+// inTps: prompt tokens per second over the summary window. Prompt tokens include
+// every cache re-read of the conversation, so this runs ~50-100x the output rate
+// on agent traffic; without it, output tok/s alone looked like the whole load.
+function inTps(r: { in_tokens: number; window_minutes: number }): number {
+	return r.in_tokens / ((r.window_minutes || 5) * 60);
+}
+
 // SoC exit IPs (home + office nginx, field-box relays). Plain words for what SoC said, so the
 // panel answers "which boxes are working" without reading proxy logs.
 function socExitWhere(e: SocRelayExit): string {
@@ -756,7 +763,8 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 								<th className="px-2 py-1 text-left font-medium">Model</th>
 								<th className="px-2 py-1 text-right font-medium" title="Requests in flight right now, including those still waiting for their first token (prefill or the provider's queue)">Live</th>
 								<th className="px-2 py-1 text-right font-medium" title="Streams producing tokens: last-5-min average (tok/s ÷ tok/s/stream), never more than Live. Live minus this is roughly how many are waiting for a first token.">Generating</th>
-								<th className="px-2 py-1 text-right font-medium" title="All output tokens in the last 5 min ÷ 300 s (an average, not right now)">tok/s</th>
+								<th className="px-2 py-1 text-right font-medium" title="Output tokens in the last 5 min ÷ 300 s (an average, not right now)">out tok/s</th>
+								<th className="px-2 py-1 text-right font-medium" title="Prompt tokens in the last 5 min ÷ 300 s, cache re-reads included. Every turn re-sends the conversation, so this is usually 50-100x the output rate.">in tok/s</th>
 								<th className="px-2 py-1 text-right font-medium" title="How fast one stream decodes once it has started: output tokens ÷ time spent generating (excludes the wait for the first token)">tok/s/stream</th>
 								<th className="px-2 py-1 text-right font-medium" title="Average time to first token (streaming requests)">TTFT</th>
 							</tr>
@@ -772,18 +780,19 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 									<td className={`px-2 py-1 text-right ${liveOf(r.model) > 0 ? 'text-gold-700' : 'text-ink-600'}`}>{liveOf(r.model)}</td>
 									<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? `≈${genNow(r).toFixed(genNow(r) < 10 ? 1 : 0)}` : '—'}</td>
 									<td className="px-2 py-1 text-right font-medium text-ink-900">{r.agg_out_tps.toFixed(1)}</td>
+									<td className="px-2 py-1 text-right text-ink-700">{r.in_tokens > 0 ? fmtTps(inTps(r)) : '—'}</td>
 									<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? r.stream_tps.toFixed(1) : '—'}</td>
 									<td className="px-2 py-1 text-right text-ink-600">{r.avg_ttft_ms > 0 ? `${(r.avg_ttft_ms / 1000).toFixed(2)}s` : '—'}</td>
 								</tr>
 							))}
 							{active.length === 0 && (
 								<tr className="border-t border-ink-100">
-									<td className="px-2 py-1 text-ink-600" colSpan={6}>Idle in the last 5 min.</td>
+									<td className="px-2 py-1 text-ink-600" colSpan={7}>Idle in the last 5 min.</td>
 								</tr>
 							)}
 							{idle.length > 0 && (
 								<tr className="border-t border-ink-100">
-									<td className="px-2 py-1 text-nano text-ink-600" colSpan={6} title={idle.join(', ')}>
+									<td className="px-2 py-1 text-nano text-ink-600" colSpan={7} title={idle.join(', ')}>
 										+{idle.length} idle: {idle.join(', ')}
 									</td>
 								</tr>
@@ -905,6 +914,11 @@ function ThroughputPanel() {
 		const t = setInterval(load, 30000);
 		return () => clearInterval(t);
 	}, [load]);
+	// All sources together, last 5 min — the figure people quote as "our tokens per
+	// second". Output alone is ~1% of what is served; show input beside it.
+	const allSummary = [claude, soc, onprem].flatMap((u) => u?.summary ?? []);
+	const outNow = allSummary.reduce((a, r) => a + r.agg_out_tps, 0);
+	const inNow = allSummary.reduce((a, r) => a + inTps(r), 0);
 	return (
 		<section className="space-y-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
@@ -913,6 +927,14 @@ function ThroughputPanel() {
 					<span className="ml-2 text-micro font-normal text-ink-600">
 						table: last 5 min · chart: output tok/s
 					</span>
+					{allSummary.length > 0 && (
+						<span
+							className="ml-2 text-micro font-normal tabular-nums text-ink-700"
+							title="All sources, average over the last 5 min. Input counts every prompt token, cache re-reads included, which is why it dwarfs output and why the all-time total grows far faster than output tok/s suggests."
+						>
+							· all sources: {fmtTps(outNow)} out + {fmtTps(inNow)} in tok/s
+						</span>
+					)}
 				</h2>
 				<div className="inline-flex overflow-hidden rounded border border-ink-200 text-micro" role="group" aria-label="Chart window">
 					{THROUGHPUT_WINDOWS.map(([m, label]) => (
@@ -2305,9 +2327,9 @@ function UserUsageSection({
 						title={
 							'What the on-prem-served share WOULD have cost on OpenRouter. deepseek-v4.1-flash is booked at ' +
 							'$0.14/M in, $0.42/M out (a listed-price endpoint; the overflow provider is not yet observed). ' +
-							'The range is real: deepseek reports its whole prompt as input_tokens, so the high end charges every ' +
-							'token at full input price, while a buyer would get prefix-cache reads at 1/5. Our local hit rate is ~97%, ' +
-							'so the truth sits nearer the low end. This is avoided spend, never an invoice.'
+							'The range is real: until 2026-12-13 every prompt token was booked at the full input price, while a buyer ' +
+							'would get prefix-cache reads far cheaper; turns since then book cache reads at 0.1x, so the high end falls ' +
+							'as the 7-day window rolls. This is avoided spend, never an invoice.'
 						}
 					>
 						range, not an estimate — why?
@@ -2334,6 +2356,10 @@ function UserUsageSection({
 				<p className="shrink-0 text-xs font-medium text-ink-600">
 					Per-user pool usage
 				</p>
+				<span className="order-last basis-full text-nano text-ink-600 font-normal">
+					tok/7d = raw Claude tokens over the last 7 days, cache reads included · units = price-weighted quota units
+					inside the user&apos;s own cap window, which starts at first use and resets, so it can cover far less than 7 days
+				</span>
 				<span className="order-last basis-full text-nano text-ink-600 font-normal">
 					caps: {capTiers} (pooled Claude only — deepseek is counted but not limited)
 					{(usage.opus_admin_seven_day_tokens ?? 0) > 0 && (
@@ -2533,7 +2559,7 @@ function UserUsageSection({
 											'bg-plum-50 text-plum-600 border border-plum-100';
 										const lbl =
 											p === 'claude' ? 'Claude' :
-											p === 'onprem' ? 'onprem' : 'OpenRouter';
+											p === 'onprem' ? 'SoC/on-prem' : 'OpenRouter';
 										return (
 											<span key={p} className={`px-1.5 py-px rounded text-nano tabular-nums whitespace-nowrap ${cls}`}
 												title={`${v.tokens_7d.toLocaleString()} raw tokens (input+output+cache — the SAME basis for every provider, so Claude and deepseek are comparable)`
@@ -2827,9 +2853,11 @@ function TokenTotalsBar() {
 					})}
 				</div>
 			)}
-			{hasOnprem && (
-				<p className="mt-1 text-nano text-ink-600">Our GPUs count output only, estimated from throughput.</p>
-			)}
+			<p className="mt-1 text-nano text-ink-600">
+				Input is every prompt token, cache re-reads included
+				{t.tokens > 0 ? ` (${Math.round((t.in_tokens / t.tokens) * 100)}% of the total)` : ''}; the Throughput tok/s below is output only.
+				{hasOnprem && ' Our GPUs count output only, estimated from throughput.'}
+			</p>
 		</div>
 	);
 }
