@@ -63,7 +63,7 @@ import { fmtAgo } from "@/lib/activity";
 import {
 	buildResearchTree, comparabilityNote, experimentStatus, humanId, mapSummary, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
 	type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
-	shortStatus, rowStatus, triedVersions, experimentLoop, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver} from "@/lib/research-map";
+	shortStatus, rowStatus, triedVersions, experimentLoop, runsOfExperiment, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver} from "@/lib/research-map";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
 import { loopLabel } from "@/lib/workflow-names";
 import { appTitle } from "@/components/workflow/AppCard";
@@ -910,6 +910,7 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 						{/* The step-by-step grid only says more than the answer when there are steps to tell apart. */}
 						{steps.length > 1 && <Fold id="steps" title="Each step" hint={`${steps.length} steps`}>{evidence}</Fold>}
 					</div>
+					{spec && <ExperimentRuns app={app} e={e} spec={spec} />}
 				</div>
 				<div className="space-y-1 border-t border-ink-100 bg-muted/30 px-3 py-2">
 					<RunVersions app={app} e={e} tried={seriesData?.tried} selected={picked} compact />
@@ -940,6 +941,24 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 
 /** A version's own panel (2026-11-27: "when selecting a leaf node, the pop-up
  *  panel only shows its parent"): where it stands, its numbers, and its verbs. */
+/** An experiment's runs, as the workflow panel's boxes: a box opens its run's panel, shift-click picks for Compare
+ *  (2026-12-13, operator: "workflow panel don't show runs, but move them to the experiment panel"). */
+function ExperimentRuns({ app, e, spec }: { app: string; e: MeExperiment; spec: import("@/lib/app-spec").AppSpec }) {
+	const loop = experimentLoop(e);
+	const wf = spec.workflows.find((w) => w.id === loop);
+	const [limit, setLimit] = useState(100);
+	const { cycles, reload } = useCycles(app, wf ? loop : null, limit);
+	const runs = useMemo(() => cycles && runsOfExperiment(cycles, e), [cycles, e]);
+	if (!wf) return null;
+	return (
+		<section aria-label="Its runs" className="space-y-1.5" data-exp-runs>
+			<h3 className="eyebrow">Its runs{runs?.length ? ` · ${runs.length}` : ""}</h3>
+			<RunsView app={app} wf={wf} cycles={runs} canMore={(cycles?.length ?? 0) >= limit} onMore={() => setLimit((l) => l + 100)}
+				onChanged={() => void reload()} empty="No runs of this experiment yet." />
+		</section>
+	);
+}
+
 function VersionPanel({ app, e, version, style, onClose, onBack, onCompare }: {
 	app: string; e: MeExperiment; version: string; style?: React.CSSProperties;
 	onClose: () => void; onBack: () => void; onCompare: () => void;

@@ -187,12 +187,13 @@ export interface WeekSummary {
 }
 
 /** The app's last seven days of runs, and its spend this month. */
-/** How far along the week a dot sits, 0 (oldest) … 4 (newest): the This week strip shades its dots by it, so a
- *  week of all-succeeded runs still reads as time moving left to right (2026-12-13, operator: "this week dots all
- *  same color — put some variance to clearly show moving progress"). */
-export function weekDotStep(i: number, n: number): 0 | 1 | 2 | 3 | 4 {
-	if (n <= 1) return 4;
-	return Math.max(0, Math.min(4, Math.round((i / (n - 1)) * 4))) as 0 | 1 | 2 | 3 | 4;
+/** A dot's brightness, 0 (light) … 4 (strong), in its status's own tone. Random per run but seeded by the run's id, so
+ *  a dot keeps its shade across re-renders and polls (2026-12-13, operator: "this week dot color too uniform — just
+ *  put each dot a random brightness in the same tone"; an oldest → newest ramp before that read as one colour). */
+export function weekDotShade(id: string): 0 | 1 | 2 | 3 | 4 {
+	let h = 0x811c9dc5; // FNV-1a
+	for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+	return ((h >>> 0) % 5) as 0 | 1 | 2 | 3 | 4;
 }
 
 export function weekSummary(app: string, runs: MeRunRow[] | null, rows: Map<string, MeWorkflowRow>, now = Date.now() / 1000): WeekSummary {

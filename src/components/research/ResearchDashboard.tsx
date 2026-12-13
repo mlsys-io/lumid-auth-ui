@@ -39,7 +39,7 @@ import type { Proposal } from "@/lib/research-map";
 import { humanId } from "@/lib/research-map";
 import { agoWords } from "@/lib/progress-dots";
 import { runRowHref } from "@/lib/run-routes";
-import { bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, goalStanding, goalTermsWords, phoneSummary, researchHeadline, weekSummary, weekDotStep, type BestResult } from "@/lib/research-dashboard";
+import { bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, goalStanding, goalTermsWords, phoneSummary, researchHeadline, weekSummary, weekDotShade, type BestResult } from "@/lib/research-dashboard";
 import { useRunsFeed } from "@/components/activity/hooks";
 import { groupActivity } from "@/lib/activity";
 import { cn } from "@/lib/utils";
@@ -419,7 +419,7 @@ function useWeekRows(app: string, exps: MeExperiment[]): MeExperimentRow[] | nul
 }
 
 const RUN_DOT_WORDS = { done: "Succeeded", failed: "Failed", running: "Running", skipped: "Skipped" } as const;
-// Oldest → newest, light → strong (weekDotStep): the status stays in the hue, time in the shade.
+// Each dot its own brightness (weekDotShade, seeded by the run): the status stays in the hue.
 const DONE_SHADES = ["bg-gold-300", "bg-gold-400", "bg-gold-500", "bg-gold-600", "bg-gold-700"] as const;
 const FAILED_SHADES = ["bg-brick-300", "bg-brick-400", "bg-brick-500", "bg-brick-600", "bg-brick-700"] as const;
 
@@ -456,15 +456,13 @@ function WeekTile({ app, exps, rows, usage, instruments }: { app: string; exps: 
 					// Spread over the tile's width, one column per run of the last 20 (2026-12-13, operator: '"this week"
 					// takes only half of the width' — fixed 10 px squares filled ~280 px of the rail).
 					<div className="grid min-w-0 grid-cols-[repeat(20,minmax(0,1fr))] items-center gap-1" aria-label={`The last ${w.dots.length} runs`}>
-						{w.dots.map((d, i) => {
+						{w.dots.map((d) => {
 							const words = `${RUN_DOT_WORDS[d.state]} · ${rows.get(d.loop)?.title || humanId(d.loop)} · ${agoWords(d.at)}`;
-							const step = weekDotStep(i, w.dots.length);
+							const step = weekDotShade(d.id);
 							return (
-								<Link key={d.id} to={runRowHref(d.id)} title={words} aria-label={words} data-week-dot={d.state} data-week-step={step}
+								<Link key={d.id} to={runRowHref(d.id)} title={words} aria-label={words} data-week-dot={d.state} data-week-shade={step}
 									className="group -m-0.5 min-w-0 rounded p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
-									<span className={cn("block w-full rounded-sm transition-transform group-hover:scale-y-125",
-										// The newest few stand a little taller: the strip leans toward now.
-										step === 4 ? "h-3" : "h-2.5",
+									<span className={cn("block h-2.5 w-full rounded-sm transition-transform group-hover:scale-y-125",
 										d.state === "done" ? DONE_SHADES[step] : d.state === "failed" ? FAILED_SHADES[step] : d.state === "running" ? "bg-lagoon-500 animate-lumen-breathe" : "border border-ink-300")} />
 								</Link>
 							);
