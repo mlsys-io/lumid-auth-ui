@@ -21,7 +21,7 @@
 
 import { clearFormMemo, formMemoKey, readFormMemo, writeFormMemo } from "@/lib/form-memo";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, Gauge, GitBranch, Link2, Loader2, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Gauge, GitBranch, Link2, Loader2, Plus, Trash2, X } from "lucide-react";
 import { serviceMetricWords } from "@/lib/measure-service";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -99,7 +99,9 @@ function Shell({ kicker, title, subtitle, busy, onClose, children }: { kicker?: 
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key !== "Escape" || busy) return;
 			const t = e.target as HTMLElement | null;
-			if (document.querySelector("[role=dialog]")) return;
+			// A dialog opened over the editor (Radix marks it open) owns Esc; the editor's own pop-up and the map's
+			// panels behind it don't.
+			if (document.querySelector("[role=dialog][data-state=open]")) return;
 			if (t && (t.closest("input, textarea, select, [contenteditable=true], [role=listbox]"))) return;
 			onClose();
 		};
@@ -107,12 +109,13 @@ function Shell({ kicker, title, subtitle, busy, onClose, children }: { kicker?: 
 		return () => window.removeEventListener("keydown", onKey);
 	}, [busy, onClose]);
 	return (
-		<section aria-label={title} data-workflow-sheet data-canvas
-			className="flex h-[calc(100vh-8.5rem)] min-h-[36rem] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e1 animate-in fade-in slide-in-from-bottom-1 duration-200">
+		<section aria-label={title} data-workflow-sheet data-canvas data-busy={busy ? "true" : "false"}
+			className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3 animate-in fade-in zoom-in-[0.98] duration-200">
 			<header className="border-b border-ink-200 px-5 pb-3 pt-3">
-				<button type="button" onClick={() => { if (!busy) onClose(); }} disabled={busy}
-					className="mb-1.5 inline-flex items-center gap-1 text-micro text-ink-600 hover:text-ink-900 hover:underline disabled:opacity-50">
-					<ArrowLeft className="h-3 w-3" aria-hidden />Research
+				{/* A pop-up over the graph now (2026-12-13): ✕ in its corner closes it, as on the map's panels. */}
+				<button type="button" onClick={() => { if (!busy) onClose(); }} disabled={busy} aria-label="Close — back to the graph" title="Close (Esc)"
+					className="float-right -mr-1 inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-600 hover:bg-ink-50 hover:text-ink-900 disabled:opacity-50" data-editor-close>
+					<X className="h-4 w-4" aria-hidden />
 				</button>
 				{kicker && <p className="eyebrow text-ink-600">{kicker}</p>}
 				<h2 className="font-display text-h3 font-normal text-ink-900">{title}</h2>

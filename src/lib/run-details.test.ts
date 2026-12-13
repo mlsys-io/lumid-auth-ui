@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import {
 	cleanLogMessage, cycleSeconds, resolveRun, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveStepsLine, liveStepWord, liveWhereWords, logEntriesOf, stepProgressAge, stepProgressFraction, stepProgressWords, logTone, measurementName, measurementState, measurementTimes, mergeLog,
-	runFacts, servedWords, stageJobs, stageTimeline, usageTotals, type RunMeasurement,
+	runFacts, servedWords, measurementWhere, measurementReused, stageJobs, stageTimeline, usageTotals, type RunMeasurement,
 } from "./run-details";
 import { pressedRunsToShow, pressSeen, pressesToShow, queueTilesToShow, PRESS_HOLD_S } from "./run-live";
 import { fromCycleId, toCycleId } from "./cycle-id";
@@ -76,10 +76,27 @@ check("waited and ran, live and settled; a cached one did neither", () => {
 	eq(measurementTimes(m, base + 9999), { waited: 60, ran: 600 });
 	eq(measurementTimes({ ...m, status: "queued", admitted_at: null, settled_at: null }, base + 30), { waited: 30, ran: null });
 	eq(measurementTimes({ ...m, status: "running", settled_at: null }, base + 90), { waited: 60, ran: 30 });
+	// An older identity sent nothing for a reused one: dashes, never a made-up time.
 	eq(measurementTimes({ ...m, outcome: "cached" }), { waited: null, ran: null });
+	// Identity #303: a reused one waited 0 and shows the original's run time; a settled one uses identity's numbers
+	// (a non-fleet worker's real start and end), whatever admitted_at says.
+	eq(measurementTimes({ ...m, outcome: "cached", reused: true, waited_s: 0, ran_s: 8.441, measured_at: "2026-12-12T16:57:04Z" }), { waited: 0, ran: 8.441 });
+	eq(measurementTimes({ ...m, outcome: "joined", reused: true, waited_s: 0, ran_s: 12 }), { waited: 0, ran: 12 });
+	eq(measurementTimes({ ...m, waited_s: 2, ran_s: 9 }), { waited: 2, ran: 9 });
+	// Live: still computed here, waiting until it really started (started_at, as identity counts it) when known.
+	eq(measurementTimes({ ...m, status: "running", settled_at: null, started_at: "2026-12-11T07:02:00Z" }, base + 150), { waited: 120, ran: 30 });
 	eq(servedWords("cached"), "from an earlier identical measurement");
 	eq(servedWords("joined"), "joined an identical one already running");
 	eq(servedWords(undefined), "");
+});
+
+check("where it ran: identity's words for any executor, else the fleet job's GPU and site", () => {
+	eq(measurementWhere({ where: "LQT backtest worker · cloud", gpu_type: "", job_site: "" }), "LQT backtest worker · cloud");
+	eq(measurementWhere({ gpu_type: "RTX 5080", job_site: "home" }), "RTX 5080 at home");
+	eq(measurementWhere({}), "");
+	eq(measurementReused({ outcome: "joined", reused: true }), true);
+	eq(measurementReused({ outcome: "cached" }), true);
+	eq(measurementReused({ outcome: "fresh" }), false);
 });
 
 check("usage totals leave cached measurements out", () => {
@@ -227,6 +244,15 @@ check("a run address opens the run it names, or the run a press became (the run 
 	eq(resolveRun("20261201T000000Z", [{ ts: "20261212T230000Z" }], now), { kind: "lookup", ts: "20261201T000000Z" }, "older than the list");
 	eq(resolveRun("nope", [], now), { kind: "lookup", ts: "nope" }, "not a time");
 	eq(resolveRun("20261213T014549Z", [{ ts: "20261213T020500Z" }], now + 3600), { kind: "lookup", ts: "20261213T014549Z" }, "a later run 19 min after is not this press");
+});
+
+check("a model or graph step names its job on the row itself; each job once", () => {
+	const jobs = stageJobs([
+		{ id: "propose", status: "done", fleet_jobs: { job: "office:ll:abc123" }, outputs: { result: "{}" } },
+		{ id: "simulate", outputs: { fleet_jobs: { measure: "home:fm:wf-9" } }, fleet_jobs: { measure: "home:fm:wf-9" } },
+		{ id: "x", fleet_jobs: { job: "not a job id" } },
+	]);
+	eq(jobs, [{ step: "propose", role: "job", id: "office:ll:abc123" }, { step: "simulate", role: "measure", id: "home:fm:wf-9" }]);
 });
 
 export function run(): number {

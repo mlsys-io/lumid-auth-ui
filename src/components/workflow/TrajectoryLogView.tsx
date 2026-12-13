@@ -41,7 +41,7 @@ function cycleDate(ts?: string): string {
 
 // One log row → a readable block. LLM turns show prompt + response (+ thinking);
 // stage/tool/other events show a compact one-liner.
-function LogRow({ r, highlighted, rowRef }: { r: CycleLogRow; highlighted?: boolean; rowRef?: (el: HTMLLIElement | null) => void }) {
+export function LogRow({ r, highlighted, rowRef }: { r: CycleLogRow; highlighted?: boolean; rowRef?: (el: HTMLLIElement | null) => void }) {
 	const ev = (r.event || "").toLowerCase();
 	const hl = highlighted ? "ring-2 ring-gold-400/70" : "";
 	if (ev === "llm") {
@@ -73,6 +73,20 @@ function LogRow({ r, highlighted, rowRef }: { r: CycleLogRow; highlighted?: bool
 						<div className="text-micro text-ink-700 leading-snug whitespace-pre-wrap break-words">{String(r.response).slice(0, 3000)}</div>
 					</div>
 				)}
+			</li>
+		);
+	}
+	// What a step printed (LumidOS #237: a Python step's stdout and stderr, kept in the run's own log).
+	if (ev === "log") {
+		return (
+			<li ref={rowRef} className={cn("rounded-lg border border-ink-200/70 bg-ink-50 px-3 py-2 space-y-1", hl)} data-run-log-printed>
+				<div className="flex items-center gap-1.5 text-nano text-ink-600">
+					<Layers className="w-3 h-3" />
+					<span className="uppercase tracking-wide font-semibold">printed</span>
+					{r.stage && <span>· {r.stage}</span>}
+					<span className="ml-auto tabular-nums">{fmtWhen(r.ts)}</span>
+				</div>
+				<pre className="font-mono text-micro text-ink-900 leading-snug whitespace-pre-wrap break-words">{String(r.text ?? "").slice(0, 8000)}</pre>
 			</li>
 		);
 	}
