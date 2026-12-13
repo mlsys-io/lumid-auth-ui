@@ -19,7 +19,7 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePanelEnter } from "@/hooks/usePanelEnter";
 import { Link } from "react-router-dom";
-import { ArrowLeft, ArrowRight, ChevronDown, FlaskConical, GitBranch, MessagesSquare, Pencil, Play, Plus, Scale, Target, Trash2, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, FlaskConical, GitBranch, MessagesSquare, Pencil, Play, Plus, Scale, Target, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { me, type MeCycleDetail, type MeCycleListItem, type MeExperiment, type MeWorkflowRow } from "@/api/me";
 import type { AppSpec, FeedbackStep, SpecNode, SpecWorkflow } from "@/lib/app-spec";
@@ -45,11 +45,8 @@ const mLabel = (name: string) => humanMetric(name).label;
 // fmtMetricValue writes the unit itself; adding it again doubled it.
 const mVal = (name: string, v: number) => fmtMetricValue(v, humanMetric(name).unit, name);
 import { compareHref, runPath } from "@/lib/run-routes";
-import { RunSteps, StepProgress } from "@/components/research/ProgressDots";
-import { stepsFromCycle } from "@/lib/progress-dots";
 import { loopLabel } from "@/lib/workflow-names";
 import { appTitle } from "@/components/workflow/AppCard";
-import RunAnswerCard from "@/components/workflow/RunAnswerCard";
 import WorkflowInsights from "@/components/workflow/WorkflowInsights";
 // A panel's own forms (New variant, New experiment) open IN the panel, with
 // Back — never as a popup over it (operator, 2026-11-28).
@@ -148,7 +145,6 @@ function useLatestDetail(app: string, loop: string, cycles: MeCycleListItem[] | 
 }
 
 
-const RunLog = lazy(() => import("@/components/workflow/TrajectoryLogView"));
 
 // ── shell ─────────────────────────────────────────────────────────────────
 
@@ -790,46 +786,18 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 	// Where this workflow's in-flight runs wait in a service's line.
 	const lineItems = useRunLine(app, wf.id, !!cycles?.some((c) => c.in_flight));
 	const lineWords = runLineWords(lineItems);
-	const [open, setOpen] = useState<string | null>(null);
-	// The open run's log — its stage events and model exchanges — shown in place
-	// (2026-12-10, operator: "the version panel should show more details, like logs,
-	// agent traces, and other observabilities").
-	const [logOf, setLogOf] = useState<string | null>(null);
-	// null = reading; false = this run's detail can't be read here (some
-	// workflows keep only the run's row, not its folder).
-	const [detail, setDetail] = useState<MeCycleDetail | null | false>(null);
 	const [picked, setPicked] = useState<string[]>([]);
 	const [busy, setBusy] = useState<string | null>(null);
-	const autoOpen = open === "" ? null : open ?? cycles?.find((c) => c.running && !c.in_flight)?.ts ?? null;
-	useEffect(() => {
-		if (!autoOpen) { setDetail(null); return; }
-		let live = true;
-		setDetail(null);
-		me.cycleDetail(app, wf.id, autoOpen).then((d) => { if (live) setDetail(d); }).catch(() => { if (live) setDetail(false); });
-		return () => { live = false; };
-	}, [app, wf.id, autoOpen]);
 	if (cycles === null) return <p className="text-caption text-ink-600" role="status">Reading its runs…</p>;
 	if (!cycles.length) return <p className="text-caption text-ink-600">{empty ?? "No runs yet. Press Run to start one."}</p>;
 	const ordered = [...cycles.filter((c) => c.running), ...cycles.filter((c) => !c.running)];
 	const inFlight = ordered.filter((c) => c.in_flight);
 	const done = ordered.filter((c) => !c.in_flight);
-	// The open run; a running one opens by itself so its steps show ("" = closed on purpose).
-	const shownTs = open === "" ? null : open ?? done.find((c) => c.running)?.ts ?? null;
-	const shown = done.find((c) => c.ts === shownTs) ?? null;
 	const pick = (ts: string) => setPicked((p) => (p.includes(ts) ? p.filter((x) => x !== ts) : p.length >= 5 ? p : [...p, ts]));
 	const cancel = async () => {
 		setBusy("cancel");
 		try { await me.stopLoop(app, wf.id); toast.success(`Cancelling ${wfLabel(wf)}'s run`, { description: "It stops at its next step." }); onChanged(); }
 		catch (e) { toast.error("Couldn't cancel it", { description: String((e as Error).message || e) }); }
-		finally { setBusy(null); }
-	};
-	const mark = async (ts: string, verdict: "keep" | "discard") => {
-		setBusy(ts);
-		try {
-			if (verdict === "keep") await me.promoteRun(app, ts, undefined, wf.id); else await me.discardRun(app, ts, undefined, wf.id);
-			toast.success(verdict === "keep" ? "Kept — what this run learned carries forward" : "Discarded — what this run learned is dropped");
-			onChanged();
-		} catch (e) { toast.error("Couldn't mark it", { description: String((e as Error).message || e) }); }
 		finally { setBusy(null); }
 	};
 	return (
@@ -838,27 +806,28 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 				{inFlight.map((c, i) => <InFlightRun key={`live-${c.ts}`} app={app} workflow={wf.id} row={c} onCancel={cancel} cancelling={busy === "cancel"} lineWords={i === 0 ? lineWords : null} href={runPath(app, wf.id, c.ts, { live: "1" })} />)}
 			</ul>}
 			{/* Small boxes, one per run (2026-12-12, operator: "the workflow panel, runs section, can
-			    consolidate — maybe into small boxes"): status, what it ran with, its number, when. The open
-			    run's answer, steps, log and actions show once, under the boxes. */}
+			    consolidate — maybe into small boxes"): status, what it ran with, its number, when. A box
+			    opens its run's panel on the map (2026-12-13, operator: "boxes are not clickable" — the
+			    open run used to show under ALL the boxes, 17 rows down, so a click seemed to do nothing). */}
 			<ul className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-1" aria-label={`Runs of ${wfLabel(wf)}`}>
 				{done.map((c) => {
 					const sec = dirIdToSec(c.ts);
 					const v = keyValue(c);
 					const label = c.running ? "Running" : c.ok ? "Succeeded" : c.ok === false ? "Failed" : "Ended";
 					const what = runWhat(c);
-					const isOpen = shownTs === c.ts;
 					const isPicked = picked.includes(c.ts);
 					const when = sec ? fmtAgo(sec) : c.ts;
 					return (
 						<li key={c.ts} className="group/run relative min-w-0">
-							<button type="button" onClick={(ev) => (ev.shiftKey && !c.running ? pick(c.ts) : setOpen(isOpen ? "" : c.ts))} aria-expanded={isOpen}
+							<Link to={runPath(app, wf.id, c.ts, c.running ? { live: "1" } : undefined)}
+								onClick={(ev) => { if (ev.shiftKey && !c.running) { ev.preventDefault(); pick(c.ts); } }}
 								aria-label={`${label}${what ? ` · ${what}` : ""} · ${when}`}
 								title={[`${label}${what ? ` · ${c.args && !c.branch_label ? inputsWords(c.args, 12) : what}` : ""}`,
 									`${when}${c.duration_s ? ` · took ${fmtDuration(c.duration_s)}` : ""}`,
 									c.reused ? "Reused an identical earlier measurement" : "",
-									c.running ? "" : "Shift-click to pick it for Compare"].filter(Boolean).join("\n")}
+									"Click to open it", c.running ? "" : "Shift-click to pick it for Compare"].filter(Boolean).join("\n")}
 								className={cn("flex h-full w-full min-w-0 flex-col gap-px rounded-md border px-1.5 py-1 text-left transition-colors",
-									isOpen ? "border-plum-400 bg-plum-50" : isPicked ? "border-plum-300" : c.running ? "border-lagoon-300 bg-lagoon-50" : "border-ink-100 hover:border-ink-300 hover:bg-ink-50")}
+									isPicked ? "border-plum-300" : c.running ? "border-lagoon-300 bg-lagoon-50" : "border-ink-100 hover:border-ink-300 hover:bg-ink-50", "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-300")}
 								data-run-row data-run-box={c.running ? "running" : c.ok ? "ok" : c.ok === false ? "failed" : "ended"}>
 								<span className="flex min-w-0 items-center gap-1 pr-2.5">
 									<span className={cn("h-2 w-2 flex-shrink-0 rounded-[2px]", c.running ? "bg-lagoon-500 animate-lumen-breathe" : c.ok ? "bg-gold-500" : c.ok === false ? "bg-brick-500" : "bg-ink-300")} aria-hidden />
@@ -868,7 +837,7 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 									{v != null && <span className="flex-shrink-0 font-mono tabular-nums text-ink-800">{mVal(typeof c.key_metric === "object" ? c.key_metric?.name ?? "" : "", v)}</span>}
 									<span className="min-w-0 truncate">{c.running ? "running" : c.ok === false ? `failed ${when}` : when}{c.reused ? " · reused" : ""}</span>
 								</span>
-							</button>
+							</Link>
 							{!c.running && (
 								<input type="checkbox" checked={isPicked} onChange={() => pick(c.ts)} aria-label={`Compare the run from ${when}`}
 									className={cn("absolute right-1 top-1 h-3 w-3 cursor-pointer accent-plum-700", !isPicked && "opacity-0 focus:opacity-100 group-hover/run:opacity-100")} />
@@ -877,55 +846,6 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 					);
 				})}
 			</ul>
-			{shown && (() => {
-				const c = shown;
-				const sec = dirIdToSec(c.ts);
-				const label = c.running ? "Running" : c.ok ? "Succeeded" : c.ok === false ? "Failed" : "Ended";
-				const what = runWhat(c);
-				return (
-					<div className="space-y-2 rounded-lg border border-ink-100 px-2.5 py-2" data-run-open={c.ts}>
-						<div className="flex items-start gap-2 text-caption">
-							<div className="min-w-0 flex-1">
-								<p className={cn("truncate font-medium", c.running ? "text-lagoon-700" : c.ok === false ? "text-brick-700" : "text-ink-900")} title={c.args ? inputsWords(c.args, 12) : what || undefined}>{label}{what ? ` · ${what}` : ""}</p>
-								<p className="text-micro text-ink-600">{sec ? fmtAgo(sec) : c.ts}{c.duration_s ? ` · took ${fmtDuration(c.duration_s)}` : ""}{c.reused ? ` · reused${c.measured_on ? ` (${c.measured_on})` : ""}` : ""}</p>
-							</div>
-							{c.running && (
-								<button type="button" onClick={cancel} disabled={busy === "cancel"}
-									className="flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-brick-300 hover:text-brick-700 disabled:opacity-50">Cancel</button>
-							)}
-							<button type="button" onClick={() => setOpen("")} aria-label="Close this run" className="flex-shrink-0 rounded-md p-0.5 text-ink-600 hover:bg-ink-100 hover:text-ink-900"><X className="h-3.5 w-3.5" /></button>
-						</div>
-						{/* A running run shows its steps as they fill in. */}
-						{c.running && <RunSteps app={app} loop={wf.id} ts={c.ts} running />}
-						{detail === null ? <p className="text-micro text-ink-600" role="status">Reading the run…</p>
-							: detail === false ? <p className="text-micro text-ink-600">This run&apos;s details aren&apos;t kept here — only its outcome{c.duration_s ? ` and time (${fmtDuration(c.duration_s)})` : ""}.</p>
-							: <>
-								{!c.running && (() => { const st = stepsFromCycle(detail, { app }); return st.length > 1 ? <StepProgress steps={st} /> : null; })()}
-								<RunAnswerCard app={app} loop={wf.id} runId={c.ts} detail={detail} listRow={c} cycles={cycles} durationS={c.duration_s} />
-							</>}
-						<div className="flex flex-wrap items-center gap-1.5">
-							{!c.running && <>
-								<button type="button" onClick={() => mark(c.ts, "keep")} disabled={busy === c.ts} title="What this run learned carries forward"
-									className="rounded-md border border-gold-300 bg-gold-50 px-2 py-0.5 text-micro font-medium text-gold-800 hover:bg-gold-100 disabled:opacity-50">Keep it</button>
-								<button type="button" onClick={() => mark(c.ts, "discard")} disabled={busy === c.ts} title="What this run learned is dropped"
-									className="rounded-md border border-ink-200 px-2 py-0.5 text-micro text-ink-800 hover:bg-ink-50 disabled:opacity-50">Discard it</button>
-								<button type="button" onClick={() => setLogOf(logOf === c.ts ? null : c.ts)} aria-expanded={logOf === c.ts} data-run-log-toggle
-									className="rounded-md border border-ink-200 px-2 py-0.5 text-micro text-ink-800 hover:bg-ink-50">{logOf === c.ts ? "Hide its log" : "Its log"}</button>
-							</>}
-							<Link to={runPath(app, wf.id, c.ts, c.running ? { live: "1" } : undefined)} className="ml-auto inline-flex items-center gap-1 text-micro text-ink-700 hover:text-ink-900 hover:underline">
-								Open the run <ArrowRight className="h-3 w-3" />
-							</Link>
-						</div>
-						{logOf === c.ts && (
-							<div className="h-80 overflow-hidden rounded-lg border border-ink-100" data-run-log>
-								<Suspense fallback={<p className="p-2 text-micro text-ink-600" role="status">Reading its log…</p>}>
-									<RunLog app={app} loop={wf.id} ts={c.ts} onBack={() => setLogOf(null)} backLabel="Hide" />
-								</Suspense>
-							</div>
-						)}
-					</div>
-				);
-			})()}
 			{canMore && <button type="button" onClick={onMore} className="w-full rounded-lg border border-dashed border-ink-200 py-1.5 text-caption text-ink-700 hover:bg-ink-50">Load 40 more</button>}
 			{picked.length > 0 && (
 				<div className="sticky bottom-0 flex items-center gap-2 rounded-lg border border-plum-200 bg-plum-50 px-2.5 py-1.5 text-caption text-plum-900">
