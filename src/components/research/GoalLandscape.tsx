@@ -316,15 +316,15 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 		<div className="space-y-1.5" data-goal-landscape>
 			<div className="mx-auto flex max-w-[26rem] items-center gap-2">
 				{dims.length > 0 && (
-					<div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-micro text-ink-700" data-landscape-pick>
-						<span>Across</span>
+					<div className="flex min-w-0 flex-nowrap items-center gap-x-1.5 whitespace-nowrap text-micro text-ink-700" data-landscape-pick>
+						<span className="flex-shrink-0">Across</span>
 						<select value={pick[0] ?? ""} onChange={(ev) => setPick([ev.target.value, ...(pick[1] && pick[1] !== ev.target.value ? [pick[1]] : [])])} aria-label="The first setting on the floor"
 							title={dims.find((d) => d.key === pick[0]) ? dimOption(dims.find((d) => d.key === pick[0])!) : undefined}
 							className="min-w-0 max-w-[7.25rem] truncate rounded border border-ink-200 bg-card px-1 py-0.5 text-micro text-ink-900" data-landscape-pick-x>
 							{dims.map((d) => <option key={d.key} value={d.key} title={dimOption(d)}>{dimName(d.key)}</option>)}
 						</select>
 						{dims.length > 1 && (<>
-							<span>and</span>
+							<span className="flex-shrink-0">and</span>
 							<select value={pick[1] ?? ""} onChange={(ev) => setPick([pick[0], ev.target.value])} aria-label="The second setting on the floor"
 								title={dims.find((d) => d.key === pick[1]) ? dimOption(dims.find((d) => d.key === pick[1])!) : undefined}
 								className="min-w-0 max-w-[7.25rem] truncate rounded border border-ink-200 bg-card px-1 py-0.5 text-micro text-ink-900" data-landscape-pick-y>
