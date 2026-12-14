@@ -16,7 +16,7 @@
 // three columns. The address is still the run's (`/w/:loop/r/:runId`), so links, reloads and Back keep
 // working. An address may be the time Run now was pressed: `resolveRun` opens the run that press became.
 
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Check, ChevronRight, Loader2, MessagesSquare, Play, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { me, type MeCycleDetail } from "@/api/me";
@@ -37,11 +37,15 @@ import { runAnswer, runFiles, runMark, runOutputs, runSaid } from "@/lib/run-ans
 import { cycleStatus, runStatus } from "@/lib/runStatus";
 import { inputsWords } from "@/lib/workflow-inputs";
 import { cn } from "@/lib/utils";
+import { isLlmItem, llmLineWords } from "@/lib/agent-loop";
+
+// A run's graded questions (Round 12, C3): drawn only when its measurement returned items.
+const RunQuestions = lazy(() => import("@/components/research/RunQuestions"));
 
 const ask = (prompt: string, context: Record<string, unknown>) =>
 	window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt, context } }));
 
-export default function RunPanel({ app, loop, runId, title, onClose, onBack, backLabel, onResolved, style }: {
+export default function RunPanel({ app, loop, runId, title, onClose, onBack, backLabel, onResolved, onOpenAgent, style }: {
 	app: string; loop: string; runId: string;
 	/** The workflow's name. */
 	title: string;
@@ -50,6 +54,8 @@ export default function RunPanel({ app, loop, runId, title, onClose, onBack, bac
 	onBack?: () => void; backLabel?: string;
 	/** The address named a press; this is the run it is now (replace the address). */
 	onResolved: (ts: string, live: boolean) => void;
+	/** Open the app's agent panel (from Propose a fix → Try it as a version). */
+	onOpenAgent?: (agent: string, version?: string) => void;
 	style?: React.CSSProperties;
 }) {
 	const { cycles, reload, watch } = useCycles(app, loop);
@@ -123,7 +129,7 @@ export default function RunPanel({ app, loop, runId, title, onClose, onBack, bac
 				{res.kind === "reading" ? <div className="h-24 lumen-skeleton rounded-lg" role="status" aria-label="Reading the run" />
 					: missing ? <MissingRun loop={title} runId={runId} />
 					: live ? <LiveRun app={app} loop={loop} ts={ts} row={row} starting={res.kind === "starting"} onChanged={() => { void reload(); }} />
-					: <DoneRun app={app} loop={loop} ts={shownTs} detail={detail} row={row} cycles={cycles ?? []} answerFailed={info.status === "failed"} onChanged={() => { void reload(); }} />}
+					: <DoneRun app={app} loop={loop} ts={shownTs} detail={detail} row={row} cycles={cycles ?? []} answerFailed={info.status === "failed"} onChanged={() => { void reload(); }} onOpenAgent={onOpenAgent} />}
 				{/* Everything else, one fold: what it used, its logs, every number, what it produced. Open while it runs. */}
 				{res.kind !== "reading" && !missing && (
 					<RunMore live={live} produced={!live && d ? <Produced detail={d} app={app} loop={loop} ts={shownTs} /> : null}>
@@ -178,6 +184,23 @@ function LiveRun({ app, loop, ts, row, starting, onChanged }: {
 		const t = window.setInterval(read, 10_000);
 		return () => { on = false; window.clearInterval(t); };
 	}, [app, loop, ts, row?.queued]);
+	// Its calls to the LLM, waiting or running (Round 12): "#2 in line for the LLM · about 40 s".
+	const [llm, setLlm] = useState<string | null>(null);
+	useEffect(() => {
+		let on = true;
+		const prefix = `scheduled:${app}:${loop}:`;
+		const read = () => {
+			if (document.visibilityState !== "visible") return;
+			me.servicesMine().then((r) => {
+				if (!on) return;
+				const mine = (r.items ?? []).filter((it) => isLlmItem(it) && ((it.run_id ?? "").startsWith(prefix) || (!it.run_id && (!it.app || it.app === app))));
+				setLlm(llmLineWords(mine));
+			}).catch(() => {});
+		};
+		read();
+		const t = window.setInterval(read, 10_000);
+		return () => { on = false; window.clearInterval(t); };
+	}, [app, loop]);
 	const cancel = async () => {
 		setBusy(true);
 		try { await me.stopLoop(app, loop); toast.success("Cancelling the run", { description: "It stops at its next step." }); onChanged(); }
@@ -195,19 +218,21 @@ function LiveRun({ app, loop, ts, row, starting, onChanged }: {
 						className="flex-shrink-0 rounded-md border border-ink-200 bg-card px-1.5 py-0.5 text-micro text-ink-800 hover:border-brick-300 hover:text-brick-700 disabled:opacity-50">Cancel</button>
 				)}
 			</div>
+			{llm && <p className="px-0.5 text-caption text-lagoon-800" data-run-llm-line>{llm}</p>}
 			{row?.running && ts && <RunSteps app={app} loop={loop} ts={ts} running />}
 		</div>
 	);
 }
 
 /** Finished: its steps, the answer, what it said, and what to do with it. */
-function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }: {
+function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged, onOpenAgent }: {
 	app: string; loop: string; ts: string;
 	detail: MeCycleDetail | null | false;
 	row: (import("@/api/me").MeCycleListItem) | null;
 	cycles: import("@/api/me").MeCycleListItem[];
 	answerFailed: boolean;
 	onChanged: () => void;
+	onOpenAgent?: (agent: string, version?: string) => void;
 }) {
 	const [acting, setActing] = useState<null | "again" | "keep" | "discard">(null);
 	const [marked, setMarked] = useState<"kept" | "discarded" | null>(null);
@@ -246,6 +271,7 @@ function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }
 				: <RunAnswerCard app={app} loop={loop} runId={ts} detail={d} listRow={row} cycles={cycles} durationS={row?.duration_s} />}
 			{detail === null && <p className="text-micro text-ink-600" role="status">Reading its steps and numbers…</p>}
 			{said.length > 0 && <RunSaid parts={said} />}
+			<Suspense fallback={null}><RunQuestions app={app} loop={loop} ts={ts} onOpenAgent={onOpenAgent} /></Suspense>
 			<div className="flex flex-wrap items-center gap-1.5" data-run-actions>
 				<button type="button" onClick={() => void act("again")} disabled={acting !== null} title="Run this workflow again with the same inputs"
 					className="inline-flex items-center gap-1 rounded-lg bg-gold-700 px-2 py-1 text-micro font-medium text-white hover:bg-gold-800 disabled:opacity-50">

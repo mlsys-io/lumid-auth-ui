@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Loader2, Trash2 } from "lucide-react";
+import { Bot, FilePlus2, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { me, waitForIntent } from "@/api/me";
 import { PageHeader } from "@/components/ui/page-header";
@@ -19,6 +19,8 @@ import { agoWords } from "@/lib/data-activity";
 import { appTitle } from "@/components/workflow/AppCard";
 import { setGoal } from "@/lib/app-spec";
 import { cn } from "@/lib/utils";
+import { ChoiceCard, Field, fieldCls } from "@/components/ui/form-dialog";
+import { asTemplates, templateAppName, templateBody, templateDefaults, templateFieldsShown, templateProblems, type AppTemplate, type TemplateField } from "@/lib/app-template";
 
 const field = "w-full rounded-lg border border-ink-200 bg-card px-3 py-2 text-meta text-ink-900 placeholder:text-ink-500 focus:border-gold-400 focus:outline-none focus:ring-4 focus:ring-gold-400/15";
 
@@ -34,10 +36,15 @@ export default function NewAppPage() {
 	const [goal, setGoalText] = useState("");
 	const [phase, setPhase] = useState<"form" | "creating">("form");
 	const [error, setError] = useState<string | null>(null);
+	// Start from (Round 12, 2026-12-14): an empty app, or a template a published app offers — ONE form either way.
+	const [templates, setTemplates] = useState<AppTemplate[]>([]);
+	const [start, setStart] = useState<string>("empty");
 
 	useEffect(() => {
 		me.listApps().then((r) => setTaken((r.apps ?? []).map((a) => a.name))).catch(() => {});
+		me.appTemplates().then((r) => setTemplates(asTemplates(r))).catch(() => setTemplates([]));
 	}, []);
+	const template = templates.find((t) => `${t.app}/${t.id}` === start) ?? null;
 	// The id follows the title until it is edited by hand.
 	useEffect(() => { if (!nameTouched) setName(appNameFrom(title, taken)); }, [title, taken, nameTouched]);
 
@@ -72,6 +79,18 @@ export default function NewAppPage() {
 		<div className="mx-auto w-full max-w-2xl px-4 pb-10 md:px-6">
 			<PageHeader className="pt-2" eyebrow="Your apps" title="New app"
 				subtitle="A research app of your own: its workflows, the experiments it runs, and what it learns. It starts empty and private; nothing runs until you press Run." />
+			{templates.length > 0 && (
+				<fieldset className="mb-5 space-y-1.5" data-start-from>
+					<legend className="mb-1.5 text-meta font-medium text-ink-800">Start from</legend>
+					<div role="radiogroup" aria-label="Start from" className="grid gap-2 sm:grid-cols-2">
+						<ChoiceCard checked={start === "empty"} onPick={() => setStart("empty")} icon={FilePlus2} label="Empty app" hint="Workflows and experiments you add yourself." />
+						{templates.map((t) => (
+							<ChoiceCard key={`${t.app}/${t.id}`} checked={start === `${t.app}/${t.id}`} onPick={() => setStart(`${t.app}/${t.id}`)} icon={Bot} label={t.title} hint={t.about || undefined} />
+						))}
+					</div>
+				</fieldset>
+			)}
+			{template ? <TemplateForm key={`${template.app}/${template.id}`} template={template} taken={taken} /> : (
 			<form className="space-y-5" onSubmit={(e) => { e.preventDefault(); if (!problems.length) void create(); }}>
 				<label className="block space-y-1.5">
 					<span className="text-meta font-medium text-ink-800">Title</span>
@@ -105,6 +124,7 @@ export default function NewAppPage() {
 					</Button>
 				</div>
 			</form>
+			)}
 			{/* Starters (2026-11-29): they lived on "My apps & runs" (/studio/apps/all), the only place a returning user
 			    could reach them; that page was removed, so they live where people start something new. */}
 			<div className="mt-10 border-t border-ink-100 pt-6">
@@ -119,6 +139,78 @@ export default function NewAppPage() {
 				<RestoreApp />
 			</div>
 		</div>
+	);
+}
+
+/** A template's ONE form (Round 12): its own fields, at most four on show (each prefilled), the id and any long
+ *  text (the prompt) under More. Create → the app opens with its workflow on the map. */
+function TemplateForm({ template, taken }: { template: AppTemplate; taken: string[] }) {
+	const navigate = useNavigate();
+	const [values, setValues] = useState<Record<string, string>>(() => templateDefaults(template));
+	const [name, setName] = useState("");
+	const [nameTouched, setNameTouched] = useState(false);
+	const [more, setMore] = useState(false);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	useEffect(() => { if (!nameTouched) setName(templateAppName(template, values, taken)); }, [template, values, taken, nameTouched]);
+	const { main, more: extra } = templateFieldsShown(template);
+	const problems = templateProblems(template, values, name, taken);
+	const create = async () => {
+		setBusy(true); setError(null);
+		try {
+			const body = templateBody(template, values, name);
+			const r = await me.newApp(body);
+			const done = await waitForIntent(r.intent_id, { timeoutMs: 180_000 });
+			const res = (done.result ?? {}) as { ok?: boolean; error?: string; data?: { error?: string } };
+			if (res.ok === false || res.error || res.data?.error) throw new Error(String(res.error || res.data?.error || "the scheduler could not create it"));
+			const app = r.app || body.name;
+			window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["apps", "workflows"] } }));
+			toast.success(`${body.title} is ready`, { description: "Its workflow is on the map. Press Run for a first score." });
+			navigate(`/studio/apps/${encodeURIComponent(app)}`);
+		} catch (e) {
+			setError(plainCause(String((e as Error)?.message ?? e)));
+			setBusy(false);
+		}
+	};
+	const input = (f: TemplateField, long = false) => {
+		const id = `tpl-${f.name.replace(/[^a-z0-9]+/gi, "-")}`;
+		const v = values[f.name] ?? "";
+		const set = (x: string) => setValues((cur) => ({ ...cur, [f.name]: x }));
+		return (
+			<Field key={f.name} label={f.label} htmlFor={id} hint={f.name === "title" ? <span data-tpl-id>Its id: <span className="font-mono">{name || "—"}</span> (change it under More)</span> : undefined}>
+				{f.choices.length ? (
+					<select id={id} value={v} onChange={(e) => set(e.target.value)} disabled={busy} className={fieldCls} data-tpl-field={f.name}>
+						{f.choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+					</select>
+				) : long ? (
+					<textarea id={id} value={v} onChange={(e) => set(e.target.value)} disabled={busy} rows={8} className={cn(fieldCls, "resize-y font-mono text-caption")} data-tpl-field={f.name} />
+				) : (
+					<input id={id} value={v} onChange={(e) => set(e.target.value)} disabled={busy} className={fieldCls} data-tpl-field={f.name} />
+				)}
+			</Field>
+		);
+	};
+	return (
+		<form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (!problems.length) void create(); }} data-template-form={template.id}>
+			{main.map((f) => input(f))}
+			<details open={more} onToggle={(e) => setMore((e.target as HTMLDetailsElement).open)} className="rounded-lg border border-ink-200 px-3 py-2" data-tpl-more>
+				<summary className="cursor-pointer text-caption font-medium text-ink-800">More: its id{extra.length ? `, ${extra.map((f) => f.label.toLowerCase()).join(", ")}` : ""}</summary>
+				<div className="space-y-4 pt-3">
+					<Field label="Id" htmlFor="tpl-id" hint="Used in links and can't change later. Lowercase letters, digits and hyphens.">
+						<input id="tpl-id" value={name} onChange={(e) => { setNameTouched(true); setName(e.target.value.toLowerCase()); }} disabled={busy} className={cn(fieldCls, "font-mono text-caption")} />
+					</Field>
+					{extra.map((f) => input(f, true))}
+				</div>
+			</details>
+			{problems.length > 0 && <ul role="alert" className="space-y-0.5 text-caption text-brick-700">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+			{error && <p role="alert" className="text-caption text-brick-700">Couldn&apos;t create it: {error}</p>}
+			<div className="flex flex-wrap items-center justify-end gap-2 border-t border-ink-100 pt-4">
+				<Button type="button" variant="ghost" size="sm" asChild><Link to="/studio/apps">Cancel</Link></Button>
+				<Button type="submit" variant="accent" size="sm" disabled={problems.length > 0 || busy} data-tpl-create>
+					{busy ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Creating…</> : "Create app"}
+				</Button>
+			</div>
+		</form>
 	);
 }
 

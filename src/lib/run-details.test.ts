@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import {
-	cleanLogMessage, cycleSeconds, resolveRun, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveStepsLine, liveStepWord, liveWhereWords, logEntriesOf, stepProgressAge, stepProgressFraction, stepProgressWords, logTone, measurementName, measurementState, measurementTimes, mergeLog,
+	cleanLogMessage, cycleSeconds, resolveRun, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveStepsLine, liveStepWord, liveWhereWords, logEntriesOf, stepProgressAge, stepProgressFraction, stepProgressWords, measurementProgressWords, logTone, measurementName, measurementState, measurementTimes, mergeLog,
 	runFacts, servedWords, measurementWhere, measurementReused, stageJobs, stageTimeline, usageTotals, type RunMeasurement,
 } from "./run-details";
 import { pressedRunsToShow, pressSeen, pressesToShow, queueTilesToShow, PRESS_HOLD_S } from "./run-live";
@@ -215,6 +215,9 @@ check("live steps: where the run is, in one line; how long each ran or has run",
 check("progress inside a step: words, a bar only with a total, its age", () => {
 	eq(stepProgressWords({ done: 12, total: 40, unit: "inputs", text: "about 5 min left" }), "12 of 40 inputs · about 5 min left");
 	eq(stepProgressWords({ done: 1, total: 5, unit: "steps", text: "propose · #2 in line for Fleet GPU" }), "Step 2 of 5 · propose · #2 in line for Fleet GPU");
+	eq(measurementProgressWords({ progress: { done: 14, total: 36, unit: "questions" }, llm_so_far: { calls: 9, cost_usd: 0.12 } }), "14 of 36 questions · 9 model calls so far · $0.12");
+	eq(measurementProgressWords({ llm_so_far: { calls: 1, cost_usd: 0.008 } }), "1 model call so far · $0.008");
+	eq(measurementProgressWords({}), "");
 	eq(stepProgressWords({ text: "#2 in line for Fleet GPU · office" }), "#2 in line for Fleet GPU · office");
 	eq(stepProgressWords({ done: 2.5, unit: "GB" }), "2.5 GB");
 	eq(stepProgressWords(undefined), "");

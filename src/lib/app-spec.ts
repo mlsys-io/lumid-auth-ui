@@ -156,6 +156,38 @@ export interface AppSpec {
 	goal: AppGoal | null;
 	/** The Research tab's tiles, as saved; null = the default set. */
 	dashboard: DashTile[] | null;
+	/** The app's agents (Round 12, C1; lib/agent-spec). */
+	agents: AgentSpec[];
+}
+
+/** An agent (C1): a prompt, cards and a model, versioned by Keep. Edited through lib/agent-spec. */
+export interface AgentCard { name: string; path: string }
+export interface AgentSpec {
+	id: string;
+	title: string;
+	model: string;
+	/** The prompt's file in the app ("agents/analyst/prompt.md"). */
+	prompt: string;
+	cards: AgentCard[];
+	/** The agent's own number: 1 until the first Keep. */
+	version: number;
+}
+/** "agents/analyst/cards/numbers.md" → "numbers". */
+export function cardNameOf(path: string): string {
+	const base = path.split("/").pop() ?? path;
+	return base.replace(/\.(md|txt)$/i, "");
+}
+/** The `agents:` map in one shape (ids that can't be agent ids are left out). */
+export function agentsOf(v: unknown): AgentSpec[] {
+	const out: AgentSpec[] = [];
+	for (const [id, raw] of Object.entries(obj(v))) {
+		if (!/^[a-z][a-z0-9_]{0,47}$/.test(id)) continue;
+		const a = obj(raw);
+		const cards = list(a.cards).map((x) => s(x).trim()).filter(Boolean).map((path) => ({ name: cardNameOf(path), path }));
+		const n = Number(a.version);
+		out.push({ id, title: s(a.title).trim() || id, model: s(a.model).trim(), prompt: s(a.prompt).trim() || `agents/${id}/prompt.md`, cards, version: Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1 });
+	}
+	return out;
 }
 
 const LIMIT_OPS = new Set(["<=", ">=", "<", ">", "=="]);
@@ -342,6 +374,7 @@ export function readAppSpec(text: string): AppSpec {
 		}),
 		goal: goalOf(d.goal),
 		dashboard: dashboardOf(d.dashboard),
+		agents: agentsOf(d.agents),
 	};
 }
 

@@ -48,6 +48,10 @@ export interface RunMeasurement {
 	measured_at?: string | null;
 	where?: string;
 	saved_usd?: number | null;
+	/** While it runs (identity #305, 2026-12-14): the command's own report of how far it is ("14 of 36 questions"),
+	 *  and the model calls it has made so far. */
+	progress?: StepProgress | null;
+	llm_so_far?: { calls?: number; cost_usd?: number; tokens_in?: number; tokens_out?: number } | null;
 }
 
 /** Reused from an earlier identical measurement (or joined to one another request paid for). */
@@ -433,6 +437,15 @@ export function stepProgressWords(p: StepProgress | null | undefined): string {
 	else if (d != null) count = `${fmtN(d)}${unit ? ` ${unit}` : ""}`;
 	const text = typeof p.text === "string" ? p.text.trim() : "";
 	return [count, text].filter(Boolean).join(" · ");
+}
+
+/** A running measurement in words: "14 of 36 questions · 9 model calls so far · $0.12" ("" when it said nothing). */
+export function measurementProgressWords(m: Pick<RunMeasurement, "progress" | "llm_so_far">): string {
+	const how = stepProgressWords(m.progress);
+	const l = m.llm_so_far;
+	const calls = l && typeof l.calls === "number" && l.calls > 0 ? `${l.calls} model call${l.calls === 1 ? "" : "s"} so far` : "";
+	const usd = l && typeof l.cost_usd === "number" && l.cost_usd > 0 ? `$${l.cost_usd < 0.1 ? l.cost_usd.toFixed(3) : l.cost_usd.toFixed(2)}` : "";
+	return [how, calls, usd].filter(Boolean).join(" · ");
 }
 
 /** done / total, 0–1; null when the step gave no total (a bar would mean nothing). */

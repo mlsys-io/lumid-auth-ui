@@ -11,6 +11,7 @@
 //   { ret_code: number, message: string, data: any }
 // We unwrap `.data` on success and throw on non-2xx or non-zero ret_code.
 
+import { asCompareReply } from "@/lib/agent-loop";
 import { toCycleId } from "@/lib/cycle-id";
 import { notStartedReason } from "@/lib/run-skip";
 
@@ -467,8 +468,30 @@ export const me = {
   // A brand-new app in your account from the research-app starter (identity
   // v0.5.532+ / scheduler new_app): 202 + an intent; it shows in Your Apps as
   // installing, then ready. Nothing is published and nothing runs.
-  newApp: (body: { name: string; title?: string; summary?: string }) =>
+  // From a template (Round 12, identity S2): `template` names it, `fields` are its form's values by spec path
+  // ("agents.analyst.model" → value). Same 202 + intent.
+  newApp: (body: { name: string; title?: string; summary?: string; template?: { app: string; owner?: string; id: string }; fields?: Record<string, string> }) =>
     call<{ intent_id: string; app: string }>("POST", "/apps/new", body),
+  // ── Round 12: an agent, improved in a loop (2026-12-14). Every call of the loop is here, so a rename is one line.
+  // The templates published apps offer for New app (identity S2): {templates: [{id, app, owner, title, about, fields}]}.
+  appTemplates: () => call<unknown>("GET", "/app-templates"),
+  // A run's graded questions (C3): {items, patterns, judge, next?, usage?, scope?, agent?, warnings?}. `run` = the
+  // run's ts (its dir id). 404 = the run graded none.
+  runItems: (app: string, loop: string, run: string) =>
+    call<unknown>("GET", `/runs/items?app=${encodeURIComponent(app)}&loop=${encodeURIComponent(loop)}&run=${encodeURIComponent(run)}`),
+  // Two runs paired by question (C4; identity #305): a = the agent's run, b = the version's, as full run ids
+  // (scheduled:<app>:<loop>:<ts>). Scores 0–1; under 5 cases the range is withheld with a reason. 409 with words
+  // when the judges differ or the runs share no questions.
+  compareRuns: (app: string, a: string, b: string) =>
+    call<unknown>("GET", `/apps/${encodeURIComponent(app)}/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`)
+      .then(asCompareReply),
+  // Keep a version (identity #305): LumidOS promotes its overrides and, for an agent, bumps `version` (an intent).
+  // 202 {intent_id, status}. `base_sha` is REQUIRED (the spec's sha as read, 64 hex; 400 "needs base_sha" without it);
+  // re-read the spec once the intent is done. `versions/keep` keeps any experiment's version; the agent route is its alias.
+  keepVersion: (app: string, body: { experiment: string; version: string; base_sha: string }) =>
+    call<{ intent_id: string; status?: string }>("POST", `/apps/${encodeURIComponent(app)}/versions/keep`, body),
+  keepAgentVersion: (app: string, agent: string, body: { experiment: string; version: string; base_sha: string }) =>
+    call<{ intent_id: string; status?: string }>("POST", `/apps/${encodeURIComponent(app)}/agents/${encodeURIComponent(agent)}/keep`, body),
   // visibility: "public" lists it in the Marketplace, "private" keeps it to
   // you, omitted keeps what it was (identity v0.5.532+).
   publishApp: (app: string, body?: { commit_message?: string; summary?: string; visibility?: "public" | "private" }) =>

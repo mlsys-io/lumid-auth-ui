@@ -71,7 +71,7 @@ export const TIGHT_SIZE = { w: 168, h: 78 };
 export const PILL_SIZE = { w: 144, h: 44 };
 export const MEASURE_PILL_SIZE = { w: 176, h: 44 };
 export function isPill(n: WfNode): boolean {
-	return n.kind.family === "lumid" && (n.kind.role === "data" || n.kind.role === "inputs" || n.kind.role === "measure");
+	return n.kind.family === "lumid" && (n.kind.role === "data" || n.kind.role === "inputs" || n.kind.role === "agent" || n.kind.role === "measure");
 }
 function sizeOf(g: WorkflowGraph, n: WfNode, w: number, h: number): { w: number; h: number } {
 	if (!g.meta?.tight || !isPill(n)) return { w, h };

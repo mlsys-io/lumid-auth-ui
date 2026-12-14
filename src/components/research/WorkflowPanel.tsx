@@ -19,10 +19,11 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePanelEnter } from "@/hooks/usePanelEnter";
 import { Link } from "react-router-dom";
-import { ArrowLeft, ChevronDown, FlaskConical, GitBranch, MessagesSquare, Pencil, Play, Plus, Scale, Target, Trash2, X } from "lucide-react";
+import { ArrowLeft, Bot, ChevronDown, FlaskConical, GitBranch, MessagesSquare, Pencil, Play, Plus, Scale, Target, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { me, type MeCycleDetail, type MeCycleListItem, type MeExperiment, type MeWorkflowRow } from "@/api/me";
-import type { AppSpec, FeedbackStep, SpecNode, SpecWorkflow } from "@/lib/app-spec";
+import type { AgentSpec, AppSpec, FeedbackStep, SpecNode, SpecWorkflow } from "@/lib/app-spec";
+import { agentLine, workflowAgents } from "@/lib/agent-spec";
 import { addNode, removeNode, renameNode, setWorkflowNode, addWorkflows } from "@/lib/app-spec";
 import { compareVerdict, runMetricValues, sideStats, type SideStats } from "@/lib/compare";
 import { workflowStatusLine, fmtAgo, fmtDuration, dirIdToSec } from "@/lib/activity";
@@ -63,7 +64,7 @@ import { AskChatLink } from "@/components/ui/form-dialog";
 import { legacyEditWords, legacyEditChatPrompt } from "@/lib/variant-form";
 import { useRunWithInputs } from "@/components/research/RunWithInputs";
 import { inputsNode } from "@/lib/workflow-graph";
-import { dagRanks, workflowDag } from "@/lib/workflow-dag";
+import { dagPick, dagRanks, workflowDag } from "@/lib/workflow-dag";
 import type { WfStatus } from "@/workflow/model";
 const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
 import { readGraphInputs, type WfInput } from "@/lib/workflow-inputs";
@@ -600,7 +601,8 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 					<GoalLandscape app={app} loop={wf.id} branch={branchRoot(spec.workflows, wf)} goal={wf.goal} exps={ownExpsHere} />
 				</section>
 			)}
-			<StepStrip app={app} wf={wf} detail={latestDetail} onEdit={onEditSteps} />
+			<StepStrip app={app} wf={wf} detail={latestDetail} onEdit={onEditSteps}
+				agents={spec.agents.filter((a) => workflowAgents(wf).includes(a.id))} onAgent={(id) => onSelect(`agent:${wf.id}:${id}`)} />
 			{/* Its experiments are not listed here (2026-12-13, operator: "workflow panel, its experiments section not
 			    needed"): they hang under it on the map, and Run ▾ lists their versions. */}
 			{variants.length > 0 && (
@@ -632,7 +634,9 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
  *  until then only for one a service measured or whose steps were services). */
 const DAG_STATUS: Record<StepFacts["status"], WfStatus | undefined> = { done: "succeeded", reused: "succeeded", failed: "failed", held: "skipped", filtered: "skipped", skipped: "skipped", waiting: undefined };
 
-export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWorkflow; detail: MeCycleDetail | null; onEdit?: () => void }) {
+export function StepStrip({ app, wf, detail, onEdit, agents, onAgent }: { app: string; wf: SpecWorkflow; detail: MeCycleDetail | null; onEdit?: () => void;
+	/** The app's agents this workflow reads (Round 12): a pill each; a click opens the agent's panel. */
+	agents?: AgentSpec[]; onAgent?: (id: string) => void }) {
 	const stages = chainStages(wf.steps);
 	const measures = wf.feedback.filter((f) => f.module?.trim()).map((f) => ({ use: f.step, inputs: f.inputs ?? {}, module: f.module }));
 	// Drawn node by node: any service / op / Python / graph step, or branches. A plain
@@ -691,6 +695,7 @@ export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWo
 							const fb = wf.feedback.find((x) => x.step === f.id);
 							return { step: f.id, title: f.title, said: f.said, metrics: fb?.metrics.map((m) => mLabel(m.name)), gate: fb?.gate || undefined };
 						}),
+						agents: (agents ?? []).map((a) => ({ id: a.id, title: a.title, line: agentLine(a), cards: a.cards.map((c) => c.name) })),
 					}, "TB");
 	const builtHeight = 24 + dagRanks(builtGraph) * 92; // a step card is 78 tall, a rank gap 34 — fitView shrinks it a little
 	return (
@@ -708,9 +713,20 @@ export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWo
 			    the workflow is now — not painted with the latest run (2026-12-09). */}
 			<Suspense fallback={<p className="text-caption text-ink-600">Drawing it…</p>}>
 				<div className="overflow-hidden rounded-lg border border-ink-200" data-built-dag>
-					<WorkflowDagCanvas compact height={builtHeight} graph={builtGraph} />
+					<WorkflowDagCanvas compact height={builtHeight} graph={builtGraph}
+						{...(agents?.length && onAgent ? { onSelect: (id: string | null) => { const p = dagPick(id); if (p?.k === "agent") onAgent(p.id); } } : {})} />
 				</div>
 			</Suspense>
+			{/* The agent, one click away without hunting for its pill (Round 12). */}
+			{agents?.length && onAgent ? agents.map((a) => (
+				<button key={a.id} type="button" onClick={() => onAgent(a.id)} data-open-agent={a.id}
+					className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-caption hover:bg-ink-50">
+					<Bot className="h-3.5 w-3.5 flex-shrink-0 text-plum-600" aria-hidden />
+					<span className="min-w-0 truncate font-medium text-ink-900">{a.title}</span>
+					<span className="min-w-0 truncate text-micro text-ink-600">{agentLine(a)}</span>
+					<span className="ml-auto flex-shrink-0 text-micro font-medium text-gold-700">Open</span>
+				</button>
+			)) : null}
 		</section>
 	);
 }

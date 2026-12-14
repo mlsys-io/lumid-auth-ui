@@ -80,9 +80,12 @@ import { cn } from "@/lib/utils";
 import { sharedLine } from "@/lib/measure";
 import { familyStatus, versionFamilies, type VersionFamily } from "@/lib/version-families";
 import FamilyPanel from "@/components/research/FamilyPanel";
+import { workflowAgentTag } from "@/lib/agent-spec";
+import type { AgentSpec } from "@/lib/app-spec";
 
 const NeedsFixingMenu = lazy(() => import("@/components/activity/NeedsFixingMenu"));
 const RunPanel = lazy(() => import("@/components/research/RunPanel"));
+const AgentPanel = lazy(() => import("@/components/research/AgentPanel"));
 
 const TONE_TEXT: Record<Tone, string> = {
 	ok: "text-gold-700", running: "text-lagoon-700", failing: "text-brick-700", attention: "text-ember-700", idle: "text-ink-600",
@@ -249,8 +252,10 @@ function useExperimentsAtWork(app: string) {
 	return useMemo(() => experimentsAtWork(rows), [rows]);
 }
 
-function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks, selected, onSelect, grow, insetRight = 0, ready = true, stageHeight, editable = false, onAdd }: {
+function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks, selected, onSelect, grow, insetRight = 0, ready = true, stageHeight, editable = false, onAdd, agents }: {
 	stageHeight: number;
+	/** The app's agents: each workflow's tag says the number of the one it reads ("Agent v3", Round 12). */
+	agents?: AgentSpec[];
 	/** The app can be changed (the "+" leaf is offered only then). */
 	editable?: boolean;
 	/** The "+" leaf under the selected node was clicked: make something there.
@@ -288,13 +293,14 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	// A version has no dot of its own (2026-12-06): picked in its experiment's
 	// panel, it lights its experiment on the map.
 	// A run lights its workflow.
-	const drawnOf = (k: string) => tree.drawnAs.get(k) ?? (k.startsWith("ver:") ? `exp:${k.split(":")[1]}` : k.startsWith("run:") ? `wf:${k.split(":")[1]}` : k);
+	const drawnOf = (k: string) => tree.drawnAs.get(k) ?? (k.startsWith("ver:") ? `exp:${k.split(":")[1]}` : k.startsWith("run:") || k.startsWith("agent:") ? `wf:${k.split(":")[1]}` : k);
 	const shown = selected ? drawnOf(selected) : null;
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	const shownMarks = useMemo(() => new Map([...marks].map(([k, v]) => [drawnOf(k), v] as const)), [marks, tree]);
 	const expById = useMemo(() => new Map(exps.map((e) => [e.id, e])), [exps]);
 	// Each workflow's goal and best result, on its node's tag (2026-12-11, operator: "Goals and Best results no
 	// need to put on right top panel — for each workflow show that in the graph node tag"): lib/research-dashboard.
+	const agentTags = useMemo(() => new Map(workflows.flatMap((w) => { const t = workflowAgentTag(w, agents ?? []); return t ? [[w.id, t] as [string, string]] : []; })), [workflows, agents]);
 	const tagOf = useMemo(() => new Map(workflows.map((w) => [w.id, workflowTagLines(w.goal, exps.filter((e) => (e.loops ?? []).includes(w.id)))])), [workflows, exps]);
 	// Each experiment's runs as small dots around it (2026-12-11, operator: "the more runs,
 	// the more small dots around the experiment node"): the week's feed (the page's
@@ -421,7 +427,10 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			// overview without a click.
 			const panel = (
 				<>
-					<span className="max-w-[12rem] truncate whitespace-nowrap text-caption font-medium text-ink-900">{w ? wfLabel(w) : n.ref}</span>
+					<span className="flex max-w-[12rem] items-center gap-1 whitespace-nowrap">
+						<span className="min-w-0 truncate text-caption font-medium text-ink-900">{w ? wfLabel(w) : n.ref}</span>
+						{agentTags?.get(n.ref) && <span className="flex-shrink-0 rounded-full bg-plum-50 px-1.5 text-nano font-medium text-plum-700" data-wf-agent>{agentTags.get(n.ref)}</span>}
+					</span>
 					{/* With a goal or best line, a healthy workflow's tag is three lines — name, goal, best: a taller tag
 					    lost its place to its own experiments' dots. Running, failing or idle still says so. */}
 					{(!tagged || st.tone !== "ok") && <span className={cn("max-w-[12rem] truncate whitespace-nowrap text-nano", st.tone === "running" ? "text-lagoon-700" : st.tone === "failing" ? "text-brick-700" : st.tone === "attention" ? "text-ember-700" : st.tone === "ok" ? "text-gold-700" : "text-ink-600")} data-wf-status>{st.text}</span>}
@@ -526,7 +535,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		}
 		return <Dot size={DOT_SIZE.suggested} orb={false} className="bg-card border border-dashed border-gold-600" label={`Suggested: ${humanId(n.ref)}`} labelClass="text-micro font-medium text-gold-700" mark={mark} />;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [app, running, mainCount, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf, atWork, expShade]);
+	}, [app, running, mainCount, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf, atWork, expShade, agentTags]);
 	// One stage size for every app, set by the screen alone (window height less
 	// where the stage starts) — never by what's in it, whether suggestions wait, or a panel is open (two apps side by
 	// side read as two sizes otherwise; user 2026-11-25). The approval card
@@ -1077,7 +1086,7 @@ const PANEL_PX = 352, PANEL_PX_2XL = 416;
 
 export default function ResearchMap({ app }: { app: string }) {
 	const { data, reload } = useResearchData(app);
-	const { graph, save } = useAppGraph(app);
+	const { graph, save, reload: reloadGraph } = useAppGraph(app);
 	// Where the summary tiles go: the chat rail's Summary section while the rail is
 	// open beside the page, else here (a phone's rail covers the page, so never there).
 	const railOpen = useRailTopVisible();
@@ -1361,7 +1370,9 @@ export default function ResearchMap({ app }: { app: string }) {
 	// map, at the right edge; the camera frames the path in the space left.
 	const selProposalIdx = selKind === "sug" ? pending.findIndex((p) => `sug:${p.id}` === selected) : -1;
 	const selRun = selKind === "run" ? { loop: selected!.split(":")[1], ts: selected!.split(":").slice(2).join(":") } : null;
-	const panelOpen = !!(selRun || selWf || selNode || (selExp && (selKind !== "fam" || selFam)) || selProposalIdx >= 0 || selKind === "app");
+	// An agent's panel (Round 12): agent:<workflow>:<agent>[:<version to compare>].
+	const selAgent = selKind === "agent" ? (() => { const [, wfId, id, version] = selected!.split(":"); const w = workflows.find((x) => x.id === wfId); return w && id ? { wf: w, id, version: version || null } : null; })() : null;
+	const panelOpen = !!(selRun || selAgent || selWf || selNode || (selExp && (selKind !== "fam" || selFam)) || selProposalIdx >= 0 || selKind === "app");
 	// An idea's card needs a little more width for its three answers.
 	// The side panel takes a third of the stage (2026-11-27: "the experiment
 	// panel can take 1/3 of the graph space"), between 352 and 600 px; the graph
@@ -1378,13 +1389,19 @@ export default function ResearchMap({ app }: { app: string }) {
 	const sidePx = formOpen ? Math.max(basePx, stage.width ? Math.min(600, stage.width - 24) : 600) : basePx;
 	const panelStyle = { bottom: 12, width: sidePx, maxWidth: "calc(100% - 1.5rem)" };
 	const runWf = selRun ? workflows.find((w) => w.id === selRun.loop) : undefined;
-	const panel = selRun ? (
+	const panel = selAgent && graph ? (
+		<Suspense fallback={null}>
+			<AgentPanel key={`${selAgent.wf.id}:${selAgent.id}`} app={app} wf={selAgent.wf} agentId={selAgent.id} graph={graph} save={save} reload={() => void reloadGraph()} preset={selAgent.version}
+				style={panelStyle} onClose={close} onBack={() => onSelect(`wf:${selAgent.wf.id}`)} backLabel={`Back to ${wfLabel(selAgent.wf)}`} />
+		</Suspense>
+	) : selRun ? (
 		<Suspense fallback={null}>
 			{/* Keyed by workflow: a press resolving to its run swaps the id, not the panel. */}
 			<RunPanel key={selRun.loop} app={app} loop={selRun.loop} runId={selRun.ts} style={panelStyle}
 				title={runWf ? wfLabel(runWf) : loopLabel("", selRun.loop)} onClose={close}
 				{...(runWf ? { onBack: () => onSelect(`wf:${runWf.id}`), backLabel: `Back to ${wfLabel(runWf)}` } : {})}
-				onResolved={(ts, live) => navigate(runPath(app, selRun.loop, ts, live ? { live: "1" } : undefined), { replace: true })} />
+				onResolved={(ts, live) => navigate(runPath(app, selRun.loop, ts, live ? { live: "1" } : undefined), { replace: true })}
+				onOpenAgent={(agent, version) => onSelect(`agent:${selRun.loop}:${agent}${version ? `:${version}` : ""}`)} />
 		</Suspense>
 	) : selWf && graph ? (
 		<WorkflowPanel key={selWf.id} app={app} wf={selWf} spec={graph.spec} row={rows.get(selWf.id)} exps={exps}
@@ -1496,7 +1513,7 @@ export default function ResearchMap({ app }: { app: string }) {
 						compareHref={(v) => compareHref(app, { versions: v.map((k) => { const i = k.indexOf(":"); return { exp: k.slice(0, i), version: k.slice(i + 1) }; }) })} />
 				</div>
 			) : (
-				<MapCanvas fresh={fresh} app={app} exps={exps} proposals={pending} workflows={workflows} groups={groups} rows={rows} marks={marks}
+				<MapCanvas fresh={fresh} app={app} exps={exps} proposals={pending} workflows={workflows} groups={groups} rows={rows} marks={marks} agents={graph?.spec.agents}
 					selected={selected} onSelect={onSelect} grow={grow} ready={mapReady} stageHeight={stage.height}
 					insetRight={panelOpen ? sidePx + 12 : 0} editable={editable}
 					onAdd={(at) => {
