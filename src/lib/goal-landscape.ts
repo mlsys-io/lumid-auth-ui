@@ -393,12 +393,21 @@ export function layoutMeshes(runs: LandscapeRun[], exps: MeExperiment[], goal: L
 	const withRuns = [...new Set(runs.map((r) => r.exp))];
 	const picked = withRuns.filter(inPick);
 	const notShown = withRuns.filter((e) => !inPick(e));
+	// One experiment may hold every pair of settings (operator 2026-12-14: one experiment, any two settings picked).
+	// Its runs that also change a setting off the floor aren't this surface's — they'd pile into the default row. So
+	// where an experiment has runs changing only picked settings, only those draw; else (a 2-setting grid seen along
+	// one of them) its runs that change a picked setting, averaged over the other, as before.
+	const sets = (r: LandscapeRun) => (varied.get(r.exp) ?? []).filter((k) => r.settings[k] !== undefined);
+	const offFloor = (r: LandscapeRun) => sets(r).some((k) => !keys.includes(k));
+	const touches = (r: LandscapeRun) => sets(r).some((k) => keys.includes(k));
+	const strictExp = new Set(runs.filter((r) => !offFloor(r) && touches(r)).map((r) => r.exp));
+	const drawable = (r: LandscapeRun) => (strictExp.has(r.exp) ? !offFloor(r) : touches(r) || !offFloor(r));
 	// Group the picked experiments' runs by the metric they score AND what measured it (2026-12-14: a simulated TTFT
 	// and one measured on a GPU never share a surface); the goal's metric first, then the most-run.
 	type Group = { metric: string; better: "higher" | "lower"; by: MeasuredBy | null; exps: string[]; runs: LandscapeRun[] };
 	const groups = new Map<string, Group>();
 	for (const r of runs) {
-		if (!picked.includes(r.exp)) continue;
+		if (!picked.includes(r.exp) || !drawable(r)) continue;
 		const m = expMetric(byId.get(r.exp), goal);
 		// Each measurement that reported the metric stands the run on its own surface; a run no row places stays as one.
 		const said = (r.measured ?? []).filter((s) => Number.isFinite(s.metrics[m.metric]));

@@ -250,6 +250,20 @@ check("the first metric's two measurements draw before another metric; the rest 
 	eq([...t.meshes.map((m) => [m.metric, m.by]), ...t.dropped.map((d) => [d.metric, d.by])], [["ttft_ms_p99", "sim"], ["ttft_ms_p99", "gpu"], ["goodput_tok_s", "sim"]]);
 });
 
+check("one experiment of every pair: a pick draws only the runs that change nothing else", () => {
+	const pairs = { id: "pairs", metric: { name: "goodput_tok_s", higher_is_better: true } } as unknown as MeExperiment;
+	const runs = [
+		lr("p1", "pairs", { conc: 4, gpu: "5080" }, { goodput_tok_s: 10 }), lr("p2", "pairs", { conc: 8, gpu: "PRO" }, { goodput_tok_s: 20 }),
+		lr("p3", "pairs", { conc: 4, batch: 16 }, { goodput_tok_s: 99 }), lr("p4", "pairs", { gpu: "PRO", batch: 64 }, { goodput_tok_s: 99 }),
+		lr("p0", "pairs", {}, { goodput_tok_s: 12 }),
+	];
+	const p = layoutMeshes(runs, [pairs], goodGoal, ["conc", "gpu"])!;
+	eq(p.meshes[0].points.map((q) => q.id).sort(), ["p0", "p1", "p2"], "the batch pairs stay off the conc × gpu floor");
+	eq([p.x.ticks, p.y?.ticks], [[BASE_TICK, 4, 8], [BASE_TICK, "5080", "PRO"]]);
+	const one = layoutMeshes(runs, [pairs], goodGoal, ["batch"])!;
+	eq(one.meshes[0].points.map((q) => q.id).sort(), ["p0", "p3", "p4"], "one setting: the runs that change it, and the default");
+});
+
 check("a GPU surface beside a simulated one always wears the second colour", () => {
 	eq(meshShades("fill-gold-500", [{ by: "sim" }, { by: "gpu" }])?.map((x) => x.fill), ["fill-gold-500", "fill-lagoon-600"]);
 	eq(meshShades("fill-gold-500", [{ by: "gpu" }, { by: "sim" }])?.map((x) => x.fill), ["fill-lagoon-600", "fill-gold-500"]);
