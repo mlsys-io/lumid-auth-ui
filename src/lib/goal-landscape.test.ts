@@ -1,7 +1,7 @@
 // goal-landscape.test.ts — the workflow panel's 3D plot: runs placed by setup, raised by the goal.
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
 import { stageSources, rowMeasuredBy, serviceMeasuredBy, measuredByWords } from "./measured-by";
-import { armSettings, BASE_TICK, declutter, branchShades, surfaceShades, meshShades, surfaceName, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, type LandscapeRun } from "./goal-landscape";
+import { armSettings, BASE_TICK, declutter, inBrushes, placeTitles, goodStep, keptThird, layoutParallel, rampLines, sliceWords, tickWords, branchShades, surfaceShades, meshShades, surfaceName, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, type LandscapeRun } from "./goal-landscape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -269,6 +269,111 @@ check("a GPU surface beside a simulated one always wears the second colour", () 
 	eq(meshShades("fill-gold-500", [{ by: "gpu" }, { by: "sim" }])?.map((x) => x.fill), ["fill-lagoon-600", "fill-gold-500"]);
 	eq(meshShades("fill-gold-500", [{ by: "gpu" }, { by: "gpu" }])?.map((x) => x.fill), ["fill-gold-500", "fill-lagoon-600"], "two metrics on a GPU: as before");
 	eq(meshShades("fill-gold-500", [{ by: "gpu" }]), null);
+});
+
+// A third setting held at one value, chosen on a slider (2026-12-14, operator approved "A + C").
+const tri = { id: "tri", metric: { name: "goodput_tok_s", higher_is_better: true } } as unknown as MeExperiment;
+const triRuns: LandscapeRun[] = [];
+{
+	let n = 0;
+	for (const conc of [4, 16]) for (const pre of [512, 2048]) for (const mem of [0.8, 0.9]) triRuns.push(lr(`t${n++}`, "tri", { conc, pre, mem }, { goodput_tok_s: conc + pre / 512 + (mem === 0.9 ? 100 : 0) }));
+	triRuns.push(lr("tm", "tri", { mem: 0.9 }, { goodput_tok_s: 50 }), lr("t0b", "tri", {}, { goodput_tok_s: 7 }));
+}
+
+check("a third setting: only the runs at the slider's value draw, on one fixed height scale", () => {
+	const a = layoutMeshes(triRuns, [tri], goodGoal, ["conc", "pre"], { key: "mem", value: 0.8 })!;
+	const b = layoutMeshes(triRuns, [tri], goodGoal, ["conc", "pre"], { key: "mem", value: 0.9 })!;
+	eq([a.z?.key, a.z?.ticks, a.z?.at, a.z?.runs], ["mem", [BASE_TICK, 0.8, 0.9], 0.8, [1, 4, 5]]);
+	eq(a.meshes[0].points.map((q) => q.id).sort(), ["t0", "t2", "t4", "t6"], "the 0.8 runs only");
+	eq(b.meshes[0].points.map((q) => q.id).sort(), ["t1", "t3", "t5", "t7", "tm"], "a run changing only the third setting draws at its value");
+	eq([a.meshes[0].lo, a.meshes[0].hi], [5, 120], "the scale spans every value of the third setting");
+	eq([b.meshes[0].lo, b.meshes[0].hi], [a.meshes[0].lo, a.meshes[0].hi], "and doesn't move as the slider does");
+	eq([a.x.ticks, a.y?.ticks], [b.x.ticks, b.y?.ticks], "nor do the floor's axes");
+	eq(a.meshes[0].points.every((q) => q.h < 0.2), true, "the low value's runs sit low against the high one's");
+	const d = layoutMeshes(triRuns, [tri], goodGoal, ["conc", "pre"], { key: "mem", value: BASE_TICK })!;
+	eq(d.meshes[0].points.map((q) => q.id), ["t0b"], "a run without the setting stands at default");
+	eq(layoutMeshes(triRuns, [tri], goodGoal, ["conc", "pre"], { key: "mem", value: 0.5 })!.z?.at, 0.9, "a value it never took: the one most runs stand at");
+	eq(layoutMeshes(triRuns, [tri], goodGoal, ["conc", "pre"], { key: "mem" })!.z?.at, 0.9, "and so is the first shown");
+	eq(layoutMeshes(triRuns, [tri], goodGoal, ["conc", "pre"], { key: "conc", value: 4 })!.z, null, "a floor setting is not a third");
+	const none = layoutMeshes(triRuns, [tri], goodGoal, ["conc", "pre"])!;
+	eq([none.z, none.meshes[0].points.length], [null, 9], "no third setting: the runs that change a floor setting (and the default), averaged over it as before");
+});
+
+check("a third setting on one experiment of every pair: its pairs with a floor setting draw, the rest stay off", () => {
+	const pairs = { id: "pairs", metric: { name: "goodput_tok_s", higher_is_better: true } } as unknown as MeExperiment;
+	const runs = [
+		lr("p1", "pairs", { conc: 4, gpu: "5080" }, { goodput_tok_s: 10 }), lr("p2", "pairs", { conc: 8, batch: 16 }, { goodput_tok_s: 20 }),
+		lr("p3", "pairs", { gpu: "PRO", batch: 64 }, { goodput_tok_s: 30 }), lr("p0", "pairs", {}, { goodput_tok_s: 12 }),
+	];
+	const p = layoutMeshes(runs, [pairs], goodGoal, ["conc"], { key: "batch", value: 16 })!;
+	eq(p.meshes[0].points.map((q) => q.id), ["p2"], "conc × batch at batch 16; the gpu pairs are off the floor");
+	eq(layoutMeshes(runs, [pairs], goodGoal, ["conc"], { key: "batch", value: BASE_TICK })!.meshes[0].points.map((q) => q.id).sort(), ["p0"]);
+});
+
+check("the third setting's words, and a kept third that still fits", () => {
+	eq(sliceWords("serving.chunked_prefill_tokens", 1024), "Chunked prefill tokens = 1024");
+	eq(sliceWords("mem", BASE_TICK), "Mem = default");
+	eq(tickWords(0.9), "0.9");
+	const dims = landscapeDims([tri], triRuns);
+	eq(keptThird(dims, ["conc", "pre"], "mem"), "mem");
+	eq(keptThird(dims, ["conc", "mem"], "mem"), null, "on the floor now");
+	eq(keptThird(dims, ["conc"], "gone"), null);
+});
+
+check("all settings: an axis per varied setting, the metric last; log past 20×, choices even, default at the bottom", () => {
+	const mk = (id: string) => ({ id, metric: { name: "goodput_tok_s", higher_is_better: true } }) as unknown as MeExperiment;
+	const runs = [
+		lr("a", "e1", { conc: 1, model: "s" }, { goodput_tok_s: 10 }), lr("b", "e1", { conc: 64, model: "l" }, { goodput_tok_s: 30 }),
+		lr("c", "e1", { conc: 8, model: "m" }, { goodput_tok_s: 20 }), lr("d", "e2", { batch: 16 }, { goodput_tok_s: 15 }),
+		lr("e", "e2", { batch: 32 }, { goodput_tok_s: 25 }), lr("x", "e2", { batch: 32 }, { ttft: 3 }),
+	];
+	const p = layoutParallel(runs, [mk("e1"), mk("e2")], { metric: "goodput_tok_s", better: "higher", line: null });
+	eq(p.axes.map((a) => [a.key, a.kind, a.log]), [["batch", "number", false], ["conc", "number", true], ["model", "choice", false], ["goodput_tok_s", "metric", false]]);
+	eq(p.without, 1, "a run without the goal's number is left out, and counted");
+	const by = Object.fromEntries(p.lines.map((l) => [l.id, l]));
+	const r = (x: number) => Math.round(x * 1000) / 1000;
+	eq(by.c.ts.map(r)[1], r(0.18 + 0.82 * Math.log10(8) / Math.log10(64)), "conc 1..64 on a log axis, above the default");
+	eq(by.d.ts.map(r).slice(1, 3), [0, 0], "e2 left conc and model at default: the bottom");
+	eq([by.d.ts[0], by.e.ts[0], by.a.ts[0]], [0.18, 1, 0], "e1 left batch at default");
+	eq(p.axes[2].ticks.map((t) => [t.v, r(t.t)]), [[BASE_TICK, 0], ["l", 0.333], ["m", 0.667], ["s", 1]]);
+	eq([by.b.good, by.a.good, by.b.ts[3]], [1, 0, 1], "the best at the top of the metric axis");
+	eq(p.mixed, false);
+	const lower = layoutParallel(runs, [mk("e1"), mk("e2")], { metric: "goodput_tok_s", better: "lower", line: null });
+	eq([lower.lines.find((l) => l.id === "a")!.good, lower.axes[3].ticks[3].v], [1, 10], "lower is better: the smallest on top");
+});
+
+check("all settings: simulated and GPU numbers of one run are two lines", () => {
+	const runs = runsFromRows(simGpuExp, simGpuRows, simStages);
+	const p = layoutParallel(runs, [simGpuExp], { metric: "ttft_ms_p99", better: "lower", line: null });
+	eq(p.lines.map((l) => [l.id, l.by, l.value]), [["r1", "sim", 900], ["r2", "sim", 700], ["r2", "gpu", 650], ["r3", "sim", 900], ["r3", "gpu", 1500], ["r4", "sim", 700]]);
+	eq([p.mixed, new Set(p.lines.map((l) => l.key)).size], [true, 6], "each line its own key");
+});
+
+check("brushing keeps the lines inside every range; colour steps by how good", () => {
+	const l = { ts: [0.2, 0.5, 1] };
+	eq(inBrushes(l, []), true);
+	eq(inBrushes(l, [[0.1, 0.3], null, [0.9, 1]]), true);
+	eq(inBrushes(l, [[0.3, 0.1]]), true, "either order");
+	eq(inBrushes(l, [null, [0.6, 0.9]]), false);
+	eq(inBrushes({ ts: [0.5] }, [[0.5, 0.5]]), true, "a value on the edge");
+	eq([goodStep(0), goodStep(0.49), goodStep(1), goodStep(2)], [0, 2, 4, 4]);
+	eq(rampLines("fill-gold-500"), ["stroke-gold-400", "stroke-gold-500", "stroke-gold-600", "stroke-gold-700", "stroke-gold-800"]);
+	eq(rampLines(null)[0], "stroke-lagoon-400");
+});
+
+check("axis titles: each starts at its axis; one row when they fit, else rows that never overlap, cut as a last resort", () => {
+	const one = placeTitles([10, 110, 210, 310], [40, 40, 40, 40], 360);
+	eq([one.rows, one.at.map((a) => a.left)], [1, [7, 107, 207, 307]], "at its axis");
+	eq(placeTitles([10, 340], [40, 40], 360).at[1].left, 319, "the last kept inside the plot");
+	const two = placeTitles([10, 60, 110, 160, 210], [80, 80, 80, 80, 80], 360);
+	eq([two.rows, two.at.map((a) => a.row), two.at.map((a) => a.left)], [2, [0, 1, 0, 1, 0], [7, 57, 107, 157, 207]]);
+	const many = placeTitles([10, 55, 100, 145, 190, 235, 280, 325], new Array(8).fill(160), 360);
+	eq(many.rows, 3, "no more than three rows");
+	for (const r of [0, 1, 2]) {
+		const row = many.at.filter((a) => a.row === r);
+		for (let i = 1; i < row.length; i++) eq(row[i].left >= row[i - 1].left + row[i - 1].width, true, `row ${r}: no overlap`);
+	}
+	eq(many.at.every((a) => a.left >= 0 && a.left + a.width <= 360 && a.width <= 135), true, "inside the plot, cut to the room");
 });
 
 export function run(): number {

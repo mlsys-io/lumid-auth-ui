@@ -715,6 +715,19 @@ progress other than just running…"; "the workflow panel, runs section, can con
   scale; the GPU one always wears the second hue (`meshShades`); the legend, axis titles and hover say "simulated" /
   "measured on a GPU" (`surfaceName`, `measuredByShort`) — only when the plot mixes them, so a one-source workflow
   (Real GPU run) is unchanged. Check: `qlab/r180grid.mjs` (writes blocked; mocks a 3×2 grid on GPU check).
+- **A third setting, and All settings** (2026-12-14, operator approved "A + C"; My Serving Lab now varies three settings
+  in one experiment). **Third setting ▾** under the floor pickers holds one more setting at ONE value: one button per
+  value up to 8 (`Segmented`), else a slider; arrows step it; the value is said in words ("GPU memory utilization =
+  0.9 · 27 runs", `sliceWords`). Only runs at that value draw (no key = default), and the third key counts as on the floor
+  for #589's `drawable` rule. Axes, which surfaces draw and each surface's height scale are worked out over EVERY value,
+  so heights compare as you slide (`layoutMeshes(..., slice)`, `MeshPlot.z`); it opens on the value most runs have.
+  Kept as the pick's third entry (`[x, y|"", z]`). **3D | All settings** (`goal-landscape:view`) swaps in
+  `AllSettingsPlot.tsx`: parallel coordinates, an axis per varied setting (`landscapeDims` order) and the goal's metric
+  last, better on top (`layoutParallel`: log past 20×, choices even, default at the bottom; a run simulated AND measured
+  on a GPU is two lines, dashed = simulated). Lines darken with how good their number is, in the branch's hue
+  (`rampLines`); drag along an axis keeps a range (`inBrushes`), a click on the axis clears it; hover says the run, click
+  opens it. Titles start at their axis, in up to three rows (`placeTitles`, tested). Runs without the goal's metric are
+  counted, not drawn. Check: `qlab/r181three.mjs` (writes blocked; mocks a 9×3×2 grid on GPU check, 1440 and 390 px).
 - **A workflow DAG node says what it is on hover** (2026-12-13, operator: "the workflow dag need to show something when
   mouse hover over nodes"). Every `WorkflowCanvas` (the panel's How it's built, the editor, the run page) shows a card
   beside the node under the mouse (`workflow/nodes/NodeHoverCard.tsx`, portaled so the panel's clipped box can't cut

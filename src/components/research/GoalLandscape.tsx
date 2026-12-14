@@ -20,7 +20,9 @@ import { Minus, Plus, RotateCcw } from "lucide-react";
 import { PlotMouseHelp } from "@/components/research/MapHelp";
 import type { MeExperiment } from "@/api/me";
 import { keptRows, readRows } from "@/hooks/useExperimentRows";
-import { BASE_TICK, branchShades, meshShades, surfaceName, cellPlace, declutter, defaultPick, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
+import { BASE_TICK, branchShades, meshShades, surfaceName, cellPlace, declutter, defaultPick, dimName, keptThird, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, sliceWords, tickNum, tickWords, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
+import AllSettingsPlot from "@/components/research/AllSettingsPlot";
+import { Segmented } from "@/components/ui/segmented";
 import { experimentLabel, versionLabel, humanId } from "@/lib/research-map";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
 import { dirIdToSec, fmtAgo } from "@/lib/activity";
@@ -84,19 +86,10 @@ function proj(x: number, y: number, z: number, cam: Cam, fit: Fit) {
 	const q = projRaw(x, y, z, cam);
 	return { x: fit.ox + q.x * fit.k, y: fit.oy + q.y * fit.k, s: q.s, depth: q.depth };
 }
-/** A tick's number: three figures at most, the unit said once in the axis title. */
-function tickNum(v: number) {
-	const a = Math.abs(v);
-	const t = a >= 1000 ? v.toLocaleString(undefined, { maximumFractionDigits: 0 }) : a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : v.toFixed(2);
-	return t.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
-}
-/** A setting value as a floor tick: numbers short, words cut, the workflow's own value said so. */
-function tickWords(v: string | number) {
-	if (v === BASE_TICK) return "default";
-	if (typeof v === "number") return tickNum(v);
-	return v.length > 10 ? `${v.slice(0, 9)}…` : v;
-}
-const dimName = (key: string) => humanId(key.replace(/^.*\./, ""));
+/** Past this many values the third setting is a slider; up to it, one button per value. */
+const STEPPED_MAX = 8;
+type PlotKind = "3d" | "all";
+const VIEW_KEY = "goal-landscape:view";
 
 /** `branch` = the top workflow of the map branch this one hangs from: the dots wear that branch's hue, as on the map.
  *  `stages` = the workflow's steps the spec knows as the simulator or a GPU (`measured-by stageSources`): simulated and
@@ -129,10 +122,21 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 	// The settings on the floor: picked by the user (kept per browser), else the most-run experiment's.
 	const dims = useMemo(() => (runs ? landscapeDims(exps, runs) : []), [exps, runs]);
 	const pickKey = `goal-landscape:pick:${app}:${loop}`;
-	const [kept, setKept] = useState<string[] | null>(() => { try { const v = JSON.parse(localStorage.getItem(pickKey) || "null"); return Array.isArray(v) ? v : null; } catch { return null; } });
-	const pick = useMemo(() => (runs ? defaultPick(dims, runs, kept) : []), [dims, runs, kept]);
-	const setPick = (next: string[]) => { const p = next.filter(Boolean); setKept(p); try { localStorage.setItem(pickKey, JSON.stringify(p)); } catch { /* a convenience only */ } };
-	const M = useMemo(() => (g && runs && pick.length ? layoutMeshes(runs, exps, g, pick) : null), [g, runs, exps, pick]);
+	// Kept as [first, second, third]: the floor's two (an empty second = nothing else) and the third, held on a slider.
+	const [kept, setKept] = useState<string[] | null>(() => { try { const v = JSON.parse(localStorage.getItem(pickKey) || "null"); return Array.isArray(v) ? v.map(String) : null; } catch { return null; } });
+	const pick = useMemo(() => (runs ? defaultPick(dims, runs, kept?.slice(0, 2).filter(Boolean)) : []), [dims, runs, kept]);
+	const third = useMemo(() => keptThird(dims, pick, kept?.[2]), [dims, pick, kept]);
+	const setPick = (next: string[], z: string | null = third) => {
+		const p = next.filter(Boolean);
+		const keep = z && !p.includes(z) ? [p[0] ?? "", p[1] ?? "", z] : p;
+		setKept(keep); try { localStorage.setItem(pickKey, JSON.stringify(keep)); } catch { /* a convenience only */ }
+	};
+	// The third setting's value on the slider: per view, back to its first value when the setting changes.
+	const [slice, setSlice] = useState<{ key: string; value: string | number } | null>(null);
+	const sliceAt = slice && slice.key === third ? slice.value : null;
+	const M = useMemo(() => (g && runs && pick.length ? layoutMeshes(runs, exps, g, pick, third ? { key: third, value: sliceAt } : null) : null), [g, runs, exps, pick, third, sliceAt]);
+	const [plotKind, setPlotKindState] = useState<PlotKind>(() => { try { return localStorage.getItem(VIEW_KEY) === "all" ? "all" : "3d"; } catch { return "3d"; } });
+	const setPlotKind = (k: PlotKind) => { setPlotKindState(k); try { localStorage.setItem(VIEW_KEY, k); } catch { /* a convenience only */ } };
 	const meshMode = !!M && M.meshes.length > 0;
 	const pad = !meshMode ? PAD : M!.meshes.length > 1 ? PAD_TWO : PAD_MESH;
 	const [cam, setCam] = useState<Cam>(HOME_CAM);
@@ -192,7 +196,21 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 			<button type="button" onClick={() => setAttempt((a) => a + 1)} className="underline hover:text-ink-900">Try again</button>
 		</p>
 	);
-	if (!meshMode && (!L || !L.points.length)) return missed > 0 ? <>{missedLine}</> : <p className="text-caption text-ink-600">No runs with {mLabel} yet: run versions of an experiment to see them here.</p>;
+	// 3D, or every run across every setting at once (parallel coordinates) — offered once some setting varies.
+	const viewToggle = dims.length > 0 && (
+		<div className="mx-auto flex max-w-[26rem] items-center" data-landscape-view>
+			<Segmented<PlotKind> size="sm" className="h-7" aria-label="How to show the runs" value={plotKind} onChange={setPlotKind}
+				options={[{ value: "3d", label: "3D", title: "The settings you pick on the floor, the number as height" }, { value: "all", label: "All settings", title: "Every run as a line across every setting" }]} />
+		</div>
+	);
+	if (plotKind === "all" && dims.length > 0) return (
+		<div className="space-y-1.5" data-goal-landscape>
+			{viewToggle}
+			<AllSettingsPlot app={app} loop={loop} runs={runs} exps={exps} goal={g} branchFill={branchFill} />
+			{missedLine}
+		</div>
+	);
+	if (!meshMode && (!L || !L.points.length)) return missed > 0 ? <>{viewToggle}{missedLine}</> : <>{viewToggle}<p className="text-caption text-ink-600">No runs with {mLabel} yet: run versions of an experiment to see them here.</p></>;
 
 	// What stands on the floor: the picked settings' meshes (one per metric), else the cloud of setups (`L`).
 	type Layer = Pick<Mesh, "metric" | "better" | "by" | "lo" | "hi" | "line" | "lineH" | "best" | "meetsBy" | "points"> & { exps: string[] };
@@ -252,6 +270,40 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 	const meetWords = layers[0].meetsBy === "line" ? `meet the goal (${planeWords})` : layers[0].meetsBy === "constraints" ? "meet their constraints" : "";
 	const expName = (id: string) => (expOf.get(id) ? experimentLabel(expOf.get(id)!) : humanId(id));
 	const dimOption = (d: DimOption) => `${dimName(d.key)} (${d.exps.map(expName).join(", ")})`;
+	// The third setting, held at one value: one button per value up to STEPPED_MAX, else a slider; arrows step either.
+	const Z = meshMode ? M!.z : null;
+	const zi = Z ? Math.max(0, Z.ticks.findIndex((t) => String(t) === String(Z.at))) : 0;
+	const setZ = (i: number) => { if (Z && Z.ticks[i] !== undefined) setSlice({ key: Z.key, value: Z.ticks[i] }); };
+	const sliceEmpty = !!Z && M!.meshes.every((m) => !m.points.length);
+	const thirdRow = dims.some((d) => !pick.includes(d.key)) && pick.length > 0 && (
+		<div className="mx-auto max-w-[26rem] space-y-1" data-landscape-third>
+			<div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-micro text-ink-700">
+				<span className="flex-shrink-0">Third setting</span>
+				<select value={third ?? ""} onChange={(ev) => setPick(pick, ev.target.value || null)} aria-label="A third setting, shown one value at a time"
+					title={third && dims.find((d) => d.key === third) ? dimOption(dims.find((d) => d.key === third)!) : "Pick one to step through its values"}
+					className="min-w-0 max-w-[9rem] truncate rounded border border-ink-200 bg-card px-1 py-0.5 text-micro text-ink-900" data-landscape-pick-z>
+					<option value="">none</option>
+					{dims.filter((d) => !pick.includes(d.key)).map((d) => <option key={d.key} value={d.key} title={dimOption(d)}>{dimName(d.key)}</option>)}
+				</select>
+				{Z && <span className="min-w-0 text-ink-900" aria-live="polite" data-landscape-slice-words>{sliceWords(Z.key, Z.at)} · {Z.runs[zi]} run{Z.runs[zi] === 1 ? "" : "s"}</span>}
+			</div>
+			{Z && (Z.ticks.length <= STEPPED_MAX ? (
+				<div className="max-w-full overflow-x-auto" data-landscape-slice="stepped">
+					<Segmented<string> size="sm" className="h-7" aria-label={`${dimName(Z.key)}, one value at a time`} value={String(Z.at)}
+						onChange={(v) => setZ(Z.ticks.findIndex((t) => String(t) === v))}
+						options={Z.ticks.map((t, i) => ({ value: String(t), label: tickWords(t), title: `${sliceWords(Z.key, t)} · ${Z.runs[i]} run${Z.runs[i] === 1 ? "" : "s"}` }))} />
+				</div>
+			) : (
+				<div className="flex items-center gap-2 text-micro text-ink-600" data-landscape-slice="slider">
+					<span className="tabular-nums">{tickWords(Z.ticks[0])}</span>
+					<input type="range" min={0} max={Z.ticks.length - 1} step={1} value={zi} onChange={(ev) => setZ(Number(ev.target.value))}
+						aria-label={`${dimName(Z.key)}, one value at a time`} aria-valuetext={sliceWords(Z.key, Z.at)} className="min-w-0 flex-1 accent-ink-800" />
+					<span className="tabular-nums">{tickWords(Z.ticks[Z.ticks.length - 1])}</span>
+				</div>
+			))}
+			{sliceEmpty && <p className="text-micro text-ink-600">No runs at this value.</p>}
+		</div>
+	);
 
 	// Every text label, placed by priority so none overlaps another (`declutter`): the height titles, then the upper
 	// height ticks, the settings' names, the floor's values, the best run, and last the height ticks at the floor (the
@@ -321,18 +373,19 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 
 	return (
 		<div className="space-y-1.5" data-goal-landscape>
+			{viewToggle}
 			<div className="mx-auto flex max-w-[26rem] items-center gap-2">
 				{dims.length > 0 && (
 					<div className="flex min-w-0 flex-nowrap items-center gap-x-1.5 whitespace-nowrap text-micro text-ink-700" data-landscape-pick>
 						<span className="flex-shrink-0">Across</span>
-						<select value={pick[0] ?? ""} onChange={(ev) => setPick([ev.target.value, ...(pick[1] && pick[1] !== ev.target.value ? [pick[1]] : [])])} aria-label="The first setting on the floor"
+						<select value={pick[0] ?? ""} onChange={(ev) => setPick([ev.target.value, ...(pick[1] && pick[1] !== ev.target.value ? [pick[1]] : [])], third === ev.target.value ? null : third)} aria-label="The first setting on the floor"
 							title={dims.find((d) => d.key === pick[0]) ? dimOption(dims.find((d) => d.key === pick[0])!) : undefined}
 							className="min-w-0 max-w-[7.25rem] truncate rounded border border-ink-200 bg-card px-1 py-0.5 text-micro text-ink-900" data-landscape-pick-x>
 							{dims.map((d) => <option key={d.key} value={d.key} title={dimOption(d)}>{dimName(d.key)}</option>)}
 						</select>
 						{dims.length > 1 && (<>
 							<span className="flex-shrink-0">and</span>
-							<select value={pick[1] ?? ""} onChange={(ev) => setPick([pick[0], ev.target.value])} aria-label="The second setting on the floor"
+							<select value={pick[1] ?? ""} onChange={(ev) => setPick([pick[0], ev.target.value], third === ev.target.value ? null : third)} aria-label="The second setting on the floor"
 								title={dims.find((d) => d.key === pick[1]) ? dimOption(dims.find((d) => d.key === pick[1])!) : undefined}
 								className="min-w-0 max-w-[7.25rem] truncate rounded border border-ink-200 bg-card px-1 py-0.5 text-micro text-ink-900" data-landscape-pick-y>
 								<option value="">nothing else</option>
@@ -355,6 +408,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 						<PlotMouseHelp metric={words.map((w) => w.label).join(" / ")} meshes={meshMode} className="grid h-5 w-5 place-items-center rounded border border-ink-200 bg-card/90 text-ink-700 hover:bg-ink-50 hover:text-ink-900" />
 					</div>
 			</div>
+			{thirdRow}
 			<div className="relative mx-auto max-w-[26rem]">
 				<svg viewBox={`0 0 ${W} ${H}`} className={cn("block w-full touch-none select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/40", "cursor-grab active:cursor-grabbing")} role="img"
 					aria-label={meshMode
@@ -476,7 +530,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 						<p className="flex items-center gap-1 text-ink-600"><svg viewBox="0 0 8 8" className="h-2 w-2 flex-shrink-0" aria-hidden><circle cx="4" cy="4" r="4" className={runShade(hov.p.exp, hov.li).fill} /></svg>{experimentLabel(expOf.get(hov.p.exp)!)}</p>
 						<p>{words[hov.li].label} <span className="font-mono tabular-nums text-ink-900">{words[hov.li].fmt(hov.p.value)}</span>{hov.p.meets === true ? (layers[hov.li].meetsBy === "constraints" ? " · meets its constraints" : " · meets the goal") : hov.p.meets === false ? (layers[hov.li].meetsBy === "constraints" ? " · misses its constraints" : " · misses the goal") : ""}</p>
 						{mixed && <p className="text-ink-600" data-landscape-tip-by>{measuredByWords(hov.p.by)}</p>}
-						{meshMode && <p className="text-ink-600">{[M!.x.key, M!.y?.key].filter(Boolean).map((k) => `${dimName(k!)} ${tickWords(hov.p.settings[k!] ?? BASE_TICK)}`).join(" · ")}</p>}
+						{meshMode && <p className="text-ink-600">{[M!.x.key, M!.y?.key, M!.z?.key].filter(Boolean).map((k) => `${dimName(k!)} ${tickWords(hov.p.settings[k!] ?? BASE_TICK)}`).join(" · ")}</p>}
 						<p className="text-ink-600">{(() => { const s = dirIdToSec(hov.p.id); return s ? fmtAgo(s) : hov.p.id; })()} · click to open the run</p>
 					</div>
 				)}
@@ -498,6 +552,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 				<summary className="cursor-pointer text-ink-600 hover:text-ink-900">As a table</summary>
 				{meshMode ? (
 					<table className="mt-1 w-full text-left" data-landscape-table="cells">
+						{Z && <caption className="text-left text-ink-600">At {sliceWords(Z.key, Z.at)}</caption>}
 						<thead><tr className="text-ink-600">
 							<th className="font-normal">{dimName(M!.x.key)}</th>
 							{M!.y && <th className="font-normal">{dimName(M!.y.key)}</th>}
