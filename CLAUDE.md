@@ -866,6 +866,27 @@ on. (Simulator vs real GPU, backtest vs forward test are app details, not UI str
   DISTANCE 2900) so a long tree doesn't blow up near rows. The space ignores reduced motion except the
   CSS flows (operator decision 2026-11-27). Test hooks: `.space3d` (`data-turning`), `[data-kind]`,
   `[data-dim]`, `aria-pressed`, `aria-label` from `describe`; e2e clicks nodes directly (`el.click()`).
+- **Many children grow as a frond, not a comb** (2026-12-14, operator: "when many branches, the research graph tree
+  looks too balanced, use your imagination"). `layoutSpace` lays the tree out `grown` (`lib/research-tree frondOf`):
+  a parent with 5+ children sits OFF centre (a fifth to three tenths along, seeded; neighbouring parents alternate
+  sides, like alternate leaves, so two crowded workflows grow opposite ways; the APP leans only a fifth as far,
+  because the camera pins it to the left edge and a lopsided app frond ran off the box) on the row of its
+  **leader** child, which carries the stem straight on and reaches furthest; the other shoots step back the
+  further along the stem they sit (the long side tapers to short tips, the short side never tapers fully), sit wider
+  apart beside the leader and closer at the tips (air is only ever ADDED, never a row taken), and a shoot that
+  carries more under it reaches a little further. A shoot's whole branch moves with it. It fades in with the count
+  (`FROND_FROM` 5 → `FROND_FULL` 10): 1–4 children are the calm tidy comb, unchanged. Folds don't re-grow a frond
+  (lengths come from everything under a node, folded or not). Routes keep every rule above; `planRoutes` now uses
+  ONE turn span per parent (half its shortest real link), so a lane still shares one turn and no turn sits past a
+  short shoot's switchback. Tested layout-wide: `space3d.test.ts` "grown trees" lays out 40 seeded trees (up to 21
+  children a workflow, folds, the "+" leaf) and checks no two links cross ANYWHERE, nodes stay apart, the "+" moves
+  nothing. That test also found the "+" leaf landing in the NEXT branch's rows (or among a child's own versions) and
+  crossing their links: it now goes past the parent's whole shown subtree, prefers a spot in the parent's own band,
+  and with no real child on its side leaves sideways. Same check, same day: a panel measured while it showed as its
+  name alone ("compact") claimed one line and then drew whole over its neighbours, and a panel whose text grew after
+  it was measured kept its old box — `Space3D` now measures a compact panel whole and re-measures a label whose size
+  changed (twice a second). Check: `qlab/r184.mjs` (read-only; before/after, 1440 and 390 px, labels shown / dots
+  covered / label overlaps, three samples each).
 - **Compute panel**: machines from `GET /me/compute` (identity, counts only), the app's queue from
   `GET /me/apps/:app/queue` (scheduler `queue_read`), running/finished from the runs feed. **Not on the
   app home** (2026-11-25: unwanted beside the map when the chat rail is hidden — running work lives

@@ -189,6 +189,87 @@ check("soft corners: arcs within the radius, ends kept, straight points kept", (
 		ok(q.every((p, i) => i === 0 || Math.hypot(p.x - q[i - 1].x, p.y - q[i - 1].y) >= 0.5), "no zero-length steps");
 });
 
+// Fronds (2026-12-14, operator: "when many branches, the research graph tree looks too balanced"):
+// whole seeded trees, crowded at every level, laid out and routed exactly as Space3D does.
+function grownTree(seed: number): MapNode[] {
+	const r = (k: number) => hash01(`tree:${seed}`, k);
+	const out: MapNode[] = [{ id: `app:${seed}`, kind: "app", depth: 0, ref: "a" }];
+	const wfs = 1 + Math.floor(r(1) * 9);
+	for (let w = 0; w < wfs; w++) {
+		const wid = `wf:${seed}:${w}`;
+		out.push({ id: wid, kind: "workflow", depth: 1, ref: wid, parent: `app:${seed}` });
+		const exps = Math.floor(hash01(wid, 2) * (w === 0 ? 22 : 9));
+		for (let e = 0; e < exps; e++) {
+			const eid = `exp:${seed}:${w}:${e}`;
+			out.push({ id: eid, kind: "experiment", depth: 2, ref: eid, parent: wid });
+			const vs = hash01(eid, 3) < 0.25 ? Math.floor(hash01(eid, 4) * 12) : 0;
+			for (let v = 0; v < vs; v++) out.push({ id: `ver:${eid}:${v}`, kind: "version", depth: 3, ref: `v${v}`, parent: eid });
+		}
+	}
+	return out;
+}
+
+check("grown trees: no two links cross ANYWHERE (across parents and depths), nodes stay apart, the + leaf moves nothing", () => {
+	type S = [Vec3, Vec3];
+	// A proper crossing, more than 2 units (well under a pixel) from every end: a
+	// trunk that leaves its jittered row a hair off level touches the shared
+	// trunk beside it — the two coincide on screen, they don't cross.
+	const crosses = ([p, q]: S, [r, t]: S) => {
+		const dx1 = q.x - p.x, dz1 = q.z - p.z, dx2 = t.x - r.x, dz2 = t.z - r.z;
+		const den = dx1 * dz2 - dz1 * dx2;
+		if (Math.abs(den) < 1e-9) return false;
+		const u = ((r.x - p.x) * dz2 - (r.z - p.z) * dx2) / den, w = ((r.x - p.x) * dz1 - (r.z - p.z) * dx1) / den;
+		const l1 = Math.hypot(dx1, dz1), l2 = Math.hypot(dx2, dz2);
+		return u * l1 > 2 && (1 - u) * l1 > 2 && w * l2 > 2 && (1 - w) * l2 > 2;
+	};
+	const reach = 0.35 * TREE_COL * TREE_X;
+	let crowded = 0;
+	for (let seed = 0; seed < 40; seed++) {
+		const nodes = grownTree(seed);
+		const fold = new Set(seed % 3 ? [] : nodes.filter((n) => n.kind === "experiment" && hash01(n.id, 9) < 0.3).map((n) => n.id));
+		const hiddenBy = (n: MapNode) => !!n.parent && fold.has(n.parent);
+		const shown = nodes.filter((n) => !hiddenBy(n));
+		// The + leaf under the biggest workflow (selected), as Space3D adds it.
+		const big = `wf:${seed}:0`;
+		const add: MapNode = { id: `add:${big}`, kind: "add", depth: 2, ref: big, parent: big };
+		const pos = layoutSpace([...nodes, add], fold), bare = layoutSpace(nodes, fold);
+		for (const n of nodes) { const a = pos.get(n.id)!, b = bare.get(n.id)!; ok(a.x === b.x && a.z === b.z, `seed ${seed}: + moved ${n.id}`); }
+		const edges = [...shown, add].filter((n) => n.parent).map((n) => ({ id: `e:${n.id}`, source: n.parent!, target: n.id }));
+		const plans = planRoutes(edges, pos, reach, new Set([add.id]));
+		const segs = edges.map((e) => { const r = branchRoute3D(pos.get(e.source)!, pos.get(e.target)!, plans.get(e.id)!); return r.slice(1).map((p, i) => [r[i], p] as S); });
+		for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++)
+			for (const s1 of segs[i]) for (const s2 of segs[j]) ok(!crosses(s1, s2), `seed ${seed}: ${edges[i].id} crosses ${edges[j].id}`);
+		const pts = [...shown, add].map((n) => pos.get(n.id)!);
+		for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) ok(Math.hypot(pts[i].x - pts[j].x, pts[i].z - pts[j].z) > 60, `seed ${seed}: nodes ${i}, ${j} apart`);
+		if (nodes.filter((n) => n.parent === big).length >= 10) crowded++;
+	}
+	ok(crowded >= 5, `enough crowded workflows tried (${crowded})`);
+});
+
+check("grown trees: many children are not a mirror image; few stay a calm comb", () => {
+	let tried = 0;
+	for (let seed = 0; seed < 20; seed++) {
+	const nodes = grownTree(seed).filter((n) => n.depth < 3);
+	const pos = layoutSpace(nodes);
+	for (const wf of nodes.filter((n) => n.kind === "workflow")) {
+		const kids = nodes.filter((n) => n.parent === wf.id).map((n) => pos.get(n.id)!);
+		if (kids.length < 10) continue;
+		tried++;
+		const p = pos.get(wf.id)!;
+		const up = kids.filter((k) => k.z < p.z - 10).length, down = kids.filter((k) => k.z > p.z + 10).length;
+		ok(Math.abs(up - down) >= 3, `${wf.id}: lopsided (${up} vs ${down})`);
+		const xs = kids.map((k) => k.x - p.x);
+		ok(Math.max(...xs) - Math.min(...xs) > 0.25 * TREE_COL * TREE_X, `${wf.id}: shoots of varied length`);
+	}
+	}
+	ok(tried >= 3, `crowded workflows checked (${tried})`);
+	// Three children: centred on the middle one, as before.
+	const small: MapNode[] = [{ id: "a", kind: "app", depth: 0, ref: "a" }, { id: "w", kind: "workflow", depth: 1, ref: "w", parent: "a" },
+		...[0, 1, 2].map((i) => ({ id: `e${i}`, kind: "experiment" as const, depth: 2, ref: `e${i}`, parent: "w" }))];
+	const sp = layoutSpace(small);
+	ok(Math.abs(sp.get("w")!.z - (sp.get("e0")!.z + sp.get("e2")!.z) / 2) < 12, "three children: the parent in their middle");
+});
+
 check("the + leaf never moves the tree: same places with or without it, clear of every node, beside a fold", () => {
 	const base: MapNode[] = [
 		{ id: "app", kind: "app", depth: 0, ref: "a" },
