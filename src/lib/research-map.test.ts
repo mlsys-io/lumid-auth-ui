@@ -123,6 +123,22 @@ check("a version New experiment set up reads as its setting, not its id (2026-12
 	const gpu = { ...fresh, arms: [{ id: "profile_protocol_v1_21", description: "GPU = protocol-v1.21" }, { id: "plain", description: "a longer sentence about what this version changes, not a setting" }] } as MeExperiment;
 	eq(versionsOf(gpu).map((x) => x.label), ["GPU = protocol-v1.21", "Plain"]);
 });
+check("a big grid's versions are read once per experiment, and stay right (2026-12-14, phone list froze)", () => {
+	const arms = Array.from({ length: 600 }, (_, i) => ({ id: `g${i}`, description: `Max concurrency = ${i} \u00b7 Model = llm-0.6b`, ...(i === 7 ? { title: "Seven" } : {}) }));
+	const big = { ...fresh, arms } as MeExperiment;
+	const t0 = Date.now();
+	const a = versionsOf(big);
+	eq(a.length, 600);
+	eq(a[7].label, "Seven");
+	eq(a[8].label, "Max concurrency 8 \u00b7 model llm-0.6b");
+	eq(versionsOf(big) === a, true, "the same list for the same experiment");
+	if (Date.now() - t0 > 2000) throw new Error(`versionsOf took ${Date.now() - t0} ms for 600 versions`);
+	// A new object (a refetch) is read afresh; asking with tried runs is never served from the cache.
+	const again = { ...big, arms: arms.slice(0, 2) } as MeExperiment;
+	eq(versionsOf(again).length, 2);
+	eq(versionsOf(big, ["g1"])[1].tag, "ran, no score");
+	eq(versionsOf(big)[1].tag, "not run yet");
+});
 check("not comparable: nobody is 'leading'", () => {
 	const v = versionsOf({ ...kol, best_variant: "current" } as MeExperiment);
 	if (v.some((x) => x.tag === "leading" || x.tag === "winning")) throw new Error(JSON.stringify(v.map((x) => x.tag)));
