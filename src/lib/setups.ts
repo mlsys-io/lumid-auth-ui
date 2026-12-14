@@ -12,6 +12,7 @@ import type { FeedbackStep } from "./app-spec";
 import type { MeasureService } from "./measure-service";
 import { inputLabel } from "./modules";
 import { humanMetric } from "./run-answer";
+import { gridDescription, inSentenceName } from "./setup-grid";
 
 export interface SetupChoice {
 	key: string;
@@ -39,7 +40,10 @@ export function setupChoices(feedback: FeedbackStep[], services: MeasureService[
 	for (const f of [...feedback, ...stages]) {
 		const mod = f.module?.trim();
 		if (!mod) continue;
-		const s = services.find((x) => x.ref === mod || x.name === mod);
+		// A bare name is the spec's `services:` alias (`simulate: {use: mlsys-research.simulate}`): the one service by
+		// that id. Matching only the full ref hid the simulator's knobs from GPU check (2026-12-14).
+		const sameId = !/[./]/.test(mod) ? services.filter((x) => x.name.slice(x.name.lastIndexOf(".") + 1) === mod) : [];
+		const s = services.find((x) => x.ref === mod || x.name === mod) ?? (sameId.length === 1 ? sameId[0] : undefined);
 		for (const k of s?.knobs ?? []) {
 			const key = k.in ? `${k.in}.${k.name}` : k.name;
 			if (out.some((c) => c.key === key)) continue;
@@ -78,9 +82,41 @@ export function setupArms(choice: SetupChoice, values: string[]): Array<Record<s
 	}));
 }
 
-/** The question, written for the reader: "Which max concurrency gives the most goodput?" */
-export function setupQuestion(title: string, metric: string, better: "higher" | "lower"): string {
-	return `Which ${title.split(" ").map((w) => (/[A-Z].*[A-Z]/.test(w) ? w : w.toLowerCase())).join(" ")} gives the ${better === "lower" ? "lowest" : "most"} ${humanMetric(metric).label.replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase())}?`;
+/** The question, written for the reader: "Which max concurrency gives the most goodput?"; with a second setting,
+ *  "Which max concurrency and model give the most goodput?" */
+export function setupQuestion(title: string, metric: string, better: "higher" | "lower", second?: string): string {
+	const what = second ? `${inSentenceName(title)} and ${inSentenceName(second)} give` : `${inSentenceName(title)} gives`;
+	return `Which ${what} the ${better === "lower" ? "lowest" : "most"} ${humanMetric(metric).label.replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase())}?`;
+}
+
+const cleanValues = (values: string[]) => { const seen = new Set<string>(); return values.map((v) => v.trim()).filter((v) => v && !seen.has(v) && seen.add(v)); };
+
+/**
+ * One version per COMBINATION of two settings' values (2026-12-14, operator: "so as GPU runs, at least covering 2d
+ * parameters"): the goal landscape draws a surface only over a grid. The first setting is the outer loop. Two knobs in
+ * the same object input (the simulator's `overrides`) share one object, their values over the measurement's own;
+ * the description keeps both ("Max concurrency = 8 · Model = llm-0.6b", `setup-grid`).
+ */
+export function setupGridArms(a: SetupChoice, aValues: string[], b: SetupChoice, bValues: string[]): Array<Record<string, unknown> & { id: string; description: string }> {
+	if (a.key === b.key) return setupArms(a, aValues);
+	const short = (c: SetupChoice) => (c.path ? c.path.slice(c.path.lastIndexOf(".") + 1) : c.input);
+	const ids = new Set<string>();
+	const out: Array<Record<string, unknown> & { id: string; description: string }> = [];
+	for (const va of cleanValues(aValues)) for (const vb of cleanValues(bValues)) {
+		let id = slug(`${short(a)}_${va}_${short(b)}_${vb}`) || "v";
+		for (let k = 2; ids.has(id); k++) id = `${id.slice(0, 36)}_${k}`;
+		ids.add(id);
+		const arm: Record<string, unknown> & { id: string; description: string } = { id, description: gridDescription([[a.title, va], [b.title, vb]]) };
+		for (const [c, v] of [[a, va], [b, vb]] as const) {
+			if (!c.path) { arm[c.input] = v; continue; }
+			const have = isObj(arm[c.input]) ? (arm[c.input] as Record<string, unknown>) : {};
+			// The measurement's own value of the object stays under both knobs; what the first knob wrote wins over
+			// the second's base, so a base never undoes the other knob's value.
+			arm[c.input] = { ...(c.base ?? {}), ...have, [c.path]: typedValue(v) };
+		}
+		out.push(arm);
+	}
+	return out;
 }
 
 /** What a run is judged on unless the reader changes it: the workflow goal's

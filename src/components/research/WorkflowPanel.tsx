@@ -38,6 +38,7 @@ import { useRunLine } from "@/hooks/useRunLine";
 import { asLiveSteps, liveStepsLine } from "@/lib/run-details";
 import { runLineWords } from "@/lib/service-line";
 import { chainStages } from "@/lib/app-spec";
+import { stageSources } from "@/lib/measured-by";
 
 const mLabel = (name: string) => humanMetric(name).label;
 /** A metric value with its unit, the way the run page writes it. */
@@ -362,7 +363,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 					<DropdownMenuContent align="start" className="w-72">
 						<DropdownMenuItem onSelect={onTrySetups} className="flex items-start gap-2">
 							<FlaskConical className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-plum-600" aria-hidden />
-							<span className="flex flex-col"><span className="text-caption text-ink-900">Experiment</span><span className="text-micro text-ink-600">Try values of one setting; each value is a version, compared on one number</span></span>
+							<span className="flex flex-col"><span className="text-caption text-ink-900">Experiment</span><span className="text-micro text-ink-600">Try values of one setting, or a grid of two; each is a version, compared on one number</span></span>
 						</DropdownMenuItem>
 						<DropdownMenuItem onSelect={onMakeVariant} className="flex items-start gap-2">
 							<GitBranch className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-plum-600" aria-hidden />
@@ -418,7 +419,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				label={`${isVariant ? "New version of" : "New experiment on"} ${wfLabel(wf)}`} style={wider} page={page}
 				sub={<p className="text-caption text-ink-600">{isVariant
 					? "A new version of this workflow — change its steps, data, compute or feedback. It runs only when you start it."
-					: "Change one setting: each value you pick becomes a version, compared on one number. Nothing runs until you press Run."}</p>}>
+					: "Change one setting, or two as a grid: each value (or combination) you pick becomes a version, compared on one number. Nothing runs until you press Run."}</p>}>
 				<Suspense fallback={<div className="m-3 h-40 rounded-lg lumen-skeleton" role="status" aria-label="Opening the form" />}>
 					{isVariant
 						? <div className="flex min-h-0 flex-1 flex-col"><VariantSheetBody app={app} parent={wf} spec={spec} save={save} onClose={back} onCreated={(ids) => { back(); if (ids[0]) onSelect(`wf:${ids[0]}`); }} /></div>
@@ -597,7 +598,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 			{ownExpsHere.length > 0 && (
 				<section aria-label="Its experiments, by setup and goal" className="space-y-1.5">
 					<h3 className="eyebrow">Its experiments, against the goal</h3>
-					<GoalLandscape app={app} loop={wf.id} branch={branchRoot(spec.workflows, wf)} goal={wf.goal} exps={ownExpsHere} />
+					<GoalLandscape app={app} loop={wf.id} branch={branchRoot(spec.workflows, wf)} goal={wf.goal} exps={ownExpsHere} stages={stageSources({ feedback: wf.feedback, stages: chainStages(wf.steps) })} />
 				</section>
 			)}
 			<StepStrip app={app} wf={wf} detail={latestDetail} onEdit={onEditSteps} />

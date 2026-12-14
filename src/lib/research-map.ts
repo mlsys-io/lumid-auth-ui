@@ -12,6 +12,7 @@ import { rowVersionFailure } from "@/lib/version-failure";
 import type { MeExperiment, MeWorkflowRow } from "@/api/me";
 import { fmtAgo, plainCause } from "@/lib/activity";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
+import { gridLabel, gridPairs, inSentenceName } from "@/lib/setup-grid";
 
 export type Tone = "ok" | "running" | "failing" | "attention" | "idle";
 
@@ -416,10 +417,14 @@ export function versionLabel(e: MeExperiment, id: string): string {
 }
 
 /** The words New experiment wrote for a version, "GPU = protocol-v1.21" — not
- *  "Profile protocol v1 21" from its id (2026-12-07). Only that short form. */
+ *  "Profile protocol v1 21" from its id (2026-12-07). Only that short form; a grid
+ *  version ("Max concurrency = 8 · Model = llm-0.6b", 2026-12-14) reads "Max concurrency 8 · model llm-0.6b". */
 function setupWords(e: MeExperiment, id: string): string {
 	const d = (e.arms || []).find((x) => x.id === id)?.description;
-	return typeof d === "string" && d.length <= 48 && /^[^=\n]{1,32} = [^\n]+$/.test(d.trim()) ? d.trim() : "";
+	if (typeof d !== "string") return "";
+	const grid = gridPairs(d);
+	if (grid) return gridLabel(grid);
+	return d.length <= 48 && /^[^=\n]{1,32} = [^\n]+$/.test(d.trim()) ? d.trim() : "";
 }
 
 function titleOf(e: MeExperiment, id: string): string {
@@ -731,8 +736,15 @@ export function mapSummary(exps: MeExperiment[], proposals: Proposal[], workflow
 /** What an experiment tries, said on its node: "Max concurrency" and its
  *  values, the leader marked — when every version reads "<setting> = <value>"
  *  (New experiment writes that); else each version's own label. */
-export function experimentSettings(e: MeExperiment): { setting: string | null; values: Array<{ id: string; text: string; tag: string; value?: string }> } {
+export function experimentSettings(e: MeExperiment): { setting: string | null; grid?: boolean; values: Array<{ id: string; text: string; tag: string; value?: string }> } {
 	const vs = versionsOf(e);
+	// A grid of two settings (2026-12-14): "Max concurrency × Model", each version "8 × llm-0.6b".
+	const grids = vs.map((v) => gridPairs(v.description));
+	const names = grids[0]?.map(([k]) => k).join("\u0000");
+	if (vs.length > 0 && grids.every((g) => g && g.map(([k]) => k).join("\u0000") === names)) {
+		return { setting: grids[0]!.map(([k], i) => (i ? inSentenceName(k) : k)).join(" × "), grid: true,
+			values: vs.map((v, i) => ({ id: v.id, text: grids[i]!.map(([, x]) => x).join(" × "), tag: v.tag, ...(v.value ? { value: v.value } : {}) })) };
+	}
 	const pairs = vs.map((v) => /^(.+?)\s*=\s*(.+)$/.exec(v.description || "") ?? /^(.+?)\s*=\s*(.+)$/.exec(v.label));
 	const one = pairs.length > 0 && pairs.every((p) => p && p[1].trim() === pairs[0]![1].trim());
 	return {

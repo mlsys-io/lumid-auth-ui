@@ -1,4 +1,5 @@
-import { setupChoices, setupArms, setupQuestion, typedValue, defaultJudgedOn } from "./setups";
+import { setupChoices, setupArms, setupGridArms, setupQuestion, typedValue, defaultJudgedOn } from "./setups";
+import { gridAsksWords, gridDescription, gridLabel, gridPairs, gridWarning, GRID_CAP } from "./setup-grid";
 import type { MeasureService } from "./measure-service";
 import type { FeedbackStep } from "./app-spec";
 
@@ -60,6 +61,56 @@ check("the question and what it's judged on are written for the reader", () => {
 	eq(setupQuestion("GPU", "goodput_tok_s", "higher").startsWith("Which GPU gives the most "), true, "an acronym stays");
 	eq(setupQuestion("GPU memory share", "goodput_tok_s", "higher").startsWith("Which GPU memory share gives "), true);
 	eq([defaultJudgedOn("goodput_tok_s", fb), defaultJudgedOn(undefined, fb), defaultJudgedOn("", [])], ["goodput_tok_s", "goodput_tok_s", ""]);
+});
+
+// Two settings as a grid (2026-12-14, operator: "so as GPU runs, at least covering 2d parameters").
+const svc2: MeasureService = { ...svc, knobs: [...svc.knobs, { name: "deployments.model", title: "Model", in: "overrides", values: ["llm-0.6b", "llm-1.7b"] }] };
+
+check("two settings: one version per combination, the first setting the outer loop", () => {
+	const c = setupChoices(fb, [svc2], []);
+	const conc = c.find((x) => x.key === "overrides.serving.max_concurrency")!, model = c.find((x) => x.key === "overrides.deployments.model")!, task = c.find((x) => x.key === "task")!;
+	const arms = setupGridArms(conc, ["8", "16", " 16 "], model, ["llm-0.6b", "llm-1.7b"]);
+	eq(arms.map((a) => a.id), ["max_concurrency_8_model_llm_0_6b", "max_concurrency_8_model_llm_1_7b", "max_concurrency_16_model_llm_0_6b", "max_concurrency_16_model_llm_1_7b"]);
+	eq(arms[1].overrides, { "deployments.model": "llm-1.7b", "serving.max_concurrency": 8 }, "two knobs in one object input share it; the model knob beats the measurement's own model");
+	eq(arms[0].description, "Max concurrency = 8 · Model = llm-0.6b");
+	// The other way round, the base of the second knob must not undo the first knob's value.
+	eq(setupGridArms(model, ["llm-1.7b"], conc, ["4"])[0].overrides, { "deployments.model": "llm-1.7b", "serving.max_concurrency": 4 });
+	// A knob in an object and a plain input: each in its own place.
+	const mixed = setupGridArms(conc, ["4", "8"], task, ["9.1", "9.2"]);
+	eq(mixed.length, 4);
+	eq([mixed[3].task, mixed[3].overrides], ["9.2", { "deployments.model": "llm-0.6b", "serving.max_concurrency": 8 }]);
+	eq(setupGridArms(conc, ["4", "8"], conc, ["16"]).map((a) => a.id), ["max_concurrency_4", "max_concurrency_8"], "the same setting twice is one setting");
+});
+
+check("a measurement named by the spec's alias still offers its service's knobs", () => {
+	const aliased: FeedbackStep[] = [{ ...fb[0], module: "simulate" }];
+	eq(setupChoices(aliased, [svc2], []).map((x) => x.key), ["overrides.serving.max_concurrency", "task", "overrides.deployments.model"]);
+	const other: MeasureService = { ...svc2, name: "b7/other-app.simulate", ref: "b7/other-app.simulate" };
+	eq(setupChoices(aliased, [svc2, other], ["task"]).map((x) => x.key), ["task"], "two services by that id: none guessed");
+});
+
+check("grid version ids stay unique when the slug is cut", () => {
+	const long = { key: "a_very_long_setting_name_for_testing", title: "A", input: "a_very_long_setting_name_for_testing", values: [] };
+	const other = { key: "another_long_setting_name", title: "B", input: "another_long_setting_name", values: [] };
+	const ids = setupGridArms(long, ["x"], other, ["1", "2", "3"]).map((a) => a.id);
+	eq(new Set(ids).size, 3);
+	eq(ids.every((id) => id.length <= 40), true);
+});
+
+check("a grid version's words: kept as name = value pairs, read back as a short label", () => {
+	const d = gridDescription([["Max concurrency", "8"], ["Model", "llm-0.6b"]]);
+	eq(gridPairs(d), [["Max concurrency", "8"], ["Model", "llm-0.6b"]]);
+	eq(gridLabel(gridPairs(d)!), "Max concurrency 8 · model llm-0.6b");
+	eq(gridLabel([["GPU", "protocol-v1.21"], ["GPU memory share", "0.8"]]), "GPU protocol-v1.21 · GPU memory share 0.8", "acronyms stay");
+	eq([gridPairs("Max concurrency = 8"), gridPairs("Batching = on, 32 at once"), gridPairs("one · two")], [null, null, null], "one setting or free text is not a grid");
+	eq(gridAsksWords({ title: "Max concurrency", values: ["4", "8"] }, { title: "Model", values: ["llm-0.6b", "llm-1.7b"] }), "4 · 8 max concurrency × llm-0.6b · llm-1.7b model");
+	eq(setupQuestion("Max concurrency", "goodput_tok_s", "higher", "Model").startsWith("Which max concurrency and model give the most "), true);
+});
+
+check("past twelve combinations the form says the count and what a pass costs", () => {
+	eq(GRID_CAP, 12);
+	eq(gridWarning(12), null);
+	eq(gridWarning(16)?.startsWith("16 combinations is a lot: that's 16 versions, so running each once is 16 runs."), true);
 });
 
 export const caseCount = checks.length;

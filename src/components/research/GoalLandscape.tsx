@@ -20,13 +20,14 @@ import { Minus, Plus, RotateCcw } from "lucide-react";
 import { PlotMouseHelp } from "@/components/research/MapHelp";
 import type { MeExperiment } from "@/api/me";
 import { keptRows, readRows } from "@/hooks/useExperimentRows";
-import { BASE_TICK, branchShades, surfaceShades, cellPlace, declutter, defaultPick, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
+import { BASE_TICK, branchShades, meshShades, surfaceName, cellPlace, declutter, defaultPick, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
 import { experimentLabel, versionLabel, humanId } from "@/lib/research-map";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
 import { dirIdToSec, fmtAgo } from "@/lib/activity";
 import { runPath } from "@/lib/run-routes";
 import { cn } from "@/lib/utils";
 import { useWorkflowColors } from "@/hooks/useWorkflowColors";
+import { measuredByShort, measuredByWords, type MeasuredBy } from "@/lib/measured-by";
 
 const FILL = ["fill-chart-1", "fill-chart-2", "fill-chart-3", "fill-chart-4", "fill-chart-5", "fill-chart-6", "fill-chart-7", "fill-chart-8"] as const;
 const STROKE = ["stroke-chart-1", "stroke-chart-2", "stroke-chart-3", "stroke-chart-4", "stroke-chart-5", "stroke-chart-6", "stroke-chart-7", "stroke-chart-8"] as const;
@@ -97,27 +98,30 @@ function tickWords(v: string | number) {
 }
 const dimName = (key: string) => humanId(key.replace(/^.*\./, ""));
 
-/** `branch` = the top workflow of the map branch this one hangs from: the dots wear that branch's hue, as on the map. */
-export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: string; loop: string; branch?: string; goal: LandscapeGoalIn | null | undefined; exps: MeExperiment[] }) {
+/** `branch` = the top workflow of the map branch this one hangs from: the dots wear that branch's hue, as on the map.
+ *  `stages` = the workflow's steps the spec knows as the simulator or a GPU (`measured-by stageSources`): simulated and
+ *  GPU numbers never share a surface (2026-12-14). */
+export default function GoalLandscape({ app, loop, branch, goal, exps, stages }: { app: string; loop: string; branch?: string; goal: LandscapeGoalIn | null | undefined; exps: MeExperiment[]; stages?: Record<string, MeasuredBy> }) {
 	const navigate = useNavigate();
 	const [runs, setRuns] = useState<LandscapeRun[] | null>(null);
 	/** Experiments whose rows couldn't be read (after one retry): said, never silently left out. */
 	const [missed, setMissed] = useState(0);
 	const [attempt, setAttempt] = useState(0);
 	const ids = exps.map((e) => e.id).join("\u0000");
+	const stagesKey = JSON.stringify(stages ?? {});
 	useEffect(() => {
 		let live = true;
 		// Rows read earlier this session draw at once; a fresh read replaces them.
 		const kept = exps.map((e) => keptRows(app, e.id));
-		setRuns(kept.every(Boolean) ? exps.flatMap((e, i) => runsFromRows(e, kept[i]!)) : null);
+		setRuns(kept.every(Boolean) ? exps.flatMap((e, i) => runsFromRows(e, kept[i]!, stages)) : null);
 		const once = (id: string) => readRows(app, id);
 		const read = (id: string) => once(id).catch(() => new Promise<void>((r) => setTimeout(r, 1500)).then(() => once(id)));
-		Promise.all(exps.map((e, i) => read(e.id).then((rows) => ({ ok: true, runs: runsFromRows(e, rows) }))
-			.catch(() => ({ ok: false, runs: kept[i] ? runsFromRows(e, kept[i]!) : [] as LandscapeRun[] }))))
+		Promise.all(exps.map((e, i) => read(e.id).then((rows) => ({ ok: true, runs: runsFromRows(e, rows, stages) }))
+			.catch(() => ({ ok: false, runs: kept[i] ? runsFromRows(e, kept[i]!, stages) : [] as LandscapeRun[] }))))
 			.then((all) => { if (!live) return; setRuns(all.flatMap((x) => x.runs)); setMissed(all.filter((x) => !x.ok).length); });
 		return () => { live = false; };
-		// eslint-disable-next-line react-hooks/exhaustive-deps -- `ids` stands for `exps`
-	}, [app, ids, attempt]);
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- `ids` stands for `exps`, `stagesKey` for `stages`
+	}, [app, ids, attempt, stagesKey]);
 	// A goal said only in words stands on the metric its sentence names among the runs' numbers.
 	const keys = useMemo(() => [...new Set((runs ?? []).flatMap((r) => Object.keys(r.metrics)))], [runs]);
 	const g = useMemo(() => landscapeGoal(goal, exps, keys), [goal, exps, keys]);
@@ -170,8 +174,10 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 	const branchFill = colorOf(app, branch ?? loop)?.fill ?? null;
 	const shades = useMemo(() => branchShades(branchFill, exps.length), [branchFill, exps.length]);
 	const shadeOf = (exp: string) => { const i = expIdx.get(exp) ?? 0; return shades?.[i] ?? { fill: FILL[i % 8], line: STROKE[i % 8] }; };
-	// Two surfaces (two metrics): two colours, one per surface, its runs wearing it too; else a shade per experiment.
-	const twoSurfaces = useMemo(() => surfaceShades(branchFill, M?.meshes.length ?? 0), [branchFill, M?.meshes.length]);
+	// Two surfaces (two metrics, or one metric simulated and measured on a GPU): two colours, one per surface, its runs
+	// wearing it too — a GPU surface beside a simulated one always the second; else a shade per experiment.
+	const twoSurfaces = useMemo(() => meshShades(branchFill, M?.meshes ?? []), [branchFill, M]);
+	const mixed = !!M?.mixed;
 	const runShade = (exp: string, li: number) => twoSurfaces?.[li] ?? shadeOf(exp);
 	const expOf = useMemo(() => new Map(exps.map((e) => [e.id, e])), [exps]);
 
@@ -189,9 +195,9 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 	if (!meshMode && (!L || !L.points.length)) return missed > 0 ? <>{missedLine}</> : <p className="text-caption text-ink-600">No runs with {mLabel} yet: run versions of an experiment to see them here.</p>;
 
 	// What stands on the floor: the picked settings' meshes (one per metric), else the cloud of setups (`L`).
-	type Layer = Pick<Mesh, "metric" | "better" | "lo" | "hi" | "line" | "lineH" | "best" | "meetsBy" | "points"> & { exps: string[] };
+	type Layer = Pick<Mesh, "metric" | "better" | "by" | "lo" | "hi" | "line" | "lineH" | "best" | "meetsBy" | "points"> & { exps: string[] };
 	const layers: Layer[] = meshMode ? M!.meshes
-		: [{ metric: g.metric, better: g.better, lo: L!.lo, hi: L!.hi, line: g.line, lineH: L!.lineH, best: L!.best, meetsBy: L!.meetsBy, points: L!.points, exps: exps.map((e) => e.id) }];
+		: [{ metric: g.metric, better: g.better, by: null, lo: L!.lo, hi: L!.hi, line: g.line, lineH: L!.lineH, best: L!.best, meetsBy: L!.meetsBy, points: L!.points, exps: exps.map((e) => e.id) }];
 	const words = layers.map((ly) => { const h = humanMetric(ly.metric); return { ...h, fmt: (v: number) => fmtMetricValue(v, h.unit, ly.metric) }; });
 	const at = (p: LandscapePoint) => proj(p.fx * EDGE * 0.85, p.h * TALL, p.fy * EDGE * 0.85, cam, fit);
 	const floorAt = (fx: number, fy: number) => proj(fx * EDGE * 0.85, 0, fy * EDGE * 0.85, cam, fit);
@@ -239,7 +245,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 	const below = pts.filter((x) => !isAbove(x));
 	const above = pts.filter(isAbove);
 	const best = layers[0].points.find((p) => p.id === layers[0].best) ?? null;
-	const hov = hover ? pts.find((x) => x.p.id === hover) ?? null : null;
+	const hov = hover ? pts.find((x) => `${x.li}:${x.p.id}` === hover) ?? null : null;
 	const allPoints = layers.flatMap((ly) => ly.points);
 	const counts = exps.map((e) => ({ e, n: allPoints.filter((p) => p.exp === e.id).length })).filter((c) => c.n);
 	const met = layers[0].points.filter((p) => p.meets).length;
@@ -250,7 +256,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 	// Every text label, placed by priority so none overlaps another (`declutter`): the height titles, then the upper
 	// height ticks, the settings' names, the floor's values, the best run, and last the height ticks at the floor (the
 	// ones a floor value meets at a corner).
-	const titleOf = (li: number) => `↑ ${words[li].label}${words[li].unit ? ` (${words[li].unit})` : ""}`;
+	const titleOf = (li: number) => `↑ ${words[li].label}${words[li].unit ? ` (${words[li].unit})` : ""}${mixed ? ` · ${measuredByShort(layers[li].by)}` : ""}`;
 	const bestQ = best && !hover ? at(best) : null;
 	const plotLabels: Array<PlotLabel & { cls: string; halo?: boolean; tag?: string }> = [
 		...layers.slice(0, 2).flatMap((_, li) => {
@@ -298,9 +304,10 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 
 	const dot = ({ p, li, q, base }: (typeof pts)[number]) => {
 		const r = Math.max(2.4, 3.7 * q.s) * Math.sqrt(view.z) * (meshMode ? 0.8 : 1);
+		const hk = `${li}:${p.id}`;
 		return (
-			<g key={`${li}:${p.id}`} className="cursor-pointer transition-opacity" opacity={hover && hover !== p.id ? 0.25 : 0.55 + 0.45 * nearness(q.depth)} onPointerEnter={() => setHover(p.id)} onPointerLeave={() => setHover((h) => (h === p.id ? null : h))}
-				onClick={() => { if (!suppressClick.current) navigate(runPath(app, loop, p.id)); }} data-landscape-point={p.meets ? "meets" : "misses"} data-exp={p.exp}>
+			<g key={hk} className="cursor-pointer transition-opacity" opacity={hover && hover !== hk ? 0.25 : 0.55 + 0.45 * nearness(q.depth)} onPointerEnter={() => setHover(hk)} onPointerLeave={() => setHover((h) => (h === hk ? null : h))}
+				onClick={() => { if (!suppressClick.current) navigate(runPath(app, loop, p.id)); }} data-landscape-point={p.meets ? "meets" : "misses"} data-exp={p.exp} data-measured-by={p.by ?? undefined}>
 				<line x1={base.x} y1={base.y} x2={q.x} y2={q.y} className="stroke-ink-400" strokeWidth={0.75} strokeDasharray="2 1.5" />
 				<circle cx={base.x} cy={base.y} r={1.1} className="fill-ink-400" />
 				{/* Filled meets, hollow misses — as the map's run dots say done and failed. */}
@@ -468,6 +475,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 						<p className="font-medium text-ink-900">{versionLabel(expOf.get(hov.p.exp)!, hov.p.version)}</p>
 						<p className="flex items-center gap-1 text-ink-600"><svg viewBox="0 0 8 8" className="h-2 w-2 flex-shrink-0" aria-hidden><circle cx="4" cy="4" r="4" className={runShade(hov.p.exp, hov.li).fill} /></svg>{experimentLabel(expOf.get(hov.p.exp)!)}</p>
 						<p>{words[hov.li].label} <span className="font-mono tabular-nums text-ink-900">{words[hov.li].fmt(hov.p.value)}</span>{hov.p.meets === true ? (layers[hov.li].meetsBy === "constraints" ? " · meets its constraints" : " · meets the goal") : hov.p.meets === false ? (layers[hov.li].meetsBy === "constraints" ? " · misses its constraints" : " · misses the goal") : ""}</p>
+						{mixed && <p className="text-ink-600" data-landscape-tip-by>{measuredByWords(hov.p.by)}</p>}
 						{meshMode && <p className="text-ink-600">{[M!.x.key, M!.y?.key].filter(Boolean).map((k) => `${dimName(k!)} ${tickWords(hov.p.settings[k!] ?? BASE_TICK)}`).join(" · ")}</p>}
 						<p className="text-ink-600">{(() => { const s = dirIdToSec(hov.p.id); return s ? fmtAgo(s) : hov.p.id; })()} · click to open the run</p>
 					</div>
@@ -476,12 +484,12 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 			{meshMode && (
 				<div className="mx-auto max-w-[26rem] space-y-0.5 text-micro text-ink-700" data-landscape-legend>
 					{M!.meshes.map((m, li) => (
-						<p key={m.metric} className="flex items-start gap-1.5">
+						<p key={li} className="flex items-start gap-1.5" data-landscape-legend-by={m.by ?? undefined}>
 							<svg viewBox="0 0 12 8" className="mt-0.5 h-2 w-3 flex-shrink-0" aria-hidden><line x1="0" y1="4" x2="12" y2="4" className={meshShapes[li].shade.line} strokeWidth={2.5} /></svg>
-							<span className="min-w-0">{words[li].label}{words[li].unit ? ` (${words[li].unit})` : ""}, {m.better === "lower" ? "lower" : "higher"} is better · {m.exps.map(expName).join(", ")}</span>
+							<span className="min-w-0">{surfaceName(m.metric, m.by, mixed)}{words[li].unit ? ` (${words[li].unit})` : ""}, {m.better === "lower" ? "lower" : "higher"} is better · {m.exps.map(expName).join(", ")}</span>
 						</p>
 					))}
-					{M!.dropped.length > 0 && <p className="text-ink-600">Also scored, not drawn (two surfaces at most): {M!.dropped.map((d) => humanMetric(d).label).join(", ")}.</p>}
+					{M!.dropped.length > 0 && <p className="text-ink-600">Also scored, not drawn (two surfaces at most): {M!.dropped.map((d) => surfaceName(d.metric, d.by, mixed)).join("; ")}.</p>}
 					{M!.notShown.length > 0 && <p className="text-ink-600">Not on these settings: {M!.notShown.map(expName).join(", ")}.</p>}
 				</div>
 			)}
@@ -500,7 +508,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps }: { app: 
 								<tr key={`${li}:${c.i},${c.j}`}>
 									<td className="pr-2 tabular-nums">{tickWords(M!.x.ticks[c.i])}</td>
 									{M!.y && <td className="pr-2 tabular-nums">{tickWords(M!.y.ticks[c.j])}</td>}
-									<td className="pr-2">{words[li].label}</td>
+									<td className="pr-2">{surfaceName(M!.meshes[li].metric, M!.meshes[li].by, mixed)}</td>
 									<td className="pr-2 font-mono tabular-nums">{words[li].fmt(c.value)}</td>
 									<td className="tabular-nums">{c.n}</td>
 								</tr>

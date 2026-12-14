@@ -697,6 +697,24 @@ progress other than just running…"; "the workflow panel, runs section, can con
   titles, upper height ticks, setting names, floor values, the best run, then the height ticks at the floor, which a
   floor value meets at a corner (was 1–2 overlaps per view, now 0); the pickers show the setting's name only (its
   experiments in the tooltip) and share one row with + / − / ⟲ / help, which left the plot's corner.
+- **A grid of two settings, and simulated apart from measured** (2026-12-14, operator on My Serving Lab: "for
+  simulation workflow, I want to see meshes instead of lines in the 3d plot"; "so as GPU runs, at least covering 2d
+  parameters"; which two settings: "based on what two parameters/runs are selected; separate plotting"). **New
+  experiment** has **And across** (`TrySetups`, "nothing else" by default): with a second setting it writes one version
+  per combination (`setups setupGridArms`, tested; two knobs in one object input share it), each described
+  "Max concurrency = 8 · Model = llm-0.6b" (`lib/setup-grid`) and labelled "Max concurrency 8 · model llm-0.6b"
+  (`research-map setupWords`); the map node says "Max concurrency × model" and "8 × llm-0.6b" per version
+  (`experimentSettings` `grid`). Past 12 combinations the form says the count and that a pass is that many runs
+  (`gridWarning`). A measurement named by the spec's `services:` alias (`module: simulate`) now offers its service's
+  knobs — GPU check offered none of the simulator's. **The landscape groups by metric AND what measured it**
+  (`lib/measured-by`, tested): per result row, its own words first (`measured_on`, MLSys's `gpu_measured` 1/0, a `gpu`
+  dim), then the spec's service for its step (`stageSources`: `…simulate` → simulated, a sandbox / GPU measurement →
+  GPU); a Python step's kind is never guessed from its name. `runsFromRows` keeps each kind's numbers (`measured`), so
+  a GPU check run that was simulated AND measured stands on both surfaces (its merged `metrics` keep only the later
+  step's — that is how they were averaged before). A metric measured both ways draws its two surfaces first, on ONE
+  scale; the GPU one always wears the second hue (`meshShades`); the legend, axis titles and hover say "simulated" /
+  "measured on a GPU" (`surfaceName`, `measuredByShort`) — only when the plot mixes them, so a one-source workflow
+  (Real GPU run) is unchanged. Check: `qlab/r180grid.mjs` (writes blocked; mocks a 3×2 grid on GPU check).
 - **A workflow DAG node says what it is on hover** (2026-12-13, operator: "the workflow dag need to show something when
   mouse hover over nodes"). Every `WorkflowCanvas` (the panel's How it's built, the editor, the run page) shows a card
   beside the node under the mouse (`workflow/nodes/NodeHoverCard.tsx`, portaled so the panel's clipped box can't cut

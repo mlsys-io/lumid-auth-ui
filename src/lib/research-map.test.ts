@@ -5,7 +5,7 @@ import { rowVersionFailure, feedVersionFailure } from "./version-failure";
 import { workflowTone } from "./tones";
 import { failingWorkflows } from "./research-dashboard";
 import { appPages, pageHref } from "./app-pages";
-import { workflowPress, experimentSettings, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId, runsOfExperiment } from "./research-map";
+import { workflowPress, experimentSettings, versionLabel, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId, runsOfExperiment } from "./research-map";
 import { childrenOf, layoutTree } from "./research-tree";
 import { TAXONOMY, TAXONOMY_EXAMPLE } from "./research-taxonomy";
 import { RETIRED_TERMS } from "./glossary";
@@ -221,6 +221,14 @@ check("an experiment's settings, said on its one node", () => {
 	// Versions that don't share one setting keep their own labels.
 	eq(experimentSettings({ id: "x", kind: "arms", arms: [{ id: "a" }, { id: "b_two" }] } as unknown as MeExperiment), { setting: null, values: [
 		{ id: "a", text: "A", tag: "not run yet" }, { id: "b_two", text: "B two", tag: "not run yet" }] });
+});
+check("a grid of two settings (2026-12-14): the node says both, each version its pair", () => {
+	const arms = [4, 8].flatMap((c) => ["llm-0.6b", "llm-1.7b"].map((m) => ({ id: `c${c}_${m}`, description: `Max concurrency = ${c} · Model = ${m}` })));
+	const g = { id: "g", kind: "arms", arms, variants: { "c8_llm-0.6b": { n: 2, mean: 20 } }, best_variant: "c8_llm-0.6b", comparable: true } as unknown as MeExperiment;
+	const s = experimentSettings(g);
+	eq([s.setting, s.grid], ["Max concurrency × model", true]);
+	eq(s.values.map((v) => [v.text, v.tag]), [["4 × llm-0.6b", "not run yet"], ["4 × llm-1.7b", "not run yet"], ["8 × llm-0.6b", "leading"], ["8 × llm-1.7b", "not run yet"]]);
+	eq(versionLabel(g, "c8_llm-1.7b"), "Max concurrency 8 · model llm-1.7b");
 });
 check("summary line counts only versions that actually ran", () => {
 	eq(mapSummary([kol, won], props), "2 experiments · 5 versions tried · 1 suggested");

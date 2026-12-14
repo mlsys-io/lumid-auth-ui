@@ -471,9 +471,9 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 					{set && set.values.length > 0 && (
 						<span className="mt-0.5 line-clamp-2 max-w-[14rem] whitespace-normal text-nano text-ink-700" data-settings>
 							{set.setting && <span className="text-ink-600">{set.setting} </span>}
-							{set.values.length > 5 && !set.setting ? (() => {
-								// Many versions that don't share one setting: a count and
-								// the leader, not a wall of labels (MLSys has 14).
+							{set.values.length > 5 && (!set.setting || set.grid) ? (() => {
+								// Many versions that don't share one setting (or a grid of two): a
+								// count and the leader, not a wall of labels (MLSys has 14).
 								const top = set.values.find((v) => lead(v.tag));
 								return <span>{set.values.length} versions{top ? <> · <span className="font-semibold text-gold-700">{top.text}{top.value ? ` (${top.value})` : ""}</span> leads</> : ""}</span>;
 							})() : set.values.map((v, i) => (
