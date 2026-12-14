@@ -14,13 +14,13 @@
  * surface (its runs and its height axis too).
  * Layout and words: `lib/goal-landscape.ts` (tested).
  */
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import { PlotMouseHelp } from "@/components/research/MapHelp";
 import type { MeExperiment } from "@/api/me";
 import { keptRows, readRows } from "@/hooks/useExperimentRows";
-import { BASE_TICK, branchShades, meshShades, surfaceName, cellPlace, declutter, defaultPick, dimName, keptThird, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runKey, runsFromRows, TOGGLE_ROOM, sliceWords, tickNum, tickWords, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
+import { BASE_TICK, branchShades, meshShades, surfaceName, cellPlace, declutter, defaultPick, dimName, keptThird, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, keepInside, runKey, runsFromRows, TOGGLE_ROOM, toggleRoom, sliceWords, tickNum, tickWords, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
 import AllSettingsPlot from "@/components/research/AllSettingsPlot";
 import { Segmented } from "@/components/ui/segmented";
 import { experimentLabel, versionLabel, humanId } from "@/lib/research-map";
@@ -138,12 +138,25 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 	const [plotKind, setPlotKindState] = useState<PlotKind>(() => { try { return localStorage.getItem(VIEW_KEY) === "all" ? "all" : "3d"; } catch { return "3d"; } });
 	const setPlotKind = (k: PlotKind) => { setPlotKindState(k); try { localStorage.setItem(VIEW_KEY, k); } catch { /* a convenience only */ } };
 	const meshMode = !!M && M.meshes.length > 0;
-	const pad = !meshMode ? PAD : M!.meshes.length > 1 ? PAD_TWO : PAD_MESH;
+	// The toggle's corner in viewBox units, measured: a unit shrinks below a pixel on a phone.
+	const [svgEl, setSvgEl] = useState<SVGSVGElement | null>(null);
+	const [toggleEl, setToggleEl] = useState<HTMLDivElement | null>(null);
+	const [room, setRoom] = useState({ w: 112, h: TOGGLE_ROOM });
+	useEffect(() => {
+		if (!svgEl || !toggleEl || typeof ResizeObserver === "undefined") return;
+		const read = () => { const next = toggleRoom({ w: toggleEl.offsetWidth, h: toggleEl.offsetHeight }, svgEl.getBoundingClientRect().width, W); setRoom((r) => (r.w === next.w && r.h === next.h ? r : next)); };
+		read();
+		const ro = new ResizeObserver(read); ro.observe(svgEl); ro.observe(toggleEl);
+		return () => ro.disconnect();
+	}, [svgEl, toggleEl]);
+	const basePad = !meshMode ? PAD : M!.meshes.length > 1 ? PAD_TWO : PAD_MESH;
+	const pad = useMemo(() => (room.h === TOGGLE_ROOM ? basePad : { ...basePad, t: basePad.t - TOGGLE_ROOM + room.h }), [basePad, room.h]);
 	const [cam, setCam] = useState<Cam>(HOME_CAM);
 	const fit0 = useMemo(() => fitFor(cam.pitch, pad), [cam.pitch, pad]);
 	const [view, setView] = useState<View>(HOME_VIEW);
 	const fit: Fit = { k: fit0.k * view.z, ox: fit0.ox * view.z + view.px, oy: fit0.oy * view.z + view.py };
 	const svgRef = useRef<SVGSVGElement | null>(null);
+	const svgRefCb = useCallback((el: SVGSVGElement | null) => { svgRef.current = el; setSvgEl(el); }, []);
 	const pointers = useRef(new Map<number, { x: number; y: number }>());
 	const pinch = useRef<{ d: number; view: View; mid: { x: number; y: number } } | null>(null);
 	const atHome = view.z === 1 && view.px === 0 && view.py === 0 && cam.yaw === HOME_CAM.yaw && cam.pitch === HOME_CAM.pitch;
@@ -329,18 +342,18 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 		...layers.slice(0, 2).flatMap((_, li) => {
 			const right = li === 1, hi = axisAt(1, li);
 			return [
-				{ id: `title${li}`, x: layers.length > 1 ? (right ? W - 4 : 4) : Math.max(4, hi.x - 30), y: layers.length > 1 ? 12 + TOGGLE_ROOM : hi.y - 10, anchor: (right ? "end" : "start") as PlotLabel["anchor"], text: titleOf(li), prio: 0, cls: "fill-ink-700 font-medium" },
+				{ id: `title${li}`, x: layers.length > 1 ? (right ? W - 4 : 4) : Math.max(4, hi.x - 30), y: layers.length > 1 ? 12 + room.h : hi.y - 10, anchor: (right ? "end" : "start") as PlotLabel["anchor"], text: titleOf(li), prio: 0, cls: "fill-ink-700 font-medium" },
 				...TICKS.map((t) => { const q = axisAt(t, li); return { id: `h${li}:${t}`, x: right ? q.x + 5 : q.x - 5, y: q.y + 3, anchor: (right ? "start" : "end") as PlotLabel["anchor"], text: tickNum(tickValue(t, li)), prio: t === 0 ? 5 : 1, cls: "fill-ink-600 tabular-nums" }; }),
 			];
 		}),
 		...xTicks.map(({ v, q }, i) => ({ id: `x${i}`, x: q.x, y: q.y + 3, anchor: "middle" as const, text: tickWords(v), prio: 2, cls: "fill-ink-600 tabular-nums", tag: "x" })),
 		...yTicks.map(({ v, q }, i) => ({ id: `y${i}`, x: q.x, y: q.y + 3, anchor: "middle" as const, text: tickWords(v), prio: 2, cls: "fill-ink-600 tabular-nums", tag: "y" })),
-		...(xName ? [{ id: "xname", x: xName.x, y: xName.y + 3, anchor: "middle" as const, text: dimName(M!.x.key), prio: 1.5, cls: "fill-ink-800 font-medium", halo: true }] : []),
-		...(yName ? [{ id: "yname", x: yName.x, y: yName.y + 3, anchor: "middle" as const, text: dimName(M!.y!.key), prio: 1.5, cls: "fill-ink-800 font-medium", halo: true }] : []),
+		...(xName ? [keepInside({ id: "xname", x: xName.x, y: xName.y + 3, anchor: "middle" as const, text: dimName(M!.x.key), prio: 1.5, cls: "fill-ink-800 font-medium", halo: true }, W)] : []),
+		...(yName ? [keepInside({ id: "yname", x: yName.x, y: yName.y + 3, anchor: "middle" as const, text: dimName(M!.y!.key), prio: 1.5, cls: "fill-ink-800 font-medium", halo: true }, W)] : []),
 		...(bestQ ? [{ id: "best", x: bestQ.x > W * 0.7 ? bestQ.x - 7 : bestQ.x + 7, y: bestQ.y - 7, anchor: (bestQ.x > W * 0.7 ? "end" : "start") as PlotLabel["anchor"], text: `★ Best ${words[0].fmt(best!.value)}`, prio: 4, cls: "pointer-events-none fill-ink-900 font-medium", halo: true }] : []),
 	];
 	// The toggle's corner, claimed first so no label lands under it (never drawn).
-	const reserve: PlotLabel[] = [0, 1, 2].map((k) => ({ id: `reserve${k}`, x: 0, y: 6 + k * 8, anchor: "start", text: "x".repeat(20), prio: -1 }));
+	const reserve: PlotLabel[] = Array.from({ length: Math.ceil((room.h - 2) / 8) }, (_, k) => ({ id: `reserve${k}`, x: 0, y: 6 + k * 8, anchor: "start" as const, text: "x".repeat(Math.ceil(room.w / 5.6)), prio: -1 }));
 	const shown = declutter([...reserve, ...plotLabels]);
 
 	// Each mesh: the cells' averages joined — a surface over a full grid, a line with a curtain down to the floor
@@ -426,12 +439,12 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 			</div>
 			{thirdRow}
 			<div className="relative mx-auto max-w-[26rem]">
-				{viewToggle && <div className="absolute left-0 top-0 z-10">{viewToggle}</div>}
+				{viewToggle && <div ref={setToggleEl} className="absolute left-0 top-0 z-10">{viewToggle}</div>}
 				<svg viewBox={`0 0 ${W} ${H}`} className={cn("block w-full touch-none select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/40", "cursor-grab active:cursor-grabbing")} role="img"
 					aria-label={meshMode
 						? `${allPoints.length} runs of ${counts.length} experiment${counts.length === 1 ? "" : "s"} across ${dimName(M!.x.key)}${M!.y ? ` and ${dimName(M!.y.key)}` : ""}; height ${words.map((w) => w.label).join(" and ")}${meetWords ? `; ${met} ${meetWords}` : ""}`
 						: `${allPoints.length} runs of ${counts.length} experiment${counts.length === 1 ? "" : "s"}, by setup and ${mLabel}${meetWords ? `; ${met} ${meetWords}` : ""}`}
-					ref={svgRef}
+					ref={svgRefCb}
 					onPointerDown={(ev) => {
 						pointers.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
 						if (pointers.current.size === 2) {

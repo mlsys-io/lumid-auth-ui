@@ -408,6 +408,16 @@ export function experimentLabel(e: Pick<MeExperiment, "id"> & { title?: string |
 	return (typeof e.title === "string" && e.title.trim()) || humanId(e.id);
 }
 
+/** An experiment's arms by id, built once per experiment object: a 588-version grid looked each one up by scanning
+ *  all of them, per version, and froze the phone list view for minutes (2026-12-14, My Serving Lab). The API's
+ *  objects are replaced on refetch, never mutated, so a WeakMap keyed by the object stays right. */
+const armIndex = new WeakMap<MeExperiment, Map<string, NonNullable<MeExperiment["arms"]>[number]>>();
+function armOf(e: MeExperiment, id: string) {
+	let m = armIndex.get(e);
+	if (!m) { m = new Map((e.arms || []).map((a) => [a.id, a])); armIndex.set(e, m); }
+	return m.get(id);
+}
+
 /** One label for a version everywhere (panel, table, dashboard, banner): its
  *  spec `title`, else "Current version" for a current/baseline arm, else the
  *  humanised id. */
@@ -420,7 +430,7 @@ export function versionLabel(e: MeExperiment, id: string): string {
  *  "Profile protocol v1 21" from its id (2026-12-07). Only that short form; a grid
  *  version ("Max concurrency = 8 · Model = llm-0.6b", 2026-12-14) reads "Max concurrency 8 · model llm-0.6b". */
 function setupWords(e: MeExperiment, id: string): string {
-	const d = (e.arms || []).find((x) => x.id === id)?.description;
+	const d = armOf(e, id)?.description;
 	if (typeof d !== "string") return "";
 	const grid = gridPairs(d);
 	if (grid) return gridLabel(grid);
@@ -428,7 +438,7 @@ function setupWords(e: MeExperiment, id: string): string {
 }
 
 function titleOf(e: MeExperiment, id: string): string {
-	const a = (e.arms || []).find((x) => x.id === id) as Record<string, unknown> | undefined;
+	const a = armOf(e, id) as Record<string, unknown> | undefined;
 	return typeof a?.title === "string" ? a.title.trim() : "";
 }
 
@@ -473,10 +483,26 @@ export function runsOfExperiment<T extends { branch_label?: string | null; args?
 	});
 }
 
+/** `versionsOf` per experiment object (no `tried`): the list view asked for it once per row. */
+const versionsCache = new WeakMap<MeExperiment, VersionInfo[]>();
+
 export function versionsOf(e: MeExperiment, tried: string[] = []): VersionInfo[] {
+	if (!tried.length) {
+		const hit = versionsCache.get(e);
+		if (hit) return hit;
+		const out = versionsOfUncached(e, tried);
+		versionsCache.set(e, out);
+		return out;
+	}
+	return versionsOfUncached(e, tried);
+}
+
+function versionsOfUncached(e: MeExperiment, tried: string[]): VersionInfo[] {
 	const declared = (e.arms || []).map((a) => a.id);
+	const declaredSet = new Set(declared);
+	const triedSet = new Set(tried);
 	const observed = [...new Set([...Object.keys(e.variants || {}), ...Object.keys(e.gate_progress || {})])];
-	const ids = [...declared, ...observed.filter((o) => !declared.includes(o))];
+	const ids = [...declared, ...observed.filter((o) => !declaredSet.has(o))];
 	const base = baselineArm(e);
 	const metric = e.metric?.name || e.metric_name || "";
 	const { unit } = metric ? humanMetric(metric) : { unit: "" };
@@ -490,14 +516,14 @@ export function versionsOf(e: MeExperiment, tried: string[] = []): VersionInfo[]
 		// A gated chain says where the version stands before any ranking does:
 		// "stopped at Robustness" is final; "trying" invited another run.
 		if (gp && !gp.passed) { tag = `stopped at ${humanId(gp.reached)}`; tone = "idle"; }
-		else if (!v || n === 0) { tag = gp ? `passed ${humanId(gp.reached)}` : tried.includes(id) ? "ran, no score" : "not run yet"; tone = gp ? "running" : "idle"; }
+		else if (!v || n === 0) { tag = gp ? `passed ${humanId(gp.reached)}` : triedSet.has(id) ? "ran, no score" : "not run yet"; tone = gp ? "running" : "idle"; }
 		else if (topTie.includes(id)) { tag = "tied"; tone = "running"; }
 		else if (e.best_variant === id && e.criteria_met && e.comparable !== false) { tag = "winning"; tone = "ok"; }
 		else if (e.best_variant === id && e.comparable !== false) { tag = "leading"; tone = "ok"; }
 		else if (tied.has(id)) { tag = "can't tell apart"; tone = "running"; }
 		else if (id === base) { tag = "current"; tone = "idle"; }
 		const avg = v && n ? ` · avg ${fmtMetricValue(v.mean, unit, metric)}` : "";
-		const desc = (e.arms || []).find((a) => a.id === id)?.description;
+		const desc = armOf(e, id)?.description;
 		return {
 			// A version's own `title` (spec) wins over the humanised id: an id
 			// can't say whether serve_9_2 is 9.2 or mom_6_1 is "6-1".

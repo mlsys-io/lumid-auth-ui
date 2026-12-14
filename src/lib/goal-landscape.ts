@@ -178,6 +178,35 @@ export function runsFromRows(e: MeExperiment, rows: MeExperimentRow[], stages: R
  *  settings tag can be placed on top of the 3d plot" → "Overlay, plot's top-left"), in viewBox units. */
 export const TOGGLE_ROOM = 26;
 
+/** The toggle's room in viewBox units, from its drawn size in pixels. The plot's units scale with its width, so at
+ *  390 px a unit is under a pixel and 26 units no longer cleared the 24 px toggle: the height title sat under it
+ *  (2026-12-14, `qlab/r185.mjs`). Never less than `TOGGLE_ROOM` tall or 112 wide. */
+export function toggleRoom(toggle: { w: number; h: number } | null, plotPx: number, w: number): { w: number; h: number } {
+	if (!toggle || !(plotPx > 0) || !(toggle.h > 0)) return { w: 112, h: TOGGLE_ROOM };
+	const k = w / plotPx;
+	return { w: Math.max(112, Math.ceil(toggle.w * k + 2)), h: Math.max(TOGGLE_ROOM, Math.ceil(toggle.h * k + 2)) };
+}
+
+/** Which of one axis's tick labels to draw so no two sit closer than `gap` (their y, in plot units): the two ends
+ *  first, then the rest bottom to top. Two GPU choices one step apart overlapped on a 390 px All settings view
+ *  (2026-12-14, `qlab/r185.mjs`); the tick marks stay, only the words thin out. */
+export function spacedTicks(ys: number[], gap = 9): Set<number> {
+	const idx = ys.map((y, i) => ({ y, i })).sort((a, b) => b.y - a.y);
+	const order = idx.length > 1 ? [idx[0], idx[idx.length - 1], ...idx.slice(1, -1)] : idx;
+	const kept: number[] = []; const out = new Set<number>();
+	for (const { y, i } of order) if (kept.every((k) => Math.abs(k - y) >= gap)) { kept.push(y); out.add(i); }
+	return out;
+}
+
+/** A label slid sideways so its estimated box stays inside a plot `w` wide: a floor setting's name by a side wall
+ *  ran off the edge at 390 px ("Chunked prefill tokens", 2026-12-14). */
+export function keepInside<L extends PlotLabel>(l: L, w: number, charW = 5.6, edge = 3): L {
+	const tw = l.text.length * charW;
+	const left = l.anchor === "start" ? l.x : l.anchor === "end" ? l.x - tw : l.x - tw / 2;
+	const shift = left < edge ? edge - left : left + tw > w - edge ? w - edge - (left + tw) : 0;
+	return shift ? { ...l, x: l.x + shift } : l;
+}
+
 /** A run's key: its id is a start time to the second, so two experiments' runs can share it (2026-12-14: with the
  *  workflows of My Serving Lab merged, React kept stale dots and stems when two keys collided). */
 export const runKey = (r: { exp: string; id: string }) => `${r.exp}:${r.id}`;

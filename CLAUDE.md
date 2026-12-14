@@ -741,6 +741,16 @@ progress other than just running…"; "the workflow panel, runs section, can con
   (names in its tooltip); the unit and the better direction stay on the axis titles; "Not drawn: …" and "N more
   experiments vary other settings" replace the long lists. Check: `qlab/r182.mjs` (live data, writes blocked), `r183.mjs`
   (the whole panel's text).
+- **A 600-version experiment on a phone** (2026-12-14, found by `qlab/r185.mjs` at 390 px): the list view
+  (`ResearchTable`) asked `versionsOf` once per row and each version looked its arm up by scanning every arm, so My
+  Serving Lab's three-setting grid froze the page. `versionsOf(e)` is now kept per experiment object (a WeakMap; the
+  API replaces objects on refetch, never mutates them) and arms are found by id (`armOf`). Don't sort or edit the
+  list it returns in place. Check: `qlab/r185p.mjs` (fps, long tasks).
+- **The toggle's room is measured, names stay inside, axis words thin out** (2026-12-14, `qlab/r185.mjs` at 390 px). The
+  plot's units shrink with its width, so the 26 units reserved for the 3D | All settings toggle no longer cleared the
+  24 px toggle on a phone and the height title sat under it: the room is now the toggle's drawn size in plot units
+  (`toggleRoom`, never under `TOGGLE_ROOM`). A floor setting's name slides inside the plot (`keepInside`). In All
+  settings an axis draws its tick words at least a line apart, ends first (`spacedTicks`; the tick marks stay).
 - **A workflow DAG node says what it is on hover** (2026-12-13, operator: "the workflow dag need to show something when
   mouse hover over nodes"). Every `WorkflowCanvas` (the panel's How it's built, the editor, the run page) shows a card
   beside the node under the mouse (`workflow/nodes/NodeHoverCard.tsx`, portaled so the panel's clipped box can't cut
@@ -788,6 +798,12 @@ progress other than just running…"; "the workflow panel, runs section, can con
   at a gate (`run-through pastGate`) goes on anyway — the press sends `past_gates: true` + `from_step` (LumidOS #231:
   the miss stays on record, the run isn't filtered), Through defaults to all the way, and the panel says
   "4B · concurrency 4 didn't pass Simulate; it goes on anyway." Check: `qlab/r153.mjs`.
+
+**"+N more running" opens everything (2026-12-14**, operator: 'clicke "+13 more running" should go to a job queue in pop
+up panel'). The overflow tile of `RunningNow` is a button (`data-more-running`): a centred pop-up (`FormDialog` xl, "Running
+now · N") draws every tile the rail had no room for, in the same tile components (`data-all-running`; opening one closes
+it), then **Waiting · N**: the app's queued requests no tile draws, with their place in line (`data-all-waiting`). Check:
+`qlab/r186.mjs` (live data, writes blocked).
 
 **A pressed run shows in Running at once (2026-12-12**, operator: "the running job box not appearing" after Run). The
 runs feed (and its stream) lists a run only when the run store has it, at its END — a 6 s Simulate's first sighting was
