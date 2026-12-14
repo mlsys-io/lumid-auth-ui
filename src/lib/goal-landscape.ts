@@ -21,6 +21,7 @@
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
 import { humanMetric } from "@/lib/run-answer";
 import { measuredByWords, rowMeasuredBy, type MeasuredBy } from "@/lib/measured-by";
+import { humanId } from "@/lib/research-map";
 
 export interface LandscapeGoalIn {
 	statement?: string; metric?: string; better?: "higher" | "lower";
@@ -355,8 +356,13 @@ export interface Mesh {
 	best: string | null;
 	meetsBy: "line" | "constraints" | null;
 }
+/** The third setting (2026-12-14, operator approved "A + C"): held at ONE of its values, chosen on a slider. */
+export interface MeshSlice { key: string; value?: string | number | null }
 export interface MeshPlot {
 	x: MeshAxis; y: MeshAxis | null;
+	/** The third setting: its values over every run drawn at any of them, the one shown (`at`), and how many runs stand
+	 *  at each value (`runs`, by tick). Null when none is picked. */
+	z: (MeshAxis & { at: string | number; runs: number[] }) | null;
 	meshes: Mesh[];
 	/** Surfaces of picked experiments not drawn (past two): their metric and what measured them. */
 	dropped: Array<{ metric: string; by: MeasuredBy | null }>;
@@ -384,9 +390,15 @@ function expMetric(e: MeExperiment | undefined, goal: LandscapeGoal): { metric: 
 	return { metric: m, better: hib === false ? "lower" : hib === true ? "higher" : /(^|_)(ms|s|cost|usd|energy|j)(_|$)/.test(m) ? "lower" : "higher" };
 }
 
-export function layoutMeshes(runs: LandscapeRun[], exps: MeExperiment[], goal: LandscapeGoal, pick: string[]): MeshPlot | null {
+/** `slice` = the third setting and the value it is held at: only runs at that value draw (a run without the key stands
+ *  at `BASE_TICK`), but the axes, the surfaces chosen and each surface's height scale are worked out over EVERY value,
+ *  so nothing jumps and heights compare as the slider moves. No value, or one it never took: the value most runs stand at. */
+export function layoutMeshes(runs: LandscapeRun[], exps: MeExperiment[], goal: LandscapeGoal, pick: string[], slice?: MeshSlice | null): MeshPlot | null {
 	const keys = pick.filter(Boolean).slice(0, 2);
 	if (!keys.length) return null;
+	const third = slice?.key && !keys.includes(slice.key) ? slice.key : null;
+	// The third setting counts as on the floor: a run changing it is this surface's, at its value.
+	const onFloor = third ? [...keys, third] : keys;
 	const varied = variedByExp(runs);
 	const inPick = (exp: string) => (varied.get(exp) ?? []).some((k) => keys.includes(k));
 	const byId = new Map(exps.map((e) => [e.id, e]));
@@ -398,7 +410,7 @@ export function layoutMeshes(runs: LandscapeRun[], exps: MeExperiment[], goal: L
 	// where an experiment has runs changing only picked settings, only those draw; else (a 2-setting grid seen along
 	// one of them) its runs that change a picked setting, averaged over the other, as before.
 	const sets = (r: LandscapeRun) => (varied.get(r.exp) ?? []).filter((k) => r.settings[k] !== undefined);
-	const offFloor = (r: LandscapeRun) => sets(r).some((k) => !keys.includes(k));
+	const offFloor = (r: LandscapeRun) => sets(r).some((k) => !onFloor.includes(k));
 	const touches = (r: LandscapeRun) => sets(r).some((k) => keys.includes(k));
 	const strictExp = new Set(runs.filter((r) => !offFloor(r) && touches(r)).map((r) => r.exp));
 	const drawable = (r: LandscapeRun) => (strictExp.has(r.exp) ? !offFloor(r) : touches(r) || !offFloor(r));
@@ -433,17 +445,29 @@ export function layoutMeshes(runs: LandscapeRun[], exps: MeExperiment[], goal: L
 	const drawn = ordered.slice(0, 2);
 	const dropped = ordered.slice(2).map((g) => ({ metric: g.metric, by: g.by }));
 	const all = drawn.flatMap((g) => g.runs);
-	if (!all.length) return { x: { key: keys[0], ticks: [] }, y: null, meshes: [], dropped, mixed, notShown };
+	if (!all.length) return { x: { key: keys[0], ticks: [] }, y: null, z: null, meshes: [], dropped, mixed, notShown };
 	const x = axisFor(keys[0], all), y = keys[1] ? axisFor(keys[1], all) : null;
+	let z: MeshPlot["z"] = null;
+	if (third) {
+		const ax = axisFor(third, all);
+		const want = slice?.value;
+		const ids = ax.ticks.map(() => new Set<string>());
+		for (const r of all) ids[tickAt(ax, r)]?.add(r.id);
+		const counts = ids.map((s) => s.size);
+		const most = counts.reduce((bi, c, i) => (c > counts[bi] ? i : bi), 0);
+		const at = ax.ticks.find((t) => want != null && String(t) === String(want)) ?? ax.ticks[most];
+		z = { ...ax, at, runs: counts };
+	}
+	const atSlice = (r: LandscapeRun) => !z || String(r.settings[z.key] ?? BASE_TICK) === String(z.at);
 	const meshes = drawn.map((g): Mesh => {
-		const usable = g.runs;
+		const usable = g.runs.filter(atSlice);
 		// Surfaces of ONE metric (simulated and on a GPU) share a scale, so their heights read against each other.
 		const values = drawn.filter((h) => h.metric === g.metric).flatMap((h) => h.runs.map((r) => r.metrics[g.metric]));
 		const line = g.metric === goal.metric ? goal.line : null;
 		const span = line != null ? [...values, line] : values;
 		const lo = Math.min(...span), hi = Math.max(...span);
 		const up = (v: number) => (hi > lo ? (g.better === "lower" ? (hi - v) / (hi - lo) : (v - lo) / (hi - lo)) : 0.5);
-		const byC = line == null && usable.some((r) => Number.isFinite(r.metrics.meets_constraints));
+		const byC = line == null && g.runs.some((r) => Number.isFinite(r.metrics.meets_constraints));
 		const meets = (r: LandscapeRun, v: number): boolean | null => (line != null ? (g.better === "lower" ? v <= line : v >= line)
 			: byC && Number.isFinite(r.metrics.meets_constraints) ? r.metrics.meets_constraints >= 1 : null);
 		const cellRuns = new Map<string, LandscapeRun[]>();
@@ -466,13 +490,40 @@ export function layoutMeshes(runs: LandscapeRun[], exps: MeExperiment[], goal: L
 		return { metric: g.metric, better: g.better, by: g.by, exps: g.exps, lo, hi, line, lineH: line != null ? up(line) : null, cells, points, best: best?.id ?? null,
 			meetsBy: line != null ? "line" : byC ? "constraints" : null };
 	});
-	return { x, y, meshes, dropped, mixed, notShown };
+	return { x, y, z, meshes, dropped, mixed, notShown };
 }
 
 /** A surface's name in words: "TTFT p99", and when the plot mixes measurements, "TTFT p99, simulated". */
 export function surfaceName(metric: string, by: MeasuredBy | null, mixed: boolean): string {
 	const label = humanMetric(metric).label;
 	return mixed ? `${label}, ${measuredByWords(by)}` : label;
+}
+
+/** A setting's name in words: "serving.chunked_prefill_tokens" → "Chunked prefill tokens". */
+export const dimName = (key: string) => humanId(key.replace(/^.*\./, ""));
+
+/** A tick's number: three figures at most, the unit said once in the axis title. */
+export function tickNum(v: number): string {
+	const a = Math.abs(v);
+	const t = a >= 1000 ? v.toLocaleString(undefined, { maximumFractionDigits: 0 }) : a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : v.toFixed(2);
+	return t.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+}
+
+/** A setting value as a tick: numbers short, words cut, the workflow's own value said so. */
+export function tickWords(v: string | number): string {
+	if (v === BASE_TICK) return "default";
+	if (typeof v === "number") return tickNum(v);
+	return v.length > 10 ? `${v.slice(0, 9)}…` : v;
+}
+
+/** The third setting's value in words: "Chunked prefill tokens = 1024". */
+export function sliceWords(key: string, v: string | number): string {
+	return `${dimName(key)} = ${v === BASE_TICK ? "default" : String(v)}`;
+}
+
+/** The third setting kept from a browser's pick (its third entry): still a setting experiments vary, and not on the floor. */
+export function keptThird(dims: DimOption[], pick: string[], kept?: string | null): string | null {
+	return kept && !pick.includes(kept) && dims.some((d) => d.key === kept) ? kept : null;
 }
 
 /** A cell's floor place, each in [-1, 1]. */
@@ -569,4 +620,145 @@ export function experimentShadeSlots(exps: Array<{ id: string; dispatch?: { loop
 	const out = new Map<string, { i: number; n: number; loop: string }>();
 	for (const [loop, ids] of byLoop) ids.forEach((id, i) => out.set(id, { i, n: ids.length, loop }));
 	return out;
+}
+
+/**
+ * Every run across every setting at once (2026-12-14, operator approved "A + C" → C: "All settings"): parallel
+ * coordinates, one vertical axis per setting the experiments vary (`landscapeDims` order) and the goal's metric last.
+ * A number axis is linear, or log when its values span more than 20×; a choice axis spaces its values evenly; a run
+ * without the setting stands at "default" (the bottom). The metric axis puts better at the top, as the 3D plot does.
+ * A run measured both ways (simulated and on a GPU) is two lines, one per measurement. Positions are 0 (bottom) to 1.
+ */
+export interface ParTick { v: string | number; t: number }
+export interface ParAxis {
+	key: string;
+	kind: "number" | "choice" | "metric";
+	log: boolean;
+	ticks: ParTick[];
+	/** The metric axis only: which way is better (better is at the top). */
+	better?: "higher" | "lower";
+}
+export interface ParLine {
+	/** Unique per line: the run id, and what measured it. */
+	key: string;
+	id: string; exp: string; version: string; by: MeasuredBy | null;
+	settings: Record<string, string | number>;
+	value: number;
+	/** Each axis's place, in `axes` order, 0 bottom → 1 top. */
+	ts: number[];
+	/** How good its number is among these runs: 0 worst → 1 best (its place on the metric axis). */
+	good: number;
+}
+export interface ParallelPlot {
+	axes: ParAxis[];
+	lines: ParLine[];
+	/** Both simulated and GPU lines are drawn, so each must say which it is. */
+	mixed: boolean;
+	/** Runs left out because they don't report the goal's metric. */
+	without: number;
+}
+
+const PAR_BASE_GAP = 0.18;
+
+/** Evenly thinned to at most `n` (keeping both ends). */
+function thin<T>(xs: T[], n: number): T[] {
+	if (xs.length <= n) return xs;
+	return Array.from({ length: n }, (_, i) => xs[Math.round((i * (xs.length - 1)) / (n - 1))]);
+}
+
+function numScale(nums: number[]) {
+	const lo = Math.min(...nums), hi = Math.max(...nums);
+	const log = lo > 0 && hi / lo > 20;
+	const f = (v: number) => (log ? Math.log10(v) : v);
+	const a = f(lo), b = f(hi);
+	return { log, lo, hi, to: (v: number) => (b > a ? (f(v) - a) / (b - a) : 0.5), from: (t: number) => (log ? 10 ** (a + t * (b - a)) : a + t * (b - a)) };
+}
+
+export function layoutParallel(runs: LandscapeRun[], exps: Array<{ id: string }>, goal: LandscapeGoal): ParallelPlot {
+	// One line per measurement that reported the goal's metric; a run no row places stays one line.
+	const takes: LandscapeRun[] = [];
+	let without = 0;
+	for (const r of runs) {
+		const said = (r.measured ?? []).filter((s) => Number.isFinite(s.metrics[goal.metric]));
+		if (said.length) for (const s of said) takes.push({ ...r, metrics: { ...r.metrics, ...s.metrics }, by: s.by });
+		else if (Number.isFinite(r.metrics[goal.metric])) takes.push({ ...r, by: null });
+		else without++;
+	}
+	const keys = landscapeDims(exps, runs).map((d) => d.key);
+	const place: Array<(r: LandscapeRun) => number> = [];
+	const axes: ParAxis[] = keys.map((key) => {
+		const vals = takes.map((r) => r.settings[key] ?? BASE_TICK);
+		const base = vals.includes(BASE_TICK);
+		const rest = [...new Set(vals.filter((v) => v !== BASE_TICK))];
+		if (rest.length && rest.every((v) => typeof v === "number")) {
+			const nums = (rest as number[]).sort((a, b) => a - b);
+			const sc = numScale(nums);
+			const at = (v: string | number) => (v === BASE_TICK || typeof v !== "number" ? 0 : base ? PAR_BASE_GAP + (1 - PAR_BASE_GAP) * sc.to(v) : sc.to(v));
+			place.push((r) => at(r.settings[key] ?? BASE_TICK));
+			return { key, kind: "number", log: sc.log, ticks: [...(base ? [BASE_TICK] : []), ...thin(nums, 6)].map((v) => ({ v, t: at(v) })) };
+		}
+		const cats = [...(base ? [BASE_TICK] : []), ...rest.map(String).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))];
+		const at = (v: string | number) => { const i = cats.indexOf(String(v)); return cats.length <= 1 ? 0.5 : Math.max(0, i) / (cats.length - 1); };
+		place.push((r) => at(r.settings[key] ?? BASE_TICK));
+		return { key, kind: "choice", log: false, ticks: cats.map((v) => ({ v, t: at(v) })) };
+	});
+	const values = takes.map((r) => r.metrics[goal.metric]);
+	const span = goal.line != null ? [...values, goal.line] : values;
+	const sc = span.length ? numScale(span) : null;
+	const up = (v: number) => (!sc ? 0.5 : goal.better === "lower" ? 1 - sc.to(v) : sc.to(v));
+	if (sc) axes.push({ key: goal.metric, kind: "metric", log: sc.log, better: goal.better,
+		ticks: [0, 1 / 3, 2 / 3, 1].map((t) => ({ v: sc.from(goal.better === "lower" ? 1 - t : t), t })) });
+	const lines: ParLine[] = takes.map((r) => {
+		const value = r.metrics[goal.metric];
+		const good = up(value);
+		return { key: `${r.id}:${r.by ?? ""}`, id: r.id, exp: r.exp, version: r.version, by: r.by ?? null, settings: r.settings, value, ts: [...place.map((f) => f(r)), good], good };
+	});
+	return { axes: sc ? axes : [], lines, mixed: new Set(lines.map((l) => l.by)).size > 1, without };
+}
+
+/** A brush: the part of one axis kept, as [low, high] in 0..1 (either order). */
+export type ParBrush = readonly [number, number];
+/** Whether a line passes every brush (`brushes[i]` is axis i's, or null). A choice's value sits exactly on its tick, so
+ *  the edges are kept with a little give. */
+export function inBrushes(line: Pick<ParLine, "ts">, brushes: Array<ParBrush | null | undefined>): boolean {
+	return brushes.every((b, i) => !b || (line.ts[i] >= Math.min(b[0], b[1]) - 1e-6 && line.ts[i] <= Math.max(b[0], b[1]) + 1e-6));
+}
+
+/** The colour step of a line by how good it is: 0 (worst, lightest) … steps-1 (best, darkest). */
+export function goodStep(good: number, steps = 5): number {
+	return Math.max(0, Math.min(steps - 1, Math.round(good * (steps - 1))));
+}
+
+/** A sequential ramp in the branch's hue, light (worst) to dark (best), as stroke classes; lagoon when the hue is unknown. */
+export function rampLines(fill: string | null | undefined): string[] {
+	const m = /^fill-([a-z]+)-(\d+)$/.exec(fill ?? "");
+	const hue = m && SHADE_CLASSES[m[1]] ? m[1] : "lagoon";
+	return [400, 500, 600, 700, 800].map((st) => SHADE_CLASSES[hue][st][1]);
+}
+
+/**
+ * Where the axes' titles go so none overlaps another (2026-12-14: eight settings on a phone-wide plot ran their names
+ * together). Each title starts at its own axis (so it reads as that axis's), kept inside [0, W]; in one row if they all
+ * fit, else every second (or third) title a row higher. A title that still can't fit is cut to the room it has
+ * (`width` below its own). `xs` = the axes' places, `widths` = each title's estimated width; returns per title its left
+ * edge, row and width.
+ */
+export function placeTitles(xs: number[], widths: number[], W: number, maxRows = 3, gap = 4): { rows: number; at: Array<{ left: number; row: number; width: number }> } {
+	const stride = xs.length > 1 ? xs[1] - xs[0] : W;
+	for (let rows = 1; ; rows++) {
+		const last = rows >= maxRows;
+		const right = new Array(rows).fill(-Infinity);
+		let fits = true;
+		const at = xs.map((x, i) => {
+			const row = i % rows;
+			let width = last ? Math.min(widths[i], rows * stride - gap) : widths[i];
+			let left = Math.max(1, Math.min(W - 1 - width, x - 3));
+			if (left < right[row] + gap) { left = right[row] + gap; fits = false; }
+			if (left + width > W - 1) { width = Math.max(0, W - 1 - left); fits = false; }
+			if (width < widths[i]) fits = false;
+			right[row] = left + width;
+			return { left, row, width };
+		});
+		if (fits || last) return { rows, at };
+	}
 }
