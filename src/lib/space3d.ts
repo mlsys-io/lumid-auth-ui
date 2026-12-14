@@ -14,7 +14,7 @@
 // table. The camera looks down at it and never turns on its own.
 
 import type { MapNode } from "./research-map";
-import { layoutTree, rowHeight, TREE_COL } from "./research-tree";
+import { hash01, layoutTree, rowHeight, TREE_COL } from "./research-tree";
 
 export type Vec3 = { x: number; y: number; z: number };
 export interface Camera { yaw: number; pitch: number; zoom: number; focusX: number; focusY: number }
@@ -85,15 +85,9 @@ export function firstRing(n: number): number { return Math.max(200, n * 48); }
  * column further out along the same bearing (deeper levels further still).
  * Turning the space brings each branch to the front in turn.
  */
-/** A stable number in [0, 1) for an id (FNV-1a, then a mixer); `salt` picks
- *  an independent stream, so x/y/z jitter aren't correlated. */
-export function hash01(id: string, salt = 0): number {
-	let h = 2166136261 ^ Math.imul(salt + 1, 0x9e3779b1);
-	for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
-	h = Math.imul(h ^ (h >>> 15), 2246822507);
-	h = Math.imul(h ^ (h >>> 13), 3266489909);
-	return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
+/** A stable number in [0, 1) for an id (lives in research-tree, which seeds
+ *  the fronds with it). */
+export { hash01 };
 const jit = (id: string, salt: number) => hash01(id, salt) - 0.5;
 
 /** Layout px → space units: across (columns) and into the table (rows; the
@@ -164,14 +158,29 @@ export function layoutSpace(nodes: MapNode[], collapsed: Set<string> = new Set()
 		const p = a.parent ? pos.get(a.parent) : undefined;
 		if (!p) { pos.set(a.id, v(0, LIFT.add, 0)); continue; }
 		const kids = collapsed.has(a.parent!) ? [] : shown.filter((n) => n.parent === a.parent).map((n) => pos.get(n.id)!);
+		// What hangs under the parent (shown): the + leaf goes past all of it, so
+		// it never lands among a child's own children (its link crossed theirs).
+		const under = new Set<string>([a.parent!]);
+		for (const n of shown) { for (let q = n.parent; q; q = byId.get(q)?.parent) if (q === a.parent) { under.add(n.id); break; } }
+		const sub = kids.length ? shown.filter((n) => n.id !== a.parent && under.has(n.id)).map((n) => pos.get(n.id)!.z) : [];
 		const spots: Array<[number, number]> = [];
 		if (kids.length) {
 			const x = kids.reduce((t, q) => t + q.x, 0) / kids.length;
-			spots.push([x, Math.max(...kids.map((q) => q.z)) + row], [x, Math.min(...kids.map((q) => q.z)) - row]);
+			spots.push([x, Math.max(...sub) + row], [x, Math.min(...sub) - row]);
 		}
 		const dir = kids.length ? Math.sign(kids[0].x - p.x) || 1 : 1;
 		spots.push([p.x + dir * col, p.z]);
-		const [x, z] = spots.find(([sx, sz]) => clear(sx, sz)) ?? spots[0];
+		// Prefer a spot that stays in the parent's own band of rows: one past its
+		// last child but in the NEXT branch's rows drew its link across that
+		// branch's links (found 2026-12-14 by the layout-wide no-crossing test).
+		const inBand = (sz: number) => shown.every((n) => {
+			if (under.has(n.id)) return true;
+			const q = pos.get(n.id)!;
+			if (dir * (q.x - p.x) <= col * 0.3) return true;
+			const lo = Math.min(p.z, sz) - row * 0.8, hi = Math.max(p.z, sz) + row * 0.8;
+			return q.z <= lo || q.z >= hi;
+		});
+		const [x, z] = spots.find(([sx, sz]) => clear(sx, sz) && inBand(sz)) ?? spots.find(([sx, sz]) => clear(sx, sz)) ?? spots[0];
 		pos.set(a.id, v(x, LIFT.add, z));
 	}
 	return pos;
@@ -194,7 +203,9 @@ function layoutTreeSpace(nodes: MapNode[], collapsed: Set<string>): Map<string, 
 		? [false, true].map((left) => ({ left, nodes: nodes.filter((n) => n === root || sides.get(branchOf(n) ?? "") === left) }))
 		: [{ left: false, nodes }];
 	for (const g of groups) {
-		const t = layoutTree(g.nodes, collapsed);
+		// Grown: a crowded parent's children grow as a frond, not a comb
+		// (research-tree frondOf, 2026-12-14).
+		const t = layoutTree(g.nodes, collapsed, rowHeight, true);
 		const r = root ? t.pos.get(root.id) : undefined;
 		let x0 = Infinity, y0 = Infinity, y1 = -Infinity;
 		for (const p of t.pos.values()) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
@@ -212,7 +223,9 @@ function layoutTreeSpace(nodes: MapNode[], collapsed: Set<string>): Map<string, 
 			// A little seeded height per node: neighbours float at different heights,
 			// so a row reads as things hovering, not a printed list. Columns wander a
 			// little (a hand-drawn tree, not a spreadsheet): up to ±12% of a column.
-			const wx = n.depth === 0 ? 0 : jit(n.id, 8) * 0.24 * TREE_COL * TREE_X;
+			// A frond's shoots wander less: their lengths already vary, and on top
+			// of that the noise blurred the frond's curve.
+			const wx = n.depth === 0 ? 0 : jit(n.id, 8) * 0.24 * TREE_COL * TREE_X * (1 - 0.7 * (t.frond.get(n.id) ?? 0));
 			// Some branches reach further out than others (2026-11-29: "some branches
 			// can stretch outer"): about half the first-level branches lengthen by up
 			// to 35%, seeded by the branch so it never moves between visits.
@@ -659,6 +672,12 @@ export function planRoutes(edges: ReadonlyArray<{ id: string; source: string; ta
 		bySource.set(e.source, list);
 	}
 	for (const [source, kids] of bySource) {
+		// ONE span for every turn of a parent: half its SHORTEST real link, at
+		// most `reach`. Children reach different lengths (fronds, 2026-12-14), and
+		// a per-child span split a lane's shared turn and could set a far sibling's
+		// turn past a short one's switchback; capped by the shortest, every turn
+		// sits before every child (and before any child's hook behind it).
+		const span = Math.min(reach, ...kids.filter((c) => !c.skip).map((c) => Math.abs(c.dx) / 2));
 		for (const s of [-1, 1]) {
 			const side = kids.filter((k) => !k.skip && sideOf(k.dz) === s).sort((p, q) => Math.abs(p.dz) - Math.abs(q.dz));
 			const n = side.length;
@@ -684,7 +703,6 @@ export function planRoutes(edges: ReadonlyArray<{ id: string; source: string; ta
 			lanes.forEach((c, i) => {
 				const lane = laneOf(i);
 				const first = lanes[lanes.findIndex((_, q) => laneOf(q) === lane)];
-				const span = Math.min(Math.abs(c.dx) / 2, reach);
 				const f = (k > 1 ? 0.95 - lane * (0.6 / (k - 1)) : 0.75) + (hash01(`${source}|${s}|${lane}`, 3) - 0.5) * 0.1;
 				out.set(c.id, { kind: "elbow", turn: span * f, lift: 0, back: 0, radius: hash01(`${source}|${s}|${lane}`, 5), shareDz: Math.abs(first.dz) });
 			});
@@ -692,7 +710,9 @@ export function planRoutes(edges: ReadonlyArray<{ id: string; source: string; ta
 			const outer = last ? out.get(last.id) : undefined;
 			for (const c of kids) {
 				if (!c.skip || sideOf(c.dz) !== s) continue;
-				out.set(c.id, outer && Math.abs(c.dz) > Math.abs(last.dz) ? { ...outer } : { kind: "elbow", turn: Math.min(Math.abs(c.dx) / 2, reach) * 0.4, lift: 0, back: 0, radius: hash01(c.id, 5), shareDz: 0 });
+				// With no real child on its side it leaves sideways at the parent: a
+				// turn out along the trunk crossed a near-row sibling's slanted line.
+				out.set(c.id, outer && Math.abs(c.dz) > Math.abs(last.dz) ? { ...outer } : { kind: "side", turn: 0, lift: 0, back: 0, radius: hash01(c.id, 5), shareDz: 0 });
 			}
 		}
 		// On the parent's row (or within half a row of it): along the trunk, with
