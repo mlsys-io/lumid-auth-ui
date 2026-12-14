@@ -9,7 +9,7 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import type { MeExperiment } from "@/api/me";
-import { dimName, goodStep, inBrushes, layoutParallel, placeTitles, rampLines, tickNum, tickWords, BASE_TICK, TOGGLE_ROOM, type LandscapeGoal, type LandscapeRun, type ParBrush } from "@/lib/goal-landscape";
+import { dimName, goodStep, inBrushes, layoutParallel, placeTitles, rampLines, spacedTicks, tickNum, tickWords, BASE_TICK, TOGGLE_ROOM, type LandscapeGoal, type LandscapeRun, type ParBrush } from "@/lib/goal-landscape";
 import { experimentLabel, versionLabel, humanId } from "@/lib/research-map";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
 import { dirIdToSec, fmtAgo } from "@/lib/activity";
@@ -137,14 +137,14 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 						return (
 							<g key={a.key} data-landscape-par-axis={a.key}>
 								<line x1={x} y1={yAt(0)} x2={x} y2={yAt(1)} className={a.kind === "metric" ? "stroke-ink-700" : "stroke-ink-400"} strokeWidth={a.kind === "metric" ? 1.5 : 1} />
-								{a.ticks.map((t, k) => (
+								{(() => { const words = spacedTicks(a.ticks.map((t) => yAt(t.t))); return a.ticks.map((t, k) => (
 									<g key={k}>
 										<line x1={x - 2} y1={yAt(t.t)} x2={x + 2} y2={yAt(t.t)} className="stroke-ink-500" strokeWidth={1} />
-										<text x={x + 4} y={yAt(t.t) + 3} className="fill-ink-600 stroke-card text-nano tabular-nums" strokeWidth={2.5} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>
+										{words.has(k) && <text x={x + 4} y={yAt(t.t) + 3} className="fill-ink-600 stroke-card text-nano tabular-nums" strokeWidth={2.5} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>
 											{a.kind === "metric" ? tickNum(Number(t.v)) : cut(tickWords(t.v), tickRoom)}
-										</text>
+										</text>}
 									</g>
-								))}
+								)); })()}
 								{a.kind === "metric" && goalT != null && (
 									<g data-landscape-par-goal>
 										<line x1={x - 6} y1={yAt(goalT)} x2={x + 6} y2={yAt(goalT)} className="stroke-gold-600" strokeWidth={2} />

@@ -25,6 +25,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { RailHeading } from "@/components/rail/RailSection";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { me, type InFlightRun } from "@/api/me";
 import { WorkingDots, useLastRunSteps } from "@/components/activity/ActivityView";
 import { appTitle } from "@/components/workflow/AppCard";
@@ -448,6 +449,7 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 	useEffect(() => { if (seenWork.length) dropPresses((p) => pressSeen(p, seenWork)); }, [seenWork, dropPresses]);
 	const localPresses = useMemo(() => (app && onlyApp ? pressesToShow(presses, app, nowTick, seenWork) : []),
 		[app, onlyApp, presses, nowTick, seenWork]);
+	const [allOpen, setAllOpen] = useState(false);
 	const total = running.length + queueRunning.length + pressedRuns.length + localPresses.length + activeJobs.length + fleetJobs.length;
 	const now = useNowSec(total > 0);
 	const [runCollapsed, toggleRun] = useCollapse("studio-rail:running", false);
@@ -513,10 +515,13 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 						</>;
 					})()}
 					{overflow && (
-						<div className={cn("flex flex-col items-center justify-center gap-1 rounded-lg border border-ink-200 bg-muted/40 text-caption text-ink-700", TILE_H)}>
+						// Opens every run and job in one pop-up, then what waits in line (2026-12-14, operator: 'clicke "+13 more
+						// running" should go to a job queue in pop up panel').
+						<button type="button" data-more-running onClick={() => setAllOpen(true)} aria-label={`Show all ${total} running`}
+							className={cn("lumen-press flex flex-col items-center justify-center gap-1 rounded-lg border border-ink-200 bg-muted/40 text-caption text-ink-700 hover:border-ink-300 hover:bg-ink-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40", TILE_H)}>
 							<span className="font-mono text-title tabular-nums text-ink-900">+{more}</span>
 							<span>more running</span>
-						</div>
+						</button>
 					)}
 					{Array.from({ length: freeSlots }, (_, i) => (
 						// The first free slot says what starts next (or that runs start here).
@@ -527,6 +532,38 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 					))}
 				</div>
 			)}
+			{allOpen && (() => {
+				const tiles = new Set(queueRunning.map((r) => r.req_id));
+				const waiting = queue ? queueItems(queue.rows as QueueRow[]).waiting.filter((w) => !tiles.has(w.key)) : [];
+				return (
+					<FormDialog size="xl" label="Running now" title={`Running now · ${total}`} onClose={() => setAllOpen(false)}
+						description={app && onlyApp ? "This app's runs and jobs, then what waits in line. Open one to see it." : "Your runs and jobs, then what waits in line. Open one to see it."}>
+						{/* A tile is a link: opening one closes the pop-up. */}
+						<div data-all-running className="grid grid-cols-2 gap-2 sm:grid-cols-3" onClickCapture={(e) => { if ((e.target as HTMLElement).closest("a")) setAllOpen(false); }}>
+							{running.map((it, i) => <div key={`r${i}`} className="min-w-0"><RunTile item={it} now={now} showApp={!app || it.run.app !== app} /></div>)}
+							{pressedRuns.map((r, i) => <div key={`p${i}`} className="min-w-0"><PressedRunTile run={r} now={now} /></div>)}
+							{localPresses.map((p, i) => <div key={`l${i}`} className="min-w-0"><LocalPressTile app={app!} press={p} now={now} /></div>)}
+							{queueRunning.map((r) => <div key={`q${r.req_id}`} className="min-w-0"><QueueRunTile app={app!} row={r} now={now} /></div>)}
+							{activeJobs.map((j) => <div key={`j${j.job_id}`} className="min-w-0"><JobTile job={j} now={now} /></div>)}
+							{fleetJobs.map((j) => <div key={`f${j.id}`} className="min-w-0"><FleetTile job={j} now={now} /></div>)}
+						</div>
+						{waiting.length > 0 && (
+							<section data-all-waiting aria-label="Waiting">
+								<h3 className="eyebrow mb-1.5 text-ink-600">Waiting · {waiting.length}</h3>
+								<ol className="divide-y divide-ink-100 rounded-lg border border-ink-200">
+									{waiting.map((w) => (
+										<li key={w.key} className="flex items-baseline gap-2 px-3 py-1.5 text-caption">
+											<span className="w-8 flex-shrink-0 font-mono tabular-nums text-ink-600">{w.position ? `#${w.position}` : "·"}</span>
+											<span className="min-w-0 flex-1 truncate text-ink-800">{loopLabel("", w.loop)}{w.version ? ` · ${versionLabel(w.version)}` : ""}</span>
+											<span className="flex-shrink-0 text-ink-600">{w.line}</span>
+										</li>
+									))}
+								</ol>
+							</section>
+						)}
+					</FormDialog>
+				);
+			})()}
 		</section>
 	);
 }

@@ -1,7 +1,7 @@
 // goal-landscape.test.ts — the workflow panel's 3D plot: runs placed by setup, raised by the goal.
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
 import { stageSources, rowMeasuredBy, serviceMeasuredBy, measuredByWords } from "./measured-by";
-import { armSettings, BASE_TICK, declutter, inBrushes, placeTitles, goodStep, keptThird, layoutParallel, rampLines, runKey, sliceWords, tickWords, branchShades, surfaceShades, meshShades, surfaceName, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, type LandscapeRun } from "./goal-landscape";
+import { armSettings, BASE_TICK, declutter, inBrushes, placeTitles, goodStep, keptThird, layoutParallel, rampLines, runKey, sliceWords, tickWords, branchShades, surfaceShades, meshShades, surfaceName, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, keepInside, spacedTicks, toggleRoom, TOGGLE_ROOM, type LandscapeRun } from "./goal-landscape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -176,6 +176,24 @@ check("a run without the setting ran the workflow's own value: the default tick"
 	eq(p.x.ticks, [BASE_TICK, 16, 64]);
 	eq(p.y?.ticks, [BASE_TICK, 4, 8, 16]);
 	eq(layoutMeshes(gRuns, [grid], goodGoal, []), null);
+});
+
+check("an axis's tick words keep a line apart, ends first (2026-12-14, two GPU choices overlapped at 390 px)", () => {
+	eq([...spacedTicks([200, 195, 150, 100, 96, 20])].sort(), [0, 2, 3, 5]);
+	eq([...spacedTicks([100])], [0]);
+	eq([...spacedTicks([50, 46])].sort(), [0], "two close: the lower end wins");
+});
+check("the toggle's room grows when the plot is drawn small, and a name stays inside (2026-12-14, r185 at 390 px)", () => {
+	// 24 px toggle: at 420 px wide (a unit > a pixel) the floor of 26 units holds; at 300 px a unit is 1.2 px.
+	eq(toggleRoom({ w: 120, h: 24 }, 420, 360), { w: 112, h: TOGGLE_ROOM });
+	eq(toggleRoom({ w: 120, h: 24 }, 300, 360), { w: 146, h: 31 });
+	eq(toggleRoom(null, 300, 360), { w: 112, h: TOGGLE_ROOM }, "not measured yet");
+	eq(toggleRoom({ w: 0, h: 0 }, 300, 360), { w: 112, h: TOGGLE_ROOM }, "hidden");
+	const name = { id: "yname", x: 30, y: 200, anchor: "middle" as const, text: "Chunked prefill tokens", prio: 1.5 };
+	const moved = keepInside(name, 360);
+	eq(moved.x - (name.text.length * 5.6) / 2 >= 3, true, "its left edge is inside");
+	eq(keepInside({ ...name, x: 180 }, 360).x, 180, "a name already inside stays put");
+	eq(keepInside({ ...name, x: 350, anchor: "start" }, 360).x <= 360 - 3 - name.text.length * 5.6, true, "right edge too");
 });
 
 check("labels that would overlap: the lower priority one is left out", () => {
