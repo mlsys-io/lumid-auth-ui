@@ -965,6 +965,12 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		const measure = (el: HTMLElement) => {
 			const le = el.querySelector<HTMLElement>(".space3d-label");
 			if (!le) return null;
+			// A panel showing as its name alone ("compact") hides every line but the
+			// first; measured like that it claimed one line and then drew the whole
+			// panel over its neighbours (2026-12-14, qlab r184: two panels overlapping
+			// after a refresh re-measured them). Measure the whole panel.
+			const compactNow = le.dataset.label === "compact";
+			if (compactNow) le.dataset.label = "hidden";
 			const host = le.offsetParent as HTMLElement | null;
 			const m: LabelMetrics = { dx: le.offsetLeft - (host?.offsetWidth ?? 0) / 2, dy: le.offsetTop - (host?.offsetHeight ?? 0) / 2, w: le.offsetWidth, h: le.offsetHeight };
 			// A panel's fallback is its first line (the name), top-aligned where the
@@ -973,6 +979,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			// With a margin for its soft backing (3 px spread) and the keep-shrink of a
 			// shown label, so a name never tucks under a neighbouring panel.
 			const mc: LabelMetrics | undefined = first ? { dx: m.dx - 4, dy: m.dy - 5, w: first.offsetWidth + 16, h: first.offsetHeight + 12 } : undefined;
+			if (compactNow) le.dataset.label = "compact";
 			return { el: le, m, mc };
 		};
 		// Every drawn dot is claimed before any label (2026-12-07, operator: "optimize
@@ -982,8 +989,14 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		// node's own label, which starts just right of its dot, is never blocked.
 		const dotPool: Box[] = [];
 		const claims: Box[] = [];
+		// Twice a second, a label whose text changed since it was measured (a
+		// panel's counts arrive after the map: "Collecting results: 4 so far") is
+		// measured again — its old box let a grown panel cover its neighbours.
+		let sizeCheckAt = 0;
 		const declutter = (proj: Map<string, ReturnType<typeof project>>, t: number) => {
 			const cam0 = st.cam;
+			const checkSizes = t - sizeCheckAt > 500;
+			if (checkSizes) sizeCheckAt = t;
 			list.length = 0;
 			claims.length = 0;
 			for (const r of reserved.current) claims.push(r);
@@ -1023,6 +1036,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 					continue;
 				}
 				let lab = dotLabels.current.get(n.id);
+				if (lab && checkSizes && lab.el.dataset.label !== "compact" && (lab.el.offsetWidth !== lab.m.w || lab.el.offsetHeight !== lab.m.h)) lab = undefined;
 				if (!lab || !lab.m.w) {
 					const got = measure(el);
 					if (!got) continue;
