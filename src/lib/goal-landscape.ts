@@ -20,6 +20,7 @@
  */
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
 import { humanMetric } from "@/lib/run-answer";
+import { measuredByWords, rowMeasuredBy, type MeasuredBy } from "@/lib/measured-by";
 
 export interface LandscapeGoalIn {
 	statement?: string; metric?: string; better?: "higher" | "lower";
@@ -42,6 +43,11 @@ export interface LandscapeRun {
 	settings: Record<string, string | number>;
 	/** The last step's gate said it passed (true), didn't (false), or didn't say (null). */
 	passed: boolean | null;
+	/** What each measurement in the run reported, by what measured it (`measured-by`): a GPU check run can carry a
+	 *  simulated TTFT AND one measured on the GPU, and `metrics` keeps only the later. Absent when no row says. */
+	measured?: Array<{ by: MeasuredBy; metrics: Record<string, number> }>;
+	/** On a surface: what measured the value it stands at (null: not said). */
+	by?: MeasuredBy | null;
 }
 
 export interface LandscapePoint extends LandscapeRun {
@@ -130,8 +136,10 @@ export function armSettings(arm: Record<string, unknown> | undefined): Record<st
 	return out;
 }
 
-/** One experiment's runs from its result rows: a run writes a row per step, merged here (later steps win). */
-export function runsFromRows(e: MeExperiment, rows: MeExperimentRow[]): LandscapeRun[] {
+/** One experiment's runs from its result rows: a run writes a row per step, merged here (later steps win). `stages`
+ *  (`measured-by stageSources`) says which steps the spec knows as the simulator or a GPU; each run keeps what each
+ *  kind of measurement reported (`measured`), so the simulated and the GPU number of one run both stay. */
+export function runsFromRows(e: MeExperiment, rows: MeExperimentRow[], stages: Record<string, MeasuredBy> = {}): LandscapeRun[] {
 	const arms = new Map((e.arms ?? []).map((a) => [a.id, a as Record<string, unknown>]));
 	const byRun = new Map<string, MeExperimentRow[]>();
 	for (const r of rows) {
@@ -144,11 +152,18 @@ export function runsFromRows(e: MeExperiment, rows: MeExperimentRow[]): Landscap
 	for (const [id, list] of byRun) {
 		list.sort((a, b) => (Number(a.dims?.stage_index) || 0) - (Number(b.dims?.stage_index) || 0));
 		const metrics: Record<string, number> = {};
-		for (const r of list) for (const [k, v] of Object.entries(r.metrics || {})) if (Number.isFinite(v)) metrics[k] = v;
+		const bySource = new Map<MeasuredBy, Record<string, number>>();
+		for (const r of list) {
+			const by = rowMeasuredBy(r, stages);
+			const own = by ? bySource.get(by) ?? {} : null;
+			for (const [k, v] of Object.entries(r.metrics || {})) if (Number.isFinite(v)) { metrics[k] = v; if (own) own[k] = v; }
+			if (by && own && Object.keys(own).length) bySource.set(by, own);
+		}
 		const last = list[list.length - 1];
 		const p = last.dims?.passed;
 		const version = list.find((r) => r.variant_id)?.variant_id || "";
-		out.push({ id, exp: e.id, version, metrics, settings: armSettings(arms.get(version)), passed: p === "1" ? true : p === "0" ? false : null });
+		const measured = [...bySource.entries()].map(([by, m]) => ({ by, metrics: m }));
+		out.push({ id, exp: e.id, version, metrics, settings: armSettings(arms.get(version)), passed: p === "1" ? true : p === "0" ? false : null, ...(measured.length ? { measured } : {}) });
 	}
 	return out.sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -327,6 +342,8 @@ export interface MeshAxis { key: string; ticks: Array<string | number>; }
 export interface MeshCell { i: number; j: number; value: number; n: number; h: number }
 export interface Mesh {
 	metric: string; better: "higher" | "lower";
+	/** What measured its runs: the simulator, a GPU, or not said (null). */
+	by: MeasuredBy | null;
 	/** The experiments it is drawn from. */
 	exps: string[];
 	lo: number; hi: number;
@@ -341,8 +358,10 @@ export interface Mesh {
 export interface MeshPlot {
 	x: MeshAxis; y: MeshAxis | null;
 	meshes: Mesh[];
-	/** Metrics of picked experiments not drawn (past two). */
-	dropped: string[];
+	/** Surfaces of picked experiments not drawn (past two): their metric and what measured them. */
+	dropped: Array<{ metric: string; by: MeasuredBy | null }>;
+	/** The surfaces (drawn or not) come from more than one kind of measurement, so each says which. */
+	mixed: boolean;
 	/** Experiments with runs that vary none of the picked settings. */
 	notShown: string[];
 }
@@ -374,23 +393,43 @@ export function layoutMeshes(runs: LandscapeRun[], exps: MeExperiment[], goal: L
 	const withRuns = [...new Set(runs.map((r) => r.exp))];
 	const picked = withRuns.filter(inPick);
 	const notShown = withRuns.filter((e) => !inPick(e));
-	// Group the picked experiments by the metric they score; the goal's first, then the most-run.
-	const groups = new Map<string, { metric: string; better: "higher" | "lower"; exps: string[] }>();
-	for (const id of picked) {
-		const m = expMetric(byId.get(id), goal);
-		const g = groups.get(m.metric) ?? { ...m, exps: [] };
-		g.exps.push(id); groups.set(m.metric, g);
+	// Group the picked experiments' runs by the metric they score AND what measured it (2026-12-14: a simulated TTFT
+	// and one measured on a GPU never share a surface); the goal's metric first, then the most-run.
+	type Group = { metric: string; better: "higher" | "lower"; by: MeasuredBy | null; exps: string[]; runs: LandscapeRun[] };
+	const groups = new Map<string, Group>();
+	for (const r of runs) {
+		if (!picked.includes(r.exp)) continue;
+		const m = expMetric(byId.get(r.exp), goal);
+		// Each measurement that reported the metric stands the run on its own surface; a run no row places stays as one.
+		const said = (r.measured ?? []).filter((s) => Number.isFinite(s.metrics[m.metric]));
+		const takes: LandscapeRun[] = said.length ? said.map((s) => ({ ...r, metrics: { ...r.metrics, ...s.metrics }, by: s.by }))
+			: Number.isFinite(r.metrics[m.metric]) ? [{ ...r, by: null }] : [];
+		for (const t of takes) {
+			const key = `${m.metric}\u0000${t.by ?? ""}`;
+			const g = groups.get(key) ?? { ...m, by: t.by ?? null, exps: [], runs: [] };
+			if (!g.exps.includes(r.exp)) g.exps.push(r.exp);
+			g.runs.push(t); groups.set(key, g);
+		}
 	}
-	const usableOf = (g: { metric: string; exps: string[] }) => runs.filter((r) => g.exps.includes(r.exp) && Number.isFinite(r.metrics[g.metric]));
-	const ordered = [...groups.values()].filter((g) => usableOf(g).length)
-		.sort((a, b) => Number(b.metric === goal.metric) - Number(a.metric === goal.metric) || usableOf(b).length - usableOf(a).length || a.metric.localeCompare(b.metric));
+	const order = new Map(picked.map((id, i) => [id, i]));
+	for (const g of groups.values()) g.exps.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+	const srcRank = (b: MeasuredBy | null) => (b === "sim" ? 0 : b === null ? 1 : 2);
+	const ordered = [...groups.values()]
+		.sort((a, b) => Number(b.metric === goal.metric) - Number(a.metric === goal.metric) || b.runs.length - a.runs.length || a.metric.localeCompare(b.metric) || srcRank(a.by) - srcRank(b.by));
+	// A metric measured both ways draws both its surfaces, first (operator: "separate plotting" — the simulator beside
+	// the GPU is what a GPU grid is for): the earliest such metric in that order, so the goal's when it has both.
+	const twin = ordered.find((g) => ordered.some((h) => h !== g && h.metric === g.metric))?.metric;
+	if (twin) ordered.sort((a, b) => Number(b.metric === twin) - Number(a.metric === twin));
+	const mixed = new Set(ordered.map((g) => g.by)).size > 1;
 	const drawn = ordered.slice(0, 2);
-	const all = drawn.flatMap(usableOf);
-	if (!all.length) return { x: { key: keys[0], ticks: [] }, y: null, meshes: [], dropped: ordered.slice(2).map((g) => g.metric), notShown };
+	const dropped = ordered.slice(2).map((g) => ({ metric: g.metric, by: g.by }));
+	const all = drawn.flatMap((g) => g.runs);
+	if (!all.length) return { x: { key: keys[0], ticks: [] }, y: null, meshes: [], dropped, mixed, notShown };
 	const x = axisFor(keys[0], all), y = keys[1] ? axisFor(keys[1], all) : null;
 	const meshes = drawn.map((g): Mesh => {
-		const usable = usableOf(g);
-		const values = usable.map((r) => r.metrics[g.metric]);
+		const usable = g.runs;
+		// Surfaces of ONE metric (simulated and on a GPU) share a scale, so their heights read against each other.
+		const values = drawn.filter((h) => h.metric === g.metric).flatMap((h) => h.runs.map((r) => r.metrics[g.metric]));
 		const line = g.metric === goal.metric ? goal.line : null;
 		const span = line != null ? [...values, line] : values;
 		const lo = Math.min(...span), hi = Math.max(...span);
@@ -415,10 +454,16 @@ export function layoutMeshes(runs: LandscapeRun[], exps: MeExperiment[], goal: L
 		const pool = points.some((p) => p.meets) ? points.filter((p) => p.meets) : points;
 		let best: LandscapePoint | null = null;
 		for (const p of pool) if (!best || p.h > best.h) best = p;
-		return { metric: g.metric, better: g.better, exps: g.exps, lo, hi, line, lineH: line != null ? up(line) : null, cells, points, best: best?.id ?? null,
+		return { metric: g.metric, better: g.better, by: g.by, exps: g.exps, lo, hi, line, lineH: line != null ? up(line) : null, cells, points, best: best?.id ?? null,
 			meetsBy: line != null ? "line" : byC ? "constraints" : null };
 	});
-	return { x, y, meshes, dropped: ordered.slice(2).map((g) => g.metric), notShown };
+	return { x, y, meshes, dropped, mixed, notShown };
+}
+
+/** A surface's name in words: "TTFT p99", and when the plot mixes measurements, "TTFT p99, simulated". */
+export function surfaceName(metric: string, by: MeasuredBy | null, mixed: boolean): string {
+	const label = humanMetric(metric).label;
+	return mixed ? `${label}, ${measuredByWords(by)}` : label;
 }
 
 /** A cell's floor place, each in [-1, 1]. */
@@ -491,6 +536,16 @@ export function surfaceShades(fill: string | null | undefined, n: number): Shade
 	const step = m && SHADE_CLASSES[m[1]] ? SHADE_STEPS.reduce((a, s) => (Math.abs(s - Number(m[2])) < Math.abs(a - Number(m[2])) ? s : a), SHADE_STEPS[0]) : 600;
 	const pick = (h: string, st: number): Shade => { const [f, l, b, e] = SHADE_CLASSES[h][st]; return { fill: f, line: l, bar: b, border: e }; };
 	return [pick(hue, step), pick(SECOND_HUE[hue] ?? "plum", 600)];
+}
+
+/**
+ * The colours of a plot's surfaces (2026-12-14): as `surfaceShades`, but a surface measured on a GPU beside a simulated
+ * one always wears the second hue, so "the GPU" is one colour wherever it is drawn. One surface: null.
+ */
+export function meshShades(fill: string | null | undefined, meshes: Array<{ by?: MeasuredBy | null }>): Shade[] | null {
+	const two = surfaceShades(fill, meshes.length);
+	if (!two) return null;
+	return meshes[0]?.by === "gpu" && meshes[1]?.by !== "gpu" ? [two[1], two[0]] : two;
 }
 
 /**

@@ -1,7 +1,8 @@
 // TrySetups — "Try setups" from a workflow's panel: an experiment on that
-// workflow, one setup (version) per value of one input. It defines the
-// experiment and nothing else — the runs start when the reader presses "Run
-// the N untried versions" in the experiment's panel (manual dispatch).
+// workflow, one setup (version) per value of one input — or, with "And across",
+// one per combination of two (a grid, 2026-12-14). It defines the experiment and
+// nothing else — the runs start when the reader presses "Run the N untried
+// versions" in the experiment's panel (manual dispatch).
 
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -15,7 +16,8 @@ import { openEditWorkflow } from "@/components/research/new-workflow";
 import { readShape, stepsFile } from "@/lib/workflow-shape";
 import { experimentChatPrompt, experimentMetricChoices, experimentNeedsData } from "@/lib/variant-form";
 import { measureServices, type MeasureService } from "@/lib/measure-service";
-import { defaultJudgedOn, setupArms, setupChoices, setupQuestion } from "@/lib/setups";
+import { defaultJudgedOn, setupArms, setupChoices, setupGridArms, setupQuestion } from "@/lib/setups";
+import { gridAsksWords, gridWarning } from "@/lib/setup-grid";
 import { plainCause } from "@/lib/activity";
 import { Button } from "@/components/ui/button";
 import { AskChatLink, Field, FormDialog, fieldCls } from "@/components/ui/form-dialog";
@@ -84,7 +86,20 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 	const choice = choices?.find((c) => c.key === key);
 	// A new choice starts with its suggested values picked.
 	const [picked, setPicked] = useState<string[]>([]);
-	const pick = (k: string) => { setKey(k); setPicked((choices?.find((c) => c.key === k)?.values ?? []).slice(0, 6)); setAdding(""); };
+	const pick = (k: string) => { setKey(k); setPicked((choices?.find((c) => c.key === k)?.values ?? []).slice(0, 6)); setAdding(""); if (k === key2) pick2(""); };
+	// A second setting makes a grid: one version per combination (2026-12-14, operator: "so as GPU runs, at least
+	// covering 2d parameters" — the goal landscape draws a surface only over a grid of two settings).
+	const [key2, setKey2] = useState("");
+	const choice2 = key2 ? choices?.find((c) => c.key === key2 && c.key !== key) : undefined;
+	const [picked2, setPicked2] = useState<string[]>([]);
+	const [adding2, setAdding2] = useState("");
+	function pick2(k: string) { setKey2(k); setPicked2((choices?.find((c) => c.key === k)?.values ?? []).slice(0, 6)); setAdding2(""); }
+	const addValue2 = () => {
+		const parts = adding2.split(",").map((v) => v.trim()).filter(Boolean);
+		if (parts.length) setPicked2((p) => [...p, ...parts.filter((v) => !p.includes(v))]);
+		setAdding2("");
+	};
+	const toggle2 = (v: string) => setPicked2((p) => (p.includes(v) ? p.filter((x) => x !== v) : [...p, v]));
 	useEffect(() => { if (choices && !choices.some((c) => c.key === key) && choices[0]) pick(choices[0].key); }, [choices]); // eslint-disable-line react-hooks/exhaustive-deps
 	const [adding, setAdding] = useState("");
 	const addValue = () => {
@@ -107,10 +122,15 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 	const data = wf.data[0] || (needsData ? spec.data[0] : "") || "";
 	const better = metrics.find((m) => m.name === metric)?.better ?? (wf.goal?.metric === metric ? wf.goal?.better : undefined) ?? "higher";
 	const noInputs = choices !== null && choices.length === 0;
-	const arms = choice ? setupArms(choice, picked) : [];
-	const question = choice && metric ? setupQuestion(choice.title, metric, better) : "";
-	const ready = !!choice && arms.length >= 2 && !!metric && (!needsData || !!data);
+	const grid = !!choice && !!choice2;
+	const arms = choice ? (choice2 ? setupGridArms(choice, picked, choice2, picked2) : setupArms(choice, picked)) : [];
+	const question = choice && metric ? setupQuestion(choice.title, metric, better, choice2?.title) : "";
+	// A grid needs two values on each setting, or it is one setting with the other fixed.
+	const gridShort = grid && (new Set(picked.map((v) => v.trim()).filter(Boolean)).size < 2 || new Set(picked2.map((v) => v.trim()).filter(Boolean)).size < 2);
+	const ready = !!choice && arms.length >= 2 && !gridShort && !!metric && (!needsData || !!data);
 	const extra = choice ? picked.filter((v) => !choice.values.includes(v)) : [];
+	const extra2 = choice2 ? picked2.filter((v) => !choice2.values.includes(v)) : [];
+	const tooMany = grid ? gridWarning(arms.length) : null;
 	const askChat = () => window.dispatchEvent(new CustomEvent("studio:ask", { detail: {
 		prompt: experimentChatPrompt({ app, workflow: wf.id, label: wfLabel(wf), inputs: inputs ?? [], question, vary: choice?.key, values: picked, metric, stepsFile: stepsFile(readShape(wf)) }),
 		context: { app, workflow: wf.id },
@@ -118,7 +138,7 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 	const create = async () => {
 		if (!choice) return;
 		setBusy(true);
-		const id = slug(`${wf.id}_${choice.path ?? choice.input}_${Date.now().toString(36).slice(-4)}`);
+		const id = slug(`${wf.id}_${choice.path ?? choice.input}${choice2 ? `_${choice2.path ?? choice2.input}` : ""}_${Date.now().toString(36).slice(-4)}`);
 		try {
 			await me.upsertExperiment(app, {
 				id, loop: wf.id, kind: "arms",
@@ -134,8 +154,8 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 			toast.error("Couldn't set up the experiment", { description: plainCause(String((e as Error).message || e)) });
 		} finally { setBusy(false); }
 	};
-	const chip = (v: string, on: boolean) => (
-		<button key={v} type="button" aria-pressed={on} onClick={() => toggle(v)} data-value={v}
+	const chip = (v: string, on: boolean, flip: (v: string) => void = toggle) => (
+		<button key={v} type="button" aria-pressed={on} onClick={() => flip(v)} data-value={v}
 			className={cn("rounded-lg border px-2.5 py-1 font-mono text-caption transition-colors",
 				on ? "border-ink-800 bg-ink-800 text-white" : "border-ink-200 bg-card text-ink-700 hover:border-ink-400 hover:text-ink-900")}>{v}</button>
 	);
@@ -177,6 +197,31 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 							</div>
 						</div>
 					</Field>
+					<Field label="And across" htmlFor="ts-vary2" hint={choice2 ? choice2.about ?? "One version per combination of the two settings' values." : "A second setting makes a grid: one version per combination."}>
+						<select id="ts-vary2" value={choice2 ? key2 : ""} onChange={(e) => pick2(e.target.value)} className={fieldCls} data-grid-setting>
+							<option value="">nothing else</option>
+							{choices.filter((c) => c.key !== key).map((c) => <option key={c.key} value={c.key}>{c.title}</option>)}
+						</select>
+					</Field>
+					{choice2 && (
+						<Field label={`${choice2.title} values`} htmlFor="ts-values2" hint={choice2.values.length ? "Pick two or more, or add your own." : "Add two or more."}>
+							<div className="space-y-2">
+								{(choice2.values.length || extra2.length) ? (
+									<div className="flex flex-wrap gap-1.5" data-values2>
+										{choice2.values.map((v) => chip(v, picked2.includes(v), toggle2))}
+										{extra2.map((v) => chip(v, true, toggle2))}
+									</div>
+								) : null}
+								<div className="flex gap-2">
+									<input id="ts-values2" value={adding2} onChange={(e) => setAdding2(e.target.value)}
+										onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addValue2(); } }}
+										onBlur={addValue2}
+										placeholder={choice2.values.length ? "Another value" : "e.g. 8, 16, 32"} className={cn(fieldCls, "font-mono")} />
+									<Button size="sm" variant="secondary" onClick={addValue2} disabled={!adding2.trim()}>Add</Button>
+								</div>
+							</div>
+						</Field>
+					)}
 					<div className="space-y-1.5" data-judged-on>
 						{!changingMetric && metric ? (
 							<p className="text-meta text-ink-800">
@@ -198,15 +243,18 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 					</div>
 					{question && arms.length >= 2 && (
 						<p className="rounded-lg bg-ink-50 px-3 py-2 text-caption text-ink-700" data-question>
-							Asks: <span className="text-ink-900">{question}</span> — {arms.length} versions: {arms.map((a) => a.description.split(" = ").pop()).join(" · ")}
+							Asks: <span className="text-ink-900">{question}</span> — {arms.length} versions: {grid
+								? gridAsksWords({ title: choice!.title, values: [...new Set(picked.map((v) => v.trim()).filter(Boolean))] }, { title: choice2!.title, values: [...new Set(picked2.map((v) => v.trim()).filter(Boolean))] })
+								: arms.map((a) => a.description.split(" = ").pop()).join(" · ")}
 						</p>
 					)}
+					{tooMany && <p className="rounded-lg border border-ember-200 bg-ember-50 px-3 py-2 text-caption text-ember-700" data-grid-warning>{tooMany}</p>}
 					{needsData && !data && <p className="text-caption text-ember-700">This workflow names no data to run on — add it in its definition first.</p>}
 				</>
 			)}
 			<div className="flex flex-wrap items-center gap-2 border-t border-ink-100 pt-3">
 				{!noInputs && <AskChatLink onClick={askChat}>or describe it in chat</AskChatLink>}
-				<span className="ml-auto text-caption text-ink-600">{arms.length >= 2 ? `${arms.length} setups${data ? ` on ${data}` : ""}` : noInputs ? "" : "Two values or more"}</span>
+				<span className="ml-auto text-caption text-ink-600">{gridShort ? "Two values or more on each" : arms.length >= 2 ? `${arms.length} setups${data ? ` on ${data}` : ""}` : noInputs ? "" : "Two values or more"}</span>
 				{!noInputs && <Button variant="accent" size="sm" onClick={create} disabled={!ready || busy}>{busy ? "Setting up…" : "Set up the experiment"}</Button>}
 			</div>
 		</div>

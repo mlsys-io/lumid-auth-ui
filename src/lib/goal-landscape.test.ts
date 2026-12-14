@@ -1,6 +1,7 @@
 // goal-landscape.test.ts — the workflow panel's 3D plot: runs placed by setup, raised by the goal.
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
-import { armSettings, BASE_TICK, declutter, branchShades, surfaceShades, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, type LandscapeRun } from "./goal-landscape";
+import { stageSources, rowMeasuredBy, serviceMeasuredBy, measuredByWords } from "./measured-by";
+import { armSettings, BASE_TICK, declutter, branchShades, surfaceShades, meshShades, surfaceName, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, type LandscapeRun } from "./goal-landscape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -169,6 +170,90 @@ check("labels that would overlap: the lower priority one is left out", () => {
 		{ id: "far", x: 20, y: 200, anchor: "end", text: "llm-4b", prio: 2 },
 	]);
 	eq([...kept].sort(), ["far", "h1", "tick32"]);
+});
+
+// Simulated and measured runs never share a surface (2026-12-14, operator: "based on what two parameters/runs are
+// selected; separate plotting").
+check("what measured a row: its own words first, then the spec's service for its step", () => {
+	const SIM = "a3f4/mlsys-research.simulate";
+	eq([serviceMeasuredBy(SIM), serviceMeasuredBy("simulate"), serviceMeasuredBy("o/mlsys-research.sandbox_measure"), serviceMeasuredBy("o/mlsys-research.hardware"), serviceMeasuredBy(undefined)],
+		["sim", "sim", "gpu", null, null]);
+	const stages = stageSources({ feedback: [{ step: "simulate", module: "simulate" }], stages: [{ use: "workload", module: "o/mlsys-research.workload" }, { use: "gpu" }] });
+	eq(stages, { simulate: "sim" }, "a Python step's kind isn't guessed from its name");
+	const r = (dims: Record<string, string>, metrics: Record<string, number> = {}) => ({ dims, metrics });
+	eq(rowMeasuredBy(r({ stage: "simulate" }), stages), "sim");
+	eq(rowMeasuredBy(r({ stage: "gpu" }, { gpu_measured: 1, ttft_ms_p99: 660 }), stages), "gpu", "GPU check's GPU step");
+	eq(rowMeasuredBy(r({ stage: "gpu" }, { gpu_measured: 0 }), stages), null, "the GPU step that measured nothing");
+	eq(rowMeasuredBy(r({ measured_on: "Simulated RTX 5080 (mlsys-simulator v0.1.3)", gpu: "RTX 5080" })), "sim", "a simulated card is still simulated");
+	eq(rowMeasuredBy(r({ measured_on: "NVIDIA GeForce RTX 5080 at office" })), "gpu");
+	eq(rowMeasuredBy(r({ stage: "workload" }), stages), null, "a step that measures nothing says nothing");
+	eq([measuredByWords("gpu"), measuredByWords("sim"), measuredByWords(null)], ["measured on a GPU", "simulated", "not said how it was measured"]);
+});
+
+const simGpuExp = { id: "pc", metric: { name: "ttft_ms_p99", higher_is_better: false },
+	arms: [{ id: "c4", overrides: { "serving.max_concurrency": 4 } }, { id: "c8", overrides: { "serving.max_concurrency": 8 } }] } as unknown as MeExperiment;
+const srow = (cycle: string, v: string, stage: string, i: number, metrics: Record<string, number>) =>
+	({ ts: cycle, cycle_ts: cycle, variant_id: v, metrics, dims: { stage, stage_index: String(i), passed: "1" } }) as MeExperimentRow;
+const simGpuRows = [
+	srow("r1", "c4", "workload", 1, { requests: 12 }), srow("r1", "c4", "simulate", 2, { ttft_ms_p99: 900 }),
+	srow("r2", "c8", "workload", 1, { requests: 12 }), srow("r2", "c8", "simulate", 2, { ttft_ms_p99: 700 }), srow("r2", "c8", "gpu", 3, { gpu_measured: 1, ttft_ms_p99: 650 }),
+	srow("r3", "c4", "simulate", 2, { ttft_ms_p99: 900 }), srow("r3", "c4", "gpu", 3, { gpu_measured: 1, ttft_ms_p99: 1500 }),
+	srow("r4", "c8", "simulate", 2, { ttft_ms_p99: 700 }), srow("r4", "c8", "gpu", 3, { gpu_measured: 0 }),
+];
+const simStages = { simulate: "sim" as const };
+
+check("a run keeps what each measurement reported: the simulated and the GPU number both", () => {
+	const runs = runsFromRows(simGpuExp, simGpuRows, simStages);
+	const r2 = runs.find((r) => r.id === "r2")!;
+	eq(r2.metrics.ttft_ms_p99, 650, "the merged numbers still take the later step");
+	eq(r2.measured, [{ by: "sim", metrics: { ttft_ms_p99: 700 } }, { by: "gpu", metrics: { gpu_measured: 1, ttft_ms_p99: 650 } }]);
+	eq(runs.find((r) => r.id === "r4")!.measured, [{ by: "sim", metrics: { ttft_ms_p99: 700 } }], "a GPU step that measured nothing adds nothing");
+	eq(runsFromRows(simGpuExp, simGpuRows).find((r) => r.id === "r1")!.measured, undefined, "no stages, no words: nothing said");
+});
+
+check("one metric, simulated and on a GPU: two surfaces on one scale, never averaged", () => {
+	const runs = runsFromRows(simGpuExp, simGpuRows, simStages);
+	const p = layoutMeshes(runs, [simGpuExp], { metric: "ttft_ms_p99", better: "lower", line: null }, ["serving.max_concurrency"])!;
+	eq(p.meshes.map((m) => [m.metric, m.by, m.cells.map((c) => [c.i, c.value, c.n])]), [
+		["ttft_ms_p99", "sim", [[0, 900, 2], [1, 700, 2]]],
+		["ttft_ms_p99", "gpu", [[0, 1500, 1], [1, 650, 1]]],
+	]);
+	eq(p.mixed, true);
+	eq(p.meshes.map((m) => [m.lo, m.hi]), [[650, 1500], [650, 1500]], "one metric, one scale");
+	eq(p.meshes[1].points.map((q) => [q.id, q.by, q.value]).sort(), [["r2", "gpu", 650], ["r3", "gpu", 1500]]);
+	eq(surfaceName("ttft_ms_p99", "gpu", true), "TTFT p99, measured on a GPU");
+	eq(surfaceName("ttft_ms_p99", "sim", false), "TTFT p99", "one kind of measurement: no words added");
+});
+
+check("one kind of measurement: nothing changes", () => {
+	const p = layoutMeshes(gRuns.filter((r) => r.exp === "grid").map((r) => ({ ...r, measured: [{ by: "gpu" as const, metrics: r.metrics }] })), [grid], goodGoal, ["conc", "gpu"])!;
+	eq([p.meshes.length, p.mixed, p.meshes[0].by], [1, false, "gpu"]);
+	eq(p.meshes[0].cells.map((c) => [c.i, c.j, c.value, c.n]), [[0, 0, 10, 1], [0, 1, 12, 1], [1, 0, 14, 1], [1, 1, 19, 2]]);
+});
+
+check("the first metric's two measurements draw before another metric; the rest are named with their measurement", () => {
+	const lat2 = { ...lat, id: "lat2" } as MeExperiment;
+	const runs: LandscapeRun[] = [
+		...gRuns.filter((r) => r.exp === "grid" || r.exp === "lat").map((r) => ({ ...r, measured: [{ by: "sim" as const, metrics: r.metrics }] })),
+		{ ...lr("g1", "grid", { conc: 4, gpu: "5080" }, { goodput_tok_s: 9 }), measured: [{ by: "gpu" as const, metrics: { goodput_tok_s: 9 } }] },
+	];
+	const p = layoutMeshes(runs, [grid, lat, lat2], goodGoal, ["conc"])!;
+	eq(p.meshes.map((m) => [m.metric, m.by]), [["goodput_tok_s", "sim"], ["goodput_tok_s", "gpu"]]);
+	eq(p.dropped, [{ metric: "ttft_ms_p99", by: "sim" }]);
+	// No goal metric among them: the most-run first, then ITS other measurement (not the next most-run metric).
+	const q = layoutMeshes(runs, [grid, lat, lat2], { metric: "cost_usd", better: "lower", line: null }, ["conc"])!;
+	eq([...q.meshes.map((m) => [m.metric, m.by]), ...q.dropped.map((d) => [d.metric, d.by])], [["goodput_tok_s", "sim"], ["goodput_tok_s", "gpu"], ["ttft_ms_p99", "sim"]]);
+	// The goal's metric measured one way only: the metric measured both ways is drawn, the goal's is named.
+	const onlyLat = [...runs.filter((r) => r.id !== "g1"), { ...lr("l1", "lat", { conc: 4 }, { ttft_ms_p99: 250 }), measured: [{ by: "gpu" as const, metrics: { ttft_ms_p99: 250 } }] }];
+	const t = layoutMeshes(onlyLat, [grid, lat], goodGoal, ["conc"])!;
+	eq([...t.meshes.map((m) => [m.metric, m.by]), ...t.dropped.map((d) => [d.metric, d.by])], [["ttft_ms_p99", "sim"], ["ttft_ms_p99", "gpu"], ["goodput_tok_s", "sim"]]);
+});
+
+check("a GPU surface beside a simulated one always wears the second colour", () => {
+	eq(meshShades("fill-gold-500", [{ by: "sim" }, { by: "gpu" }])?.map((x) => x.fill), ["fill-gold-500", "fill-lagoon-600"]);
+	eq(meshShades("fill-gold-500", [{ by: "gpu" }, { by: "sim" }])?.map((x) => x.fill), ["fill-lagoon-600", "fill-gold-500"]);
+	eq(meshShades("fill-gold-500", [{ by: "gpu" }, { by: "gpu" }])?.map((x) => x.fill), ["fill-gold-500", "fill-lagoon-600"], "two metrics on a GPU: as before");
+	eq(meshShades("fill-gold-500", [{ by: "gpu" }]), null);
 });
 
 export function run(): number {
