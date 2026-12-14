@@ -18,12 +18,12 @@ export type MeasuredBy = "gpu" | "sim";
 const GPU_WORDS = /\b(gpu|rtx|h100|h200|a100|l40s?|l4|a10|v100|t4|mi300|gb10|geforce|nvidia)\b/i;
 const SIM_WORDS = /simulat/i;
 
-/** A service ref's kind by its name: "a3f4/mlsys-research.simulate", "simulate" → sim; "…sandbox_measure" → gpu. */
+/** A service ref's kind by its name: "a3f4/mlsys-research.simulate", "simulate" → sim; "…sandbox_measure", "mlsys-research.gpu_run" (the GPU service, MLSys Research 0.11) → gpu. */
 export function serviceMeasuredBy(ref: string | undefined | null): MeasuredBy | null {
 	const name = (ref ?? "").trim().toLowerCase().replace(/^.*[./]/, "");
 	if (!name) return null;
 	if (SIM_WORDS.test(name)) return "sim";
-	if (/^(sandbox|sandbox_measure|sandbox_measurement|gpu|gpu_measure|gpu_measurement)$/.test(name)) return "gpu";
+	if (/^(sandbox|sandbox_measure|sandbox_measurement|gpu|gpu_run|gpu_measure|gpu_measurement)$/.test(name)) return "gpu";
 	return null;
 }
 

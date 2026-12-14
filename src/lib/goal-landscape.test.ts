@@ -178,6 +178,7 @@ check("what measured a row: its own words first, then the spec's service for its
 	const SIM = "a3f4/mlsys-research.simulate";
 	eq([serviceMeasuredBy(SIM), serviceMeasuredBy("simulate"), serviceMeasuredBy("o/mlsys-research.sandbox_measure"), serviceMeasuredBy("o/mlsys-research.hardware"), serviceMeasuredBy(undefined)],
 		["sim", "sim", "gpu", null, null]);
+	eq(serviceMeasuredBy("o/mlsys-research.gpu_run"), "gpu", "MLSys Research 0.11's GPU service");
 	const stages = stageSources({ feedback: [{ step: "simulate", module: "simulate" }], stages: [{ use: "workload", module: "o/mlsys-research.workload" }, { use: "gpu" }] });
 	eq(stages, { simulate: "sim" }, "a Python step's kind isn't guessed from its name");
 	const r = (dims: Record<string, string>, metrics: Record<string, number> = {}) => ({ dims, metrics });
