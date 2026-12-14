@@ -36,9 +36,13 @@ export interface LandscapeGoal {
 }
 
 export interface LandscapeRun {
-	/** The run's dir id (`cycle_ts`), which opens its run panel. */
+	/** The run's dir id (`cycle_ts`), which opens its run panel. Unique only within one workflow and experiment: runs
+	 *  started in the same second share it, so a key needs `exp` too (`runKey`). */
 	id: string;
 	exp: string;
+	/** The workflow that ran it (its rows' `dims.chain`), when it differs from the one now holding its experiment: an
+	 *  experiment moved between workflows keeps its runs, which still open under the workflow that ran them. */
+	loop?: string;
 	version: string;
 	metrics: Record<string, number>;
 	settings: Record<string, string | number>;
@@ -163,11 +167,20 @@ export function runsFromRows(e: MeExperiment, rows: MeExperimentRow[], stages: R
 		const last = list[list.length - 1];
 		const p = last.dims?.passed;
 		const version = list.find((r) => r.variant_id)?.variant_id || "";
+		const chain = list.map((r) => r.dims?.chain).find((c): c is string => typeof c === "string" && c !== "");
 		const measured = [...bySource.entries()].map(([by, m]) => ({ by, metrics: m }));
-		out.push({ id, exp: e.id, version, metrics, settings: armSettings(arms.get(version)), passed: p === "1" ? true : p === "0" ? false : null, ...(measured.length ? { measured } : {}) });
+		out.push({ id, exp: e.id, ...(chain ? { loop: chain } : {}), version, metrics, settings: armSettings(arms.get(version)), passed: p === "1" ? true : p === "0" ? false : null, ...(measured.length ? { measured } : {}) });
 	}
 	return out.sort((a, b) => a.id.localeCompare(b.id));
 }
+
+/** Room at a plot's top-left for the 3D | All settings toggle, which floats there (2026-12-14, operator: "3d/all
+ *  settings tag can be placed on top of the 3d plot" → "Overlay, plot's top-left"), in viewBox units. */
+export const TOGGLE_ROOM = 26;
+
+/** A run's key: its id is a start time to the second, so two experiments' runs can share it (2026-12-14: with the
+ *  workflows of My Serving Lab merged, React kept stale dots and stems when two keys collided). */
+export const runKey = (r: { exp: string; id: string }) => `${r.exp}:${r.id}`;
 
 /** The first two principal components of `X` (rows = runs), by power iteration — deterministic, signs fixed. */
 function pca2(X: number[][]): Array<[number, number]> {
@@ -641,7 +654,7 @@ export interface ParAxis {
 export interface ParLine {
 	/** Unique per line: the run id, and what measured it. */
 	key: string;
-	id: string; exp: string; version: string; by: MeasuredBy | null;
+	id: string; exp: string; loop?: string; version: string; by: MeasuredBy | null;
 	settings: Record<string, string | number>;
 	value: number;
 	/** Each axis's place, in `axes` order, 0 bottom → 1 top. */
@@ -711,7 +724,7 @@ export function layoutParallel(runs: LandscapeRun[], exps: Array<{ id: string }>
 	const lines: ParLine[] = takes.map((r) => {
 		const value = r.metrics[goal.metric];
 		const good = up(value);
-		return { key: `${r.id}:${r.by ?? ""}`, id: r.id, exp: r.exp, version: r.version, by: r.by ?? null, settings: r.settings, value, ts: [...place.map((f) => f(r)), good], good };
+		return { key: `${runKey(r)}:${r.by ?? ""}`, id: r.id, exp: r.exp, ...(r.loop ? { loop: r.loop } : {}), version: r.version, by: r.by ?? null, settings: r.settings, value, ts: [...place.map((f) => f(r)), good], good };
 	});
 	return { axes: sc ? axes : [], lines, mixed: new Set(lines.map((l) => l.by)).size > 1, without };
 }

@@ -728,6 +728,19 @@ progress other than just running…"; "the workflow panel, runs section, can con
   (`rampLines`); drag along an axis keeps a range (`inBrushes`), a click on the axis clears it; hover says the run, click
   opens it. Titles start at their axis, in up to three rows (`placeTitles`, tested). Runs without the goal's metric are
   counted, not drawn. Check: `qlab/r181three.mjs` (writes blocked; mocks a 9×3×2 grid on GPU check, 1440 and 390 px).
+- **The landscape, smoothed (2026-12-14**, operator: "the 3d plot pop up abruptly"; "some dots and links remain, when
+  changing view"; "the all settings view, mouse hover one line, not obvious"; "3d/all settings tag can be placed on top of
+  the 3d plot" → top-left overlay; "review the panel, many text are repetitive"). While its runs are read the plot holds
+  its place (`data-landscape-waiting`: the picker row and a 3:2 skeleton), then rises in once (`animate-lumen-rise`, not
+  on a view switch). **Keys are `runKey` = experiment + run id**: a run id is a start second, and once My Serving Lab's
+  workflows merged, two experiments' runs shared one and React kept stale dots and stems. A run opens under the workflow
+  that ran it (`LandscapeRun.loop` from its rows' `dims.chain`), not the one now holding its experiment. All settings:
+  the hovered line is drawn again on top (dark ink on a halo, its value at every axis, others at 12%), and its run is
+  said in the fixed two-line status above the plot (a floating card covered the line). The 3D | All settings toggle
+  floats at the plot's top-left (`TOGGLE_ROOM`, reserved in the declutter). The legend ties a colour to "N experiments"
+  (names in its tooltip); the unit and the better direction stay on the axis titles; "Not drawn: …" and "N more
+  experiments vary other settings" replace the long lists. Check: `qlab/r182.mjs` (live data, writes blocked), `r183.mjs`
+  (the whole panel's text).
 - **A workflow DAG node says what it is on hover** (2026-12-13, operator: "the workflow dag need to show something when
   mouse hover over nodes"). Every `WorkflowCanvas` (the panel's How it's built, the editor, the run page) shows a card
   beside the node under the mouse (`workflow/nodes/NodeHoverCard.tsx`, portaled so the panel's clipped box can't cut
