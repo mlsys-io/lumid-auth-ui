@@ -27,7 +27,7 @@ import { LogRow } from "@/components/workflow/TrajectoryLogView";
 import {
 	asLiveSteps, cleanLogMessage, cycleSeconds, everyNumber, finishedRunFor, liveStepSeconds, liveStepsLine, liveStepWord,
 	stepProgressAge, stepProgressFraction, stepProgressWords,
-	logEntriesOf, logTone, measurementName,
+	logEntriesOf, logTone, measurementName, measurementProgressWords,
 	measurementReused, measurementState, measurementTimes, measurementWhere, mergeLog, runFacts, servedWords, stageJobs, stageTimeline, usageTotals,
 	type LiveStep, type LiveStepStatus, type StepProgress, type MeasurementState, type RunLogEntry, type RunMeasurement,
 } from "@/lib/run-details";
@@ -345,6 +345,7 @@ function MeasurementsTable({ items, now, onLog }: { items: RunMeasurement[]; now
 									<div className="text-ink-900 font-medium" title={[m.instrument, m.version].filter(Boolean).join(" · ")}>{measurementName(m)}</div>
 									<div className="text-ink-600">{[versionWords(m.version), cached && ranAt ? `${served || "reused"}, ${clock(ranAt)}` : served, m.asked_at ? `asked ${clock(m.asked_at)}` : ""].filter(Boolean).join(" · ")}</div>
 									{st === "waiting" && m.words && <div className="text-ember-700">{m.words}</div>}
+									{st === "running" && measurementProgressWords(m) && <div className="text-lagoon-700" data-measurement-progress>{measurementProgressWords(m)}</div>}
 									{m.error && <div className="text-brick-700 break-words">{m.error}</div>}
 								</td>
 								<td className="px-2 py-1.5 whitespace-nowrap">

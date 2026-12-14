@@ -36,6 +36,8 @@ export interface MeasureService {
 	reuse: string;
 	/** The services (full instrument names) its app runs, in order, before it measures. */
 	stepsBefore: string[];
+	/** What a run usually costs, from its earlier runs (identity), when known. */
+	estimate?: { from_runs?: number; cpu_s?: number; cost_usd?: number };
 }
 
 /** The services this app can measure with: its own modules first, then other
@@ -60,6 +62,7 @@ export function measureServices(app: string, listing?: ModuleListItem[] | null):
 				values: Array.isArray(k.values) ? k.values.filter((v) => ["string", "number", "boolean"].includes(typeof v)) : [], ...(k.about ? { about: k.about } : {}),
 			})),
 			stepsBefore: (it.steps_before ?? []).filter((x) => typeof x === "string" && /^[a-z][a-z0-9_-]*$/.test(x)).map((x) => `${it.name.slice(0, it.name.lastIndexOf("."))}.${x}`),
+			...(it.estimate && typeof it.estimate === "object" ? { estimate: it.estimate } : {}),
 			reuse: it.share === "global" ? "Results are shared with everyone who asks the same question" : "Results are kept for you",
 		});
 	}

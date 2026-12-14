@@ -792,6 +792,47 @@ it holds across polls; gold / brick 300 → 700; operator, same day: "too unifor
 the same tone", after an oldest → newest ramp) and open `runRowHref` (the run panel). Check: `qlab/r164.mjs` (local :5214, writes
 blocked; `LIVE=1` mocks an in-flight row).
 
+**My Analyst Lab: an agent, improved in a loop (2026-12-14**, Round 12, operator: "a fresh user builds an MBB analyst
+agent and keeps improving it"; "ease of use is a goal too"). Generic for every app: MBB's words come only from data
+(the template, the service's knobs and metrics, the run's items). Every call of the loop is in `api/me.ts`
+(`appTemplates`, `runItems`, `compareRuns`, `keepAgentVersion` / `keepVersion`, plus `newApp`'s `template`/`fields`), so a rename is
+one line. Check: `qlab/r180.mjs` (local :5217; the Round 12 endpoints mocked, every other write blocked).
+- **New app is one form.** "Start from": Empty app, or a template a published app offers (`GET /me/app-templates`). A
+  template's form is drawn from its own `fields` (`lib/app-template.ts`, tested): at most four on show, the title
+  first, its id derived and shown small; the id and any long field (the prompt, prefilled) sit under More. Create
+  sends `{name, title, template: {app, owner, id}, fields: {<spec path>: value}}` and opens the app with its workflow
+  on the map. Measured: 2 clicks, 3 fields on show, 0 typed.
+- **The agent is an asset** (`agents: {<id>: {title, model, prompt, cards, version}}`, read as `{{ agents.<id> }}`;
+  `lib/agent-spec.ts`, tested). It is a pill in the workflow DAG (role `agent`, with a hover card), and the map's
+  workflow tag says "Agent v3". Its panel (`AgentPanel.tsx`, selection `agent:<wf>:<id>[:<version>]`) edits the
+  prompt, the cards (add, rename, remove) and the model, then **Save to the agent** or **Try as a version**: a version
+  of the experiment `<id>_versions` whose `inputs.agent` overrides only what changed, saved with its files
+  (`agents/<id>/versions/<v>/…`) in one batch. The first version is the agent itself (`agent`, no overrides).
+- **A run's Questions** (`RunQuestions.tsx`, `lib/run-items.ts`, tested; `GET /me/runs/items`). It opens with ONE
+  next-step line (`nextStep`: the service's own `next` wins, else a repeating miss → Propose a fix, else widen the
+  scope), then the judge and the cost on one header line, the service's warnings said plainly, the patterns with
+  **Propose a fix**, then each question: its score, the key points it missed or partly got, the judge's reason and the
+  folded answer. Holdout questions show scores and counts only.
+- **Propose a fix** runs the app's sibling `.propose_fix` service through `/me/measure` (`fixerFor`) with the agent,
+  the pattern and up to 6 of its questions. It shows a line diff against the current card, why, and what it cost
+  (about $0.01). **Try it as a version** makes "Fixed structure card" and opens Compare.
+- **Compare and keep** (`AgentCompare`, `lib/agent-loop.ts`, tested): Run both queues the agent and the version on the
+  same scope. The agent's answers are reused free, and the plan says so, with the estimate. Both are compared by
+  identity #305 (`/me/apps/:app/compare`). It shows the paired change in points with its range in words; under 5 cases
+  it shows "no range yet" with the reason, and each side's cost. A 409 shows its words. **Keep** (`POST
+  /me/apps/:app/agents/:agent/keep`, the alias of the generic `versions/keep`) always sends the spec's `base_sha`
+  (identity refuses a keep without it). It promotes the version, the agent becomes vN+1, and the spec is re-read once
+  the intent is done, never written back. Measured: one loop pass from a run's panel is 4 clicks and 0 fields.
+- **Grow** (`lib/agent-grow.ts`, tested) writes the measurement's `inputs.scope` and `metrics` by the usual
+  comment-preserving edit, with no YAML. The scope picker takes the service's `split` knob, each choice in its words
+  ("Screen — 8 cases · about 9 min · about $0.80 the first time"). The metric picker offers score per type, cost per
+  answer and tokens per answer.
+- **Waiting and cost**: before a run, the estimate; while it runs, "#3 in line for the LLM · about 40 s"
+  (`llmLineWords`, from `/me/services/mine`), and the measurement's own progress ("14 of 36 questions · 9 model calls so
+  far · $0.12", identity #305 `progress` / `llm_so_far`, `measurementProgressWords`); after it, "$0.25 · 41k tokens".
+- **"agent" is a taught word again** (`glossary.ts` `NOUNS`; it had been retired in favour of "app"). Never "mesh",
+  "arm" or "variant".
+
 - **Two things to manage:** a **workflow** is a job that repeats — you *operate* it (header).
   An **experiment** is a question the *app* is answering by comparing **versions** — it
   belongs to the app (experiments span workflows: `kol_alpha` feeds from two), so it lives on
