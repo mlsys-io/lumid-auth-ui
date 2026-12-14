@@ -68,7 +68,7 @@ export function iconFor(kind: WfNodeKind): LucideIcon {
 		case "note":
 			return MessageSquare;
 		case "lumid":
-			return { data: Database, inputs: FileInput, service: Play, op: Sparkles, python: Code2, graph: Workflow, workflow: Repeat, steps: Workflow, measure: Gauge, add: Plus }[kind.role];
+			return { data: Database, inputs: FileInput, agent: Bot, service: Play, op: Sparkles, python: Code2, graph: Workflow, workflow: Repeat, steps: Workflow, measure: Gauge, add: Plus }[kind.role];
 		default:
 			return Braces;
 	}

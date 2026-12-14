@@ -26,6 +26,8 @@ export const NOUNS = {
 	memory: "a knowledge asset (a bank) and its entries",
 	dataset: "the data an experiment runs over",
 	item: "one record of a dataset",
+	// Round 12 (2026-12-14): the thing an app improves — a prompt, a few cards and a model, versioned by Keep.
+	agent: "a prompt, a few cards and a model that an app improves; its versions are compared and kept",
 	// run (round 3, 2026-11-24 — "Novix's look, Lumid's clarity")
 	experiment: "a question an app is answering by comparing versions on one metric",
 	version: "one setup an experiment tries (the engine calls it an arm)",
@@ -76,8 +78,9 @@ export const RETIRED_TERMS: Record<string, string> = {
 	"knowledge agent": "memory",
 	"knowledge agents": "memories",
 	mesh: "site",
-	agent: "app",
-	agents: "apps",
+	// "agent" is TAUGHT again (Round 12, 2026-12-14, operator: "a fresh user builds an MBB analyst agent and keeps
+	// improving it"): an app's AGENT is a prompt, cards and a model it improves (NOUNS.agent). The installable thing
+	// stays an app — "My Agents" never comes back as a name for apps.
 	intent: "app",
 	intents: "apps",
 };

@@ -26,6 +26,8 @@ export const dagMeasureId = (step: string) => `lumid:measure:${step}`;
 /** A step's node id, whatever its type (the name predates op / Python / graph steps). */
 export const dagServiceId = (use: string) => `lumid:service:${use}`;
 export const DAG_OWN = "lumid:own";
+/** The app's agent a workflow reads (Round 12, C1): a pill beside Data and Inputs. */
+export const dagAgentId = (id: string) => `lumid:agent:${id}`;
 
 export interface DagParts {
 	/** What it reads, by name ("MLSys exercises"); none → the node says "no data". */
@@ -49,6 +51,9 @@ export interface DagParts {
 	placeholders?: boolean;
 	/** Steps only, no Data / Inputs pills (the run page draws what ran). */
 	bare?: boolean;
+	/** The agents it reads (`{{ agents.<id> }}`): a pill each, feeding the steps like Data and Inputs. `line` =
+	 *  "v3 · Claude Sonnet 4.6 · 3 cards"; `cards` = their names, for the hover. */
+	agents?: Array<{ id: string; title: string; line: string; model?: string; cards?: string[] }>;
 }
 
 // One port in, one out: the canvas draws an edge only between handles, so a
@@ -58,7 +63,7 @@ const IN = [{ id: "in", kind: "data" as const }], OUT = [{ id: "out", kind: "dat
 const node = (id: string, role: Extract<WfNode["kind"], { family: "lumid" }>["role"], label: string, subtitle?: string, extra: Partial<WfNode> = {}): WfNode => ({
 	id, kind: { family: "lumid", role }, label, ...(subtitle ? { subtitle } : {}),
 	params: role === "add" || id === DAG_MEASURE_NEW ? { placeholder: true } : {}, path: [],
-	inputs: role === "data" || role === "inputs" ? [] : IN, outputs: OUT, ...extra,
+	inputs: role === "data" || role === "inputs" || role === "agent" ? [] : IN, outputs: OUT, ...extra,
 });
 const edge = (source: string, target: string): WfEdge => ({ id: `${source}->${target}`, source, target, rel: "data" });
 
@@ -71,7 +76,7 @@ const edge = (source: string, target: string): WfEdge => ({ id: `${source}->${ta
  */
 export interface NodeHover { title: string; kind: string; lines: Array<[string, string]> }
 const ROLE_WORDS: Record<string, string> = {
-	data: "What it reads", inputs: "Its inputs", service: "A service step", op: "An op step", python: "A Python step",
+	data: "What it reads", inputs: "Its inputs", agent: "The agent it improves", service: "A service step", op: "An op step", python: "A Python step",
 	graph: "A step graph", workflow: "Runs another workflow", steps: "Its steps", measure: "The measurement", add: "Add a step",
 };
 export function nodeHover(n: WfNode): NodeHover | null {
@@ -127,7 +132,15 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 		nodes.push(node(DAG_DATA, "data", "Data", p.data.length ? p.data.join(", ") : "optional · none", { ...start, ...(p.data.length ? { params: { hover: dataHover } } : { params: { empty: true, hover: dataHover } }) }));
 		nodes.push(node(DAG_INPUTS, "inputs", "Inputs", inputsSubtitle(p.inputs, 1), { ...start, ...(p.inputs.length ? { params: { hover: inputsHover } } : { params: { empty: true, hover: inputsHover } }) }));
 	}
-	const sources = p.bare ? [] : [DAG_DATA, DAG_INPUTS];
+	if (!p.bare) for (const a of p.agents ?? []) {
+		const hover: NodeHover = { title: a.title, kind: ROLE_WORDS.agent, lines: [
+			["", a.line],
+			...(a.cards?.length ? [["Cards", a.cards.join(", ")] as [string, string]] : []),
+			["", "Click it to change its prompt, cards or model, or to try a version."],
+		] };
+		nodes.push(node(dagAgentId(a.id), "agent", a.title, a.line, { ...start, params: { hover, agent: a.id } }));
+	}
+	const sources = p.bare ? [] : [DAG_DATA, DAG_INPUTS, ...(p.agents ?? []).map((a) => dagAgentId(a.id))];
 	// The steps: entries (fed by Data + Inputs) and exits (feed the measurement).
 	let entries: string[] = [], exits: string[] = [];
 	// Measure → a step that runs after it, added once the measurement's node is there.
@@ -208,7 +221,7 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 /** What a DAG node is, for the side panel. */
 export type DagPick =
 	| { k: "data" } | { k: "inputs" } | { k: "add" } | { k: "measure-new" }
-	| { k: "measure"; step: string } | { k: "service"; use: string } | { k: "own" } | { k: "op"; id: string };
+	| { k: "measure"; step: string } | { k: "service"; use: string } | { k: "own" } | { k: "op"; id: string } | { k: "agent"; id: string };
 export function dagPick(id: string | null): DagPick | null {
 	if (!id) return null;
 	if (id === DAG_DATA) return { k: "data" };
@@ -216,6 +229,7 @@ export function dagPick(id: string | null): DagPick | null {
 	if (id === DAG_ADD) return { k: "add" };
 	if (id === DAG_MEASURE_NEW) return { k: "measure-new" };
 	if (id === DAG_OWN) return { k: "own" };
+	if (id.startsWith("lumid:agent:")) return { k: "agent", id: id.slice("lumid:agent:".length) };
 	if (id.startsWith("lumid:measure:")) return { k: "measure", step: id.slice("lumid:measure:".length) };
 	if (id.startsWith("lumid:service:")) return { k: "service", use: id.slice("lumid:service:".length) };
 	return { k: "op", id };

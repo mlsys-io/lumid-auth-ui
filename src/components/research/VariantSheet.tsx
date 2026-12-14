@@ -50,6 +50,8 @@ import { ServiceChooser } from "@/components/research/ServiceChooser";
 import { useMeasureServices } from "@/hooks/useMeasureServices";
 import { inputsNode, setMeasureInput } from "@/lib/workflow-graph";
 import { dagPick, dagServiceId, workflowDag, DAG_DATA, DAG_INPUTS, DAG_MEASURE_NEW, dagMeasureId } from "@/lib/workflow-dag";
+import { agentLine, agentRefsIn } from "@/lib/agent-spec";
+import { AgentNodePanel } from "@/components/research/AgentPanel";
 import { parseLumilake } from "@/workflow/adapters/lumilake";
 import type { WfInput } from "@/lib/workflow-inputs";
 import type { Stage } from "@/lib/service-steps";
@@ -940,6 +942,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		if (k === "service") return serviceOf(st.module, services)?.metrics.map((m) => m.name) ?? [];
 		return k === "op" ? ["result"] : [];
 	};
+	// The app's agents this workflow reads (Round 12): an Agent pill each, edited in the side panel.
+	const agentIds = [...agentRefsIn([feedback.map((f) => f.inputs), stages.map((st) => st.inputs)])].join(",");
+	const dagAgents = useMemo(() => spec.agents.filter((a) => agentIds.split(",").includes(a.id)), [spec.agents, agentIds]);
 	const chainInputs = Object.fromEntries((rows[0]?.inputs ?? []).filter((r) => r.key.trim()).map((r) => [r.key.trim(), r.value]));
 	const dagGraph = useMemo(() => {
 		if (!dagMode) return null;
@@ -956,9 +961,10 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			measures: feedback.map((f) => ({ step: f.step, title: f.module ? serviceOf(f.module, services)?.title ?? serviceRefWords(f.module) : "Its own numbers",
 				said: f.metrics.length ? `${f.metrics.length} number${f.metrics.length === 1 ? "" : "s"} each run` : "no numbers yet" })),
 			placeholders: true,
+			agents: dagAgents.map((a) => ({ id: a.id, title: a.title, line: agentLine(a), cards: a.cards.map((c) => c.name) })),
 		}, "TB");
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [dagMode, change, stages, JSON.stringify(chainInputs), feedback, services, graphInputs.length, stepCount, dagText, data, spec.dataEntries, rows[0]?.id]);
+	}, [dagMode, change, stages, JSON.stringify(chainInputs), feedback, services, graphInputs.length, stepCount, dagText, data, spec.dataEntries, rows[0]?.id, dagAgents]);
 	const picked = dagPick(sel);
 	// A newly picked node's panel starts at its top, not where the last one was scrolled to.
 	const sideRef = useRef<HTMLElement | null>(null);
@@ -1194,6 +1200,15 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				<section className="space-y-3 border-t border-ink-100 pt-4"><h3 className="eyebrow">Name</h3>{tabBody("name")}</section>
 			</div>
 		);
+		if (picked.k === "agent") {
+			const a = spec.agents.find((x) => x.id === picked.id);
+			return (
+				<div className="space-y-4" data-dag-panel="agent">
+					{panelHead(a?.title ?? "Agent", a ? `${agentLine(a)}. It belongs to the app: Save changes it for every workflow that reads it.` : "This agent isn't in the app's spec.")}
+					{a && <AgentNodePanel app={app} agent={a} save={save} services={services} />}
+				</div>
+			);
+		}
 		if (picked.k === "data") return <div className="space-y-4" data-dag-panel="data">{panelHead("Data", "Optional. What each run reads — none is fine; a step can fetch its own.")}{tabBody("data")}</div>;
 		if (picked.k === "inputs") return (
 			<div className="space-y-4" data-dag-panel="inputs">
