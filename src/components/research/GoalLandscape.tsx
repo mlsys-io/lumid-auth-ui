@@ -20,7 +20,7 @@ import { Minus, Plus, RotateCcw } from "lucide-react";
 import { PlotMouseHelp } from "@/components/research/MapHelp";
 import type { MeExperiment } from "@/api/me";
 import { keptRows, readRows } from "@/hooks/useExperimentRows";
-import { BASE_TICK, branchShades, meshShades, surfaceName, cellPlace, declutter, defaultPick, dimName, keptThird, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, sliceWords, tickNum, tickWords, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
+import { BASE_TICK, branchShades, meshShades, surfaceName, cellPlace, declutter, defaultPick, dimName, keptThird, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runKey, runsFromRows, TOGGLE_ROOM, sliceWords, tickNum, tickWords, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
 import AllSettingsPlot from "@/components/research/AllSettingsPlot";
 import { Segmented } from "@/components/ui/segmented";
 import { experimentLabel, versionLabel, humanId } from "@/lib/research-map";
@@ -38,9 +38,9 @@ const W = 360, H = 240, TALL = 1.25, EDGE = 1.15;
 /** Room kept free round the box: tick labels on the left (and the right for a second mesh), the axis title above,
  *  the floor's tick labels below. */
 type Pad = { l: number; r: number; t: number; b: number };
-const PAD: Pad = { l: 34, r: 8, t: 20, b: 6 };
-const PAD_MESH: Pad = { l: 34, r: 10, t: 20, b: 16 };
-const PAD_TWO: Pad = { l: 34, r: 34, t: 20, b: 16 };
+const PAD: Pad = { l: 34, r: 8, t: 20 + TOGGLE_ROOM, b: 6 };
+const PAD_MESH: Pad = { l: 34, r: 10, t: 20 + TOGGLE_ROOM, b: 16 };
+const PAD_TWO: Pad = { l: 34, r: 34, t: 20 + TOGGLE_ROOM, b: 16 };
 const HOME_CAM = { yaw: 0.62, pitch: 0.4 };
 
 type Cam = { yaw: number; pitch: number };
@@ -184,12 +184,28 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 	const mixed = !!M?.mixed;
 	const runShade = (exp: string, li: number) => twoSurfaces?.[li] ?? shadeOf(exp);
 	const expOf = useMemo(() => new Map(exps.map((e) => [e.id, e])), [exps]);
+	// The plot rises into the space its placeholder held, once, when its runs arrive (2026-12-14, operator: "the 3d plot
+	// pop up abruptly"). Not on a view switch or a slider move: only after the wait was shown.
+	const waiting = runs === null;
+	const [rise, setRise] = useState(false);
+	useEffect(() => { if (waiting) setRise(true); }, [waiting]);
+	const riseClass = rise ? "animate-lumen-rise [animation-duration:420ms]" : undefined;
+	const risen = () => setRise(false);
 
-	if (!g || !exps.length) return null;
+	if (!exps.length) return null;
+	// While its runs are read, hold the plot's place (the picker row and the 3:2 plot) so nothing below jumps.
+	if (waiting) return (
+		<div className="space-y-1.5" role="status" data-landscape-waiting>
+			<div className="mx-auto h-7 max-w-[26rem] lumen-skeleton" aria-hidden />
+			<div className="relative mx-auto aspect-[3/2] max-w-[26rem] lumen-skeleton">
+				<p className="absolute inset-0 flex items-center justify-center text-caption text-ink-600">Reading its experiments&apos; runs…</p>
+			</div>
+		</div>
+	);
+	if (!g) return null;
 	const { label: mLabel, unit } = humanMetric(g.metric);
 	const fmt = (v: number) => fmtMetricValue(v, unit, g.metric);
 	const lineWords = g.line != null ? `${mLabel} ${g.better === "lower" ? "≤" : "≥"} ${fmt(g.line)}` : null;
-	if (runs === null) return <p className="text-caption text-ink-600" role="status">Reading its experiments&apos; runs…</p>;
 	const missedLine = missed > 0 && (
 		<p className="text-micro text-ember-700" data-landscape-missed>
 			Couldn&apos;t read {missed} of its {exps.length} experiments just now, so their runs aren&apos;t shown.{" "}
@@ -198,15 +214,14 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 	);
 	// 3D, or every run across every setting at once (parallel coordinates) — offered once some setting varies.
 	const viewToggle = dims.length > 0 && (
-		<div className="mx-auto flex max-w-[26rem] items-center" data-landscape-view>
-			<Segmented<PlotKind> size="sm" className="h-7" aria-label="How to show the runs" value={plotKind} onChange={setPlotKind}
+		<div className="flex items-center" data-landscape-view>
+			<Segmented<PlotKind> size="sm" className="h-6 bg-card/90 text-micro shadow-e1" aria-label="How to show the runs" value={plotKind} onChange={setPlotKind}
 				options={[{ value: "3d", label: "3D", title: "The settings you pick on the floor, the number as height" }, { value: "all", label: "All settings", title: "Every run as a line across every setting" }]} />
 		</div>
 	);
 	if (plotKind === "all" && dims.length > 0) return (
-		<div className="space-y-1.5" data-goal-landscape>
-			{viewToggle}
-			<AllSettingsPlot app={app} loop={loop} runs={runs} exps={exps} goal={g} branchFill={branchFill} />
+		<div className={cn("space-y-1.5", riseClass)} onAnimationEnd={(e) => { if (e.target === e.currentTarget) risen(); }} data-goal-landscape>
+			<AllSettingsPlot app={app} loop={loop} runs={runs} exps={exps} goal={g} branchFill={branchFill} corner={viewToggle || null} />
 			{missedLine}
 		</div>
 	);
@@ -314,7 +329,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 		...layers.slice(0, 2).flatMap((_, li) => {
 			const right = li === 1, hi = axisAt(1, li);
 			return [
-				{ id: `title${li}`, x: layers.length > 1 ? (right ? W - 4 : 4) : Math.max(4, hi.x - 30), y: layers.length > 1 ? 10 : hi.y - 10, anchor: (right ? "end" : "start") as PlotLabel["anchor"], text: titleOf(li), prio: 0, cls: "fill-ink-700 font-medium" },
+				{ id: `title${li}`, x: layers.length > 1 ? (right ? W - 4 : 4) : Math.max(4, hi.x - 30), y: layers.length > 1 ? 12 + TOGGLE_ROOM : hi.y - 10, anchor: (right ? "end" : "start") as PlotLabel["anchor"], text: titleOf(li), prio: 0, cls: "fill-ink-700 font-medium" },
 				...TICKS.map((t) => { const q = axisAt(t, li); return { id: `h${li}:${t}`, x: right ? q.x + 5 : q.x - 5, y: q.y + 3, anchor: (right ? "start" : "end") as PlotLabel["anchor"], text: tickNum(tickValue(t, li)), prio: t === 0 ? 5 : 1, cls: "fill-ink-600 tabular-nums" }; }),
 			];
 		}),
@@ -324,7 +339,9 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 		...(yName ? [{ id: "yname", x: yName.x, y: yName.y + 3, anchor: "middle" as const, text: dimName(M!.y!.key), prio: 1.5, cls: "fill-ink-800 font-medium", halo: true }] : []),
 		...(bestQ ? [{ id: "best", x: bestQ.x > W * 0.7 ? bestQ.x - 7 : bestQ.x + 7, y: bestQ.y - 7, anchor: (bestQ.x > W * 0.7 ? "end" : "start") as PlotLabel["anchor"], text: `★ Best ${words[0].fmt(best!.value)}`, prio: 4, cls: "pointer-events-none fill-ink-900 font-medium", halo: true }] : []),
 	];
-	const shown = declutter(plotLabels);
+	// The toggle's corner, claimed first so no label lands under it (never drawn).
+	const reserve: PlotLabel[] = [0, 1, 2].map((k) => ({ id: `reserve${k}`, x: 0, y: 6 + k * 8, anchor: "start", text: "x".repeat(20), prio: -1 }));
+	const shown = declutter([...reserve, ...plotLabels]);
 
 	// Each mesh: the cells' averages joined — a surface over a full grid, a line with a curtain down to the floor
 	// along one setting (or where only a row or column was tried).
@@ -356,10 +373,10 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 
 	const dot = ({ p, li, q, base }: (typeof pts)[number]) => {
 		const r = Math.max(2.4, 3.7 * q.s) * Math.sqrt(view.z) * (meshMode ? 0.8 : 1);
-		const hk = `${li}:${p.id}`;
+		const hk = `${li}:${runKey(p)}`;
 		return (
 			<g key={hk} className="cursor-pointer transition-opacity" opacity={hover && hover !== hk ? 0.25 : 0.55 + 0.45 * nearness(q.depth)} onPointerEnter={() => setHover(hk)} onPointerLeave={() => setHover((h) => (h === hk ? null : h))}
-				onClick={() => { if (!suppressClick.current) navigate(runPath(app, loop, p.id)); }} data-landscape-point={p.meets ? "meets" : "misses"} data-exp={p.exp} data-measured-by={p.by ?? undefined}>
+				onClick={() => { if (!suppressClick.current) navigate(runPath(app, p.loop || loop, p.id)); }} data-landscape-point={p.meets ? "meets" : "misses"} data-exp={p.exp} data-measured-by={p.by ?? undefined}>
 				<line x1={base.x} y1={base.y} x2={q.x} y2={q.y} className="stroke-ink-400" strokeWidth={0.75} strokeDasharray="2 1.5" />
 				<circle cx={base.x} cy={base.y} r={1.1} className="fill-ink-400" />
 				{/* Filled meets, hollow misses — as the map's run dots say done and failed. */}
@@ -372,8 +389,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 	};
 
 	return (
-		<div className="space-y-1.5" data-goal-landscape>
-			{viewToggle}
+		<div className={cn("space-y-1.5", riseClass)} onAnimationEnd={(e) => { if (e.target === e.currentTarget) risen(); }} data-goal-landscape>
 			<div className="mx-auto flex max-w-[26rem] items-center gap-2">
 				{dims.length > 0 && (
 					<div className="flex min-w-0 flex-nowrap items-center gap-x-1.5 whitespace-nowrap text-micro text-ink-700" data-landscape-pick>
@@ -410,6 +426,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 			</div>
 			{thirdRow}
 			<div className="relative mx-auto max-w-[26rem]">
+				{viewToggle && <div className="absolute left-0 top-0 z-10">{viewToggle}</div>}
 				<svg viewBox={`0 0 ${W} ${H}`} className={cn("block w-full touch-none select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/40", "cursor-grab active:cursor-grabbing")} role="img"
 					aria-label={meshMode
 						? `${allPoints.length} runs of ${counts.length} experiment${counts.length === 1 ? "" : "s"} across ${dimName(M!.x.key)}${M!.y ? ` and ${dimName(M!.y.key)}` : ""}; height ${words.map((w) => w.label).join(" and ")}${meetWords ? `; ${met} ${meetWords}` : ""}`
@@ -495,7 +512,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 					})}
 					{/* Each run's shadow on the floor, under every point, softer and wider the higher it floats. */}
 					<g filter={`url(#${shadowId})`} aria-hidden>
-						{pts.map(({ p, li, q, base }) => { const r = Math.max(2.6, 4.2 * q.s) * (1 + 0.5 * p.h); return <ellipse key={`${li}:${p.id}`} cx={base.x} cy={base.y} rx={r} ry={r * 0.42} className="fill-ink-900" fillOpacity={0.16 - 0.06 * p.h} />; })}
+						{pts.map(({ p, li, q, base }) => { const r = Math.max(2.6, 4.2 * q.s) * (1 + 0.5 * p.h); return <ellipse key={`${li}:${runKey(p)}`} cx={base.x} cy={base.y} rx={r} ry={r * 0.42} className="fill-ink-900" fillOpacity={0.16 - 0.06 * p.h} />; })}
 					</g>
 					{meshShapes.map((m) => (
 						<g key={m.li} className="pointer-events-none" data-landscape-mesh={m.li} opacity={hover ? 0.45 : 1}>
@@ -540,11 +557,19 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 					{M!.meshes.map((m, li) => (
 						<p key={li} className="flex items-start gap-1.5" data-landscape-legend-by={m.by ?? undefined}>
 							<svg viewBox="0 0 12 8" className="mt-0.5 h-2 w-3 flex-shrink-0" aria-hidden><line x1="0" y1="4" x2="12" y2="4" className={meshShapes[li].shade.line} strokeWidth={2.5} /></svg>
-							<span className="min-w-0">{surfaceName(m.metric, m.by, mixed)}{words[li].unit ? ` (${words[li].unit})` : ""}, {m.better === "lower" ? "lower" : "higher"} is better · {m.exps.map(expName).join(", ")}</span>
+							{/* The axis titles already say the unit and which way is better (↑); the legend only ties a colour to
+							    its experiments (2026-12-14, operator: "many text are repetitive"). */}
+							{(() => { const names = [...new Set(m.exps.map(expName))]; return (
+								<span className="min-w-0" title={names.join("\n")}>{surfaceName(m.metric, m.by, mixed)} · {names.length === 1 ? names[0] : `${names.length} experiments`}</span>
+							); })()}
 						</p>
 					))}
-					{M!.dropped.length > 0 && <p className="text-ink-600">Also scored, not drawn (two surfaces at most): {M!.dropped.map((d) => surfaceName(d.metric, d.by, mixed)).join("; ")}.</p>}
-					{M!.notShown.length > 0 && <p className="text-ink-600">Not on these settings: {M!.notShown.map(expName).join(", ")}.</p>}
+					{M!.dropped.length > 0 && <p className="text-ink-600" title="The plot draws two numbers at most">Not drawn: {[...new Set(M!.dropped.map((d) => humanMetric(d.metric).label))].join(", ")}.</p>}
+					{M!.notShown.length > 0 && (
+						<p className="text-ink-600" title={[...new Set(M!.notShown.map(expName))].join("\n")} data-landscape-not-shown>
+							{M!.notShown.length} more experiment{M!.notShown.length === 1 ? " varies" : "s vary"} other settings: pick {M!.notShown.length === 1 ? "its" : "theirs"} in Across.
+						</p>
+					)}
 				</div>
 			)}
 			{missedLine}
@@ -575,7 +600,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages }:
 						<thead><tr className="text-ink-600"><th className="font-normal">Version</th><th className="font-normal">{mLabel}</th><th className="font-normal">Goal</th></tr></thead>
 						<tbody>
 							{[...L!.points].sort((a, b) => b.h - a.h).map((p) => (
-								<tr key={p.id}>
+								<tr key={runKey(p)}>
 									<td className="truncate pr-2">{versionLabel(expOf.get(p.exp)!, p.version)}</td>
 									<td className="font-mono tabular-nums">{fmt(p.value)}</td>
 									<td>{p.meets === true ? "meets" : p.meets === false ? "misses" : "—"}</td>

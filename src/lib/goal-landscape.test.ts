@@ -1,7 +1,7 @@
 // goal-landscape.test.ts — the workflow panel's 3D plot: runs placed by setup, raised by the goal.
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
 import { stageSources, rowMeasuredBy, serviceMeasuredBy, measuredByWords } from "./measured-by";
-import { armSettings, BASE_TICK, declutter, inBrushes, placeTitles, goodStep, keptThird, layoutParallel, rampLines, sliceWords, tickWords, branchShades, surfaceShades, meshShades, surfaceName, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, type LandscapeRun } from "./goal-landscape";
+import { armSettings, BASE_TICK, declutter, inBrushes, placeTitles, goodStep, keptThird, layoutParallel, rampLines, runKey, sliceWords, tickWords, branchShades, surfaceShades, meshShades, surfaceName, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, type LandscapeRun } from "./goal-landscape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -45,6 +45,22 @@ check("an arm's settings, flat", () => {
 check("a run's step rows merge into one point", () => {
 	const runs = runsFromRows(conc, [row("r1", "c8", 1, { requests: 10 }), row("r1", "c8", 2, { ttft_ms_p99: 640 }, "1"), row("r2", "c32", 2, { ttft_ms_p99: 900 }, "0")]);
 	eq(runs.map((r) => [r.id, r.version, r.metrics.ttft_ms_p99, r.passed, r.settings["serving.max_concurrency"]]), [["r1", "c8", 640, true, 8], ["r2", "c32", 900, false, 32]]);
+});
+
+check("two experiments' runs started in the same second stay apart, and open under the workflow that ran them", () => {
+	// My Serving Lab 2026-12-14: home and office GPU runs merged into one workflow shared start seconds; keyed by the
+	// run id alone, React kept stale dots and stems on every view change.
+	const chained = (cycle: string, v: string, chain: string) =>
+		({ ...row(cycle, v, 2, { ttft_ms_p99: 700 }), dims: { stage_index: "2", passed: "1", chain } }) as MeExperimentRow;
+	const a = runsFromRows(conc, [chained("20261214T091235Z", "c8", "gpu_run")]);
+	const b = runsFromRows(card, [chained("20261214T091235Z", "b", "gpu_run_home")]);
+	eq(a[0].id, b[0].id, "same id");
+	eq(runKey(a[0]) === runKey(b[0]), false, "different keys");
+	eq([a[0].loop, b[0].loop], ["gpu_run", "gpu_run_home"], "each keeps the workflow that ran it");
+	eq("loop" in runsFromRows(conc, [row("r1", "c8", 2, { ttft_ms_p99: 1 })])[0], false, "no chain on the rows: none");
+	const P = layoutParallel([...a, ...b], [conc, card], { metric: "ttft_ms_p99", better: "lower", line: null });
+	eq(new Set(P.lines.map((l) => l.key)).size, P.lines.length, "parallel lines' keys unique");
+	eq(P.lines.map((l) => l.loop).sort(), ["gpu_run", "gpu_run_home"], "parallel lines open their own workflow's run");
 });
 
 check("up is better, the plane at the goal's line, the best on top", () => {

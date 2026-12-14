@@ -6,10 +6,10 @@
  * its run, click to open it — as the 3D plot's dots do. `ParallelCoordsPlot` (skill comparison) has a fixed row shape
  * and literal colours, so this is its own. Layout: `lib/goal-landscape layoutParallel` (tested).
  */
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import type { MeExperiment } from "@/api/me";
-import { dimName, goodStep, inBrushes, layoutParallel, placeTitles, rampLines, tickNum, tickWords, BASE_TICK, type LandscapeGoal, type LandscapeRun, type ParBrush } from "@/lib/goal-landscape";
+import { dimName, goodStep, inBrushes, layoutParallel, placeTitles, rampLines, tickNum, tickWords, BASE_TICK, TOGGLE_ROOM, type LandscapeGoal, type LandscapeRun, type ParBrush } from "@/lib/goal-landscape";
 import { experimentLabel, versionLabel, humanId } from "@/lib/research-map";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
 import { dirIdToSec, fmtAgo } from "@/lib/activity";
@@ -27,7 +27,9 @@ const TICK_CHAR = 5.2;
 /** Cut to `n` characters, with an ellipsis. */
 const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, Math.max(1, n - 1))}…`);
 
-export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFill }: { app: string; loop: string; runs: LandscapeRun[]; exps: MeExperiment[]; goal: LandscapeGoal; branchFill: string | null }) {
+export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFill, corner = null }: { app: string; loop: string; runs: LandscapeRun[]; exps: MeExperiment[]; goal: LandscapeGoal; branchFill: string | null;
+	/** Floats at the plot's top-left (the 3D | All settings toggle); the axis titles start below it. */
+	corner?: ReactNode }) {
 	const navigate = useNavigate();
 	const P = useMemo(() => layoutParallel(runs, exps, goal), [runs, exps, goal]);
 	/** Brushes by axis key, so one survives new runs arriving. */
@@ -48,7 +50,7 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 	// Titles: each axis's setting name, in as many rows (up to three) as they need not to overlap.
 	const titles = P.axes.map((a) => (a.kind === "metric" ? `↑ ${mLabel}${unit ? ` (${unit})` : ""}` : dimName(a.key)));
 	const placed = placeTitles(P.axes.map((_, i) => ax(i)), titles.map((t) => t.length * CHAR), W);
-	const top = 14 + placed.rows * ROW;
+	const top = 14 + (corner ? TOGGLE_ROOM : 0) + placed.rows * ROW;
 	const yAt = (t: number) => top + (1 - t) * (H - top - PAD.b);
 	const tOf = (y: number) => Math.max(0, Math.min(1, 1 - (y - top) / (H - top - PAD.b)));
 	const toBox = (cx: number, cy: number) => {
@@ -69,20 +71,26 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 	const hov = hover ? P.lines.find((l) => l.key === hover.key) ?? null : null;
 	const goalT = goal.line != null ? (() => { const a = P.axes[n - 1]; const lo = Math.min(...a.ticks.map((x) => Number(x.v))), hi = Math.max(...a.ticks.map((x) => Number(x.v)));
 		if (!(hi > lo)) return null; const f = (v: number) => (a.log ? Math.log10(v) : v); const t = (f(goal.line!) - f(lo)) / (f(hi) - f(lo)); return goal.better === "lower" ? 1 - t : t; })() : null;
-	// A run's settings in words: only those it changed (the rest ran at the workflow's own values).
-	const changedWords = (settings: Record<string, string | number>) => {
-		const set = P.axes.filter((a) => a.kind !== "metric" && settings[a.key] !== undefined).map((a) => { const v = settings[a.key]; return `${dimName(a.key)} ${typeof v === "number" ? tickNum(v) : v}`; });
-		return set.length ? set.join(" · ") : "Every setting at its default";
-	};
 
 	return (
 		<div className="space-y-1.5" data-landscape-all>
-			<p className="mx-auto max-w-[26rem] text-micro text-ink-700" role="status" data-landscape-brush-words>
-				{brushed
-					? <>{keptRuns} of {allRuns} runs in the ranges you picked. <button type="button" onClick={() => setBrush({})} className="underline hover:text-ink-900" data-landscape-brush-clear>Clear</button></>
-					: <>Drag along an axis to keep a range; click a line to open its run.</>}
-			</p>
+			{/* One fixed line above the plot says the hovered run (2026-12-14, operator: "mouse hover one line, not
+			    obvious"): a floating card covered the very line and its axis values. Two lines tall at all times, so
+			    nothing moves as the pointer comes and goes. */}
+			<div className="mx-auto min-h-[2.25rem] max-w-[26rem] text-micro text-ink-700" role="status" data-landscape-brush-words>
+				{hov ? (
+					<div data-landscape-par-tip>
+						<p className="truncate"><span className="font-medium text-ink-900">{expOf.get(hov.exp) ? versionLabel(expOf.get(hov.exp)!, hov.version) : humanId(hov.version)}</span>
+							<span className="text-ink-600"> · {expOf.get(hov.exp) ? experimentLabel(expOf.get(hov.exp)!) : humanId(hov.exp)}</span></p>
+						<p className="truncate">{mLabel} <span className="font-mono tabular-nums text-ink-900">{fmt(hov.value)}</span>
+							<span className="text-ink-600">{P.mixed ? ` · ${measuredByWords(hov.by)}` : ""} · {(() => { const s = dirIdToSec(hov.id); return s ? fmtAgo(s) : hov.id; })()} · click to open the run</span></p>
+					</div>
+				) : brushed
+					? <p>{keptRuns} of {allRuns} runs in the ranges you picked. <button type="button" onClick={() => setBrush({})} className="underline hover:text-ink-900" data-landscape-brush-clear>Clear</button></p>
+					: <p>Point at a line to see its run, click to open it; drag along an axis to keep a range.</p>}
+			</div>
 			<div className="relative mx-auto max-w-[26rem]">
+				{corner && <div className="absolute left-0 top-0 z-10">{corner}</div>}
 				<svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="block w-full touch-none select-none" role="img"
 					aria-label={`${allRuns} runs across ${n - 1} setting${n === 2 ? "" : "s"} and ${mLabel}${brushed ? `; ${keptRuns} in the ranges picked` : ""}`}
 					onPointerMove={(ev) => {
@@ -106,7 +114,7 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 							return (
 								<path key={l.key} d={path(l.ts)} fill="none" strokeLinejoin="round" strokeLinecap="round"
 									className={cn(on ? ramp[goodStep(l.good, ramp.length)] : "stroke-ink-300", "pointer-events-none")}
-									strokeWidth={lit ? 2.6 : on ? 1.4 : 1} strokeOpacity={hover && !lit ? 0.25 : on ? 0.9 : 0.4}
+									strokeWidth={on ? 1.4 : 1} strokeOpacity={hover && !lit ? 0.12 : on ? 0.9 : 0.4}
 									strokeDasharray={P.mixed && l.by === "sim" ? "4 2.5" : undefined}
 									data-landscape-line={on ? "in" : "out"} data-measured-by={l.by ?? undefined} />
 							);
@@ -119,7 +127,7 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 								onPointerEnter={(ev) => setHover({ key: l.key, ...toBox(ev.clientX, ev.clientY) })}
 								onPointerMove={(ev) => { if (!drag.current) setHover({ key: l.key, ...toBox(ev.clientX, ev.clientY) }); }}
 								onPointerLeave={() => setHover((h) => (h?.key === l.key ? null : h))}
-								onClick={() => navigate(runPath(app, loop, l.id))} data-landscape-line-hit />
+								onClick={() => navigate(runPath(app, l.loop || loop, l.id))} data-landscape-line-hit />
 						))}
 					</g>
 					{P.axes.map((a, i) => {
@@ -158,18 +166,28 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 							</g>
 						);
 					})}
+					{/* The hovered run, drawn again over everything (2026-12-14, operator: "mouse hover one line, not obvious"):
+					    dark ink on a card-coloured halo, a dot and its value at every axis. */}
+					{hov && (
+						<g className="pointer-events-none" data-landscape-line-lit>
+							<path d={path(hov.ts)} fill="none" className="stroke-card" strokeWidth={5} strokeLinejoin="round" strokeLinecap="round" />
+							<path d={path(hov.ts)} fill="none" className="stroke-ink-900" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
+								strokeDasharray={P.mixed && hov.by === "sim" ? "4 2.5" : undefined} />
+							{P.axes.map((a, i) => {
+								const x = ax(i), y = yAt(hov.ts[i]);
+								const words = a.kind === "metric" ? fmt(hov.value) : cut(tickWords(hov.settings[a.key] ?? BASE_TICK), tickRoom + 2);
+								const left = i === n - 1;
+								return (
+									<g key={a.key}>
+										<circle cx={x} cy={y} r={2.8} className="fill-ink-900 stroke-card" strokeWidth={1.2} />
+										<text x={left ? x - 5 : x + 5} y={y - 4} textAnchor={left ? "end" : "start"} className="fill-ink-900 stroke-card text-nano font-medium tabular-nums"
+											strokeWidth={3} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>{words}</text>
+									</g>
+								);
+							})}
+						</g>
+					)}
 				</svg>
-				{hov && hover && (
-					<div className="pointer-events-none absolute z-10 w-max max-w-[15rem] rounded-md border border-ink-200 bg-card px-2 py-1.5 text-micro text-ink-800 shadow-e2" data-landscape-par-tip
-						style={{ left: `${Math.min(58, (hover.x / W) * 100)}%`, top: `${(hover.y / H) * 100}%`, transform: hover.y < H * 0.45 ? "translate(10px, 10px)" : "translate(10px, calc(-100% - 10px))" }}>
-						<p className="font-medium text-ink-900">{expOf.get(hov.exp) ? versionLabel(expOf.get(hov.exp)!, hov.version) : humanId(hov.version)}</p>
-						<p className="text-ink-600">{expOf.get(hov.exp) ? experimentLabel(expOf.get(hov.exp)!) : humanId(hov.exp)}</p>
-						<p>{mLabel} <span className="font-mono tabular-nums text-ink-900">{fmt(hov.value)}</span></p>
-						{P.mixed && <p className="text-ink-600">{measuredByWords(hov.by)}</p>}
-						<p className="text-ink-600">{changedWords(hov.settings)}</p>
-						<p className="text-ink-600">{(() => { const s = dirIdToSec(hov.id); return s ? fmtAgo(s) : hov.id; })()} · click to open the run</p>
-					</div>
-				)}
 			</div>
 			<div className="mx-auto max-w-[26rem] space-y-0.5 text-micro text-ink-700" data-landscape-par-legend>
 				<p className="flex items-center gap-1.5">
