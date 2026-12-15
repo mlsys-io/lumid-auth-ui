@@ -57,8 +57,9 @@ src/pages/
                            admin-invitations
   dashboard/               super-admin.tsx — the 5-section operational dashboard
   studio/                  THE app surface: a chat-first shell (one mode — the
-                           Simple/Advanced toggle is gone; engineer details such
-                           as the model chip and turn telemetry are admin-only)
+                           Simple/Advanced toggle is gone; turn telemetry is
+                           admin-only; the model chip is shown to everyone since
+                           2026-12-15 and lists what /me/agent/models allows)
   onboarding/, status/, docs/, app/, app-revamp/, deprecated/, Go.tsx
   docs/xpio-autoresearch.tsx   renders public/docs/xpio_autoresearch_canonical.md.
                            PUBLIC route — NO AuthGuard, deliberately, so anonymous
