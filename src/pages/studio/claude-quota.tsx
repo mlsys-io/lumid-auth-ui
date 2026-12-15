@@ -66,7 +66,7 @@ import { pauseState, pauseLabel, pauseExplain, pauseConfirmText } from '@/lib/cl
 const USER_USAGE_REFRESH_MS = 2 * 60 * 1000; // 2 min auto-refresh for per-user section
 
 // Known field boxes with a claude-field-relay tunnel already wired
-// (deploy_infra: wg-relay-{denmark,chicago,nyc,nightly-dk}/). All four are
+// (deploy_infra: wg-relay-{denmark,chicago,nyc,nightly-dk,sjo}/). All five are
 // live in LUMID_CLAUDE_FIELD_RELAYS on claude-proxy AND lumid-identity, so a
 // label picked here routes that account's traffic — Messages API and OAuth
 // refresh — out through that box's own IP.
@@ -88,7 +88,7 @@ const USER_USAGE_REFRESH_MS = 2 * 60 * 1000; // 2 min auto-refresh for per-user 
 // EGRESS NETWORK; Pool decides WHO MAY DRAW on it. An account has exactly
 // one of each, and the two are independent — a pool can freely mix labelled
 // and unlabelled accounts.
-const KNOWN_FIELD_BOXES = ['denmark', 'chicago', 'nyc', 'nightly-dk', 'central'];
+const KNOWN_FIELD_BOXES = ['denmark', 'chicago', 'nyc', 'nightly-dk', 'sjo', 'central'];
 
 function fmtTime(iso: string): string {
 	if (!iso || iso.startsWith('0001')) return '—';
