@@ -2853,16 +2853,21 @@ function TokenTotalsBar() {
 				{fmtBig(t.in_tokens)} in · {fmtBig(t.out_tokens)} out · {fmtBig(t.requests)} requests
 			</div>
 			{wt && (
-				<div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1" data-testid="token-totals-30d">
-					<span className="eyebrow text-ink-600">Last 30 days</span>
-					<span className="font-display text-h3 tabular-nums text-ink-900" title={`${wt.tokens.toLocaleString()} tokens`}>
-						{fmtBig(wt.tokens)}
-					</span>
-					{t.tokens > 0 && (
-						<span className="text-caption tabular-nums text-ink-600">
-							{Math.round((wt.tokens / t.tokens) * 100)}% of all time
+				<div className="mt-2" data-testid="token-totals-30d">
+					<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+						<span className="eyebrow text-ink-600">Last 30 days</span>
+						<span className="font-display text-h3 tabular-nums text-ink-900" title={`${wt.tokens.toLocaleString()} tokens`}>
+							{fmtBig(wt.tokens)}
 						</span>
-					)}
+						{t.tokens > 0 && (
+							<span className="text-caption tabular-nums text-ink-600">
+								{Math.round((wt.tokens / t.tokens) * 100)}% of all time
+							</span>
+						)}
+					</div>
+					<div className="mt-0.5 text-meta tabular-nums text-ink-700" data-testid="token-totals-30d-detail">
+						{fmtBig(wt.in_tokens)} in · {fmtBig(wt.out_tokens)} out · {fmtBig(wt.requests)} requests
+					</div>
 				</div>
 			)}
 		</div>
