@@ -872,7 +872,7 @@ const THROUGHPUT_WINDOWS = [
 	[1440, '24h'],
 ] as const;
 
-function ThroughputPanel() {
+function ThroughputPanel({ show }: { show: 'main' | 'onprem' }) {
 	const [minutes, setMinutes] = useState<number>(() => {
 		try {
 			const v = Number(localStorage.getItem('code.throughputMinutes'));
@@ -893,8 +893,12 @@ function ThroughputPanel() {
 	const [soc, setSoc] = useState<SocUsageResp | null>(null);
 	const [onprem, setOnprem] = useState<SocUsageResp | null>(null);
 	const load = useCallback(() => {
-		fetchModelUsage('claude', minutes).then(setClaude).catch(() => setClaude(null));
-		fetchSocUsage(minutes).then(setSoc).catch(() => setSoc(null));
+		// 'main' (Overview) = Claude pool + SoC gateway; 'onprem' (Users / Keys) = the on-prem GPU backends.
+		if (show === 'main') {
+			fetchModelUsage('claude', minutes).then(setClaude).catch(() => setClaude(null));
+			fetchSocUsage(minutes).then(setSoc).catch(() => setSoc(null));
+			return;
+		}
 		fetchModelUsage('onprem', minutes)
 			.then((u) => {
 				// gmk-vl is hidden by operator request (2026-11-07), like the old on-prem panel.
@@ -911,22 +915,21 @@ function ThroughputPanel() {
 				});
 			})
 			.catch(() => setOnprem(null));
-	}, [minutes]);
+	}, [minutes, show]);
 	useEffect(() => {
 		load();
 		const t = setInterval(load, 30000);
 		return () => clearInterval(t);
 	}, [load]);
-	// All sources together, last 5 min — the figure people quote as "our tokens per
-	// second". Output alone is ~1% of what is served; show input beside it.
-	const allSummary = [claude, soc, onprem].flatMap((u) => u?.summary ?? []);
+	// Sources on this instance together, last 5 min. Output alone is ~1% of what is served; show input beside it.
+	const allSummary = (show === 'main' ? [claude, soc] : [onprem]).flatMap((u) => u?.summary ?? []);
 	const outNow = allSummary.reduce((a, r) => a + r.agg_out_tps, 0);
 	const inNow = allSummary.reduce((a, r) => a + inTps(r), 0);
 	return (
 		<section className="space-y-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<h2 className="text-sm font-medium text-ink-800">
-					Throughput
+					{show === 'main' ? 'Throughput' : 'On-prem GPU throughput'}
 					<span className="ml-2 text-micro font-normal text-ink-600">
 						table: last 5 min · chart: output tok/s
 					</span>
@@ -935,7 +938,7 @@ function ThroughputPanel() {
 							className="ml-2 text-micro font-normal tabular-nums text-ink-700"
 							title="All sources, average over the last 5 min. Input counts every prompt token, cache re-reads included, which is why it dwarfs output and why the all-time total grows far faster than output tok/s suggests."
 						>
-							· all sources: {fmtTps(outNow)} out + {fmtTps(inNow)} in tok/s
+							· {show === 'main' ? 'Claude + SoC' : 'on-prem'}: {fmtTps(outNow)} out + {fmtTps(inNow)} in tok/s
 						</span>
 					)}
 				</h2>
@@ -952,9 +955,9 @@ function ThroughputPanel() {
 					))}
 				</div>
 			</div>
-			{claude && <ThroughputSource usage={claude} title="Claude pool (Anthropic accounts)" />}
-			{soc && <ThroughputSource usage={soc} title="SoC gateway (lumid-llm tier 0)" />}
-			{onprem && <ThroughputSource usage={onprem} title="On-prem GPUs (lumid-llm backends)" />}
+			{show === 'main' && claude && <ThroughputSource usage={claude} title="Claude pool (Anthropic accounts)" />}
+			{show === 'main' && soc && <ThroughputSource usage={soc} title="SoC gateway (lumid-llm tier 0)" />}
+			{show === 'onprem' && onprem && <ThroughputSource usage={onprem} title="On-prem GPUs (lumid-llm backends)" />}
 		</section>
 	);
 }
@@ -2827,32 +2830,33 @@ function TokenTotalsBar() {
 	const t = data.total;
 	const win = data.last_30d ?? null;
 	const wt = win?.total ?? null;
+	// The per-source split and the "what counts" caveats live in a hover tooltip, not on the page.
 	const sources = (data.sources ?? []).filter((s) => s.tokens > 0);
 	const hasOnprem = sources.some((s) => s.source === 'onprem');
-	const winSources = (win?.sources ?? []).filter((s) => s.tokens > 0);
+	const detail = [
+		sources.map((s) => `${TOKEN_SOURCE_WORDS[s.source] ?? s.source} ${s.source === 'onprem' ? '≈' : ''}${fmtBig(s.tokens)} (${t.tokens > 0 ? Math.round((s.tokens / t.tokens) * 100) : 0}%)`).join(' · '),
+		`Input is every prompt token, cache re-reads included${t.tokens > 0 ? ` (${Math.round((t.in_tokens / t.tokens) * 100)}% of the total)` : ''}; the Throughput tok/s below is output only.${hasOnprem ? ' Our GPUs count output only, estimated from throughput.' : ''}`,
+	].filter(Boolean).join('\n');
 
 	return (
-		<div className="h-full rounded-lg border border-border bg-card px-4 py-3" data-testid="token-totals">
+		<div className="h-full rounded-lg border border-border bg-card px-4 py-3" data-testid="token-totals" title={detail}>
 			<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
 				<span className="eyebrow text-ink-600">Tokens served, all time</span>
 				<span className="font-display text-h2 tabular-nums text-ink-900" title={`${t.tokens.toLocaleString()} tokens`}>
 					{fmtBig(t.tokens)}
 				</span>
-				<span className="text-meta tabular-nums text-ink-700">
-					{fmtBig(t.in_tokens)} in · {fmtBig(t.out_tokens)} out · {fmtBig(t.requests)} requests
-				</span>
 				{data.since && (
 					<span className="ml-auto text-caption text-ink-600">since {fmtDay(data.since)}</span>
 				)}
 			</div>
+			<div className="mt-0.5 text-meta tabular-nums text-ink-700">
+				{fmtBig(t.in_tokens)} in · {fmtBig(t.out_tokens)} out · {fmtBig(t.requests)} requests
+			</div>
 			{wt && (
-				<div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1" data-testid="token-totals-30d">
+				<div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1" data-testid="token-totals-30d">
 					<span className="eyebrow text-ink-600">Last 30 days</span>
 					<span className="font-display text-h3 tabular-nums text-ink-900" title={`${wt.tokens.toLocaleString()} tokens`}>
 						{fmtBig(wt.tokens)}
-					</span>
-					<span className="text-meta tabular-nums text-ink-700">
-						{fmtBig(wt.in_tokens)} in · {fmtBig(wt.out_tokens)} out · {fmtBig(wt.requests)} requests
 					</span>
 					{t.tokens > 0 && (
 						<span className="text-caption tabular-nums text-ink-600">
@@ -2861,36 +2865,6 @@ function TokenTotalsBar() {
 					)}
 				</div>
 			)}
-			{sources.length > 0 && (
-				<div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-caption">
-					{sources.map((s) => {
-						const top = (s.models ?? []).slice(0, 3).map((m) => `${m.model} ${fmtBig(m.tokens)}`).join(' · ');
-						return (
-							<span key={s.source} className="tabular-nums text-ink-700" title={top || undefined}>
-								<span className="font-medium text-ink-900">{TOKEN_SOURCE_WORDS[s.source] ?? s.source}</span>{' '}
-								{s.source === 'onprem' ? '≈' : ''}{fmtBig(s.tokens)}
-								<span className="text-ink-600"> ({t.tokens > 0 ? Math.round((s.tokens / t.tokens) * 100) : 0}%)</span>
-							</span>
-						);
-					})}
-				</div>
-			)}
-			{winSources.length > 0 && (
-				<div className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-caption">
-					{winSources.map((s) => (
-						<span key={s.source} className="tabular-nums text-ink-700">
-							<span className="font-medium text-ink-900">{TOKEN_SOURCE_WORDS[s.source] ?? s.source}</span>{' '}
-							{s.source === 'onprem' ? '≈' : ''}{fmtBig(s.tokens)}
-							<span className="text-ink-600"> ({wt && wt.tokens > 0 ? Math.round((s.tokens / wt.tokens) * 100) : 0}%)</span>
-						</span>
-					))}
-				</div>
-			)}
-			<p className="mt-1 text-nano text-ink-600">
-				Input is every prompt token, cache re-reads included
-				{t.tokens > 0 ? ` (${Math.round((t.in_tokens / t.tokens) * 100)}% of the total)` : ''}; the Throughput tok/s below is output only.
-				{hasOnprem && ' Our GPUs count output only, estimated from throughput.'}
-			</p>
 		</div>
 	);
 }
@@ -3286,7 +3260,7 @@ export default function StudioClaudeQuota() {
 							</div>
 						) : null}
 					</section>
-					<ThroughputPanel />
+					<ThroughputPanel show="main" />
 					{/* Every GPU machine at every site and how its cards are split; who holds them is on Users / Keys.
 					    Last on the page: it is the longest table, and the quota above is what this page is for. */}
 					<GpusTab show="machines" compact />
@@ -3315,6 +3289,9 @@ export default function StudioClaudeQuota() {
 						</p>
 					)}
 					{userUsage && <UserUsageSection usage={userUsage} countdown={countdown} onReset={() => loadUserUsage(true)} isSuper={isSuper} pools={pools} />}
+
+					{/* On-prem GPU backends' throughput (moved here from Overview, operator 2026-12-15). */}
+					<ThroughputPanel show="onprem" />
 
 					{/* Per-field-box traffic + relay health (which box each user's account egresses through). */}
 					<FieldBoxPanel />
