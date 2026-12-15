@@ -1036,8 +1036,10 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 								</div>}
 								{target === AMD_SITE && (
 									<p className="max-w-xl text-xs text-ink-600" data-testid="amd-whole-note">
-										You get the whole machine: its Radeon 8060S, its memory (the GPU and CPU share about 117 GB) and its cores.
-										A FlowMesh job running on that machine is stopped when your sandbox starts; the job can be run again elsewhere.
+										You get the whole machine: its Radeon 8060S with a 96 GB GPU pool, about 20 GiB of CPU memory, 30 cores and a 50 GiB home
+										that stays when you delete the box. The GPU and CPU share the machine's memory. Only port 443 leaves the lab (no Docker
+										Hub, no huggingface.co; Hugging Face goes through a mirror). A FlowMesh job running on that machine is stopped when your
+										sandbox starts; the job can be run again elsewhere.
 									</p>
 								)}
 								{/* GPU DOCKER BOX (2026-11-29): a whole card cut into MIG slices, one per inner container. Only where

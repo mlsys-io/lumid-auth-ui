@@ -37,7 +37,7 @@ immediately, so it works the moment it is saved.
 
 | field | what to know |
 |---|---|
-| **Site** | `home` and `office` are open to every signed-in user. `nus` is admin+. |
+| **Site** | `home`, `office` and `amd` are open to every signed-in user. `nus` is admin+. |
 | **Name** | yours, per site. Re-creating the same name after a delete reuses your home directory. |
 | **CPU cores** | a CPU sandbox comes in **1, 2, 4 or 8** cores, with 4 GiB of memory per core. Any other size is refused. |
 | **GPUs** | see §4 — the ceiling is **per machine**, not per site. |
@@ -55,6 +55,7 @@ immediately, so it works the moment it is saved.
 ssh -p 31223 gw@lum.id          # home
 ssh -p 31226 gw@lum.id          # office
 ssh -p 31222 gw@lum.id          # nus (admin+) — its commands are `ctl …`, see §11
+ssh -p 31227 gw@lum.id          # amd — the AMD 395 lab, see §4
 ```
 
 One port per site for everyone — **your key decides whose sandbox you land in**.
@@ -91,6 +92,7 @@ that machine.** The site total is not the limit.
 |---|---|---|
 | **home** | 5 × RTX PRO 4000 Blackwell 24 GB | **1** — one per mini |
 | **office** | 3 × RTX 5080 16 GB + 4 × GB10 (arm64) + 1 × AMD Radeon 8060S (see below) (+ 2 × RTX 6000 Ada 48 GB, admin+) | **1** (admins: 2 — one box holds both Adas) |
+| **amd** | 3 × AMD Radeon 8060S (Ryzen AI Max+ 395, one per machine) | **1** — a sandbox takes the whole machine |
 | **nus** (admin+) | 2 × H100 NVL 94 GB (`h0`) + 4 × H200 NVL 141 GB (`s0`) | **4** — see §11 |
 
 **GB10 boxes (office).** Four NVIDIA GB10 machines (DGX Spark class: 20 Arm cores, 128 GB memory
@@ -105,11 +107,28 @@ They are **arm64**, which changes three things:
 
 Every other office box, and any box that does not name the GB10, runs on the x86 machines.
 
-**AMD GPU box (office).** One AMD Radeon 8060S (Ryzen AI Max+ "Strix Halo", gfx1151) on the GMK machine, with up to
-117 GB of the machine's memory usable by the GPU. Pick the card **AMD Radeon 8060S Graphics**. The default image is
+**AMD GPU box (office).** One AMD Radeon 8060S (Ryzen AI Max+ "Strix Halo", gfx1151) on the GMK machine, with a
+96 GB GPU pool (the machine's memory is shared by CPU and GPU). Pick the card **AMD Radeon 8060S Graphics**. The default image is
 ROCm PyTorch (`rocm/pytorch`, PyTorch 2.12 on ROCm 7.14); PyTorch uses it through the usual `torch.cuda` calls
 (`torch.cuda.get_device_name(0)` prints the card). An image you name yourself needs a ROCm build that supports
 gfx1151. No Docker inside on it. Low-use stopping works as for the other dedicated cards.
+
+**AMD 395 lab (site `amd`).** Three Ryzen AI Max+ 395 machines (`amd-205`, `amd-206`, `amd-201`), each with one
+Radeon 8060S (gfx1151) and 124 GB of memory shared by CPU and GPU. Pick the site **amd** and the card
+**AMD Radeon 8060S Graphics**; any signed-in user may rent one. Reach it with `ssh -p 31227 gw@lum.id`, or the API at
+`https://lum.id/sbx/amd/api`.
+
+- **You get the whole machine**: a 96 GB GPU pool, about 20 GiB of CPU memory (the GPU's memory is not counted against it,
+  but the two share the same RAM), 30 cores. Fill the GPU and the CPU side has less.
+- **Default image: ROCm PyTorch 2.13** (ROCm 10.1, Python 3.12). `torch.cuda.is_available()` is true and
+  `torch.cuda.get_device_name(0)` prints the card. vLLM is **not** installed. An image you name must be amd64 with
+  ROCm support for gfx1151, and the lab can only pull what is already on its boxes.
+- **Measured** in a sandbox: about 29–34 TFLOPS in bf16 matmul (28–30 sustained over three minutes), 70–75 °C, 85–110 W.
+- **Home**: 50 GiB, kept when you delete the box. It lives on the machine where you first created one, so your next sandbox lands there.
+  `/scratch` is the machine's disk without a quota.
+- **A FlowMesh job on that machine stops** while your sandbox runs (a sandbox wins); run the job again when you delete it.
+- **Only port 443 leaves the lab.** No Docker Hub, no `huggingface.co` (downloads go through `hf-mirror.com`), no public ports,
+  no saved images, no Docker inside.
 
 So "5 GPUs free on home" and "at most 1 per sandbox" are both true. The form
 only offers what the site can actually place; asking for more is refused with
@@ -550,6 +569,7 @@ page. Use it from a script, a notebook, CI, or an agent.
 |---|---|---|
 | **home** | `https://lum.id/sbx/api` | any signed-in user |
 | **office** | `https://lum.id/sbx/office/api` | any signed-in user |
+| **amd** | `https://lum.id/sbx/amd/api` | any signed-in user |
 | **nus** | `https://lum.id/sbx/nus/api` | admin+ (§11) |
 
 Note the shape: home is `/sbx/api`, **not** `/sbx/home/api` — that path does not
