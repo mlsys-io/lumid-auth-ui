@@ -56,6 +56,7 @@ check("the tile says where, with the site's own name", () => {
 	eq(railAction({ status: "running", site: "nus" }), "Running at NUS");
 	eq(railAction({ status: "queued", site: "" }), "Waiting");
 	eq(siteName("vast"), "Vast");
+	eq(siteName("amd"), "AMD");
 	eq(siteName("lab7"), "Lab7");
 });
 
@@ -70,6 +71,7 @@ check("site lists read as a sentence", () => {
 	eq(siteList(["home"]), "home");
 	eq(siteList(["home", "office"]), "home and office");
 	eq(siteList(["office", "cloud", "vast", "nus"]), "office, cloud, vast and NUS");
+	eq(siteList(["home", "office", "amd"]), "home, office and AMD");
 });
 
 check("workflow counts have proper plurals and name the sites", () => {
@@ -124,6 +126,7 @@ check("machines in words, and whether a run can start now", () => {
 	eq([workerStatusWords("IDLE"), workerStatusWords("BUSY"), workerStatusWords(null)], ["free", "busy", "unknown"]);
 	eq([workerName("cpu_0"), workerName("gpu_1"), workerName("wkr-3319")], ["CPU worker 1", "GPU worker 2", "wkr-3319"]);
 	eq([machineName("as-5126gs-tnrt2"), machineName("SSG-641E-E1CR24L"), machineName("luyao-h0"), machineName("luyao4"), machineName(null)], ["s0", "storage-head", "h0", "luyao4", ""]);
+	eq([machineName("aup-395-06"), machineName("aup-395-05"), machineName("aup-NucBox-EVO-X2")], ["amd-205", "amd-206", "amd-201"]);
 	const w = (status: string, gpu: boolean) => ({ status, gpu });
 	eq(startNowLine([
 		{ site: "home", workers: [w("IDLE", true), w("IDLE", false), w("BUSY", true)] },
