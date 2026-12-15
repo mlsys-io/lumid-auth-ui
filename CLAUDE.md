@@ -751,6 +751,18 @@ progress other than just running…"; "the workflow panel, runs section, can con
   24 px toggle on a phone and the height title sat under it: the room is now the toggle's drawn size in plot units
   (`toggleRoom`, never under `TOGGLE_ROOM`). A floor setting's name slides inside the plot (`keepInside`). In All
   settings an axis draws its tick words at least a line apart, ends first (`spacedTicks`; the tick marks stay).
+- **The landscape turns at frame rate; one setting is held; "not set" replaces "default"** (2026-12-15, operator: "3d
+  plot can optimize speed?"; "the dimension selector is also cluttered"; "it is unclear what \"default\" is"; "the third
+  setting is confusing"). A drag, pinch or wheel sets the camera at most once a frame (`perFrame`, rAF); while a drag
+  moves the plot the dots drop their hover fades; each run's shadow is a radial gradient, not a blur filter over every
+  run; "As a table" draws its rows only while open. Production builds, gpu_run, 2 s turn (`qlab/r188speed.mjs`,
+  `r188prof.mjs`): 25 fps with 18 long tasks before, 46 fps with none after (part of it is fewer runs drawn at once,
+  below). **No "Third setting" pick any more:** when the floor's experiments vary another setting, a row under the
+  pickers says "At <setting> [All | value …]" (a pick of the setting only when there are several; a slider past 8
+  values). It is held at once, at the value most runs have; All mixes its values, averaged per cell. **A version that
+  left a setting alone stands at the workflow's own value** where the workflow says it (`workflowSettings` over its
+  inputs, chain steps and measurements, `withWorkflowSettings`; tested); otherwise the tick says "not set"
+  (`UNSET_WORDS`, `sliceWords`: "Mem not set (the workflow's own)"). Check: `qlab/r188look.mjs` (1440 and 390 px).
 - **A workflow DAG node says what it is on hover** (2026-12-13, operator: "the workflow dag need to show something when
   mouse hover over nodes"). Every `WorkflowCanvas` (the panel's How it's built, the editor, the run page) shows a card
   beside the node under the mouse (`workflow/nodes/NodeHoverCard.tsx`, portaled so the panel's clipped box can't cut
