@@ -519,14 +519,10 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 			return localStorage.getItem(MODEL_KEY) || '';
 		} catch { return ''; }
 	});
-	// The model chip is admin-only, so a regular user must not stay pinned to
-	// a model they chose back when the chip was visible to them.
-	useEffect(() => {
-		if (user && !isAdmin && model) {
-			setModel('');
-			try { localStorage.removeItem(MODEL_KEY); } catch { /* ignore */ }
-		}
-	}, [user, isAdmin, model]);
+	// The model chip is shown to everyone (2026-12-15, operator: "normal user should be able to
+	// choose qwen4, deepseek-v4.1-flash models in their chatbox"). /me/agent/models lists only what
+	// the caller's role may pick, and the providers effect below drops a kept choice the list no
+	// longer has, so a stale pick falls back to the server's default.
 	// Search / Deep Research toggles. Mutually exclusive; '' = let the
 	// agent decide based on the question. Sticky across turns + reloads
 	// so the user doesn't have to re-arm for follow-up questions.
@@ -2954,15 +2950,13 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 						    intentionally KEPT and still sent with the turn, so defaults
 						    are unchanged and a settings surface can expose them again
 						    without rebuilding the mechanism. */}
-						{isAdmin && (
-							<ModelChip
-								streaming={streaming}
-								models={models}
-								model={model}
-								setModel={setModel}
-								groundApp={groundApp}
-							/>
-						)}
+						<ModelChip
+							streaming={streaming}
+							models={models}
+							model={model}
+							setModel={setModel}
+							groundApp={groundApp}
+						/>
 					</div>
 					<button
 						type="submit"
