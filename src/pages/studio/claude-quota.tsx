@@ -2822,8 +2822,11 @@ function TokenTotalsBar() {
 
 	if (!data || !data.total) return null;
 	const t = data.total;
+	const win = data.last_30d ?? null;
+	const wt = win?.total ?? null;
 	const sources = (data.sources ?? []).filter((s) => s.tokens > 0);
 	const hasOnprem = sources.some((s) => s.source === 'onprem');
+	const winSources = (win?.sources ?? []).filter((s) => s.tokens > 0);
 
 	return (
 		<div className="mt-3 mb-1 rounded-lg border border-border bg-card px-4 py-3" data-testid="token-totals">
@@ -2839,6 +2842,22 @@ function TokenTotalsBar() {
 					<span className="ml-auto text-caption text-ink-600">since {fmtDay(data.since)}</span>
 				)}
 			</div>
+			{wt && (
+				<div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1" data-testid="token-totals-30d">
+					<span className="eyebrow text-ink-600">Last 30 days</span>
+					<span className="font-display text-h3 tabular-nums text-ink-900" title={`${wt.tokens.toLocaleString()} tokens`}>
+						{fmtBig(wt.tokens)}
+					</span>
+					<span className="text-meta tabular-nums text-ink-700">
+						{fmtBig(wt.in_tokens)} in · {fmtBig(wt.out_tokens)} out · {fmtBig(wt.requests)} requests
+					</span>
+					{t.tokens > 0 && (
+						<span className="text-caption tabular-nums text-ink-600">
+							{Math.round((wt.tokens / t.tokens) * 100)}% of all time
+						</span>
+					)}
+				</div>
+			)}
 			{sources.length > 0 && (
 				<div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-caption">
 					{sources.map((s) => {
@@ -2851,6 +2870,17 @@ function TokenTotalsBar() {
 							</span>
 						);
 					})}
+				</div>
+			)}
+			{winSources.length > 0 && (
+				<div className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-caption">
+					{winSources.map((s) => (
+						<span key={s.source} className="tabular-nums text-ink-700">
+							<span className="font-medium text-ink-900">{TOKEN_SOURCE_WORDS[s.source] ?? s.source}</span>{' '}
+							{s.source === 'onprem' ? '≈' : ''}{fmtBig(s.tokens)}
+							<span className="text-ink-600"> ({wt && wt.tokens > 0 ? Math.round((s.tokens / wt.tokens) * 100) : 0}%)</span>
+						</span>
+					))}
 				</div>
 			)}
 			<p className="mt-1 text-nano text-ink-600">

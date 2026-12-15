@@ -1170,11 +1170,20 @@ export interface TokenTotalsSource extends TokenTotals {
 	source: string;
 	models: (TokenTotals & { model: string })[] | null;
 }
+export interface TokenTotalsWindow {
+	total: TokenTotals;
+	days: number;
+	since: string | null; // lower bound of the window (hour-truncated)
+	sources: TokenTotalsSource[] | null;
+}
 export interface TokenTotalsResp {
 	total: TokenTotals;
 	since: string | null; // oldest minute counted
 	counting_since: string | null; // when live counting started (before that: back-filled)
 	sources: TokenTotalsSource[] | null;
+	// Trailing 30 days from token_hourly_totals. Optional: an older identity
+	// omits it and the bar simply shows all-time only.
+	last_30d?: TokenTotalsWindow | null;
 }
 
 export async function fetchTokenTotals(): Promise<TokenTotalsResp> {
