@@ -2973,54 +2973,84 @@ function ClaudeApiKeysPanel() {
 		try { await adminClearClaudeApiKeyUsage(); load(); } finally { setBusy(false); }
 	};
 
+	// Everything the keys have served together since the last clear.
+	const tot = data.keys.reduce(
+		(a, k) => ({ in: a.in + k.in, out: a.out + k.out, cache: a.cache + k.cache_read, calls: a.calls + k.calls, ok: a.ok + (k.status === 'working' ? 1 : 0) }),
+		{ in: 0, out: 0, cache: 0, calls: 0, ok: 0 },
+	);
+	const since = data.cleared_at ? new Date(data.cleared_at).toLocaleString() : 'the first call';
+
 	return (
-		<section className="rounded-lg border border-plum-200 bg-plum-50/50 px-3 py-2">
-			<div className="flex items-center gap-2">
-				<h2 className="text-xs font-medium text-ink-700">Claude API keys</h2>
-				<span className="text-nano text-ink-600">
-					tokens since {data.cleared_at ? new Date(data.cleared_at).toLocaleString() : 'the first call'}
-				</span>
-				<button
-					type="button"
-					onClick={clear}
-					disabled={busy}
-					className="ml-auto text-micro rounded border border-plum-200 px-2 py-0.5 text-ink-700 hover:bg-plum-100 disabled:opacity-50"
-				>
-					{busy ? 'Clearing…' : 'Clear'}
-				</button>
-			</div>
-			<div className="mt-1.5 overflow-x-auto">
-				<table className="w-full text-micro">
-					<thead>
-						<tr className="text-ink-600">
-							<th className="text-left font-normal pr-3">Key</th>
-							<th className="text-right font-normal px-2">Input</th>
-							<th className="text-right font-normal px-2">Output</th>
-							<th className="text-right font-normal px-2">Cache read</th>
-							<th className="text-right font-normal px-2">Calls</th>
-							<th className="text-left font-normal px-2">Status</th>
-							<th className="text-left font-normal pl-2">Last used</th>
-						</tr>
-					</thead>
-					<tbody>
-						{data.keys.map((k) => {
-							const st = API_KEY_STATUS[k.status] ?? { label: k.status, cls: 'text-ink-700' };
-							return (
-								<tr key={k.key} className="border-t border-plum-100">
-									<td className="pr-3 py-0.5 font-mono text-ink-800">{k.key === 'pat' ? 'lum.id PAT' : k.key}</td>
-									<td className="text-right px-2 font-mono">{fmtTokens(k.in)}</td>
-									<td className="text-right px-2 font-mono">{fmtTokens(k.out)}</td>
-									<td className="text-right px-2 font-mono text-ink-600">{fmtTokens(k.cache_read)}</td>
-									<td className="text-right px-2 font-mono">{k.calls}</td>
-									<td className={`px-2 ${st.cls}`}>{st.label}</td>
-									<td className="pl-2 text-ink-600">{k.last ? new Date(k.last).toLocaleString() : '—'}</td>
-								</tr>
-							);
-						})}
-					</tbody>
-				</table>
-			</div>
-		</section>
+		<div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+			<section className="rounded-lg border border-plum-200 bg-plum-50/50 px-3 py-2">
+				<div className="flex items-center gap-2">
+					<h2 className="text-xs font-medium text-ink-700">Claude API keys</h2>
+					<span className="text-nano text-ink-600">{tot.ok} of {data.keys.length} working</span>
+					<button
+						type="button"
+						onClick={clear}
+						disabled={busy}
+						className="ml-auto text-micro rounded border border-plum-200 px-2 py-0.5 text-ink-700 hover:bg-plum-100 disabled:opacity-50"
+					>
+						{busy ? 'Clearing…' : 'Clear'}
+					</button>
+				</div>
+				<div className="mt-1.5 overflow-x-auto">
+					<table className="w-full text-micro">
+						<thead>
+							<tr className="text-ink-600">
+								<th className="text-left font-normal pr-3">Key</th>
+								<th className="text-right font-normal px-2">Input</th>
+								<th className="text-right font-normal px-2">Output</th>
+								<th className="text-right font-normal px-2">Calls</th>
+								<th className="text-left font-normal px-2">Status</th>
+								<th className="text-left font-normal pl-2">Last used</th>
+							</tr>
+						</thead>
+						<tbody>
+							{data.keys.map((k) => {
+								const st = API_KEY_STATUS[k.status] ?? { label: k.status, cls: 'text-ink-700' };
+								return (
+									<tr key={k.key} className="border-t border-plum-100">
+										<td className="pr-3 py-0.5 font-mono text-ink-800">{k.key === 'pat' ? 'lum.id PAT' : k.key}</td>
+										<td className="text-right px-2 font-mono">{fmtTokens(k.in)}</td>
+										<td className="text-right px-2 font-mono">{fmtTokens(k.out)}</td>
+										<td className="text-right px-2 font-mono">{k.calls}</td>
+										<td className={`px-2 ${st.cls}`}>{st.label}</td>
+										<td className="pl-2 text-ink-600">{k.last ? new Date(k.last).toLocaleString() : '—'}</td>
+									</tr>
+								);
+							})}
+						</tbody>
+					</table>
+				</div>
+			</section>
+
+			<section className="rounded-lg border border-plum-200 bg-plum-50/50 px-3 py-2">
+				<div className="flex items-center gap-2">
+					<h2 className="text-xs font-medium text-ink-700">Served by all keys</h2>
+					<span className="ml-auto text-nano text-ink-600">since {since}</span>
+				</div>
+				<div className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-2">
+					<div>
+						<div className="font-mono text-lg text-ink-900">{fmtTokens(tot.in)}</div>
+						<div className="text-nano text-ink-600">input tokens</div>
+					</div>
+					<div>
+						<div className="font-mono text-lg text-ink-900">{fmtTokens(tot.out)}</div>
+						<div className="text-nano text-ink-600">output tokens</div>
+					</div>
+					<div>
+						<div className="font-mono text-sm text-ink-800">{fmtTokens(tot.cache)}</div>
+						<div className="text-nano text-ink-600">cache-read tokens</div>
+					</div>
+					<div>
+						<div className="font-mono text-sm text-ink-800">{tot.calls}</div>
+						<div className="text-nano text-ink-600">calls</div>
+					</div>
+				</div>
+			</section>
+		</div>
 	);
 }
 
