@@ -1419,7 +1419,8 @@ function RelativeTime({ iso }: { iso: string }) {
 //
 // WHY IT LIVES ON THIS PAGE. The moment someone needs it is the moment they
 // open the mint dialog, look for `lumid:write`, and find they cannot grant it
-// to themselves. Putting the remedy on the page where that discovery happens
+// to themselves. (Starting runs needs only `lumid:run`, which anyone can mint —
+// identity #315, 2026-12-15 — and the text below says so.) Putting the remedy on the page where that discovery happens
 // means they do not have to know the feature exists in order to find it.
 //
 // It is NOT on the OAuth callback dialog, which is where invitation codes were
@@ -1488,9 +1489,11 @@ function AccessCodeRedeemer() {
 				</Button>
 			</div>
 			<p className="text-xs text-muted-foreground">
-				Access codes grant entitlements you cannot give yourself — <code>lumid:write</code>{' '}
-				being the usual one. Redeeming applies the grant to your account; you then mint
-				tokens with it as normal. A code can only be redeemed once per person.
+				Access codes grant entitlements you cannot give yourself, such as <code>lumid:write</code>.
+				Starting runs from a script or Claude Code needs no code: tick{' '}
+				<strong>Lumid — start runs</strong> (<code>lumid:run</code>) when you make a token.
+				Redeeming applies the grant to your account; you then mint tokens with it as normal. A
+				code can only be redeemed once per person.
 			</p>
 		</div>
 	);
