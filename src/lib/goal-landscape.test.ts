@@ -1,7 +1,7 @@
 // goal-landscape.test.ts — the workflow panel's 3D plot: runs placed by setup, raised by the goal.
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
 import { stageSources, rowMeasuredBy, serviceMeasuredBy, measuredByWords } from "./measured-by";
-import { armSettings, BASE_TICK, declutter, inBrushes, placeTitles, goodStep, keptThird, layoutParallel, rampLines, runKey, sliceWords, tickWords, branchShades, surfaceShades, meshShades, surfaceName, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, keepInside, spacedTicks, toggleRoom, TOGGLE_ROOM, type LandscapeRun } from "./goal-landscape";
+import { armSettings, BASE_TICK, declutter, inBrushes, placeTitles, goodStep, keptThird, layoutParallel, rampLines, runKey, sliceWords, tickWords, branchShades, surfaceShades, meshShades, surfaceName, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, workflowSettings, withWorkflowSettings, keepInside, spacedTicks, toggleRoom, TOGGLE_ROOM, type LandscapeRun } from "./goal-landscape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -346,7 +346,8 @@ check("a third setting on one experiment of every pair: its pairs with a floor s
 
 check("the third setting's words, and a kept third that still fits", () => {
 	eq(sliceWords("serving.chunked_prefill_tokens", 1024), "Chunked prefill tokens = 1024");
-	eq(sliceWords("mem", BASE_TICK), "Mem = default");
+	eq(sliceWords("mem", BASE_TICK), "Mem not set (the workflow's own)");
+	eq(tickWords(BASE_TICK), "not set");
 	eq(tickWords(0.9), "0.9");
 	const dims = landscapeDims([tri], triRuns);
 	eq(keptThird(dims, ["conc", "pre"], "mem"), "mem");
@@ -408,6 +409,22 @@ check("axis titles: each starts at its axis; one row when they fit, else rows th
 		for (let i = 1; i < row.length; i++) eq(row[i].left >= row[i - 1].left + row[i - 1].width, true, `row ${r}: no overlap`);
 	}
 	eq(many.at.every((a) => a.left >= 0 && a.left + a.width <= 360 && a.width <= 135), true, "inside the plot, cut to the room");
+});
+
+check("a setting a version left alone stands at the workflow's own value", () => {
+	// My Serving Lab's shape: inputs, chain steps reading {{ args.x }}, a measurement with overrides as a JSON string.
+	const wf = {
+		inputs: { gpu: "RTX 5080", site: "office", overrides: {} },
+		steps: [{ inputs: { profile: "{{ args.profile }}", task: 9.2 } }],
+		feedback: [{ inputs: { overrides: '{"serving.max_concurrency": 16}', base: "baseline" } }],
+	};
+	eq(workflowSettings(wf), { task: 9.2, "serving.max_concurrency": 16, base: "baseline", gpu: "RTX 5080", site: "office" }, "references skipped, JSON read");
+	const runs = [lr("a", "card", { gpu: "RTX PRO 4000", site: "home" }, { goodput_tok_s: 1 }), lr("b", "card", {}, { goodput_tok_s: 2 }), lr("c", "conc", { "serving.prefill": 64 }, { goodput_tok_s: 3 })];
+	const out = withWorkflowSettings(runs, workflowSettings(wf));
+	eq(out.map((r) => r.settings), [{ gpu: "RTX PRO 4000", site: "home" }, { gpu: "RTX 5080", site: "office" }, { gpu: "RTX 5080", site: "office", "serving.prefill": 64 }],
+		"only keys some run sets are filled; a version's own value wins");
+	eq(withWorkflowSettings(runs, { other: 1 }), runs, "nothing to fill: the same list");
+	eq(withWorkflowSettings(runs.slice(1, 2), {})[0].settings, {}, "a value the workflow doesn't say stays not set");
 });
 
 export function run(): number {

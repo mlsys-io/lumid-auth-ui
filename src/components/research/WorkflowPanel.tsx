@@ -64,6 +64,7 @@ import { AskChatLink } from "@/components/ui/form-dialog";
 import { legacyEditWords, legacyEditChatPrompt } from "@/lib/variant-form";
 import { useRunWithInputs } from "@/components/research/RunWithInputs";
 import { inputsNode } from "@/lib/workflow-graph";
+import { workflowSettings } from "@/lib/goal-landscape";
 import { dagRanks, workflowDag } from "@/lib/workflow-dag";
 import type { WfStatus } from "@/workflow/model";
 const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
@@ -598,7 +599,8 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 			{ownExpsHere.length > 0 && (
 				<section aria-label="Its experiments, by setup and goal" className="space-y-1.5">
 					<h3 className="eyebrow">Its experiments, against the goal</h3>
-					<GoalLandscape app={app} loop={wf.id} branch={branchRoot(spec.workflows, wf)} goal={wf.goal} exps={ownExpsHere} stages={stageSources({ feedback: wf.feedback, stages: chainStages(wf.steps) })} />
+					<GoalLandscape app={app} loop={wf.id} branch={branchRoot(spec.workflows, wf)} goal={wf.goal} exps={ownExpsHere} stages={stageSources({ feedback: wf.feedback, stages: chainStages(wf.steps) })}
+						settings={workflowSettings({ inputs: wf.inputs, steps: chainStages(wf.steps), feedback: wf.feedback })} />
 				</section>
 			)}
 			<StepStrip app={app} wf={wf} detail={latestDetail} onEdit={onEditSteps} />

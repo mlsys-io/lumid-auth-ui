@@ -414,7 +414,7 @@ export interface MeshPlot {
 	notShown: string[];
 }
 
-function axisFor(key: string, runs: LandscapeRun[]): MeshAxis {
+export function axisFor(key: string, runs: LandscapeRun[]): MeshAxis {
 	const vals = [...new Set(runs.map((r) => r.settings[key] ?? BASE_TICK))];
 	const base = vals.includes(BASE_TICK);
 	const nums = vals.filter((v): v is number => typeof v === "number").sort((a, b) => a - b);
@@ -551,16 +551,42 @@ export function tickNum(v: number): string {
 	return t.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 }
 
-/** A setting value as a tick: numbers short, words cut, the workflow's own value said so. */
+/** What a run that left a setting alone ran with, when the workflow doesn't say the value (2026-12-15, operator: "it is
+ *  unclear what \"default\" is"): the setting wasn't set, so the workflow's own value (e.g. its design's) applied. */
+export const UNSET_WORDS = "not set";
+
+/** A setting value as a tick: numbers short, words cut, a setting left alone said so ("not set"). */
 export function tickWords(v: string | number): string {
-	if (v === BASE_TICK) return "default";
+	if (v === BASE_TICK) return UNSET_WORDS;
 	if (typeof v === "number") return tickNum(v);
 	return v.length > 10 ? `${v.slice(0, 9)}…` : v;
 }
 
-/** The third setting's value in words: "Chunked prefill tokens = 1024". */
+/** The third setting's value in words: "Chunked prefill tokens = 1024", "Chunked prefill tokens not set (the workflow's own)". */
 export function sliceWords(key: string, v: string | number): string {
-	return `${dimName(key)} = ${v === BASE_TICK ? "default" : String(v)}`;
+	return v === BASE_TICK ? `${dimName(key)} ${UNSET_WORDS} (the workflow's own)` : `${dimName(key)} = ${String(v)}`;
+}
+
+/** The values a workflow itself sets, keyed as `armSettings` keys a version's: its inputs, then each step's and each
+ *  measurement's fixed inputs (a `{{ … }}` reference is not a value). */
+export function workflowSettings(wf: { inputs?: Record<string, unknown> | null; steps?: Array<{ inputs?: Record<string, unknown> | null }>; feedback?: Array<{ inputs?: Record<string, unknown> | null }> }): Record<string, string | number> {
+	const out: Record<string, string | number> = {};
+	const parse = (v: unknown) => { if (typeof v !== "string" || !/^\s*\{/.test(v)) return v; try { return JSON.parse(v); } catch { return v; } };
+	for (const src of [...(wf.steps ?? []).map((s) => s.inputs), ...(wf.feedback ?? []).map((f) => f.inputs), wf.inputs]) {
+		const flat = armSettings(Object.fromEntries(Object.entries(src ?? {}).map(([k, v]) => [k, parse(v)])));
+		for (const [k, v] of Object.entries(flat)) if (!(typeof v === "string" && v.includes("{{"))) out[k] = v;
+	}
+	return out;
+}
+
+/** Runs with each setting a version left alone filled from what the workflow sets (`workflowSettings`): a run that kept
+ *  the workflow's RTX 5080 stands at "RTX 5080", beside the versions that chose it, not at a separate "not set".
+ *  Only keys some run sets are filled; a value the workflow doesn't say stays unset. */
+export function withWorkflowSettings(runs: LandscapeRun[], base: Record<string, string | number>): LandscapeRun[] {
+	const keys = new Set(runs.flatMap((r) => Object.keys(r.settings)));
+	const fill = Object.entries(base).filter(([k]) => keys.has(k));
+	if (!fill.length) return runs;
+	return runs.map((r) => (fill.every(([k]) => k in r.settings) ? r : { ...r, settings: { ...Object.fromEntries(fill), ...r.settings } }));
 }
 
 /** The third setting kept from a browser's pick (its third entry): still a setting experiments vary, and not on the floor. */
@@ -668,7 +694,7 @@ export function experimentShadeSlots(exps: Array<{ id: string; dispatch?: { loop
  * Every run across every setting at once (2026-12-14, operator approved "A + C" → C: "All settings"): parallel
  * coordinates, one vertical axis per setting the experiments vary (`landscapeDims` order) and the goal's metric last.
  * A number axis is linear, or log when its values span more than 20×; a choice axis spaces its values evenly; a run
- * without the setting stands at "default" (the bottom). The metric axis puts better at the top, as the 3D plot does.
+ * without the setting stands at "not set" (the bottom). The metric axis puts better at the top, as the 3D plot does.
  * A run measured both ways (simulated and on a GPU) is two lines, one per measurement. Positions are 0 (bottom) to 1.
  */
 export interface ParTick { v: string | number; t: number }
