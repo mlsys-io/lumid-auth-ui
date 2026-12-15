@@ -37,6 +37,7 @@ pool accounts, it is describing the operator path — not yours.
 export ANTHROPIC_BASE_URL=https://lum.id/claude
 export ANTHROPIC_AUTH_TOKEN=lm_pat_live_...     # your lum.id PAT
 export ANTHROPIC_MODEL=deepseek-v4.1-flash      # or qwen3.8-27b
+export ANTHROPIC_SMALL_FAST_MODEL=deepseek-v4.1-flash   # small side jobs -> SoC gateway
 export API_TIMEOUT_MS=600000                    # see "The one setting that matters"
 claude
 ```
