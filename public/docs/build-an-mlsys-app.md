@@ -8,7 +8,7 @@ You write no code. MLSys Research offers each piece as a **service**, and your w
 - **Hardware** describes the GPU.
 - **Compose a design** turns a template plus your changes into a serving design, and checks that it fits in memory.
 - **Simulate a design** predicts how that design performs, in a few seconds and for free.
-- **Run a design on a real GPU** serves the same design for real with vLLM on an office card (an RTX 5080 by default, or a GX10's GB10), about 5 minutes per run.
+- **Run a design on a real GPU** serves the same design for real with vLLM on an NVIDIA card (an office RTX 5080 by default, or a GX10's GB10), about 5 minutes per run. The AMD 395 machines are not in this list: to measure on one, rent it as a sandbox (see [Where the AMD 395 machines fit](#where-the-amd-395-machines-fit)).
 
 Every screen below was taken by Playwright driving lum.id Studio as a brand-new account (role `user`, no admin rights) on 15 Dec 2026. Sections 1–12 use Studio only; section 13 does the same from a script or Claude Code, with a token the same account made for itself. Click a screenshot to see it full size.
 
@@ -21,7 +21,7 @@ Every screen below was taken by Playwright driving lum.id Studio as a brand-new 
 
 **One run = one serving design, measured on the exercise's development trace: simulated in seconds, or served for real on a GPU.**
 
-> **Before you start.** You need only an account. The simulator is free and shared, and a run takes seconds. Real GPU runs wait in line for an office card; the Services tab of Research Fleet shows how busy the line is.
+> **Before you start.** You need only an account. The simulator is free and shared, and a run takes seconds. Real GPU runs wait in line for an office card; the Services tab of Research Fleet shows how busy the line is. Three ways to get a number are compared in [Where the AMD 395 machines fit](#where-the-amd-395-machines-fit): the simulator, the guided real-GPU run, or your own sandbox on a 395.
 
 ## 1. Create the app
 
@@ -222,6 +222,44 @@ How to read it:
 - **The GB10 decodes about 3× slower, at about a sixth of the power.** Its TTFT p99 of 978 ms misses this workflow's goal (700 ms or under). Per token it used under half the energy of the RTX 5080.
 - **The steps before the GPU run describe the design, not the card.** Workload, Hardware and Compose ran the same for every version. Hardware reads the design's `profile`, so its row reports the RTX 5080's 16 GiB even for a GB10 version. Only *Run a design on a real GPU* ran on the card you picked, and its result records that card (GPU type GB10).
 
+
+## Where the AMD 395 machines fit
+
+Lumid also has three **AMD Ryzen AI Max+ 395** machines (`amd-205`, `amd-206`, `amd-201`): each one has a Radeon 8060S GPU that shares 124 GB of memory with its CPU, much like a GX10's GB10 does. This guide's steps use the simulator and the guided GPU run. Here is which one to use, and what the 395 can and cannot do today.
+
+| You want | Use | Runs on | Cost |
+|---|---|---|---|
+| A prediction in seconds, to rank designs | **Simulate a design** (sections 3–11) | The simulator, as an **RTX 5080** (`protocol-v1.21`) or an RX 9070 XT (`protocol-v1.20`). It has **no 395 profile**, so its numbers say nothing about a 395. | Free |
+| The winner measured for real, with latency, memory and energy | **Run a design on a real GPU** (section 12) | NVIDIA cards: office RTX 5080 / RTX 5090, home RTX PRO 4000, office GB10 at a memory share of 0.5 or less. **Not the 395.** | Waits in line, about 5 minutes |
+| Your own code or serving stack on the 395 | A **sandbox on the `amd` site** (below) | One whole 395 machine | Free, up to 24 hours per sandbox |
+
+**Why the guided run does not use the 395 yet.** It starts vLLM on a CUDA image and needs a worker that offers Python jobs. The 395's FlowMesh workers do not, and the 395's sandbox image has no vLLM, so a design cannot be served there for you. Nothing has been measured on a 395 with this app, so this guide gives no 395 serving numbers.
+
+### Rent a 395 as a sandbox
+
+1. Open **Research Fleet → Sandboxes**, press **New sandbox**, and choose site **amd** and card **AMD Radeon 8060S Graphics**. Any signed-in account can. Add an SSH key first ([Sandboxes guide, step 1](/studio/docs/sandboxes)).
+2. You get the **whole machine**: a 96 GB GPU pool, about 20 GiB of CPU memory, 30 cores, and a 50 GiB home that stays when you delete the box. It is ready in about 10 seconds.
+3. Connect with `ssh -p 31227 gw@lum.id`. The default image has PyTorch 2.13 on ROCm 10.1, and `torch.cuda` works. **vLLM is not installed**, and only port 443 leaves the lab (no Docker Hub; Hugging Face downloads go through a mirror), so bring a ROCm-built serving stack as files or pip packages from PyPI.
+4. A FlowMesh job already running on that machine is stopped while your sandbox runs, and starts again when you delete it.
+
+What was measured there: a bf16 matrix multiply at about 29–34 TFLOPS (28–30 held over three minutes), 70–75 °C and 85–110 W, with 32 GiB on the GPU and 16 GiB on the CPU held at once. GPU memory is not charged to the box's 20 GiB, but it comes out of the same RAM, so fill the GPU and the CPU side has less.
+
+### The 395 next to the GB10
+
+Both are machines where CPU and GPU share one pool of memory, and both are rented whole in a sandbox. They differ where it matters for a serving experiment:
+
+| | AMD 395 (Radeon 8060S) | GX10 (NVIDIA GB10) |
+|---|---|---|
+| CPU | x86-64 (amd64), 32 cores | Arm (arm64), 20 cores |
+| Memory | 124 GB shared; 96 GB GPU pool; about 20 GiB left for the CPU side | 121–128 GB shared |
+| Software | ROCm; the default image has PyTorch 2.13, no vLLM | CUDA; NGC PyTorch (arm64) by default, vLLM works |
+| In this app's guided GPU run | No | Yes, at a memory share of 0.5 or less (type `GB10`) |
+| What this guide measured | Matmul 29–34 TFLOPS in bf16, 85–110 W | Design served by vLLM: TTFT p99 978 ms, decode 33 tok/s, 33 W, 0.23 J per token (section 12) |
+| Your own image | amd64, ROCm for gfx1151, already on the lab's boxes | arm64 only |
+| Docker inside | No | No |
+| If it runs out of memory | The 96 GB cap keeps the box up | A kernel out-of-memory takes the box down, hence the 0.5 cap |
+
+For comparison, the RTX 5080 served the same design with TTFT p99 658 ms, decode 109 tok/s, 217 W and 0.60 J per token. The 395 and GB10 rows are not like for like: one is a matmul benchmark and the other a served design.
 
 ## 13. Run it from Claude Code or a script
 
