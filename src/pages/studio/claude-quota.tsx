@@ -2827,32 +2827,33 @@ function TokenTotalsBar() {
 	const t = data.total;
 	const win = data.last_30d ?? null;
 	const wt = win?.total ?? null;
+	// The per-source split and the "what counts" caveats live in a hover tooltip, not on the page.
 	const sources = (data.sources ?? []).filter((s) => s.tokens > 0);
 	const hasOnprem = sources.some((s) => s.source === 'onprem');
-	const winSources = (win?.sources ?? []).filter((s) => s.tokens > 0);
+	const detail = [
+		sources.map((s) => `${TOKEN_SOURCE_WORDS[s.source] ?? s.source} ${s.source === 'onprem' ? '≈' : ''}${fmtBig(s.tokens)} (${t.tokens > 0 ? Math.round((s.tokens / t.tokens) * 100) : 0}%)`).join(' · '),
+		`Input is every prompt token, cache re-reads included${t.tokens > 0 ? ` (${Math.round((t.in_tokens / t.tokens) * 100)}% of the total)` : ''}; the Throughput tok/s below is output only.${hasOnprem ? ' Our GPUs count output only, estimated from throughput.' : ''}`,
+	].filter(Boolean).join('\n');
 
 	return (
-		<div className="h-full rounded-lg border border-border bg-card px-4 py-3" data-testid="token-totals">
+		<div className="h-full rounded-lg border border-border bg-card px-4 py-3" data-testid="token-totals" title={detail}>
 			<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
 				<span className="eyebrow text-ink-600">Tokens served, all time</span>
 				<span className="font-display text-h2 tabular-nums text-ink-900" title={`${t.tokens.toLocaleString()} tokens`}>
 					{fmtBig(t.tokens)}
 				</span>
-				<span className="text-meta tabular-nums text-ink-700">
-					{fmtBig(t.in_tokens)} in · {fmtBig(t.out_tokens)} out · {fmtBig(t.requests)} requests
-				</span>
 				{data.since && (
 					<span className="ml-auto text-caption text-ink-600">since {fmtDay(data.since)}</span>
 				)}
 			</div>
+			<div className="mt-0.5 text-meta tabular-nums text-ink-700">
+				{fmtBig(t.in_tokens)} in · {fmtBig(t.out_tokens)} out · {fmtBig(t.requests)} requests
+			</div>
 			{wt && (
-				<div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1" data-testid="token-totals-30d">
+				<div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1" data-testid="token-totals-30d">
 					<span className="eyebrow text-ink-600">Last 30 days</span>
 					<span className="font-display text-h3 tabular-nums text-ink-900" title={`${wt.tokens.toLocaleString()} tokens`}>
 						{fmtBig(wt.tokens)}
-					</span>
-					<span className="text-meta tabular-nums text-ink-700">
-						{fmtBig(wt.in_tokens)} in · {fmtBig(wt.out_tokens)} out · {fmtBig(wt.requests)} requests
 					</span>
 					{t.tokens > 0 && (
 						<span className="text-caption tabular-nums text-ink-600">
@@ -2861,36 +2862,6 @@ function TokenTotalsBar() {
 					)}
 				</div>
 			)}
-			{sources.length > 0 && (
-				<div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-caption">
-					{sources.map((s) => {
-						const top = (s.models ?? []).slice(0, 3).map((m) => `${m.model} ${fmtBig(m.tokens)}`).join(' · ');
-						return (
-							<span key={s.source} className="tabular-nums text-ink-700" title={top || undefined}>
-								<span className="font-medium text-ink-900">{TOKEN_SOURCE_WORDS[s.source] ?? s.source}</span>{' '}
-								{s.source === 'onprem' ? '≈' : ''}{fmtBig(s.tokens)}
-								<span className="text-ink-600"> ({t.tokens > 0 ? Math.round((s.tokens / t.tokens) * 100) : 0}%)</span>
-							</span>
-						);
-					})}
-				</div>
-			)}
-			{winSources.length > 0 && (
-				<div className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-caption">
-					{winSources.map((s) => (
-						<span key={s.source} className="tabular-nums text-ink-700">
-							<span className="font-medium text-ink-900">{TOKEN_SOURCE_WORDS[s.source] ?? s.source}</span>{' '}
-							{s.source === 'onprem' ? '≈' : ''}{fmtBig(s.tokens)}
-							<span className="text-ink-600"> ({wt && wt.tokens > 0 ? Math.round((s.tokens / wt.tokens) * 100) : 0}%)</span>
-						</span>
-					))}
-				</div>
-			)}
-			<p className="mt-1 text-nano text-ink-600">
-				Input is every prompt token, cache re-reads included
-				{t.tokens > 0 ? ` (${Math.round((t.in_tokens / t.tokens) * 100)}% of the total)` : ''}; the Throughput tok/s below is output only.
-				{hasOnprem && ' Our GPUs count output only, estimated from throughput.'}
-			</p>
 		</div>
 	);
 }
