@@ -5,7 +5,7 @@ import { rowVersionFailure, feedVersionFailure } from "./version-failure";
 import { workflowTone } from "./tones";
 import { failingWorkflows } from "./research-dashboard";
 import { appPages, pageHref } from "./app-pages";
-import { workflowPress, experimentSettings, versionLabel, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId, runsOfExperiment } from "./research-map";
+import { workflowPress, experimentSettings, versionLabel, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, versionsToPress, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId, runsOfExperiment } from "./research-map";
 import { childrenOf, layoutTree } from "./research-tree";
 import { TAXONOMY, TAXONOMY_EXAMPLE } from "./research-taxonomy";
 import { RETIRED_TERMS } from "./glossary";
@@ -224,6 +224,11 @@ check("which versions a Run button starts, and from which workflow", () => {
 	// A version stopped at its first gate ran: it is not "untried".
 	eq(versionsToRun(fresh, triedVersions([{ variant_id: "a" }, { variant_id: "a" }])), { ids: ["b"], untried: true });
 	eq(versionsToRun(fresh, ["a", "b"]), { ids: ["a", "b"], untried: false });
+	// Versions already in line are not offered again (a reload forgot the batch).
+	eq(versionsToPress(fresh, [], new Set(["a"])), { ids: ["b"], untried: true, going: 1 });
+	eq(versionsToPress(fresh, [], new Set(["a", "b"])), { ids: [], untried: true, going: 2 });
+	eq(versionsToPress(fresh, ["a", "b"], new Set(["b", "zz"])), { ids: ["a"], untried: false, going: 1 });
+	eq(versionsToPress(fresh, [], new Set()), { ids: ["a", "b"], untried: true, going: 0 });
 	eq(versionsToRun({ ...kol, variants: { current: { n: 3, mean: 1 } } } as unknown as MeExperiment), { ids: ["musk_v1", "musk_llm_scored"], untried: true });
 	eq(experimentLoop({ ...kol, dispatch: { loop: "kol_poll" }, loops: ["kol_strategy", "kol_poll"] } as unknown as MeExperiment), "kol_poll");
 	eq(experimentLoop({ ...kol, dispatch: { loop: "other" }, loops: ["kol_strategy"] } as unknown as MeExperiment), "kol_strategy");

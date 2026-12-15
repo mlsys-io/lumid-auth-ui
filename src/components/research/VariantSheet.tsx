@@ -101,6 +101,17 @@ export const field = fieldCls;
 
 const wfName = (w: SpecWorkflow) => w.title || w.id;
 
+/** What "Edit the steps" changes, said for the workflow's own kind of steps (2026-12-15: a workflow of service steps,
+ *  Workload → Hardware → Compose → Simulate, was called "Python code"). */
+function parentStepsHint(parent: SpecWorkflow | null | undefined): string {
+	if (!parent) return "Draw the steps on a graph.";
+	const kind = readShape(parent).kind;
+	if (kind === "dag") return "Change the step graph. The version gets its own copy.";
+	if (kind === "chain") return "Add, remove or rewire its steps. The version gets its own copy.";
+	if (kind === "python") return "This one is Python code — see its steps here.";
+	return "Add steps before its measurement.";
+}
+
 export function VariantSheet(props: VariantSheetProps) {
 	const { parent } = props;
 	const label = parent ? "New version" : "New workflow";
@@ -349,7 +360,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 
 	const cards: Array<{ key: ChangeKind; title: string; hint: string; icon: typeof GitBranch; off?: string }> = [
 		...(parent ? [{ key: "describe" as const, title: "Describe it", hint: "Say what should change; the chat drafts it for you to approve.", icon: MessagesSquare }] : []),
-		{ key: "steps", title: parent ? "Edit the steps" : "Draw the steps", hint: parent?.steps.dag ? "Change the step graph. The version gets its own copy." : parent ? "This one is Python code — see its steps here." : "Draw the steps on a graph.", icon: WorkflowIcon },
+		{ key: "steps", title: parent ? "Edit the steps" : "Draw the steps", hint: parentStepsHint(parent), icon: WorkflowIcon },
 		{ key: "code", title: parent ? "Edit the code" : "Write the code", hint: parent?.steps.python ? "Change the Python step. The version gets its own copy." : "Write a Python step.", icon: Code2, off: isAdmin ? undefined : "Admins only" },
 		...(parent ? [{ key: "same" as const, title: "Same steps, other inputs", hint: "Keep the steps; change inputs, data or compute below.", icon: Shuffle }] : []),
 	];

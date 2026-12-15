@@ -788,7 +788,10 @@ export function addModuleWorkflow(text: string, w: {
  *  "rows of …" → [], "number of …" → 0, "whether …" → false, else "". */
 export function inputGuess(words: string): unknown {
 	const w = words.trim();
-	const def = /\(?\bdefault(?:s to)?\s*:?\s*([^)\s,;]+)\)?/i.exec(w);
+	// "(default RTX 5080)" is the whole "RTX 5080" (to a comma or semicolon); a bare
+	// "default 1024" is one word. Cutting the bracketed form at a space saved MLSys
+	// Research's gpu as "RTX", which FlowMesh reads as any RTX card (2026-12-15).
+	const def = /\(\s*default(?:s to)?\s*:?\s*([^),;]+?)\s*[),;]/i.exec(w) ?? /\bdefault(?:s to)?\s*:?\s*([^)\s,;]+)/i.exec(w);
 	if (def) {
 		const v = def[1].replace(/^["']|["']$/g, "");
 		if (/^-?\d+(\.\d+)?$/.test(v)) return Number(v);

@@ -357,6 +357,12 @@ check("input choices: the values the services declare, each in its own words", (
 	eq(inputChoices("serving.max_concurrency", all), [], "a setting inside overrides is not an input of its own");
 	eq(innerKnobs("overrides", all).map((k) => k.title), ["Max concurrency"]);
 	eq(valueWords("x is y", "z"), undefined);
+	// Whole values, balanced brackets, no bare joining words (MLSys gpu_run knobs, 2026-12-15).
+	eq(valueWords("share of the GPU's memory vLLM may use (0.5 to 0.95)", 0.9, [0.7, 0.8, 0.9]), undefined, "0.9 is not the start of 0.95");
+	eq(valueWords("the model served (llm-4b is downloaded on first use)", "llm-4b", ["llm-0.6b", "llm-1.7b", "llm-4b"]), "downloaded on first use");
+	const gpuAbout = "RTX 5080 and RTX 5090 are at the office, RTX PRO 4000 at home (set site to match)";
+	const cards = ["RTX 5080", "RTX 5090", "RTX PRO 4000"];
+	eq(cards.map((c) => valueWords(gpuAbout, c, cards)), [undefined, "at the office", "at home (set site to match)"]);
 });
 check("input origin: the default and whose description says it", () => {
 	eq(inputOrigin("base", [K_CP]), "Default baseline — from Compose a design's description of it.");

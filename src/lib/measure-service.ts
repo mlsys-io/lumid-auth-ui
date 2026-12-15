@@ -182,7 +182,9 @@ export interface InputChoice { value: string | number | boolean; words?: string 
  *  protocol-v1.20 an RX 9070 XT (…)" → "RTX 5080 (…)" for protocol-v1.21. */
 export function valueWords(about: string | undefined, value: unknown, others: unknown[] = []): string | undefined {
 	const a = about ?? "", v = String(value);
-	const at = a.indexOf(v);
+	// The value as a whole word: 0.9 is not the start of "0.95".
+	const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const at = v ? a.search(new RegExp(`(?<![\\w.])${esc(v)}(?!\\w|\\.\\d)`)) : -1;
 	if (!v || at < 0) return undefined;
 	let end = a.length;
 	const semi = a.indexOf(";", at + v.length);
@@ -192,7 +194,11 @@ export function valueWords(about: string | undefined, value: unknown, others: un
 		const i = a.indexOf(o, at + v.length);
 		if (i >= 0 && i < end) end = i;
 	}
-	const w = a.slice(at + v.length, end).replace(/^[\s:–—-]+/, "").replace(/^(is|are)\s+/i, "").replace(/^(an?|the)\s+/i, "").replace(/[\s,;]+$/, "").trim();
+	let w = a.slice(at + v.length, end).replace(/^[\s:–—-]+/, "").replace(/^(is|are)\s+/i, "").replace(/^(an?|the)\s+/i, "").replace(/[\s,;]+$/, "").trim();
+	// A ")" closing a bracket the value sat in: "(llm-4b is downloaded on first use)".
+	while (w.endsWith(")") && (w.match(/\)/g)?.length ?? 0) > (w.match(/\(/g)?.length ?? 0)) w = w.slice(0, -1).trim();
+	// Only a joining word ("RTX 5080 and RTX 5090 are …") says nothing of this value.
+	if (/^(and|or|with|to|,)?$/i.test(w)) return undefined;
 	return w || undefined;
 }
 

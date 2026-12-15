@@ -335,6 +335,17 @@ export function versionsToRun(e: MeExperiment, tried?: Iterable<string>): { ids:
 	return untried.length ? { ids: untried, untried: true } : { ids: declared, untried: false };
 }
 
+/** versionsToRun, less the versions already queued or running for this
+ *  experiment (`going`, from the app's queue — evidence.runningVersions). After
+ *  a reload the button forgot its batch and offered "Run the 3 untried versions"
+ *  while all of them waited in line; a press then queued each a second time
+ *  (2026-12-15). `going` says how many of the would-be runs are in flight. */
+export function versionsToPress(e: MeExperiment, tried: Iterable<string> | undefined, going: ReadonlySet<string>): { ids: string[]; untried: boolean; going: number } {
+	const base = versionsToRun(e, tried);
+	const ids = base.ids.filter((id) => !going.has(id));
+	return { ids, untried: base.untried, going: base.ids.length - ids.length };
+}
+
 /** One batch of runs the Run button queued, read back from the app's queue:
  *  each run's state, and the batch in words. Rows are matched by the intent
  *  ids the enqueue returned (a queue row's req_id is "<intent>:<n>"). */

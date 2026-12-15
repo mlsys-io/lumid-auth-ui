@@ -935,7 +935,8 @@ on. (Simulator vs real GPU, backtest vs forward test are app details, not UI str
 - **The research map is one size for every app**: its height comes from the viewport alone
   (clamp 520–680), never from node count, waiting suggestions or an open panel.
 - **Experiments start from the UI**: "Run the N untried versions" (`RunVersions`) queues one run per
-  version with `experiment_id`; **Your call** (`YourCall`) asks for a prediction + reason first and
+  version with `experiment_id`, never one already queued or running (`versionsToPress` over the app's
+  queue, every 10 s: after a reload the button forgot its batch and offered all of them again, 2026-12-15); **Your call** (`YourCall`) asks for a prediction + reason first and
   sends it to the chat for critique, then shows it against the leader.
 - **App output conventions the run page reads** (any app can adopt them): `constraints:
   [{metric, op, value, observed, met}]` → the "Limits" block, shown before the numbers;
