@@ -669,20 +669,25 @@ function ErrCount({ errors, reasons }: { errors: number; reasons?: SocErrorReaso
 // ThroughputSource — one serving path (Claude pool, SoC gateway, on-prem GPUs) in one shape:
 // a per-model table for the last 5 complete minutes (live requests, aggregate output tok/s,
 // per-stream decode tok/s, TTFT) beside the hour of output tok/s per minute, stacked by model.
-const SOC_MODEL_COLORS = chart.slice(0, 4);
+// ThroughputPanel feeds it either one source or several at once (Claude pool + SoC gateway);
+// with more than one, rows and the stacked chart are combined and a Source column names each.
+const THROUGHPUT_KEY_PREFIX = '__src__:';
+const modelKey = (srcId: string, model: string) => `${THROUGHPUT_KEY_PREFIX}${srcId}:${model}`;
 
-function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string }) {
-	const live = usage.live || null;
-	const keyed = !!live && Array.isArray(live.busy_keys);
+type ThroughputEntry = { id: string; name: string; long: string; usage: SocUsageResp };
+
+function ThroughputSource({ sources }: { sources: ThroughputEntry[] }) {
+	const multi = sources.length > 1;
+	const liveOf = (srcId: string, m: string) =>
+		(sources.find((s) => s.id === srcId)?.usage.live?.streams?.[m] ?? 0) as number;
 	// Generating is a 5-min average (tok/s ÷ tok/s/stream) while Live is a snapshot, so after a
 	// drop in load the average can exceed Live, and a stream that is generating is by definition
 	// live. Never show more generating than live.
-	const genNow = (r: { model: string; agg_out_tps: number; stream_tps: number }) => {
+	const genNow = (r: { model: string; agg_out_tps: number; stream_tps: number }, srcId: string) => {
 		const est = r.agg_out_tps / r.stream_tps;
-		const l = (live?.streams?.[r.model] ?? 0) as number;
-		return live ? Math.min(est, l) : est;
+		const l = liveOf(srcId, r.model);
+		return sources.find((s) => s.id === srcId)?.usage.live ? Math.min(est, l) : est;
 	};
-	const liveOf = (m: string) => (live?.streams?.[m] ?? 0) as number;
 	// NORMALISE THE ARRAYS BEFORE ANY .map. Go serialises a nil slice as JSON
 	// `null`, not `[]`, and the server builds these from a query that returns no
 	// rows whenever the window is empty — which is exactly what a quiet pool, or
@@ -695,34 +700,52 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 	// The SocUsageResp type says `series: SocUsagePoint[]`, which is what let
 	// this ship; the wire truth is nullable. Normalise here rather than trusting
 	// the type, so this panel degrades to "idle" instead of taking the page down.
-	const series = usage.series ?? [];
-	const summary = usage.summary ?? [];
-	// One row per model seen in the 5-min summary or streaming right now.
-	const rows = [
-		...summary,
-		...Object.keys(live?.streams || {})
-			.filter((m) => liveOf(m) > 0 && !summary.some((s) => s.model === m))
-			.map((m) => ({ model: m, requests: 0, errors: 0, in_tokens: 0, out_tokens: 0, agg_out_tps: 0, stream_tps: 0, avg_ttft_ms: 0, window_minutes: 5 })),
-	];
+	const rows = sources.flatMap(({ id, name, usage }) => {
+		const live = usage.live || null;
+		const liveOfModel = (m: string) => (live?.streams?.[m] ?? 0) as number;
+		const summary = usage.summary ?? [];
+		// One row per model seen in the 5-min summary or streaming right now.
+		return [
+			...summary.map((r) => ({ ...r, srcId: id, srcName: name })),
+			...Object.keys(live?.streams || {})
+				.filter((m) => liveOfModel(m) > 0 && !summary.some((s) => s.model === m))
+				.map((m) => ({ model: m, requests: 0, errors: 0, in_tokens: 0, out_tokens: 0, agg_out_tps: 0, stream_tps: 0, avg_ttft_ms: 0, window_minutes: 5, srcId: id, srcName: name })),
+		];
+	});
 	// Idle = nothing live and (almost) no output in the window: collapsed to a count.
-	const isIdle = (r: { model: string; agg_out_tps: number }) => liveOf(r.model) === 0 && r.agg_out_tps < 0.5;
+	const isIdle = (r: { srcId: string; model: string; agg_out_tps: number }) => liveOf(r.srcId, r.model) === 0 && r.agg_out_tps < 0.5;
 	const active = rows.filter((r) => !isIdle(r)).sort((x, y) => y.agg_out_tps - x.agg_out_tps);
-	const idle = rows.filter(isIdle).map((r) => r.model);
+	const idle = rows.filter(isIdle).map((r) => (multi ? `${r.model} (${r.srcName})` : r.model));
 
-	const models = Array.from(new Set([...series.map((p) => p.model), ...rows.map((c) => c.model)])).sort();
-	const color = (m: string) => SOC_MODEL_COLORS[Math.max(0, models.indexOf(m)) % SOC_MODEL_COLORS.length];
+	// Chart series are per (source, model) so two sources that share a model name don't collide.
+	const keys = Array.from(new Set([
+		...sources.flatMap(({ id, usage }) => (usage.series ?? []).map((p) => modelKey(id, p.model))),
+		...rows.map((c) => modelKey(c.srcId, c.model)),
+	])).sort();
+	const srcName = new Map(sources.map((s) => [s.id, s.name]));
+	const keyLabel = (k: string) => {
+		const i = k.indexOf(':', THROUGHPUT_KEY_PREFIX.length);
+		const srcId = k.slice(THROUGHPUT_KEY_PREFIX.length, i);
+		const model = k.slice(i + 1);
+		return multi ? `${model} · ${srcName.get(srcId) ?? srcId}` : model;
+	};
+	const color = (k: string) => chart[Math.max(0, keys.indexOf(k)) % chart.length];
 	const byMinute = new Map<number, Map<string, number>>();
-	for (const p of series) {
-		const t = new Date(p.minute).getTime();
-		const row = byMinute.get(t) || new Map<string, number>();
-		row.set(p.model, (row.get(p.model) || 0) + p.out_tokens / 60);
-		byMinute.set(t, row);
+	for (const { id, usage } of sources) {
+		for (const p of usage.series ?? []) {
+			const t = new Date(p.minute).getTime();
+			const row = byMinute.get(t) || new Map<string, number>();
+			const k = modelKey(id, p.model);
+			row.set(k, (row.get(k) || 0) + p.out_tokens / 60);
+			byMinute.set(t, row);
+		}
 	}
 	// Longer windows are grouped so the chart stays ~60 bars; each bar is the AVERAGE
 	// output tok/s over its bucket (so the y-axis means the same thing at every window).
-	const bucketMin = Math.max(1, Math.round(usage.minutes / 60));
+	const minutes = Math.max(1, ...sources.map((s) => s.usage.minutes));
+	const bucketMin = Math.max(1, Math.round(minutes / 60));
 	const end = Math.floor(Date.now() / 60000) * 60000;
-	const nBins = Math.ceil(usage.minutes / bucketMin);
+	const nBins = Math.ceil(minutes / bucketMin);
 	const stacks = Array.from({ length: nBins }, (_, i) => {
 		const start = end - (nBins - i) * bucketMin * 60000 + 60000;
 		const vals = new Map<string, number>();
@@ -736,27 +759,42 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 	const peak = Math.max(0, ...stacks.map((s) => Array.from(s.vals.values()).reduce((a, b) => a + b, 0)));
 	const max = niceCeil(Math.max(1, peak));
 	const W = 600, H = 70, bw = W / stacks.length;
-	const windowLabel = usage.minutes >= 1440 ? `${usage.minutes / 1440}d` : usage.minutes >= 60 ? `${usage.minutes / 60}h` : `${usage.minutes}m`;
-	const totalLive = Object.values(live?.streams || {}).reduce((a: number, b) => a + (b as number), 0);
+	const windowLabel = minutes >= 1440 ? `${minutes / 1440}d` : minutes >= 60 ? `${minutes / 60}h` : `${minutes}m`;
+	const totalLive = sources.reduce(
+		(a, { usage }) => a + Object.values(usage.live?.streams || {}).reduce((x: number, y: number) => x + (y as number), 0),
+		0,
+	);
 
 	return (
-		<div className="space-y-1">
+		<div className="space-y-1" data-testid="throughput-block">
 			<div className="flex flex-wrap items-baseline gap-x-2 text-micro">
-				<span className="font-medium text-ink-700">{title}</span>
-				{live && (
-					<span className="tabular-nums text-ink-600">
-						<span className={totalLive > 0 ? 'text-gold-700' : ''}>● {totalLive} live</span>
-						{keyed && (
-							<>
-								{' '}on {live.busy_keys.length} key{live.busy_keys.length === 1 ? '' : 's'}
-								{live.per_key_max ? ` (max ${live.per_key_max}/key)` : ''} ·{' '}
-								<span className={live.waiting > 0 ? 'text-ember-700 font-medium' : ''}>{live.waiting} waiting</span>
-							</>
-						)}
-						{live.source === 'local' && <span className="text-ember-700"> · Redis down: one replica only</span>}
-						{Array.isArray(live.exits) && live.exits.length > 0 && <SocExitsStrip exits={live.exits} />}
-					</span>
-				)}
+				<span className="font-medium text-ink-700">{multi ? sources.map((s) => s.name).join(' + ') : sources[0].long}</span>
+				<span className="tabular-nums text-ink-600">
+					{sources.some((s) => s.usage.live) && (
+						<span className={`mr-2 ${totalLive > 0 ? 'text-gold-700' : ''}`}>● {totalLive} live</span>
+					)}
+					{sources.map(({ id, name, usage }) => {
+						const live = usage.live || null;
+						if (!live) return null;
+						const keyed = Array.isArray(live.busy_keys);
+						const exits = Array.isArray(live.exits) && live.exits.length > 0 ? live.exits : null;
+						if (!keyed && !exits && live.source !== 'local') return null;
+						return (
+							<span key={id} className="mr-2">
+								{multi && <span className="text-ink-600">{name}: </span>}
+								{keyed && (
+									<>
+										on {live.busy_keys.length} key{live.busy_keys.length === 1 ? '' : 's'}
+										{live.per_key_max ? ` (max ${live.per_key_max}/key)` : ''} ·{' '}
+										<span className={live.waiting > 0 ? 'text-ember-700 font-medium' : ''}>{live.waiting} waiting</span>
+									</>
+								)}
+								{live.source === 'local' && <span className="text-ember-700"> · Redis down: one replica only</span>}
+								{exits && <SocExitsStrip exits={exits} />}
+							</span>
+						);
+					})}
+				</span>
 			</div>
 			<div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
 				<div className="overflow-x-auto rounded border border-ink-200">
@@ -764,6 +802,7 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 						<thead className="bg-ink-50 text-ink-600">
 							<tr>
 								<th className="px-2 py-1 text-left font-medium">Model</th>
+								{multi && <th className="px-2 py-1 text-left font-medium">Source</th>}
 								<th className="px-2 py-1 text-right font-medium" title="Requests in flight right now, including those still waiting for their first token (prefill or the provider's queue)">Live</th>
 								<th className="px-2 py-1 text-right font-medium" title="Streams producing tokens: last-5-min average (tok/s ÷ tok/s/stream), never more than Live. Live minus this is roughly how many are waiting for a first token.">Generating</th>
 								<th className="px-2 py-1 text-right font-medium" title="Output tokens in the last 5 min ÷ 300 s (an average, not right now)">out tok/s</th>
@@ -773,29 +812,34 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 							</tr>
 						</thead>
 						<tbody>
-							{active.map((r) => (
-								<tr key={r.model} className="border-t border-ink-100">
-									<td className="px-2 py-1">
-										<span className="mr-1.5 inline-block h-2 w-2 rounded-sm align-middle" style={{ background: color(r.model) }} />
-										<span className="text-ink-700">{r.model}</span>
-										{r.errors > 0 && <ErrCount errors={r.errors} reasons={(r as { error_reasons?: SocErrorReason[] }).error_reasons} />}
-									</td>
-									<td className={`px-2 py-1 text-right ${liveOf(r.model) > 0 ? 'text-gold-700' : 'text-ink-600'}`}>{liveOf(r.model)}</td>
-									<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? `≈${genNow(r).toFixed(genNow(r) < 10 ? 1 : 0)}` : '—'}</td>
-									<td className="px-2 py-1 text-right font-medium text-ink-900">{r.agg_out_tps.toFixed(1)}</td>
-									<td className="px-2 py-1 text-right text-ink-700">{r.in_tokens > 0 ? fmtTps(inTps(r)) : '—'}</td>
-									<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? r.stream_tps.toFixed(1) : '—'}</td>
-									<td className="px-2 py-1 text-right text-ink-600">{r.avg_ttft_ms > 0 ? `${(r.avg_ttft_ms / 1000).toFixed(2)}s` : '—'}</td>
-								</tr>
-							))}
+							{active.map((r) => {
+								const k = modelKey(r.srcId, r.model);
+								const liveN = liveOf(r.srcId, r.model);
+								return (
+									<tr key={k} className="border-t border-ink-100">
+										<td className="px-2 py-1">
+											<span className="mr-1.5 inline-block h-2 w-2 rounded-sm align-middle" style={{ background: color(k) }} />
+											<span className="text-ink-700">{r.model}</span>
+											{r.errors > 0 && <ErrCount errors={r.errors} reasons={(r as { error_reasons?: SocErrorReason[] }).error_reasons} />}
+										</td>
+										{multi && <td className="px-2 py-1 text-ink-600">{r.srcName}</td>}
+										<td className={`px-2 py-1 text-right ${liveN > 0 ? 'text-gold-700' : 'text-ink-600'}`}>{liveN}</td>
+										<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? `≈${genNow(r, r.srcId).toFixed(genNow(r, r.srcId) < 10 ? 1 : 0)}` : '—'}</td>
+										<td className="px-2 py-1 text-right font-medium text-ink-900">{r.agg_out_tps.toFixed(1)}</td>
+										<td className="px-2 py-1 text-right text-ink-700">{r.in_tokens > 0 ? fmtTps(inTps(r)) : '—'}</td>
+										<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? r.stream_tps.toFixed(1) : '—'}</td>
+										<td className="px-2 py-1 text-right text-ink-600">{r.avg_ttft_ms > 0 ? `${(r.avg_ttft_ms / 1000).toFixed(2)}s` : '—'}</td>
+									</tr>
+								);
+							})}
 							{active.length === 0 && (
 								<tr className="border-t border-ink-100">
-									<td className="px-2 py-1 text-ink-600" colSpan={7}>Idle in the last 5 min.</td>
+									<td className="px-2 py-1 text-ink-600" colSpan={multi ? 8 : 7}>Idle in the last 5 min.</td>
 								</tr>
 							)}
 							{idle.length > 0 && (
 								<tr className="border-t border-ink-100">
-									<td className="px-2 py-1 text-nano text-ink-600" colSpan={7} title={idle.join(', ')}>
+									<td className="px-2 py-1 text-nano text-ink-600" colSpan={multi ? 8 : 7} title={idle.join(', ')}>
 										+{idle.length} idle: {idle.join(', ')}
 									</td>
 								</tr>
@@ -806,10 +850,10 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 				<div className="flex min-w-0 flex-col rounded border border-ink-200 px-2.5 py-1.5">
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-nano text-ink-600">
 						<span className="font-medium text-ink-600">output tok/s per minute</span>
-						{models.map((m) => (
+						{keys.map((m) => (
 							<span key={m} className="inline-flex items-center gap-1">
 								<span className="inline-block h-2 w-2 rounded-sm" style={{ background: color(m) }} />
-								{m}
+								{keyLabel(m)}
 							</span>
 						))}
 						<span className="ml-auto tabular-nums">
@@ -829,7 +873,7 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 						preserveAspectRatio="none"
 						className="block w-full flex-1"
 						role="img"
-						aria-label={`${title}: output tokens per second, last ${windowLabel}`}
+						aria-label={`${sources.map((s) => s.name).join(' + ')}: output tokens per second, last ${windowLabel}`}
 					>
 						<line x1={0} y1={0.5} x2={W} y2={0.5} stroke={ink["100"]} strokeWidth={1} vectorEffect="non-scaling-stroke" />
 						<line x1={0} y1={H / 2} x2={W} y2={H / 2} stroke={ink["100"]} strokeWidth={1} vectorEffect="non-scaling-stroke" />
@@ -838,8 +882,8 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 							let y = H;
 							return (
 								<g key={i}>
-									<title>{`${new Date(s.t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}  ` + Array.from(s.vals.entries()).map(([m, v]) => `${m} ${v.toFixed(1)} tok/s`).join(' · ')}</title>
-									{models.map((m) => {
+									<title>{`${new Date(s.t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}  ` + Array.from(s.vals.entries()).map(([m, v]) => `${keyLabel(m)} ${v.toFixed(1)} tok/s`).join(' · ')}</title>
+									{keys.map((m) => {
 										const v = s.vals.get(m) || 0;
 										if (v <= 0) return null;
 										const h = Math.max(1, (v / max) * (H - 2));
@@ -853,7 +897,7 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 					</div>
 					<div className="flex justify-between pl-9 text-nano tabular-nums text-ink-600">
 						<span>−{windowLabel}</span>
-						<span>−{usage.minutes >= 120 ? `${Math.round(usage.minutes / 120)}h` : `${Math.round(usage.minutes / 2)}m`}</span>
+						<span>−{minutes >= 120 ? `${Math.round(minutes / 120)}h` : `${Math.round(minutes / 2)}m`}</span>
 						<span>now</span>
 					</div>
 				</div>
@@ -925,6 +969,16 @@ function ThroughputPanel({ show }: { show: 'main' | 'onprem' }) {
 	const allSummary = (show === 'main' ? [claude, soc] : [onprem]).flatMap((u) => u?.summary ?? []);
 	const outNow = allSummary.reduce((a, r) => a + r.agg_out_tps, 0);
 	const inNow = allSummary.reduce((a, r) => a + inTps(r), 0);
+	// Overview draws Claude pool + SoC gateway as ONE table and ONE stacked chart (they share the
+	// same model list, so two side-by-side blocks repeated the same axes twice); the Source column
+	// and legend keep the two apart. Users / Keys keeps the single on-prem GPU block.
+	const entries: ThroughputEntry[] = (show === 'main'
+		? [
+				claude && { id: 'claude', name: 'Claude pool', long: 'Claude pool (Anthropic accounts)', usage: claude },
+				soc && { id: 'soc', name: 'SoC gateway', long: 'SoC gateway (lumid-llm tier 0)', usage: soc },
+			]
+		: [onprem && { id: 'onprem', name: 'On-prem GPUs', long: 'On-prem GPUs (lumid-llm backends)', usage: onprem }]
+	).filter((e): e is ThroughputEntry => !!e);
 	return (
 		<section className="space-y-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
@@ -955,9 +1009,7 @@ function ThroughputPanel({ show }: { show: 'main' | 'onprem' }) {
 					))}
 				</div>
 			</div>
-			{show === 'main' && claude && <ThroughputSource usage={claude} title="Claude pool (Anthropic accounts)" />}
-			{show === 'main' && soc && <ThroughputSource usage={soc} title="SoC gateway (lumid-llm tier 0)" />}
-			{show === 'onprem' && onprem && <ThroughputSource usage={onprem} title="On-prem GPUs (lumid-llm backends)" />}
+			{entries.length > 0 && <ThroughputSource sources={entries} />}
 		</section>
 	);
 }
