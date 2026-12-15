@@ -1190,3 +1190,32 @@ export async function fetchTokenTotals(): Promise<TokenTotalsResp> {
 	const r = await apiClient.get<DataResponse<TokenTotalsResp>>('/api/v1/admin/token-totals');
 	return r.data.data;
 }
+
+// ── Direct Anthropic API keys (per-key tokens + status) ────────────────
+// Reported by the operator's claude-call helper; only a position label
+// ("key1", "pat") and token counts reach identity, never the key itself.
+export interface ClaudeApiKeyUsageRow {
+	key: string;
+	in: number;
+	out: number;
+	cache_read: number;
+	cache_write: number;
+	calls: number;
+	status: 'working' | 'no_balance' | 'rate_limited' | 'rejected' | 'error' | string;
+	last: string;
+	model?: string;
+}
+export interface ClaudeApiKeyUsageResp {
+	keys: ClaudeApiKeyUsageRow[];
+	cleared_at: string | null;
+}
+
+export async function fetchClaudeApiKeyUsage(): Promise<ClaudeApiKeyUsageResp> {
+	const r = await apiClient.get<DataResponse<ClaudeApiKeyUsageResp>>('/api/v1/admin/claude-api-usage');
+	return r.data.data;
+}
+
+/** Zeroes the counters. Appends a marker server-side; no usage history is deleted. */
+export async function adminClearClaudeApiKeyUsage(): Promise<void> {
+	await apiClient.post('/api/v1/admin/claude-api-usage/clear');
+}
