@@ -10,7 +10,7 @@ You write no code. MLSys Research offers each piece as a **service**, and your w
 - **Simulate a design** predicts how that design performs, in a few seconds and for free.
 - **Run a design on a real GPU** serves the same design for real with vLLM on an office card (an RTX 5080 by default, or a GX10's GB10), about 5 minutes per run.
 
-Every screen below was taken by Playwright driving lum.id Studio as a brand-new account (role `user`, no admin rights) on 15 Dec 2026. Nothing was set through the API. Click a screenshot to see it full size.
+Every screen below was taken by Playwright driving lum.id Studio as a brand-new account (role `user`, no admin rights) on 15 Dec 2026. Sections 1–12 use Studio only; section 13 does the same from a script or Claude Code, with a token the same account made for itself. Click a screenshot to see it full size.
 
 | | |
 |---|---|
@@ -222,6 +222,37 @@ How to read it:
 - **The GB10 decodes about 3× slower, at about a sixth of the power.** Its TTFT p99 of 978 ms misses this workflow's goal (700 ms or under). Per token it used under half the energy of the RTX 5080.
 - **The steps before the GPU run describe the design, not the card.** Workload, Hardware and Compose ran the same for every version. Hardware reads the design's `profile`, so its row reports the RTX 5080's 16 GiB even for a GB10 version. Only *Run a design on a real GPU* ran on the card you picked, and its result records that card (GPU type GB10).
 
+
+## 13. Run it from Claude Code or a script
+
+Everything above works in Studio with no token. To start the same runs from Claude Code, a notebook or a script, make a personal token that may start runs. Any account can make one: you don't need an access code or an admin.
+
+1. Open [lum.id/studio/account/tokens](https://lum.id/studio/account/tokens) and press **New token**. Under **Where will it run?** type where you'll use it, for example `claude code`.
+2. Pick **Choose per service**, set **lumid** to **read**, so the token can read your runs back.
+3. Open **Extra capabilities** and tick **Lumid — start runs** (`lumid:run`). The line above **Mint token** now says *Grants lumid:read · lumid:run*.
+4. Press **Mint token** and copy it. It is shown only once.
+
+[![New token: lumid read plus Lumid — start runs](/docs/img/build-an-mlsys-app/31-token-run-scope.webp)](/docs/img/build-an-mlsys-app/31-token-run-scope.webp)
+
+Start a run of the simulator workflow, then read it back:
+
+```bash
+export LUMID_PAT=lm_pat_...   # the token you just made
+curl -s -X POST -H "Authorization: Bearer $LUMID_PAT" -H 'Content-Type: application/json' -d '{}' \
+  https://lum.id/api/v1/me/agents/serving-lab/workflows/simulate/run
+# {"data":{"job_id":"…","state":"queued"},"message":"one-shot queued", …}   (HTTP 202)
+
+curl -s -H "Authorization: Bearer $LUMID_PAT" 'https://lum.id/api/v1/me/runs?app=serving-lab&limit=3'
+```
+
+The run shows in Studio too, in **Running** and then **This week**. Use your own app's id in place of `serving-lab`: it is the last part of the app's address, `lum.id/studio/apps/<app>`. Use the workflow's id in place of `simulate`.
+
+Good to know:
+
+- **A token without `lumid:run` can't start runs.** Run now answers *This token (…) can't start runs. Make a token with the scope lumid:run …*. Make a new token as above. You don't need `lumid:write`, which is for tokens that manage other tokens.
+- **The same per-person limits apply** as in Studio: at most 60 runs started an hour and 600 a day, plus each service's own line (the GPU line is 2 at a time per person).
+- **To read results without starting anything**, use the `GET` calls; they need only `lumid:read`.
+- **Make one token per place it runs**, so you can revoke one without breaking the others.
 
 ## What the numbers mean
 
