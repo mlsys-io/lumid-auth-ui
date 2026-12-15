@@ -872,7 +872,7 @@ const THROUGHPUT_WINDOWS = [
 	[1440, '24h'],
 ] as const;
 
-function ThroughputPanel() {
+function ThroughputPanel({ show }: { show: 'main' | 'onprem' }) {
 	const [minutes, setMinutes] = useState<number>(() => {
 		try {
 			const v = Number(localStorage.getItem('code.throughputMinutes'));
@@ -893,8 +893,12 @@ function ThroughputPanel() {
 	const [soc, setSoc] = useState<SocUsageResp | null>(null);
 	const [onprem, setOnprem] = useState<SocUsageResp | null>(null);
 	const load = useCallback(() => {
-		fetchModelUsage('claude', minutes).then(setClaude).catch(() => setClaude(null));
-		fetchSocUsage(minutes).then(setSoc).catch(() => setSoc(null));
+		// 'main' (Overview) = Claude pool + SoC gateway; 'onprem' (Users / Keys) = the on-prem GPU backends.
+		if (show === 'main') {
+			fetchModelUsage('claude', minutes).then(setClaude).catch(() => setClaude(null));
+			fetchSocUsage(minutes).then(setSoc).catch(() => setSoc(null));
+			return;
+		}
 		fetchModelUsage('onprem', minutes)
 			.then((u) => {
 				// gmk-vl is hidden by operator request (2026-11-07), like the old on-prem panel.
@@ -911,22 +915,21 @@ function ThroughputPanel() {
 				});
 			})
 			.catch(() => setOnprem(null));
-	}, [minutes]);
+	}, [minutes, show]);
 	useEffect(() => {
 		load();
 		const t = setInterval(load, 30000);
 		return () => clearInterval(t);
 	}, [load]);
-	// All sources together, last 5 min — the figure people quote as "our tokens per
-	// second". Output alone is ~1% of what is served; show input beside it.
-	const allSummary = [claude, soc, onprem].flatMap((u) => u?.summary ?? []);
+	// Sources on this instance together, last 5 min. Output alone is ~1% of what is served; show input beside it.
+	const allSummary = (show === 'main' ? [claude, soc] : [onprem]).flatMap((u) => u?.summary ?? []);
 	const outNow = allSummary.reduce((a, r) => a + r.agg_out_tps, 0);
 	const inNow = allSummary.reduce((a, r) => a + inTps(r), 0);
 	return (
 		<section className="space-y-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<h2 className="text-sm font-medium text-ink-800">
-					Throughput
+					{show === 'main' ? 'Throughput' : 'On-prem GPU throughput'}
 					<span className="ml-2 text-micro font-normal text-ink-600">
 						table: last 5 min · chart: output tok/s
 					</span>
@@ -935,7 +938,7 @@ function ThroughputPanel() {
 							className="ml-2 text-micro font-normal tabular-nums text-ink-700"
 							title="All sources, average over the last 5 min. Input counts every prompt token, cache re-reads included, which is why it dwarfs output and why the all-time total grows far faster than output tok/s suggests."
 						>
-							· all sources: {fmtTps(outNow)} out + {fmtTps(inNow)} in tok/s
+							· {show === 'main' ? 'Claude + SoC' : 'on-prem'}: {fmtTps(outNow)} out + {fmtTps(inNow)} in tok/s
 						</span>
 					)}
 				</h2>
@@ -952,9 +955,9 @@ function ThroughputPanel() {
 					))}
 				</div>
 			</div>
-			{claude && <ThroughputSource usage={claude} title="Claude pool (Anthropic accounts)" />}
-			{soc && <ThroughputSource usage={soc} title="SoC gateway (lumid-llm tier 0)" />}
-			{onprem && <ThroughputSource usage={onprem} title="On-prem GPUs (lumid-llm backends)" />}
+			{show === 'main' && claude && <ThroughputSource usage={claude} title="Claude pool (Anthropic accounts)" />}
+			{show === 'main' && soc && <ThroughputSource usage={soc} title="SoC gateway (lumid-llm tier 0)" />}
+			{show === 'onprem' && onprem && <ThroughputSource usage={onprem} title="On-prem GPUs (lumid-llm backends)" />}
 		</section>
 	);
 }
@@ -3257,7 +3260,7 @@ export default function StudioClaudeQuota() {
 							</div>
 						) : null}
 					</section>
-					<ThroughputPanel />
+					<ThroughputPanel show="main" />
 					{/* Every GPU machine at every site and how its cards are split; who holds them is on Users / Keys.
 					    Last on the page: it is the longest table, and the quota above is what this page is for. */}
 					<GpusTab show="machines" compact />
@@ -3286,6 +3289,9 @@ export default function StudioClaudeQuota() {
 						</p>
 					)}
 					{userUsage && <UserUsageSection usage={userUsage} countdown={countdown} onReset={() => loadUserUsage(true)} isSuper={isSuper} pools={pools} />}
+
+					{/* On-prem GPU backends' throughput (moved here from Overview, operator 2026-12-15). */}
+					<ThroughputPanel show="onprem" />
 
 					{/* Per-field-box traffic + relay health (which box each user's account egresses through). */}
 					<FieldBoxPanel />
