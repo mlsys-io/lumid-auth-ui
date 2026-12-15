@@ -22,6 +22,9 @@ import { RefreshCw, AlertTriangle, CheckCircle, Loader2, UserPlus, X, Trash2, Ro
 import {
 	fetchClaudeQuota,
 	fetchClaudeUserUsage,
+	fetchClaudeApiKeyUsage,
+	adminClearClaudeApiKeyUsage,
+	type ClaudeApiKeyUsageResp,
 	adminAddClaudeToken,
 	adminDeleteClaudeToken,
 	adminSetClaudeAccountDrain,
@@ -2937,6 +2940,90 @@ function OpenRouterBalancePanel() {
 	);
 }
 
+// ClaudeApiKeysPanel — direct Anthropic API keys (not pooled accounts): input/output tokens per key and whether the
+// key still has balance. Anthropic exposes neither without an Admin key, so the numbers are counted from calls made
+// through the operator's claude-call helper (only a label like "key1" and token counts reach us, never the key).
+// Clear zeroes the counters; usage history is kept server-side. Hidden until the first call is reported.
+const API_KEY_STATUS: Record<string, { label: string; cls: string }> = {
+	working: { label: 'working', cls: 'text-ink-700' },
+	no_balance: { label: 'no balance', cls: 'text-brick-700 font-medium' },
+	rate_limited: { label: 'rate limited', cls: 'text-ember-700' },
+	rejected: { label: 'rejected', cls: 'text-brick-700 font-medium' },
+	error: { label: 'error', cls: 'text-ember-700' },
+};
+
+function ClaudeApiKeysPanel() {
+	const [data, setData] = useState<ClaudeApiKeyUsageResp | null>(null);
+	const [busy, setBusy] = useState(false);
+
+	const load = useCallback(() => {
+		fetchClaudeApiKeyUsage().then(setData).catch(() => { /* degrade silently — panel stays hidden */ });
+	}, []);
+	useEffect(() => {
+		load();
+		const t = window.setInterval(load, 15_000);
+		return () => window.clearInterval(t);
+	}, [load]);
+
+	if (!data || data.keys.length === 0) return null;
+
+	const clear = async () => {
+		if (!window.confirm('Reset all API-key token counters to zero? Per-key status is kept.')) return;
+		setBusy(true);
+		try { await adminClearClaudeApiKeyUsage(); load(); } finally { setBusy(false); }
+	};
+
+	return (
+		<section className="rounded-lg border border-plum-200 bg-plum-50/50 px-3 py-2">
+			<div className="flex items-center gap-2">
+				<h2 className="text-xs font-medium text-ink-700">Claude API keys</h2>
+				<span className="text-nano text-ink-600">
+					tokens since {data.cleared_at ? new Date(data.cleared_at).toLocaleString() : 'the first call'}
+				</span>
+				<button
+					type="button"
+					onClick={clear}
+					disabled={busy}
+					className="ml-auto text-micro rounded border border-plum-200 px-2 py-0.5 text-ink-700 hover:bg-plum-100 disabled:opacity-50"
+				>
+					{busy ? 'Clearing…' : 'Clear'}
+				</button>
+			</div>
+			<div className="mt-1.5 overflow-x-auto">
+				<table className="w-full text-micro">
+					<thead>
+						<tr className="text-ink-600">
+							<th className="text-left font-normal pr-3">Key</th>
+							<th className="text-right font-normal px-2">Input</th>
+							<th className="text-right font-normal px-2">Output</th>
+							<th className="text-right font-normal px-2">Cache read</th>
+							<th className="text-right font-normal px-2">Calls</th>
+							<th className="text-left font-normal px-2">Status</th>
+							<th className="text-left font-normal pl-2">Last used</th>
+						</tr>
+					</thead>
+					<tbody>
+						{data.keys.map((k) => {
+							const st = API_KEY_STATUS[k.status] ?? { label: k.status, cls: 'text-ink-700' };
+							return (
+								<tr key={k.key} className="border-t border-plum-100">
+									<td className="pr-3 py-0.5 font-mono text-ink-800">{k.key === 'pat' ? 'lum.id PAT' : k.key}</td>
+									<td className="text-right px-2 font-mono">{fmtTokens(k.in)}</td>
+									<td className="text-right px-2 font-mono">{fmtTokens(k.out)}</td>
+									<td className="text-right px-2 font-mono text-ink-600">{fmtTokens(k.cache_read)}</td>
+									<td className="text-right px-2 font-mono">{k.calls}</td>
+									<td className={`px-2 ${st.cls}`}>{st.label}</td>
+									<td className="pl-2 text-ink-600">{k.last ? new Date(k.last).toLocaleString() : '—'}</td>
+								</tr>
+							);
+						})}
+					</tbody>
+				</table>
+			</div>
+		</section>
+	);
+}
+
 // VastBalancePanel — the prepaid GPU side (2026-11-29, operator: "lum.id/code shows vast credit balance, replaced
 // the 'pooled accounts' tab"). Vast stops every instance when the credit is gone, so it says what is left, what is
 // burning and how long that lasts. Words from lib/vast-credit.ts (tested); the key never leaves identity.
@@ -3153,6 +3240,7 @@ export default function StudioClaudeQuota() {
 						<OpenRouterBalancePanel />
 						<VastBalancePanel />
 					</div>
+					<ClaudeApiKeysPanel />
 					<section className="space-y-2">
 						<h2 className="text-sm font-medium text-ink-800">
 							Claude pool accounts
