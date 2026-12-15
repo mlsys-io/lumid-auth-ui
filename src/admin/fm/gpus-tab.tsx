@@ -9,8 +9,6 @@ import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { getGpuMap, SANDBOX_SITES, type AdminSandbox } from "../../api/sandboxes";
-import { listWorkersForSite, type FmWorker } from "../../api/fm";
-import { AMD_SITE } from "./amd-notice";
 import { machineName } from "../../lib/fleet-view";
 import {
 	RENTAL_KIND_WORD, dueIn, nodeFree, nodeSplit, policyLine, rentalRows, shortCard,
@@ -25,6 +23,13 @@ const KIND_TONE: Record<RentalRow["kind"], string> = {
 	cpu: "border-ink-300 bg-card text-ink-700",
 };
 const KIND_WORD: Record<RentalRow["kind"], string> = { ...RENTAL_KIND_WORD, cpu: "CPU" };
+
+/** A site whose machines rent differently says so on its own row. AMD (2026-12-15): each box is one Radeon 8060S APU
+ *  rented whole -- the card, the machine's memory (GPU and CPU share it) and its cores -- and its FlowMesh worker stops
+ *  while a sandbox holds it. */
+const SITE_NOTE: Record<string, string> = {
+	amd: "AMD lab · each box rented whole: GPU and CPU share its memory",
+};
 
 /** One cell per unit of the machine: whole cards, then the shares or slices they are cut into. Legend in the header. */
 function Cells({ n }: { n: GpuMapNode }) {
@@ -92,28 +97,6 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 	const [state, setState] = useState<Record<string, SiteState>>({});
 	const [loading, setLoading] = useState(true);
 	const [now, setNow] = useState(() => Date.now());
-	// The AMD boxes are FlowMesh workers, not sandbox-control nodes, so they have no
-	// /api/gpu-map — their split columns (whole / MIG / share) do not exist there at
-	// all. Reading the worker registry is the only truthful source, and it is why they
-	// get their own block instead of rows blended into the table above: a blended row
-	// would imply an AMD box can be rented in slices, which it cannot.
-	const [boxes, setBoxes] = useState<FmWorker[] | null>(null);
-	const [boxErr, setBoxErr] = useState<string | null>(null);
-	// amd is NOT in FEDERATOR_PUBLIC_READ_SITES (home,office), so the worker list is
-	// admin-only. A non-admin gets 401/403 — hide the block rather than print "did not
-	// answer" forever: a per-caller permission boundary is not an outage, and a
-	// permanent red line trains people to ignore the one that is.
-	const [boxDenied, setBoxDenied] = useState(false);
-	const loadBoxes = useCallback(async () => {
-		try {
-			setBoxes(await listWorkersForSite(AMD_SITE));
-			setBoxErr(null); setBoxDenied(false);
-		} catch (e) {
-			const code = (e as { response?: { status?: number } }).response?.status;
-			setBoxDenied(code === 401 || code === 403);
-			setBoxErr(code ? `HTTP ${code}` : "no answer");
-		}
-	}, []);
 	const load = useCallback(async () => {
 		setLoading(true);
 		const res = await Promise.all(SANDBOX_SITES.map(async (s) => {
@@ -127,10 +110,9 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 	}, []);
 	useEffect(() => {
 		void load();
-		void loadBoxes();
-		const t = setInterval(() => { void load(); void loadBoxes(); }, 30_000);
+		const t = setInterval(() => { void load(); }, 30_000);
 		return () => clearInterval(t);
-	}, [load, loadBoxes]);
+	}, [load]);
 
 	const maps = useMemo(() => SANDBOX_SITES.map((site) => ({ site, map: state[site]?.map ?? null })), [state]);
 	const rows = useMemo(() => rentalRows(maps, admin?.items ?? [], SANDBOX_SITES), [maps, admin]);
@@ -174,6 +156,7 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 								<tr className="bg-ink-50/40">
 									<td colSpan={4} className="py-1 pl-3 pr-3 text-micro font-semibold uppercase tracking-wide text-ink-700">
 										{site}
+										{SITE_NOTE[site] && <span className="ml-2 font-normal normal-case tracking-normal text-ink-600">{SITE_NOTE[site]}</span>}
 										{st?.error && <span className="ml-2 font-normal normal-case tracking-normal text-brick-700">did not answer ({st.error})</span>}
 										{!st && <span className="ml-2 font-normal normal-case tracking-normal text-ink-600">loading…</span>}
 										{st?.map && !st.map.nodes.length && <span className="ml-2 font-normal normal-case tracking-normal text-ink-600">no GPU machines</span>}
@@ -186,58 +169,6 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 				</table>
 			</div>
 
-			{/* AMD (FlowMesh) — a separate block, not more rows in the table above.
-			    Those columns (whole card / MIG slice / KAI share / free) are
-			    sandbox-control concepts; an AMD box is one machine with one unified
-			    GPU and no rental model, so it can answer "is it free" and nothing
-			    else. Blending rows upward would promise slicing these boxes do not do. */}
-			{!boxDenied && <div className="overflow-x-auto rounded-lg border border-ink-200 bg-card" data-testid="gpu-amd">
-				<table className="w-full min-w-[40rem] text-caption">
-					<thead className="bg-ink-50 text-left text-micro uppercase text-ink-600">
-						<tr>
-							<th className="py-1.5 pl-3 pr-3 font-medium">Machine</th><th className="py-1.5 pr-3 font-medium">GPUs</th>
-							<th className="py-1.5 pr-3 font-medium">How it is split</th><th className="py-1.5 pr-3 font-medium">Free now</th>
-						</tr>
-					</thead>
-					<tbody className="divide-y divide-ink-100 border-t border-ink-200" data-testid={`gpu-site-${AMD_SITE}`}>
-						<tr className="bg-ink-50/40">
-							<td colSpan={4} className="py-1 pl-3 pr-3 text-micro font-semibold uppercase tracking-wide text-ink-700">
-								{AMD_SITE}
-								<span className="ml-2 font-normal normal-case tracking-normal text-ink-600">FlowMesh boxes — one session each, no slicing or sharing</span>
-								{boxErr && <span className="ml-2 font-normal normal-case tracking-normal text-brick-700">did not answer ({boxErr})</span>}
-								{!boxErr && !boxes && <span className="ml-2 font-normal normal-case tracking-normal text-ink-600">loading…</span>}
-								{boxes && !boxes.length && <span className="ml-2 font-normal normal-case tracking-normal text-ink-600">no GPU machines</span>}
-							</td>
-						</tr>
-						{(boxes ?? []).map((w) => {
-							const alias = w.alias || w.node_alias || w.id;
-							const dev = w.hardware?.gpu?.devices?.[0];
-							const cards = w.hardware?.gpu?.devices?.length ?? 0;
-							const free = String(w.status) === "IDLE";
-							const memGb = dev?.memory_total_bytes ? Math.round(dev.memory_total_bytes / 1024 ** 3) : null;
-							return (
-								<tr key={w.id} className="align-top" data-testid={`gpu-node-${alias}`}>
-									<td className="py-1.5 pl-3 pr-3">
-										<span className="font-medium text-ink-900">{machineName(alias)}</span>
-										{String(w.status) === "OFFLINE" && <span className="ml-1.5 rounded-full border border-brick-300 px-1.5 text-micro text-brick-700">offline</span>}
-									</td>
-									<td className="whitespace-nowrap py-1.5 pr-3 text-ink-700">
-										{cards} × {shortCard(dev?.name ?? null)}{memGb ? ` · ${memGb} GB` : ""}
-									</td>
-									<td className="py-1.5 pr-3 text-ink-600">
-										{/* One unified GPU, one session. Say so rather than leaving a dash
-										    that could read as "not measured yet". */}
-										not split — one session per box
-									</td>
-									<td className={cn("py-1.5 pr-3", free ? "text-lagoon-700" : "text-ink-700")}>
-										{free ? "free" : String(w.status).toLowerCase()}
-									</td>
-								</tr>
-							);
-						})}
-					</tbody>
-				</table>
-			</div>}
 			</>}
 
 			{show !== "machines" && <div data-testid="gpu-rentals">

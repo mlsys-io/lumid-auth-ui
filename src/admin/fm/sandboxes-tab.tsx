@@ -776,7 +776,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				...(gpu === 0 && cpuOptions.length ? { cpu, memory_gi: cpuMemoryGi } : {}),
 				// Omitted when "any", same rule as `image`: the server reads absent as "no
 				// preference", and "" would be a product name matching no node.
-				gpu_product: gpu > 0 && gpuProduct && dedicated ? gpuProduct : undefined,
+				// A site with ONE card model sends it too: sandbox-control gives an AMD card only to a box that NAMES it,
+				// and the picker is not drawn for one model -- at the AMD lab "any" landed on a NVIDIA pool it lacks.
+				gpu_product: gpu > 0 && dedicated ? (gpuProduct || (gpuProducts.length === 1 ? gpuProducts[0].product : "")) || undefined : undefined,
 				gpu_slice: gpu > 0 && !dedicated && gpuSlice ? gpuSlice : undefined,
 				data_sources: sources.length ? sources : undefined,
 				// Omitted = the server's default (host home when you have one). "volume" opts out;
@@ -1032,6 +1034,12 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 									{gpuLabel && <span className="text-xs text-ink-600">{gpuLabel}</span>}
 									{gpuBoxSize && <span className="text-xs text-ink-600">with {gpuBoxSize}</span>}
 								</div>}
+								{target === AMD_SITE && (
+									<p className="max-w-xl text-xs text-ink-600" data-testid="amd-whole-note">
+										You get the whole machine: its Radeon 8060S, its memory (the GPU and CPU share about 117 GB) and its cores.
+										A FlowMesh job running on that machine is stopped when your sandbox starts; the job can be run again elsewhere.
+									</p>
+								)}
 								{/* GPU DOCKER BOX (2026-11-29): a whole card cut into MIG slices, one per inner container. Only where
 								    the site offers it (NUS H100s); one card, so the model and count choices step aside. */}
 								{dockerInfo?.gpu && (
@@ -1653,7 +1661,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				</p>
 			</div>
 
-			{rows.some((r) => r.site === AMD_SITE) && <AmdShellNotice />}
+			{/* FlowMesh SSH shells on the AMD boxes only; an AMD sandbox (site amd, kind sandbox) is an ordinary box. */}
+			{rows.some((r) => r.site === AMD_SITE && r.kind !== "sandbox") && <AmdShellNotice />}
 			{/* No sandboxes: say what one is and how to get one, instead of a bare
 			    table header cut off at 390 px (2026-11-28 sweep). */}
 			{!rows.length && !boxes.loading ? (

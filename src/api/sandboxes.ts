@@ -33,8 +33,9 @@ const SBX_BASE = "/sbx";
 /** The site whose sandboxes every signed-in user may use. */
 export const PUBLIC_SANDBOX_SITE = "home";
 
-/** Sites that run a sandbox-control. `vast` is deliberately absent — see ComputeShell. */
-export const SANDBOX_SITES = ["home", "office", "nus"];
+/** Sites that run a sandbox-control. `vast` is deliberately absent — see ComputeShell.
+ *  `amd` (2026-12-15): the AMD lab's Radeon 8060S boxes, each rented whole, reached through the amd-tunnel. */
+export const SANDBOX_SITES = ["home", "office", "nus", "amd"];
 
 /**
  * Sites a NON-ADMIN may use.
@@ -47,11 +48,13 @@ export const SANDBOX_SITES = ["home", "office", "nus"];
  * excludes reserved products — so the site gate is no longer carrying a
  * capability grant.
  *
+ * amd joined 2026-12-15 (operator: "any lum.id user"): every box there is one whole AMD APU.
+ *
  * NUS stays admin-only: its GPU quota is deliberately shut (USER_GPU_QUOTA=0),
  * and it has no public SSH entry point, so listing it for a user would offer a
  * site they cannot actually use.
  */
-export const USER_SANDBOX_SITES = ["home", "office"];
+export const USER_SANDBOX_SITES = ["home", "office", "amd"];
 
 /**
  * Request path for a site.
@@ -824,6 +827,9 @@ const SITE_SSH: Record<string, string | null> = {
 	// both bind the same listener port. office is 31225/31226 (control/ssh),
 	// clear of home's 31223/31224.
 	office: "ssh -p 31226 gw@lum.id",
+	// The AMD lab (2026-12-15) can't be dialled, so its gateway rides the amd-tunnel: lum.id:31227 (LB frontend
+	// sbxssh-31227) -> cloud NodePort amd-tunnel-ssh -> wss tunnel -> amd-205 NodePort 31227 -> sandbox-gateway.
+	amd: "ssh -p 31227 gw@lum.id",
 };
 
 export function sshCommandForSite(site?: string): string | null {
