@@ -136,6 +136,17 @@ const DOCS: DocEntry[] = [
 		icon: Hammer,
 	},
 	{
+		// The MLSys twin of build-an-app (2026-12-15, operator: "a page like build-an-app for a new user to create
+		// mlsys app"). Built by a fresh plain-user account through the UI; screens in
+		// public/docs/img/build-an-mlsys-app/, taken by qlab/m2–m33.
+		slug: 'build-an-mlsys-app',
+		title: 'Build an MLSys app in Studio: LLM Serving Lab',
+		description: 'A serving-design app built end to end in the Studio UI from MLSys Research’s services: create the app, measure each run with the simulator after Workload → Hardware → Compose, run it once, try 12 versions across two settings, read the answer and the goal landscape, then check the best designs on a real GPU.',
+		md: 'build-an-mlsys-app.md',
+		group: 'Guides',
+		icon: Cpu,
+	},
+	{
 		// RETIRED 2026-09-20 — this page WAS `experiments`; it absorbed
 		// `workflow-editor` and now lives at `workflows`.
 		//

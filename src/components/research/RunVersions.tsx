@@ -15,12 +15,12 @@ import { Play } from "lucide-react";
 import { me, waitForIntent, type MeExperiment } from "@/api/me";
 import { askOrStash } from "@/components/chat/askBus";
 import { Button } from "@/components/ui/button";
-import { batchProgress, experimentLoop, humanId, roundOver, versionLabel, versionsToRun, type BatchProgress, experimentLabel} from "@/lib/research-map";
+import { batchProgress, experimentLoop, humanId, roundOver, versionLabel, versionsToPress, type BatchProgress, experimentLabel} from "@/lib/research-map";
 import type { QueueRow } from "@/lib/compute";
 import { cn } from "@/lib/utils";
 import { loopLabel } from "@/lib/workflow-names";
 import { useAppGraph } from "@/hooks/useAppGraph";
-import { experimentSteps, versionProgress } from "@/lib/evidence";
+import { experimentSteps, runningVersions, versionProgress } from "@/lib/evidence";
 import { estimateThrough, pastGate, runPressLabel, throughChoices } from "@/lib/run-through";
 import { pressWords, specServices } from "@/lib/spend";
 import { useGpuToday } from "@/components/research/PressCost";
@@ -66,6 +66,32 @@ function useBatch(app: string, sent: Sent | null, onFinished: () => void): Batch
 	return prog;
 }
 
+// The experiment's versions already queued or running, read from the app's
+// queue every 10 s (and soon after any Run press): a reload forgets the batch
+// this panel sent, and the button must not offer those versions again.
+function useInFlight(app: string, expId: string, paused: boolean): Set<string> {
+	const [going, setGoing] = useState<Set<string>>(() => new Set());
+	useEffect(() => {
+		if (paused) return;
+		let live = true, timer = 0;
+		const read = async () => {
+			window.clearTimeout(timer);
+			try {
+				const q = await me.appQueue(app);
+				if (!live) return;
+				const next = runningVersions((q.rows || []) as QueueRow[], expId);
+				setGoing((prev) => (prev.size === next.size && [...next].every((v) => prev.has(v)) ? prev : next));
+			} catch { /* keep the last answer */ }
+			if (live) timer = window.setTimeout(read, 10_000);
+		};
+		const pressed = () => { window.clearTimeout(timer); timer = window.setTimeout(read, 2_000); };
+		read();
+		window.addEventListener("studio:run-pressed", pressed);
+		return () => { live = false; window.clearTimeout(timer); window.removeEventListener("studio:run-pressed", pressed); };
+	}, [app, expId, paused]);
+	return going;
+}
+
 const DOT: Record<string, string> = {
 	waiting: "border border-ink-300 bg-transparent",
 	running: "bg-plum-500 animate-lumen-breathe",
@@ -88,11 +114,15 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 	const setSent = (s: Sent | null) => { if (s) sentByExperiment.set(key, s); else sentByExperiment.delete(key); setSentState(s); };
 	const [err, setErr] = useState<string | null>(null);
 	const loop = experimentLoop(e);
-	const all = versionsToRun(e, tried);
-	const sel = !only && selected?.length ? selected : null;
-	const ids = only ? [only] : sel ?? all.ids;
-	const untried = only ? !(e.variants?.[only]?.n) && !(tried || []).includes(only) : sel ? false : all.untried;
 	const [over, setOver] = useState(false);
+	const batchLive = !!sent && "intents" in sent && !over;
+	const going = useInFlight(app, e.id, batchLive);
+	const all = versionsToPress(e, tried, going);
+	const sel = !only && selected?.length ? selected : null;
+	const ids = only ? (going.has(only) ? [] : [only]) : sel ? sel.filter((id) => !going.has(id)) : all.ids;
+	// Versions this press would run that are in line already (only after a reload: a live batch shows its own dots).
+	const inLine = only ? (going.has(only) ? 1 : 0) : sel ? sel.length - ids.length : all.going;
+	const untried = only ? !(e.variants?.[only]?.n) && !(tried || []).includes(only) : sel ? false : all.untried;
 	const prog = useBatch(app, sent, () => { setOver(true); sentByExperiment.delete(key); });
 	// How far the press runs a chain: through each step but the last, or all
 	// the way (lib/run-through). The default holds only the last step — the
@@ -117,6 +147,14 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 	const instruments = useMemo(() => specServices(graph?.spec), [graph?.spec]);
 	const press = choice ? pressWords({ runs: ids.length, estimate, usage, through: choice.through, instruments, gpuToday }) : null;
 	// Shared experiments are measured centrally (sharedLine): nothing to run here.
+	// Everything this press would run is already in line: say so instead of offering it twice.
+	if (loop && !ids.length && inLine && !batchLive && !e.shared) {
+		return (
+			<p className="text-micro text-ink-700" role="status" data-versions-in-line>
+				{inLine === 1 ? (only ? "Its run is queued or running." : "1 run of this experiment is queued or running.") : `${inLine} runs of this experiment are queued or running.`}
+			</p>
+		);
+	}
 	if (!loop || !ids.length || e.shared || e.status && /concluded|done|archived|closed/i.test(e.status)) return null;
 	// A finished gated round asks for new versions (Add versions), not the same
 	// ones again; one version's own panel still offers "Run X once".

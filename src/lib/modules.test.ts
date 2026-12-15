@@ -307,6 +307,12 @@ check("the input template guesses from the words", () => {
 	eq(inputGuess("number of histogram bins"), 0);
 	eq(inputGuess("whether to drop empty rows"), false);
 	eq(inputGuess("a label"), "");
+	// A bracketed default is all of it, to a comma: "RTX 5080", not "RTX" (MLSys gpu_run, 2026-12-15).
+	eq(inputGuess("the card: RTX 5080 (office), RTX 5090 (office), a size such as 24Gi, or any (default RTX 5080)"), "RTX 5080");
+	eq(inputGuess("a JSON object of decision -> value (default {})"), "{}");
+	eq(inputGuess("the design's seed, an integer (default 42)"), 42);
+	eq(inputGuess("bins (default 16, at most 64)"), 16);
+	eq(inputGuess("defaults to 8"), 8);
 	eq(inputTemplate({ trace: "rows of {x}", bins: "number of bins (default 10)" }), '{\n  "trace": [],\n  "bins": 10\n}');
 	eq(inputTemplate(undefined), "{}");
 });
