@@ -54,7 +54,7 @@ immediately, so it works the moment it is saved.
 ```bash
 ssh -p 31223 gw@lum.id          # home
 ssh -p 31226 gw@lum.id          # office
-ssh -p 31222 gw@lum.id          # nus (admin+) — its commands are `ctl …`, see §11
+ssh -p 8443 gw@lum.id           # nus (admin+) — its commands are `ctl …`, see §11. 31222 reaches the same gateway
 ssh -p 31227 gw@lum.id          # amd — the AMD 395 lab, see §4
 ```
 
@@ -73,6 +73,26 @@ Anything that is not `sbx ...` runs in your **newest running sandbox**, so `scp`
 and `ssh gw@lum.id '<command>'` keep working. When you have more than one, the gateway says
 which it picked on stderr (`entering your newest sandbox: …`), which leaves `scp`/`rsync` output
 untouched.
+
+### Pick which sandbox
+
+With one sandbox there is nothing to choose. With several, the gateway uses your **newest running** one unless you
+name another. Use the site's port from the list above (`-p 31226` is office; `-p 8443` is NUS, where the commands are
+`ctl …`, see §11):
+
+```bash
+ssh -p 31226 gw@lum.id sbx ls                  # list yours (the newest running one is the default)
+ssh -t -p 31226 gw@lum.id sbx enter train      # interactive shell in the one called "train" (-t: it needs a TTY)
+ssh -p 31226 gw@lum.id sbx logs train          # its output
+ssh -t -p 8443 gw@lum.id ctl enter train       # the same on NUS
+```
+
+A plain `ssh -p 31226 gw@lum.id`, a one-shot `'<command>'`, `scp` and `rsync` always go to the default (newest running)
+box; they cannot take a name. To point them at a particular box, that box has to be the newest running one.
+
+> **Connection times out?** Some networks only let a few outbound ports through. The NUS campus network allows 22, 80,
+> 443, 993, 8080 and 8443, which is why NUS is on **8443**. The other sites use high ports (31223, 31226, 31227) that a
+> campus or corporate firewall may block; try from another network.
 
 > **With two boxes up, know which one a command lands in.** A one-shot
 > `ssh gw@lum.id '<cmd>'` goes to your *newest running* sandbox, and there is no
@@ -504,7 +524,7 @@ and the GPU quota for other users is zero.
 | **Images** | `harbor.lum.id/…` references work unchanged; the site pulls them from its own replica. NUS also has its own registry, **`registry.lum.id`** — see below. |
 | **Limits** | Up to 4 whole GPUs in one box and 8 sandboxes per admin; 48h for a CPU box, 24h with a GPU. Whole H100/H200 cards need a Studio session or a token with scope `*`. |
 
-**Getting a shell — `ssh -p 31222 gw@lum.id`.** Same key rules as the other sites (§1): your lum.id
+**Getting a shell — `ssh -p 8443 gw@lum.id`.** (`-p 31222` reaches the same gateway, but the NUS campus network blocks it; 8443 works from campus.) Same key rules as the other sites (§1): your lum.id
 key, pushed to NUS when you create a sandbox there or with `POST /sbx/nus/api/keys/sync`. The NUS
 gateway speaks `ctl` rather than `sbx`:
 
@@ -519,9 +539,10 @@ ctl quota              what you are using
 
 Anything that is not `ctl …` runs in your **default** box if you have one, otherwise in your
 **newest running** box — so a box you just created in the page is where a plain
-`ssh -p 31222 gw@lum.id` lands. A 2-core `default` box is created only when you have **no running
-box at all**. `ssh -p 31222 gw@lum.id '<command>'`, `scp -O -P 31222` and
-`rsync -e 'ssh -p 31222'` work as on the other sites.
+`ssh -p 8443 gw@lum.id` lands. A 2-core `default` box is created only when you have **no running
+box at all**. `ssh -p 8443 gw@lum.id '<command>'`, `scp -O -P 8443` and
+`rsync -e 'ssh -p 8443'` work as on the other sites. To use a box other than the default, name it: `ssh -t -p 8443 gw@lum.id 'ctl enter NAME'`
+(`ctl ls` lists yours). Plain `ssh`, `scp` and `rsync` cannot take a name.
 
 **GPU boxes over SSH are for admins.** The H100s are admin-only, and an SSH session counts as admin
 when your NUS user belongs to an account on the site's admin list. Then `ctl new` takes `--gpu`
@@ -529,8 +550,8 @@ directly; anyone else creates GPU boxes in the page or the API. Either way, ente
 an interactive shell needs a TTY:
 
 ```bash
-ssh -p 31222 gw@lum.id 'ctl new train --gpu 1 --cpu 8 --mem 32 --ttl 8'
-ssh -t -p 31222 gw@lum.id 'ctl enter train'      # -t: an interactive shell needs a TTY
+ssh -p 8443 gw@lum.id 'ctl new train --gpu 1 --cpu 8 --mem 32 --ttl 8'
+ssh -t -p 8443 gw@lum.id 'ctl enter train'      # -t: an interactive shell needs a TTY
 ```
 
 ```bash

@@ -809,8 +809,10 @@ export async function syncKeys(site: string): Promise<{ user: string; keys_autho
 const SITE_SSH: Record<string, string | null> = {
 	// site-sshfwd nodePort 31223 -> socat -> home k3s 31223 -> sandbox-gateway sshd.
 	home: "ssh -p 31223 gw@lum.id",
-	// nus-waypoint's nus-gateway-ssh NodePort 31222 -> ssh -L -> the container-gateway.
-	nus: "ssh -p 31222 gw@lum.id",
+	// nus-waypoint's nus-gateway-ssh NodePort 31222 -> ssh -L -> the container-gateway. Shown on :8443 (LB frontend
+	// nus-ssh-8443, same backend, 2026-12-16): the NUS campus network lets only 22/80/443/993/8080/8443 out, so 31222
+	// times out there. 31222 and 2222 still reach the same gateway.
+	nus: "ssh -p 8443 gw@lum.id",
 	// CORRECTED 2026-09-13. This was `null`, with a comment claiming office had
 	// "a sandbox-control but no gateway of its own". That has not been true
 	// since office's gateway went in: lumid-sandboxes/sandbox-gateway-ssh is a

@@ -121,7 +121,7 @@ export function curlFor(g: FleetApiGroup, e: FleetEndpoint, site: FleetSite): st
 	return parts.join(" ");
 }
 
-const GATEWAY: Record<FleetSite, number> = { home: 31223, office: 31226, nus: 31222 };
+const GATEWAY: Record<FleetSite, number> = { home: 31223, office: 31226, nus: 8443 };
 const SANDBOX_HOME: Record<FleetSite, string> = {
 	home: "20 GiB network volume",
 	office: "20 GiB network volume",
