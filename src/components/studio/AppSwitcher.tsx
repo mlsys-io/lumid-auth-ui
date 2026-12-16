@@ -4,6 +4,7 @@
 // lists every app and switches on click), so it was redundant.
 
 import { Link } from 'react-router-dom';
+import { ArrowUpCircle } from 'lucide-react';
 import { useAppNav } from '@/components/useAppNav';
 import { StrandAvatar } from '@/components/illustrations/StrandAvatar';
 import { appTitle } from '@/components/workflow/AppCard';
@@ -31,7 +32,8 @@ export default function AppSwitcher({ app }: { app: string }) {
 
 /** "Update available · v0.10.6 → v0.10.8" in the strip, after the app's name
  *  and its ⋯ (outside their capped box, so the name keeps its width); it opens
- *  Manage, where Get updates merges it. Nothing when there is nothing newer. */
+ *  Manage, where Get updates merges it. Nothing when there is nothing newer. From tablet width up (md; it was
+ *  lg, which hid it whenever the chat rail was open on a laptop), also for an app you published yourself. */
 export function AppUpdateLink({ app }: { app: string }) {
 	const appNav = useAppNav();
 	const item = appNav.flatMap((s) => s.items).find((it) => it.app === app);
@@ -39,8 +41,9 @@ export function AppUpdateLink({ app }: { app: string }) {
 	if (!update) return null;
 	return (
 		<Link to={`/studio/a/${encodeURIComponent(app)}/manage`} data-update-available title={update}
-			className="hidden lg:inline-block min-w-0 truncate rounded-full bg-gold-50 px-2 py-0.5 text-caption font-medium text-gold-800 hover:bg-gold-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
-			{update}
+			className="hidden md:inline-flex min-w-0 items-center gap-1 rounded-full bg-gold-50 px-2 py-0.5 text-caption font-medium text-gold-800 hover:bg-gold-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
+			<ArrowUpCircle className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />
+			<span className="min-w-0 truncate">{update}</span>
 		</Link>
 	);
 }
