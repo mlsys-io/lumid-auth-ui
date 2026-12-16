@@ -2,6 +2,7 @@
 import { rowAfterEdit, suggestId, type VariantRow } from "./variant-form";
 import { nodeIdFrom } from "./app-spec";
 import { appNameFrom, newAppProblems } from "./new-app";
+import { versionName } from "./compute";
 import { rangeOf, valueProblem, limitProblem } from "./form-checks";
 
 type Check = { name: string; run: () => void };
@@ -68,6 +69,16 @@ check("a title in Chinese still gets a valid id; a blank one is asked for in wor
 	eq(appNameFrom("LLM Serving Lab"), "llm-serving-lab");
 	eq(appNameFrom("   "), "");
 	eq(newAppProblems({ title: "x", name: "", summary: "" })[0], "Type an id: 3–64 lowercase letters, digits and hyphens, like my-lab.");
+});
+
+check("run card names keep their decimals and hyphens before a number", () => {
+	eq(versionName("llm_0_6b"), "Llm 0.6B");
+	eq(versionName("llm-0.6b"), "Llm-0.6B");
+	eq(versionName("gb10_0_7"), "Gb10 0.7");
+	eq(versionName("0.7"), "0.7");
+	eq(versionName("RTX 5080 0.7"), "RTX 5080 0.7");
+	eq(versionName("max_concurrency_4"), "Max concurrency 4");
+	eq(versionName("llm_1_7b"), "Llm 1.7B");
 });
 
 export function run(): number {
