@@ -810,15 +810,14 @@ export async function syncKeys(site: string): Promise<{ user: string; keys_autho
  * there and not here, the UI hands users a command that silently fails.
  */
 /** The one login for every site (SSH front door, 2026-12-16): the key names the person, NAME (or SITE/NAME) the sandbox.
- *  8443 is open from networks that block the old per-site ports (31223/31226/31227/31222), which still work as a fallback. */
+ *  8443 is open from networks that block the old per-site ports (home 31223, office 31226), which still work as a fallback; NUS has no other port (2222/31222 retired 2026-12-16). */
 const FRONT_DOOR = "ssh -t -p 8443 gw@lum.id 'ctl enter NAME'";
 
 const SITE_SSH: Record<string, string | null> = {
 	// site-sshfwd nodePort 31223 -> socat -> home k3s 31223 -> sandbox-gateway sshd.
 	home: FRONT_DOOR,
-	// nus-waypoint's nus-gateway-ssh NodePort 31222 -> ssh -L -> the container-gateway. Shown on :8443 (LB frontend
-	// nus-ssh-8443, same backend, 2026-12-16): the NUS campus network lets only 22/80/443/993/8080/8443 out, so 31222
-	// times out there. 31222 and 2222 still reach the same gateway.
+	// NUS is reached only through the front door on :8443 (LB frontend nus-ssh-8443 -> front-door-be). The direct
+	// gateway ports 2222/31222 were retired 2026-12-16; the NUS campus network lets only 22/80/443/993/8080/8443 out anyway.
 	nus: FRONT_DOOR,
 	// CORRECTED 2026-09-13. This was `null`, with a comment claiming office had
 	// "a sandbox-control but no gateway of its own". That has not been true

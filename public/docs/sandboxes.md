@@ -96,7 +96,8 @@ You need a lum.id username (Sandboxes page) before the front door can find your 
 
 > **Connection times out?** 8443 is one of the few ports that campus and corporate networks usually let through (the NUS
 > campus allows 22, 80, 443, 993, 8080 and 8443), which is why the front door is there. The older per-site ports
-> (home 31223, office 31226, NUS 31222) still work for now but are often blocked; prefer 8443.
+> (home 31223, office 31226) still work for now but are often blocked; prefer 8443. NUS has no other port: the old NUS
+> ports (2222 and 31222) were retired on 2026-12-16, so everything at NUS goes through 8443.
 
 > **With two boxes up, know which one a command lands in.** A one-shot
 > `ssh gw@lum.id '<cmd>'` goes to your *newest running* sandbox, and there is no
@@ -527,7 +528,7 @@ and the GPU quota for other users is zero.
 | **Images** | `harbor.lum.id/…` references work unchanged; the site pulls them from its own replica. NUS also has its own registry, **`registry.lum.id`** — see below. |
 | **Limits** | Up to 4 whole GPUs in one box and 8 sandboxes per admin; 48h for a CPU box, 24h with a GPU. Whole H100/H200 cards need a Studio session or a token with scope `*`. |
 
-**Getting a shell — `ssh -p 8443 gw@lum.id`.** (`-p 31222` reaches the same gateway, but the NUS campus network blocks it; 8443 works from campus.) Same key rules as the other sites (§1): your lum.id
+**Getting a shell — `ssh -p 8443 gw@lum.id`.** (8443 is the only NUS port: the old `-p 31222` and `-p 2222` were retired on 2026-12-16, and 8443 works from the NUS campus network.) Same key rules as the other sites (§1): your lum.id
 key, pushed to NUS when you create a sandbox there or with `POST /sbx/nus/api/keys/sync`. NUS is for admin+ accounts. The same
 `ctl` commands as at every site, with the site written out:
 
