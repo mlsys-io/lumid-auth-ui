@@ -4,6 +4,7 @@
 // nothing else — the runs start when the reader presses "Run the N untried
 // versions" in the experiment's panel (manual dispatch).
 
+import { uniqueMetricLabels } from "@/lib/compare-sides";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { me } from "@/api/me";
@@ -81,6 +82,7 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 		return out;
 	}, [wf]);
 	const metrics = useMemo(() => experimentMetricChoices(declared, lastRun), [declared, lastRun]);
+	const metricLabels = useMemo(() => uniqueMetricLabels(metrics.map((m) => m.name)), [metrics]);
 	const choices = useMemo(() => (inputs && services ? setupChoices(wf.feedback, services, inputs, chainStages(wf.steps)) : null), [wf.feedback, wf.steps, services, inputs]);
 	const [key, setKey] = useState("");
 	const choice = choices?.find((c) => c.key === key);
@@ -232,7 +234,7 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 							<Field label="Judged on" htmlFor="ts-metric">
 								<select id="ts-metric" value={metric} onChange={(e) => { setMetric(e.target.value); setChangingMetric(false); }} className={fieldCls}>
 									{!metrics.some((m) => m.name === metric) && <option value="">Pick a number…</option>}
-									{metrics.map((m) => <option key={m.name} value={m.name}>{humanMetric(m.name).label} — {m.from === "feedback" ? `${m.better} is better` : "from its last run"}</option>)}
+									{metrics.map((m) => <option key={m.name} value={m.name}>{metricLabels[m.name] ?? humanMetric(m.name).label} — {m.from === "feedback" ? `${m.better} is better` : "from its last run"}</option>)}
 								</select>
 							</Field>
 						) : (

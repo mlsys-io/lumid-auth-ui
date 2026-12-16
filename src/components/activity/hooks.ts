@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { me, streamRuns, MeApiError, type MeRunRow } from "@/api/me";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
 import { normalizeRun } from "@/lib/activity";
+import { anyInFlight, kickStudioData, runChanged, runChangedKick } from "@/lib/run-bridge";
 
 /** One /me/runs page. Since identity v0.5.477 the response carries a
  *  keyset `next_cursor` + `has_more`, so a window can be read past it. */
@@ -103,6 +104,14 @@ export function useRunsFeed(days: number, state = "", workflow = "") {
 	// A run fired from chat shows before the next SSE tick.
 	useStudioRefetch(["runs", "cycles"], load);
 
+	// While something is in flight the SSE can miss a beat (a proxy drops it): ask again every 20 s.
+	const going = anyInFlight(runs);
+	useEffect(() => {
+		if (!going) return;
+		const id = window.setInterval(() => { if (document.visibilityState !== "hidden") kickStudioData(15000); }, 20000);
+		return () => window.clearInterval(id);
+	}, [going]);
+
 	const stateRef = useRef(state);
 	stateRef.current = state;
 	useEffect(() => {
@@ -112,6 +121,8 @@ export function useRunsFeed(days: number, state = "", workflow = "") {
 				setRuns((prev) => {
 					if (!prev) return [evt.run];
 					const i = prev.findIndex((r) => r.run_id === evt.run.run_id);
+					// A run started, moved or ended: the experiments, workflow rows and cost built from it re-read.
+					if (runChanged(i === -1 ? undefined : prev[i], evt.run)) queueMicrotask(runChangedKick);
 					if (i === -1) return [evt.run, ...prev].slice(0, FEED_MAX);
 					const next = [...prev];
 					next[i] = evt.run;

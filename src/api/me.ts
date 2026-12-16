@@ -1455,6 +1455,10 @@ export interface MeExperiment {
   // here the declared name is right — the loop just does not record.
   unrecorded?: boolean;
   best_variant?: string | null; baseline_value?: number | null;
+  /** Set by the UI (lib/rankings), never served: the ranking the experiment's own
+   *  evidence gives — ties listed, over-limit versions out. Every surface reads
+   *  the best version from here when it is set, not from `best_variant`. */
+  ranked?: { best: string | null; tied: string[]; over: string[]; decidedBy?: { name: string; label: string; unit: string; arm: string; value: number } };
   delta?: number | null; delta_pp?: number | null;
   criteria_met: boolean; criteria_reason?: string; verdict?: string;
   higher_is_better?: boolean; updated_at?: string;

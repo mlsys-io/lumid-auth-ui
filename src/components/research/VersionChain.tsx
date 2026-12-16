@@ -21,6 +21,7 @@ const CHIP: Record<ChainLink["state"], string> = {
 	trying: "bg-card border-plum-200 text-ink-900",
 	collecting: "bg-card border-dashed border-plum-300 text-ink-900",
 	dropped: "bg-ember-50 border-ember-200 text-ember-800",
+	"over limit": "bg-brick-50 border-brick-100 text-brick-700",
 	"not run yet": "bg-transparent border-dashed border-ink-300 text-ink-600",
 };
 
@@ -50,7 +51,7 @@ export default function VersionChain({ chain, labelOf, valueOf, onPick, picked, 
 			<div className={cn("text-micro tabular-nums", c.state === "winning" ? "text-white/90" : "text-ink-600")}>
 				{c.mean == null ? (progress?.get(c.arm)?.text ?? linkValueWords(c, valueOf) ?? "no results yet") : linkValueWords(c, valueOf)}
 			</div>
-			<div className={cn("text-nano font-medium uppercase tracking-wide mt-0.5", c.state === "winning" ? "text-white" : c.state === "dropped" || (c.mean == null && progress?.get(c.arm)?.tag === "stopped") ? "text-ember-700" : c.state === "best so far" || c.state === "tied" ? "text-plum-700" : "text-ink-600")}>
+			<div className={cn("text-nano font-medium uppercase tracking-wide mt-0.5", c.state === "winning" ? "text-white" : c.state === "over limit" ? "text-brick-700" : c.state === "dropped" || (c.mean == null && progress?.get(c.arm)?.tag === "stopped") ? "text-ember-700" : c.state === "best so far" || c.state === "tied" ? "text-plum-700" : "text-ink-600")}>
 				{c.mean == null && progress?.get(c.arm) ? progress.get(c.arm)!.tag : c.state}
 			</div>
 			{c.margin && (

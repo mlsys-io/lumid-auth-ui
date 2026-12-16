@@ -20,13 +20,13 @@ import type { SpecNode, SpecWorkflow } from "@/lib/app-spec";
 import {
 	buildResearchTree, DOT_SIZE, experimentStatus, humanId, rowStatus, versionLabel, versionsOf, OTHER_NODE,
 	type MapNode, type Proposal, type Tone, experimentLabel} from "@/lib/research-map";
-import { bestResult, bestResultValue } from "@/lib/research-dashboard";
+import { bestCellWords, experimentMatches, familyMatches, runFacts, versionListStatus, workflowMatches, type ListFilter } from "@/lib/research-list";
 import { familyBestWords, familyStatus, withFamilies } from "@/lib/version-families";
 import { useRunsFeed } from "@/components/activity/hooks";
 import { fmtAgo } from "@/lib/activity";
 import { cn } from "@/lib/utils";
 
-type Filter = "all" | "running" | "failing" | "winning" | "idle";
+type Filter = ListFilter;
 const FILTERS: Array<{ id: Filter; label: string }> = [
 	{ id: "all", label: "All" }, { id: "running", label: "Running" }, { id: "failing", label: "Failing" },
 	{ id: "winning", label: "Winning" }, { id: "idle", label: "Not run yet" },
@@ -72,6 +72,8 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 	// A workflow's last runs (oldest → newest) from the 7-day feed, for rows
 	// whose summary carries no run_spark. One read, shared with the tiles.
 	const { runs } = useRunsFeed(7);
+	// What is running now and what last failed, per workflow and version (bugs 8, 13).
+	const facts = useMemo(() => runFacts(runs, app), [runs, app]);
 	const sparkOf = useMemo(() => {
 		const m = new Map<string, string>();
 		for (const r of [...(runs || [])].sort((a, b) => a.started_at - b.started_at)) {
@@ -103,7 +105,7 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 				const w = wfById.get(n.ref);
 				const r = rows.get(n.ref);
 				const st = rowStatus(r);
-				const match: Filter[] = [st.tone === "running" ? "running" : st.tone === "failing" ? "failing" : st.tone === "idle" ? "idle" : "all"];
+				const match: Filter[] = workflowMatches(st.tone, !!r?.running || facts.loops.has(n.ref), !!r?.last_run_ts);
 				row = { node: n, depth, name: w ? wfLabel(w) : humanId(n.ref), sub: w?.parent ? `made from ${wfById.get(w.parent) ? wfLabel(wfById.get(w.parent)!) : humanId(w.parent)}` : undefined, status: st, spark: r?.run_spark || sparkOf.get(n.ref), when: r?.last_run_ts ? fmtAgo(r.last_run_ts) : undefined, match, kids: children };
 			} else if (n.kind === "node") {
 				const g = groupById.get(n.ref);
@@ -113,19 +115,21 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 			} else if (n.kind === "experiment") {
 				const e = expById.get(n.ref);
 				const st = e ? experimentStatus(e) : { text: "", tone: "idle" as Tone };
-				const b = e ? bestResult(e) : null;
-				const match: Filter[] = [st.tone === "ok" ? "winning" : st.tone === "failing" ? "failing" : st.tone === "running" ? "running" : !e?.n_results ? "idle" : "all"];
-				row = { node: n, depth, name: e ? experimentLabel(e) : n.ref, sub: "experiment", status: st, best: b ? `${b.leader}: ${bestResultValue(b)}` : undefined, when: e?.updated_at ? fmtAgo(Date.parse(e.updated_at) / 1000) : undefined, match, kids: children };
+				const match: Filter[] = e ? experimentMatches(e, st.tone, versionsOf(e).map((x) => x.id), facts) : ["all"];
+				row = { node: n, depth, name: e ? experimentLabel(e) : n.ref, sub: "experiment", status: st, best: e ? bestCellWords(e) : undefined, when: e?.updated_at ? fmtAgo(Date.parse(e.updated_at) / 1000) : undefined, match, kids: children };
 			} else if (n.kind === "version") {
 				const [, expId, vid] = n.id.split(":");
 				const e = expById.get(expId);
 				const v = e ? versionsOf(e).find((x) => x.id === vid) : undefined;
-				const match: Filter[] = [v?.tag === "winning" ? "winning" : v?.tag === "not run yet" ? "idle" : "all"];
-				row = { node: n, depth, name: e && vid ? versionLabel(e, vid) : humanId(vid ?? n.ref), status: { text: v?.tag ?? "", tone: v?.tone ?? "idle" }, best: v && v.n ? v.line : undefined, pick: `${expId}:${vid}`, match, kids: children };
+				const vs = versionListStatus(v?.tag ?? "", v?.tone ?? "idle", e ? e.dispatch?.loop || e.loops?.[0] || "" : "", vid ?? "", facts);
+				const match: Filter[] = vs.match;
+				row = { node: n, depth, name: e && vid ? versionLabel(e, vid) : humanId(vid ?? n.ref), status: { text: vs.text, tone: vs.tone }, best: v && v.n ? v.line : undefined, pick: `${expId}:${vid}`, match, kids: children };
 			} else if (n.kind === "family") {
 				const f = tree.families.get(n.id);
 				const st = f ? familyStatus(f) : { text: "", tone: "idle" as Tone };
-				const match: Filter[] = [f?.tag === "winning" ? "winning" : f?.tag === "not run yet" ? "idle" : "all"];
+				const fe = f ? expById.get(f.experiment) : undefined;
+				const fl = fe ? fe.dispatch?.loop || fe.loops?.[0] || "" : "";
+				const match: Filter[] = f ? familyMatches(f.tag, f.members, fl, facts) : ["all"];
 				row = { node: n, depth, name: f?.name ?? n.ref, sub: f?.sub, status: st, best: f ? familyBestWords(f) || undefined : undefined, match, kids: children };
 			} else if (n.kind === "suggested") {
 				const p = pending.find((x) => x.id === n.ref);
@@ -137,7 +141,7 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 		};
 		for (const c of kids.get(`app:${app}`) ?? []) visit(c, 0);
 		return { rows: out, ideas };
-	}, [app, exps, pending, workflows, groups, rows, wfLabel, sparkOf]);
+	}, [app, exps, pending, workflows, groups, rows, wfLabel, sparkOf, facts]);
 
 	// A row shows when it (or something under it) matches the search and the
 	// filter, and no ancestor is folded.

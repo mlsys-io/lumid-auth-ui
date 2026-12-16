@@ -5,7 +5,7 @@
 
 import { rowVersionFailure } from "@/lib/version-failure";
 import type { MeExperiment, MeRunRow, MeWorkflowRow } from "@/api/me";
-import { experimentStatus, humanId, versionLabel, type Tone, experimentLabel} from "@/lib/research-map";
+import { bestOf, experimentStatus, humanId, versionLabel, type Tone, experimentLabel} from "@/lib/research-map";
 import { fmtMetricValue, humanMetric, isCountKey, isFlagKey } from "@/lib/run-answer";
 
 const WEEK_S = 7 * 86400;
@@ -84,8 +84,9 @@ export interface BestResult {
 /** An experiment's leader and its number — only where a ranking is honest
  *  (results exist, the versions were measured alike). */
 export function bestResult(e: MeExperiment): BestResult | null {
-	if (!e.best_variant || !e.n_results || e.comparable === false || e.state_stale) return null;
-	const v = e.variants?.[e.best_variant];
+	const best = bestOf(e);
+	if (!best || !e.n_results || e.comparable === false || e.state_stale) return null;
+	const v = e.variants?.[best];
 	const metric = e.metric?.name || e.metric_name || "";
 	if (!v || !metric || !Number.isFinite(v.mean)) return null;
 	// A top number a gate stopped is not a lead: it says where it stopped and
@@ -97,7 +98,7 @@ export function bestResult(e: MeExperiment): BestResult | null {
 	const yn = isYesNoMetric(metric, means) ? yesNoWords(metric, v.mean) : null;
 	return {
 		// The version's own title, as the panel names it (versionLabel, one label everywhere).
-		select: `exp:${e.id}`, experiment: experimentLabel(e), version: e.best_variant, leader: versionLabel(e, e.best_variant), metric: humanMetric(metric).label,
+		select: `exp:${e.id}`, experiment: experimentLabel(e), version: best, leader: versionLabel(e, best), metric: humanMetric(metric).label,
 		value: v.mean, valueText: yn ? yn.tile : metricText(metric, v.mean), standing, n: e.n_results,
 		...(yn ? { yesNo: yn.sentence } : {}),
 		higherIsBetter: e.higher_is_better ?? e.metric?.higher_is_better ?? true, updatedAt: e.updated_at,

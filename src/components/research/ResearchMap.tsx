@@ -56,6 +56,7 @@ import { cellWords, evidenceOf, versionProgress, experimentSteps, limitsOf } fro
 import WorkflowPanel, { NodePanel, CompareView, RunsView, useCycles, wfLabel, type CompareSide, type PanelView } from "@/components/research/WorkflowPanel";
 import TrySetups from "@/components/research/TrySetups";
 import { useAppGraph } from "@/hooks/useAppGraph";
+import { useRankedExperiments } from "@/hooks/useRankings";
 import type { SpecNode, SpecWorkflow } from "@/lib/app-spec";
 import { chainStages, removeExperiment } from "@/lib/app-spec";
 import type { MeWorkflowRow } from "@/api/me";
@@ -64,7 +65,7 @@ import { fmtAgo } from "@/lib/activity";
 import {
 	buildResearchTree, comparabilityNote, experimentStatus, humanId, mapSummary, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
 	type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
-	shortStatus, rowStatus, triedVersions, experimentLoop, runsOfExperiment, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver} from "@/lib/research-map";
+	shortStatus, rowStatus, triedVersions, experimentLoop, runsOfExperiment, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver, bestOf} from "@/lib/research-map";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
 import { loopLabel } from "@/lib/workflow-names";
 import { appTitle } from "@/components/workflow/AppCard";
@@ -96,6 +97,7 @@ const dot = (t: Tone) => cn("w-1.5 h-1.5 rounded-full flex-shrink-0", TONES[t].d
  *  identity rollout read "0 EXPERIMENTS · No leader yet" for an app with 11). */
 interface MapData { exps: MeExperiment[]; proposals: Proposal[]; asOf: number; expsFailed?: boolean }
 const cache = new Map<string, MapData>();
+const EMPTY_EXPS: MeExperiment[] = [];
 
 function useResearchData(app: string) {
 	const [data, setData] = useState<MapData | null>(() => cache.get(app) ?? null);
@@ -721,11 +723,12 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 		{
 			runningMean: byStep?.series.length ? false : !!seriesData?.runningMean, minSamples: e.min_samples, higherIsBetter: hib,
 			declaredArms: versions.map((v) => v.id),
-			decided: !!e.criteria_met && e.comparable !== false, winner: e.best_variant,
+			decided: !!e.criteria_met && e.comparable !== false, winner: bestOf(e),
+			...(e.ranked ? { ranking: { best: e.ranked.best, tied: e.ranked.tied, over: e.ranked.over, decidedBy: e.ranked.decidedBy } } : {}),
 			steps: byStep?.steps, stepLabels: byStep?.stepLabels, tieBreakers,
 		},
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	), [series, byStep, tieBreakers, seriesData?.runningMean, e.id, e.min_samples, hib, e.criteria_met, e.best_variant, e.comparable]);
+	), [series, byStep, tieBreakers, seriesData?.runningMean, e.id, e.min_samples, hib, e.criteria_met, e.best_variant, e.ranked, e.comparable]);
 	// Esc closes the panel wherever focus is (the map keeps focus after a click).
 	useEffect(() => {
 		if (!panel) return;
@@ -1258,7 +1261,8 @@ export default function ResearchMap({ app }: { app: string }) {
 	const workflows = graph?.spec.workflows ?? [];
 	const groups = graph?.spec.nodes ?? [];
 	const rows = graph?.rows ?? EMPTY_ROWS;
-	const exps = data?.exps ?? [];
+	// The server's experiments with the evidence's ranking laid over (one best version everywhere).
+	const exps = useRankedExperiments(app, data?.exps ?? EMPTY_EXPS, graph?.spec, graph?.text);
 	const proposals = data?.proposals ?? [];
 	// A new experiment is written by an intent the scheduler applies a moment
 	// later, so the one refetch on create usually misses it — and the panel

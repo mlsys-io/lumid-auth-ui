@@ -25,6 +25,25 @@ export type SideRef =
 
 /** Metric name in words: "ttft_ms_p99" → "TTFT p99". */
 export const mLabel = (name: string): string => humanMetric(name).label;
+/** Labels for a set of metric names where no two read alike: two metrics that
+ *  share a label ("Capacity", "Energy", "GPU") say what they measure — the unit
+ *  ("Energy (J per token)"), else the raw name. */
+export function uniqueMetricLabels(names: string[]): Record<string, string> {
+	const out: Record<string, string> = {};
+	const count = new Map<string, number>();
+	for (const n of names) { const l = mLabel(n); count.set(l, (count.get(l) ?? 0) + 1); }
+	for (const n of names) {
+		const h = humanMetric(n);
+		if ((count.get(h.label) ?? 0) < 2) { out[n] = h.label; continue; }
+		out[n] = h.unit ? `${h.label} (${h.unit})` : `${h.label} (${n.replace(/_/g, " ")})`;
+	}
+	// Still alike (same label and unit): the raw name, always different.
+	const again = new Map<string, number>();
+	for (const l of Object.values(out)) again.set(l, (again.get(l) ?? 0) + 1);
+	for (const n of names) if ((again.get(out[n]) ?? 0) > 1) out[n] = `${mLabel(n)} (${n.replace(/_/g, " ")})`;
+	return out;
+}
+
 /** A value with its unit: "22.4 tok/s", "85%". */
 export const mVal = (name: string, v: number): string => {
 	const h = humanMetric(name);
@@ -236,9 +255,10 @@ export function metricsToCompare(sides: CompareSide[]): MetricSpec[] {
 	const differs = (m: string) => new Set(sides.map((s) => sig(s, m))).size > 1 ? 1 : 0;
 	const rest = [...all].filter((m) => !primaries.includes(m)).sort((a, b) => has(b) - has(a) || differs(b) - differs(a) || a.localeCompare(b));
 	const keep = [...primaries.filter((m) => has(m) >= 1), ...rest.filter((m) => has(m) >= Math.min(2, sides.length))];
+	const labels = uniqueMetricLabels(keep);
 	return keep.map((name) => {
 		const hib = sides.find((s) => s.primary === name)?.higherIsBetter;
-		return { name, label: mLabel(name), better: metricBetter(name, hib) };
+		return { name, label: labels[name], better: metricBetter(name, hib) };
 	});
 }
 

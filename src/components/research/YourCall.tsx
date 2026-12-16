@@ -14,7 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 import { MessagesSquare, Target } from "lucide-react";
 import type { MeExperiment } from "@/api/me";
 import { Button } from "@/components/ui/button";
-import { humanId, versionsOf, experimentLabel} from "@/lib/research-map";
+import { bestOf, humanId, versionsOf, experimentLabel} from "@/lib/research-map";
 import { cn } from "@/lib/utils";
 
 interface Call { version: string; why: string; at: number }
@@ -39,7 +39,7 @@ export default function YourCall({ app, e, compact = false, bare = false }: { ap
 	useEffect(() => { setCall(readCall(app, e.id)); setPick(""); setWhy(""); setOpen(!compact); }, [app, e.id, compact]);
 	if (versions.length < 2 || (e.status && /concluded|done|archived|closed/i.test(e.status))) return null;
 
-	const leader = e.comparable !== false ? e.best_variant : undefined;
+	const leader = e.comparable !== false ? bestOf(e) ?? undefined : undefined;
 	const labelOf = (id: string) => versions.find((v) => v.id === id)?.label ?? humanId(id);
 	const ask = (c: Call) => window.dispatchEvent(new CustomEvent("studio:ask", { detail: {
 		prompt: `My call on the "${experimentLabel(e)}" experiment: I expect ${labelOf(c.version)} to win, because ${c.why || "(no reason given)"}. `
