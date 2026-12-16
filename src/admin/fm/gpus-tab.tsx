@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { getGpuMap, SANDBOX_SITES, type AdminSandbox } from "../../api/sandboxes";
 import { machineName } from "../../lib/fleet-view";
+import { listTasksForSite, listWorkers, type FmTask, type FmWorker } from "../../api/fm";
+import { onWorkerFor, workerJobRows } from "../../lib/worker-jobs";
 import {
 	RENTAL_KIND_WORD, dueIn, nodeFree, nodeSplit, policyLine, rentalRows, shortCard,
 	type GpuMap, type GpuMapNode, type RentalRow,
@@ -86,6 +88,36 @@ function MachineRow({ n }: { n: GpuMapNode }) {
 }
 
 type SiteState = { map: GpuMap | null; error: string | null };
+
+/** FlowMesh jobs on workers, for an admin (operator 2026-12-16: "who is running flowmesh jobs on each worker"). Workers
+ *  come from the merged registry (sees every site, and which are BUSY); jobs are each site's DISPATCHED tasks, read
+ *  per site, so a site that answers empty or not at all is said instead of drawn idle. */
+function useWorkerJobs(enabled: boolean) {
+	const [data, setData] = useState<{ tasks: FmTask[]; workers: FmWorker[]; errors: string[] } | null>(null);
+	useEffect(() => {
+		if (!enabled) return;
+		let alive = true;
+		const load = async () => {
+			try {
+				const w = await listWorkers();
+				const sites = [...new Set(w.items.map((x) => x.site).filter((x): x is string => !!x))];
+				const errors = w.sites.filter((x) => !x.ok).map((x) => `${x.site}: workers unreadable`);
+				const per = await Promise.all(sites.map(async (site) => {
+					try { return { tasks: await listTasksForSite(site, { status: "DISPATCHED" }), error: null }; }
+					catch (e) {
+						const code = (e as { response?: { status?: number } }).response?.status;
+						return { tasks: [] as FmTask[], error: `${site}: jobs unreadable${code ? ` (HTTP ${code})` : ""}` };
+					}
+				}));
+				if (alive) setData({ tasks: per.flatMap((p) => p.tasks), workers: w.items, errors: [...errors, ...per.flatMap((p) => (p.error ? [p.error] : []))] });
+			} catch { if (alive) setData({ tasks: [], workers: [], errors: ["FlowMesh did not answer"] }); }
+		};
+		void load();
+		const t = setInterval(() => { void load(); }, 30_000);
+		return () => { alive = false; clearInterval(t); };
+	}, [enabled]);
+	return data;
+}
 export interface AdminBoxes { items: AdminSandbox[]; sites: { site: string; ok: boolean; error?: string | null }[] }
 
 /** `show` picks one half for pages that place them apart (lum.id/code: machines on Overview, "Who has what" on
@@ -116,6 +148,8 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 
 	const maps = useMemo(() => SANDBOX_SITES.map((site) => ({ site, map: state[site]?.map ?? null })), [state]);
 	const rows = useMemo(() => rentalRows(maps, admin?.items ?? [], SANDBOX_SITES), [maps, admin]);
+	const fmJobs = useWorkerJobs(!!admin && show !== "machines");
+	const jobs = useMemo(() => (fmJobs ? workerJobRows(fmJobs.tasks, fmJobs.workers, SANDBOX_SITES) : null), [fmJobs]);
 	const policy = policyLine(maps);
 	const unreadable = (admin?.sites ?? []).filter((x) => !x.ok);
 
@@ -222,6 +256,47 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 						</tbody>
 					</table>
 				</div>
+				{admin && (
+					<div className="mt-5" data-testid="fm-worker-jobs">
+						<div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+							<h3 className={headCls}>
+								FlowMesh jobs on workers <span className="font-normal text-ink-600">— {jobs ? `${jobs.rows.length} running` : "loading…"}</span>
+							</h3>
+							{fmJobs && fmJobs.errors.length > 0 && (
+								<span className="text-caption text-ember-700">{fmJobs.errors.map((e) => <span key={e} className="ml-2">{e}</span>)}</span>
+							)}
+						</div>
+						<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
+							<table className="w-full min-w-[40rem] text-caption">
+								<thead className="bg-ink-50 text-left text-micro uppercase text-ink-600">
+									<tr>
+										<th className="py-1.5 pl-3 pr-3 font-medium">Worker</th><th className="py-1.5 pr-3 font-medium">Who</th>
+										<th className="py-1.5 pr-3 font-medium">Job</th><th className="py-1.5 pr-3 font-medium">On the worker for</th>
+									</tr>
+								</thead>
+								<tbody className="divide-y divide-ink-100">
+									{jobs?.rows.map((r) => (
+										<tr key={r.key} className="align-top" data-testid="fm-worker-job-row">
+											<td className="whitespace-nowrap py-1.5 pl-3 pr-3 text-ink-700">{r.site} · {r.worker}</td>
+											<td className="py-1.5 pr-3 text-ink-900">{r.who ?? <span className="text-ink-600">not recorded</span>}</td>
+											<td className="py-1.5 pr-3 font-mono text-ink-700">{r.job}</td>
+											<td className="whitespace-nowrap py-1.5 pr-3 text-ink-700">{onWorkerFor(r.since, now)}</td>
+										</tr>
+									))}
+									{jobs?.hiddenBusy.map((h) => (
+										<tr key={`${h.site}/${h.worker}`} data-testid="fm-worker-busy-hidden">
+											<td className="whitespace-nowrap py-1.5 pl-3 pr-3 text-ink-700">{h.site} · {h.worker}</td>
+											<td colSpan={3} className="py-1.5 pr-3 text-ink-600">Busy, but its job is not visible to this login</td>
+										</tr>
+									))}
+									{jobs && !jobs.rows.length && !jobs.hiddenBusy.length && (
+										<tr><td colSpan={4} className="px-3 py-4 text-center text-ink-600">No FlowMesh job is running on a worker right now.</td></tr>
+									)}
+								</tbody>
+							</table>
+						</div>
+					</div>
+				)}
 			</div>}
 		</div>
 	);
