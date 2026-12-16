@@ -12,7 +12,7 @@ import { rowVersionFailure } from "@/lib/version-failure";
 import type { MeExperiment, MeWorkflowRow } from "@/api/me";
 import { fmtAgo, plainCause } from "@/lib/activity";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
-import { gridLabel, gridPairs, inSentenceName } from "@/lib/setup-grid";
+import { gridPairs, gridValues, inSentenceName } from "@/lib/setup-grid";
 
 export type Tone = "ok" | "running" | "failing" | "attention" | "idle";
 
@@ -462,7 +462,8 @@ function setupWords(e: MeExperiment, id: string): string {
 	const d = armOf(e, id)?.description;
 	if (typeof d !== "string") return "";
 	const grid = gridPairs(d);
-	if (grid) return gridLabel(grid);
+	// Only what changed (round 15, tester: "max_conc… ×3 can't be told apart"): "4 · llm-0.6b"; the setting names are on the experiment (`experimentSettings`).
+	if (grid) return gridValues(grid);
 	return d.length <= 48 && /^[^=\n]{1,32} = [^\n]+$/.test(d.trim()) ? d.trim() : "";
 }
 

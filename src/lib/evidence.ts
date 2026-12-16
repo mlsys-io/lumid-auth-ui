@@ -78,7 +78,7 @@ export function limitWords(l: GoalLimit): string {
 	const m = humanMetric(l.metric);
 	return `${m.label} ${OP_WORDS[l.op]} ${fmtMetricValue(l.value, m.unit, l.metric)}`;
 }
-const holds = (x: number, l: GoalLimit): boolean => l.op === "<=" ? x <= l.value : l.op === "<" ? x < l.value : l.op === ">=" ? x >= l.value : l.op === ">" ? x > l.value : x === l.value;
+export const holds = (x: number, l: GoalLimit): boolean => l.op === "<=" ? x <= l.value : l.op === "<" ? x < l.value : l.op === ">=" ? x >= l.value : l.op === ">" ? x > l.value : x === l.value;
 
 // ── words ────────────────────────────────────────────────────────────────
 

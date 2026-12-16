@@ -107,11 +107,12 @@ export function notionalPart(u: Usage): number {
 }
 
 /** Dollars with "notional" on the notional part only:
- *  "$0.03 notional" · "$1.49" · "$1.52 ($0.03 of it notional)". */
+ *  "$0.03 (not charged)" · "$1.49" · "$1.52 ($0.03 of it notional)". */
 export function dollarWords(total: number, notional: number): string {
 	if (!(total > 0)) return "$0";
 	const n = Math.max(0, Math.min(total, notional));
-	if (total - n < 0.005) return `${dollars(total)} notional`;
+	// All notional: nothing is billed. Say so ("is this charged to me?", round 15).
+	if (total - n < 0.005) return `${dollars(total)} (not charged)`;
 	if (n < 0.005) return dollars(total);
 	return `${dollars(total)} (${dollars(n)} of it notional)`;
 }

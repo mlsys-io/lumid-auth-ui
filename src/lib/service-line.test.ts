@@ -207,7 +207,7 @@ const qRow = (req: string, v: string, state = "running", exp = "mc"): VersionQue
 
 check("a measurement's place in words", () => {
 	eq(itemPlaceWords(mItem({})), "#2 in line for Sandbox measurement");
-	eq(itemPlaceWords(mItem({ line: { ...mItem({}).line, admitted: true } })), "running on Sandbox measurement");
+	eq(itemPlaceWords(mItem({ line: { ...mItem({}).line, admitted: true } })), "Running — Sandbox measurement");
 });
 
 check("versions in a line: by the run that asked, else the one live version, never a guess", () => {
@@ -217,7 +217,7 @@ check("versions in a line: by the run that asked, else the one live version, nev
 	const rows = [qRow("r8", "max_concurrency=8", "queued"), qRow("r16", "max_concurrency=16")];
 	const runs = [run("T8", "max_concurrency=8"), run("T16", "max_concurrency=16")];
 	eq([...versionLines(items, rows, "my-serving-lab", "mc", runs)], [
-		["max_concurrency=8", "#2 in line for Sandbox measurement"], ["max_concurrency=16", "running on Sandbox measurement"]]);
+		["max_concurrency=8", "#2 in line for Sandbox measurement"], ["max_concurrency=16", "Running — Sandbox measurement"]]);
 	// Even with nothing in the app's queue (a run started with Run, not queued).
 	eq(versionLines(items, [], "my-serving-lab", "mc", runs).size, 2);
 	// A run of another experiment, or one naming none whose label isn't this experiment's, doesn't count.
@@ -242,7 +242,7 @@ check("versions in a line: by the run that asked, else the one live version, nev
 	eq([...versionLines([mItem({ run_id: "scheduled:my-serving-lab:stress:1" })], [qRow("r8", "v8"), other], "my-serving-lab", "mc")], [["v2", "#2 in line for Sandbox measurement"]]);
 	// Several items of one run: waiting ones first.
 	const two = [mItem({ key: "x", run_id: at("T8"), line: { ...mItem({}).line, admitted: true, title: "Simulator" } }), mItem({ key: "y", run_id: at("T8") })];
-	eq(versionLines(two, [], "my-serving-lab", "mc", [run("T8", "v8")]).get("v8"), "#2 in line for Sandbox measurement · running on Simulator");
+	eq(versionLines(two, [], "my-serving-lab", "mc", [run("T8", "v8")]).get("v8"), "#2 in line for Sandbox measurement · Running — Simulator");
 });
 
 check("the LLM platform row's own line: busy, waiting, or nothing at all", () => {

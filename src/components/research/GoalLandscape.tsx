@@ -199,6 +199,9 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 		const el = svgRef.current;
 		if (!el) return;
 		const onWheel = (ev: WheelEvent) => {
+			// At the start view a plain wheel scrolls the panel (round 15: the plot took every notch, so the panel could not
+			// be scrolled with the pointer over it); Ctrl or ⌘ (a pinch sends it too), or an already zoomed-in plot, zooms.
+			if (!(ev.ctrlKey || ev.metaKey || view.z > 1.001)) return;
 			ev.preventDefault();
 			const r = el.getBoundingClientRect();
 			const m = { x: ((ev.clientX - r.left) / r.width) * W, y: ((ev.clientY - r.top) / r.height) * H };
@@ -489,7 +492,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 				<svg viewBox={`0 0 ${W} ${H}`} className={cn("block w-full touch-none select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/40", "cursor-grab active:cursor-grabbing")} role="img"
 					aria-label={meshMode
 						? `${allPoints.length} runs of ${counts.length} experiment${counts.length === 1 ? "" : "s"} across ${dimName(M!.x.key)}${M!.y ? ` and ${dimName(M!.y.key)}` : ""}; height ${words.map((w) => w.label).join(" and ")}${meetWords ? `; ${met} ${meetWords}` : ""}`
-						: `${allPoints.length} runs of ${counts.length} experiment${counts.length === 1 ? "" : "s"}, by setup and ${mLabel}${meetWords ? `; ${met} ${meetWords}` : ""}`}
+						: `${allPoints.length} runs of ${counts.length} experiment${counts.length === 1 ? "" : "s"}, by version and ${mLabel}${meetWords ? `; ${met} ${meetWords}` : ""}`}
 					ref={svgRefCb}
 					onPointerDown={(ev) => {
 						pointers.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });

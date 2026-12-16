@@ -212,7 +212,7 @@ export default function RunContextMenu({
 							<Row icon={XCircle}
 								label={armed === "discard" ? "Discard — click again to confirm" : "Discard this run"}
 								tone="danger"
-								sub={armed === "discard" ? "what it learned won't carry forward" : "what it learned won't carry forward"}
+								sub="its memories and settings are not carried forward; its numbers stay"
 								busy={busy === "discard"} pending={pending["discard"]}
 								onClick={() => {
 									if (armed !== "discard") { setArmed("discard"); return; }
@@ -283,7 +283,7 @@ export default function RunContextMenu({
 					<Row icon={ArrowUpCircle}
 						label={armed === "promote" ? "Keep — click again to confirm" : "Keep this run"}
 						tone="gold"
-						sub="what it learned carries forward"
+						sub="its memories and settings are what the next runs start from"
 						busy={busy === "promote"} pending={pending["promote"]}
 						onClick={() => {
 							if (armed !== "promote") { setArmed("promote"); return; }
@@ -293,7 +293,7 @@ export default function RunContextMenu({
 					<Row icon={XCircle}
 						label={armed === "discard" ? "Discard — click again to confirm" : "Discard this run"}
 						tone="danger"
-						sub={armed === "discard" ? "its learning will not be carried forward" : "drop its learning — not carried forward"}
+						sub="its memories and settings are not carried forward; its numbers stay"
 						busy={busy === "discard"} pending={pending["discard"]}
 						onClick={() => {
 							if (armed !== "discard") { setArmed("discard"); return; }

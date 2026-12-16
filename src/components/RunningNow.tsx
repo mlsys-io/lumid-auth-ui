@@ -22,6 +22,7 @@
 // A source that isn't there is left out, never faked.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { RailHeading } from "@/components/rail/RailSection";
@@ -252,7 +253,9 @@ function minsAgo(sec: number, now: number): string {
 	return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`;
 }
 
-function Tile({ to, label, startedAt, now, live, title, action, cells, late, bar, app, where }: {
+function Tile({ to, label, startedAt, now, live, title, action, cells, late, bar, app, where, stop }: {
+	/** Stop what this tile shows: the workflow's current run (identity POST …/workflows/:id/cancel). Asked twice, so a slip does not stop a run. */
+	stop?: { app: string; workflow: string };
 	to: string; label: string; startedAt: number; now: number; live: boolean;
 	/** Where it runs now: the measurement, its GPU, machine and site, or its place in line. */
 	where?: string;
@@ -274,10 +277,34 @@ function Tile({ to, label, startedAt, now, live, title, action, cells, late, bar
 				<span className="ml-auto flex-shrink-0 truncate" title={`Started ${hhmm(startedAt)}`}>{minsAgo(startedAt, now)}</span>
 			</div>
 			<div className="mt-0.5 line-clamp-2 text-caption font-medium leading-snug text-ink-900">{title}</div>
-			<div className="mt-0.5 truncate text-micro italic text-ink-600" title={typeof action === "string" ? action : undefined}>{action}</div>
+			<div className="mt-0.5 flex items-center gap-1.5">
+				<div className="min-w-0 flex-1 truncate text-micro italic text-ink-600" title={typeof action === "string" ? action : undefined}>{action}</div>
+				{stop && <StopButton app={stop.app} workflow={stop.workflow} />}
+			</div>
 			{where && <div className="truncate text-micro text-ink-700" title={where} data-tile-where>{where}</div>}
 			<div className="mt-auto">{cells}</div>
 		</Link>
+	);
+}
+
+/** "Cancel" on a running tile. The platform stops a WORKFLOW's current run (not one version), says so, and asks twice. */
+function StopButton({ app, workflow }: { app: string; workflow: string }) {
+	const [armed, setArmed] = useState(false);
+	const [busy, setBusy] = useState(false);
+	useEffect(() => { if (!armed) return; const t = window.setTimeout(() => setArmed(false), 4000); return () => window.clearTimeout(t); }, [armed]);
+	const go = async (e: React.MouseEvent) => {
+		e.preventDefault(); e.stopPropagation();
+		if (!armed) { setArmed(true); return; }
+		setBusy(true);
+		try { await me.stopLoop(app, workflow); toast.success("Cancelling the run", { description: "It stops at its next step." }); window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["runs"] } })); }
+		catch (err) { toast.error("Couldn't cancel it", { description: String((err as Error)?.message ?? err).slice(0, 160) }); }
+		finally { setBusy(false); setArmed(false); }
+	};
+	return (
+		<button type="button" onClick={go} disabled={busy} data-tile-cancel title="Stops this workflow's current run at its next step"
+			className={cn("flex-shrink-0 rounded border px-1 text-nano not-italic", armed ? "border-brick-300 bg-brick-50 text-brick-700" : "border-ink-200 text-ink-700 hover:border-brick-300 hover:text-brick-700", busy && "opacity-50")}>
+			{armed ? "Stop it?" : "Cancel"}
+		</button>
 	);
 }
 
@@ -325,6 +352,7 @@ function RunTile({ item, now }: { item: RunningItem; now: number; showApp?: bool
 	const doing = liveRun.step || (est?.now && !est.beyond ? est.now.name : "Running");
 	return (
 		<Tile to={runRowHref(run.run_id)} startedAt={startedAt} now={now} live late={late} bar={colorOf(wf.app, wf.loop)?.bar} where={liveRun.where}
+			stop={{ app: wf.app, workflow: wf.loop }}
 			label={`${appTitle(wf.app)}, ${wfName} — running for ${fmtDuration(elapsed)}`}
 			app={appTitle(wf.app)} title={wfName}
 			action={late

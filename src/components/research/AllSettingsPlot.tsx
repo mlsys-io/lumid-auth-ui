@@ -140,7 +140,7 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 								{(() => { const words = spacedTicks(a.ticks.map((t) => yAt(t.t))); return a.ticks.map((t, k) => (
 									<g key={k}>
 										<line x1={x - 2} y1={yAt(t.t)} x2={x + 2} y2={yAt(t.t)} className="stroke-ink-500" strokeWidth={1} />
-										{words.has(k) && <text x={x + 4} y={yAt(t.t) + 3} className="fill-ink-600 stroke-card text-nano tabular-nums" strokeWidth={2.5} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>
+										{words.has(k) && <text x={x + 4} y={yAt(t.t) + 3} className="fill-ink-600 stroke-card text-nano tabular-nums" strokeWidth={5} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>
 											{a.kind === "metric" ? tickNum(Number(t.v)) : cut(tickWords(t.v), tickRoom)}
 										</text>}
 									</g>

@@ -157,7 +157,8 @@ export function chooserBusyWords(name: string, rows: CatalogRow[] | null | undef
 
 /** The chooser's groups: this app's own first, then one group per app that
  *  offers services ("From Quant Research"), in name order. */
-export function groupByOffer<T extends { by: string }>(services: T[], appName: string): Array<{ key: string; title: string; list: T[] }> {
+export function groupByOffer<T extends { by: string }>(services: T[], appName: string, near: Iterable<string> = []): Array<{ key: string; title: string; list: T[] }> {
+	const nearSet = new Set(near);
 	const own = services.filter((s) => s.by === "this app");
 	const byApp = new Map<string, T[]>();
 	for (const s of services) {
@@ -165,10 +166,18 @@ export function groupByOffer<T extends { by: string }>(services: T[], appName: s
 		byApp.set(s.by, [...(byApp.get(s.by) ?? []), s]);
 	}
 	const groups = [{ key: "own", title: `In ${appName}`, list: own }];
-	for (const by of [...byApp.keys()].sort((a, b) => a.localeCompare(b))) {
+	// Apps this workflow already uses come first, as in "Add a step" (round 15: MLSys Research sat after MBB Consultant).
+	for (const by of [...byApp.keys()].sort((a, b) => Number(nearSet.has(b)) - Number(nearSet.has(a)) || a.localeCompare(b))) {
 		groups.push({ key: `from:${by}`, title: `From ${by}`, list: byApp.get(by)! });
 	}
 	return groups;
+}
+
+/** The services whose title, about, app or name has the words typed ("Add a step" searches the same four). */
+export function searchServices<T extends { title: string; about?: string; by: string; name: string }>(services: T[], q: string): T[] {
+	const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+	if (!words.length) return services;
+	return services.filter((s) => { const hay = `${s.title} ${s.about ?? ""} ${s.by} ${s.name}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
 }
 
 /** One editable setting of a setup: a top-level name and its value as text

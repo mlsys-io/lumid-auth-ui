@@ -8,7 +8,7 @@
 
 import { useEffect, useState } from "react";
 import { me } from "@/api/me";
-import { readAppSpec } from "@/lib/app-spec";
+import { readAppSpec, type GoalLimit } from "@/lib/app-spec";
 import { humanId, versionLabel } from "@/lib/research-map";
 import type { RunExperimentRef } from "@/lib/run-answer";
 
@@ -16,6 +16,8 @@ export interface RunContext {
 	experiments: RunExperimentRef[];
 	/** workflow id → the first gate its feedback steps declare. */
 	gates: Record<string, string>;
+	/** workflow id → the limits of its goal (else the app's): what a run is judged against, whatever the service says. */
+	limits?: Record<string, GoalLimit[]>;
 	/** version (arm) id → its label, across the app's experiments ("0.6B · concurrency 12"). */
 	versions: Record<string, string>;
 }
@@ -34,13 +36,17 @@ function load(app: string): Promise<RunContext> {
 		const versions: Record<string, string> = {};
 		for (const e of all) for (const a of e.arms || []) if (a?.id && !(a.id in versions)) versions[a.id] = versionLabel(e, a.id);
 		const gates: Record<string, string> = {};
+		const limits: Record<string, GoalLimit[]> = {};
 		if (cfg.status === "fulfilled") {
-			for (const w of readAppSpec(cfg.value.yaml || "").workflows) {
+			const spec = readAppSpec(cfg.value.yaml || "");
+			for (const w of spec.workflows) {
+				const lim = w.goal?.limits?.length ? w.goal.limits : spec.goal?.limits;
+				if (lim?.length) limits[w.id] = lim;
 				const g = w.feedback.find((f) => f.gate)?.gate;
 				if (g) gates[w.id] = g;
 			}
 		}
-		return { experiments, gates, versions };
+		return { experiments, gates, limits, versions };
 	});
 	cache.set(app, { at: Date.now(), p });
 	return p;

@@ -1,0 +1,47 @@
+// run-words — short, tested wording for run panels and hovers (round 15, tester "words I could not follow").
+// Pure; tested in r15-ux.test.ts.
+
+/** What Keep does to a run (identity feedback verdict "promote": its memories and config become the lineage the next runs start from). */
+export const KEEP_HINT = "Keep this run: its memories and settings are what the next runs start from. Its numbers stay as they are.";
+/** What Discard does (verdict "discard": not carried forward; the numbers stay in the record). */
+export const DISCARD_HINT = "Discard this run: its memories and settings are not carried into the next runs. Its numbers stay in the record.";
+
+/** A one-sentence hover for a measurement name that would otherwise show only its variable name. */
+const EXPLAIN: Array<[RegExp, string]> = [
+	[/^critical_path(_s)?$/, "The longest chain of steps that had to run one after another; the run cannot finish faster than this."],
+	[/^makespan(_s)?$/, "The time from the first step starting to the last one finishing."],
+	[/^capacity(_x|_ratio)?$/, "How many times more load it could take at the same latency, compared with the current setup."],
+	[/^capacity_/, "How much load it could take before it breaks its limits."],
+];
+export function metricExplain(key: string): string | undefined {
+	const k = key.trim().toLowerCase().replace(/\./g, "_");
+	return EXPLAIN.find(([re]) => re.test(k))?.[1];
+}
+
+/** "Running on RTX 5080, 4 min so far" — what a GPU measurement in flight is doing, not "Starting" for minutes. */
+export function runningOnWords(where: string | null | undefined, seconds: number | null | undefined): string {
+	const on = where ? `Running on ${where}` : "Running";
+	if (seconds == null || !Number.isFinite(seconds) || seconds < 5) return on;
+	const t = seconds < 90 ? `${Math.round(seconds)} s` : `${Math.round(seconds / 60)} min`;
+	return `${on}, ${t} so far`;
+}
+
+/** The place words for a queued or running measurement: "Running on GB10" / "#2 in line for GB10";
+ *  without a GPU named, the service's title stays out of the sentence ("running on Run a design on a real GPU"). */
+export function placeWords(admitted: boolean, position: number | null | undefined, where: string | null | undefined, title: string): string {
+	if (admitted) return where ? `Running on ${where}` : `Running — ${title}`;
+	return `#${position ?? "?"} in line for ${where || title}`;
+}
+
+/** What a usage line says about money. `notional` is the price at list rates, not a charge. */
+export function costWords(o: { notionalUsd?: number | null; costUsd?: number | null }): string {
+	const real = o.costUsd ?? 0, nom = o.notionalUsd ?? 0;
+	if (real > 0) return `$${real.toFixed(2)} charged to you`;
+	if (nom > 0) return `$${nom.toFixed(2)} at list price, not charged to you`;
+	return "Nothing charged";
+}
+
+/** A version's state in the List: "trying" read like work still going on, for a version that finished and has a number. */
+export function stateWords(tag: string): string {
+	return tag === "trying" ? "Done" : tag;
+}

@@ -7,6 +7,8 @@
 // the LLM row also says how busy its pool is (`line`, batch 2).
 // Every sentence on the Services page comes from here, so it is tested.
 
+import { placeWords } from "@/lib/run-words";
+
 export interface ServiceYou {
 	running: number;
 	waiting: number;
@@ -416,9 +418,9 @@ export interface VersionQueueRow {
 
 const LIVE_STATE = /^(queued|pending|waiting|running|claimed|dispatched|started|in_progress)$/i;
 
-/** "running on Sandbox measurement" / "#2 in line for Sandbox measurement". */
-export function itemPlaceWords(it: MyServiceItem): string {
-	return it.line.admitted ? `running on ${it.line.title}` : `#${it.line.position ?? "?"} in line for ${it.line.title}`;
+/** "Running on GB10" / "#2 in line for GB10" — the GPU the version asks for when known, else the service's title (round 15: "running on Run a design on a real GPU"). */
+export function itemPlaceWords(it: MyServiceItem, where?: string | null): string {
+	return placeWords(it.line.admitted, it.line.position, where, it.line.title);
 }
 
 /** A run of the experiment's workflow as the runs list gives it (/me cycles):
@@ -441,7 +443,7 @@ export interface VersionRun {
  *  experiment's. Anything else is left unsaid, never guessed. `rows` is the
  *  app's whole queue (an experiment can span workflows). Waiting first. */
 export function versionLines(items: MyServiceItem[], rows: VersionQueueRow[], app: string, experimentId: string,
-	runs: VersionRun[] = [], versionIds: ReadonlySet<string> = new Set()): Map<string, string> {
+	runs: VersionRun[] = [], versionIds: ReadonlySet<string> = new Set(), whereOf: ReadonlyMap<string, string> = new Map()): Map<string, string> {
 	const liveAll = rows.filter((r) => LIVE_STATE.test(r.state || ""));
 	const versionOf = (r: VersionQueueRow) => r.variant_id || r.branch_label || "";
 	const ours = liveAll.filter((r) => r.experiment_id === experimentId);
@@ -467,7 +469,7 @@ export function versionLines(items: MyServiceItem[], rows: VersionQueueRow[], ap
 	const out = new Map<string, string>();
 	for (const [v, its] of per) {
 		const ordered = [...its.filter((i) => !i.line.admitted), ...its.filter((i) => i.line.admitted)];
-		out.set(v, ordered.map(itemPlaceWords).join(" · "));
+		out.set(v, ordered.map((i) => itemPlaceWords(i, whereOf.get(v))).join(" · "));
 	}
 	return out;
 }

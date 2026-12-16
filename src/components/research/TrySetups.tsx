@@ -1,4 +1,4 @@
-// TrySetups — "Try setups" from a workflow's panel: an experiment on that
+// TrySetups — "New experiment" (once "Try setups") from a workflow's panel: an experiment on that
 // workflow, one setup (version) per value of one input — or, with "And across",
 // one per combination of two (a grid, 2026-12-14). It defines the experiment and
 // nothing else — the runs start when the reader presses "Run the N untried
@@ -18,14 +18,15 @@ import { openEditWorkflow } from "@/components/research/new-workflow";
 import { readShape, stepsFile } from "@/lib/workflow-shape";
 import { experimentChatPrompt, experimentMetricChoices, experimentNeedsData } from "@/lib/variant-form";
 import { measureServices, type MeasureService } from "@/lib/measure-service";
-import { defaultJudgedOn, setupArms, setupChoices, setupGridArms, setupQuestion } from "@/lib/setups";
+import { defaultJudgedOn, experimentId, experimentNameWords, setupArms, setupChoices, setupGridArms, setupQuestion } from "@/lib/setups";
 import { gridAsksWords, gridWarning } from "@/lib/setup-grid";
+import { estimateWords, isGpuChoice, refusedVersions, refusedWords, withFleetValues } from "@/lib/gpu-check";
+import type { ComputeCapacity } from "@/lib/compute";
+import type { ServiceSummary } from "@/lib/service-line";
 import { plainCause } from "@/lib/activity";
 import { Button } from "@/components/ui/button";
 import { AskChatLink, Field, FormDialog, fieldCls } from "@/components/ui/form-dialog";
 import { cn } from "@/lib/utils";
-
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
 
 /** The form alone: the workflow panel shows it in place (its "New experiment"
  *  view, with Back), so a panel action never stacks a popup on the panel.
@@ -84,7 +85,16 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 	}, [wf]);
 	const metrics = useMemo(() => experimentMetricChoices(declared, lastRun), [declared, lastRun]);
 	const metricLabels = useMemo(() => uniqueMetricLabels(metrics.map((m) => m.name)), [metrics]);
-	const choices = useMemo(() => (inputs && services ? setupChoices(wf.feedback, services, inputs, chainStages(wf.steps)) : null), [wf.feedback, wf.steps, services, inputs]);
+	// Every GPU and site the fleet lists (not only the service's declared few), and the service's own line for a time estimate.
+	const [cap, setCap] = useState<ComputeCapacity[] | null>(null);
+	const [lines, setLines] = useState<ServiceSummary[] | null>(null);
+	useEffect(() => {
+		let live = true;
+		me.computeSummary().then((r) => { if (live) setCap(r.capacity ?? null); }).catch(() => {});
+		me.services().then((r) => { if (live) setLines([...(r.apps ?? []), ...(r.platform ?? [])]); }).catch(() => {});
+		return () => { live = false; };
+	}, []);
+	const choices = useMemo(() => (inputs && services ? withFleetValues(setupChoices(wf.feedback, services, inputs, chainStages(wf.steps)), cap) : null), [wf.feedback, wf.steps, services, inputs, cap]);
 	const [key, setKey] = useState("");
 	const choice = choices?.find((c) => c.key === key);
 	// A new choice starts with its suggested values picked.
@@ -129,6 +139,7 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 		const m = metrics.find((x) => x.name === want) ?? metrics[0];
 		if (m) setMetric(m.name); else if (want) setMetric(want);
 	}, [metrics]); // eslint-disable-line react-hooks/exhaustive-deps
+	const [name, setName] = useState("");
 	const [busy, setBusy] = useState(false);
 	const shape = readShape(wf);
 	const needsData = experimentNeedsData(shape.kind, shape.kind === "chain" ? shape.stages : []);
@@ -136,7 +147,16 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 	const better = metrics.find((m) => m.name === metric)?.better ?? (wf.goal?.metric === metric ? wf.goal?.better : undefined) ?? "higher";
 	const noInputs = choices !== null && choices.length === 0;
 	const grid = !!choice && !!choice2;
-	const arms = choice ? (choice2 ? setupGridArms(choice, picked, choice2, picked2) : setupArms(choice, picked)) : [];
+	const allArms = choice ? (choice2 ? setupGridArms(choice, picked, choice2, picked2) : setupArms(choice, picked)) : [];
+	// Versions the chosen GPU would refuse (GB10: at most 0.5 memory use), flagged before saving; "Leave them out" drops them.
+	const [excluded, setExcluded] = useState<string[]>([]);
+	useEffect(() => { setExcluded([]); }, [key, key2, picked.join("\u0001"), picked2.join("\u0001")]);
+	const fixedGpu = String(wf.feedback.flatMap((f) => Object.entries(f.inputs ?? {})).find(([k]) => /^gpu$/i.test(k))?.[1] ?? "");
+	const refused = refusedVersions(allArms, fixedGpu);
+	const arms = allArms.filter((a) => !excluded.includes(a.id));
+	const isGpuExperiment = !!choices?.some(isGpuChoice) || !!fixedGpu;
+	const lineService = lines?.find((l) => wf.feedback.some((f) => { const m = f.module?.trim(); return !!m && (l.id === m || l.id.endsWith(`.${m.slice(m.lastIndexOf(".") + 1)}`)); }));
+	const estimate = isGpuExperiment ? estimateWords(lineService, arms.length) : null;
 	const question = choice && metric ? setupQuestion(choice.title, metric, better, choice2?.title) : "";
 	// A grid needs two values on each setting, or it is one setting with the other fixed.
 	const gridShort = grid && (new Set(picked.map((v) => v.trim()).filter(Boolean)).size < 2 || new Set(picked2.map((v) => v.trim()).filter(Boolean)).size < 2);
@@ -151,8 +171,10 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 	const create = async () => {
 		if (!choice) return;
 		setBusy(true);
-		const id = slug(`${wf.id}_${choice.path ?? choice.input}${choice2 ? `_${choice2.path ?? choice2.input}` : ""}_${Date.now().toString(36).slice(-4)}`);
 		try {
+			// The id is the name on screen: the reader's, else the workflow and what it varies; a number only if taken.
+			const taken = await me.experiments(app).then((r) => (r.experiments || []).map((e) => e.id)).catch(() => [] as string[]);
+			const id = experimentId({ name, workflow: wf.id, settings: [choice.path ?? choice.input, ...(choice2 ? [choice2.path ?? choice2.input] : [])], taken });
 			await me.upsertExperiment(app, {
 				id, loop: wf.id, kind: "arms",
 				description: question || `Which ${choice.title.toLowerCase()} works best for ${wfLabel(wf)}?`,
@@ -161,7 +183,7 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 				arms,
 			} as Parameters<typeof me.upsertExperiment>[1]);
 			window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["experiments"] } }));
-			toast.success(`${arms.length} setups ready`, { description: "Nothing has run yet — press “Run the untried versions” when you're ready." });
+			toast.success(`${arms.length} versions ready`, { description: "Nothing has run yet — press “Run the untried versions” when you're ready." });
 			onCreated(id);
 		} catch (e) {
 			toast.error("Couldn't set up the experiment", { description: plainCause(String((e as Error).message || e)) });
@@ -180,7 +202,7 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 			) : noInputs ? (
 				// Nothing to vary: say so, and offer the two ways to fix it.
 				<div className="space-y-2 rounded-lg border border-ember-200 bg-ember-50 px-3 py-2.5" data-no-inputs>
-					<p className="text-caption text-ink-800">{wfLabel(wf)} has no inputs, so every setup would run exactly the same. Make the setting you want to try an input first (a city, a model, a threshold) — then come back here.</p>
+					<p className="text-caption text-ink-800">{wfLabel(wf)} has no inputs, so every version would run exactly the same. Make the setting you want to try an input first (a city, a model, a threshold) — then come back here.</p>
 					<div className="flex flex-wrap items-center gap-3">
 						<Button size="sm" variant="secondary" onClick={() => openEditWorkflow(app, wf.id, "inputs")}>Add an input…</Button>
 						<AskChatLink onClick={askChat}>or ask the chat to add it and set up the experiment</AskChatLink>
@@ -256,6 +278,9 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 							</Field>
 						)}
 					</div>
+					<Field label="Name" optional htmlFor="ts-name" hint={name.trim() ? `Shown as “${experimentNameWords(experimentId({ name, workflow: wf.id, settings: [] }))}”.` : "Leave it empty and the name says the workflow and what it changes."}>
+						<input id="ts-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="e.g. Max concurrency on GB10" className={fieldCls} />
+					</Field>
 					{question && arms.length >= 2 && (
 						<p className="rounded-lg bg-ink-50 px-3 py-2 text-caption text-ink-700" data-question>
 							Asks: <span className="text-ink-900">{question}</span> — {arms.length} versions: {grid
@@ -263,13 +288,21 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 								: arms.map((a) => a.description.split(" = ").pop()).join(" · ")}
 						</p>
 					)}
+					{refused.length > 0 && arms.length > 0 && refused.some((r) => !excluded.includes(r.id)) && (
+						<p className="rounded-lg border border-ember-200 bg-ember-50 px-3 py-2 text-caption text-ember-700" data-gpu-refused>
+							{refusedWords(refused)}{" "}
+							<button type="button" className="font-medium underline underline-offset-2" onClick={() => setExcluded(refused.map((r) => r.id))}>Leave them out</button>
+						</p>
+					)}
+					{excluded.length > 0 && <p className="text-caption text-ink-600" data-gpu-left-out>{excluded.length} version{excluded.length === 1 ? "" : "s"} left out because the GPU would refuse {excluded.length === 1 ? "it" : "them"}.</p>}
+					{estimate && arms.length >= 2 && <p className="text-caption text-ink-700" data-gpu-estimate>Expect: {estimate}.</p>}
 					{tooMany && <p className="rounded-lg border border-ember-200 bg-ember-50 px-3 py-2 text-caption text-ember-700" data-grid-warning>{tooMany}</p>}
 					{needsData && !data && <p className="text-caption text-ember-700">This workflow names no data to run on — add it in its definition first.</p>}
 				</>
 			)}
 			<div className="flex flex-wrap items-center gap-2 border-t border-ink-100 pt-3">
 				{!noInputs && <AskChatLink onClick={askChat}>or describe it in chat</AskChatLink>}
-				<span className="ml-auto text-caption text-ink-600">{gridShort ? "Two values or more on each" : arms.length >= 2 ? `${arms.length} setups${data ? ` on ${data}` : ""}` : noInputs ? "" : "Two values or more"}</span>
+				<span className="ml-auto text-caption text-ink-600">{gridShort ? "Two values or more on each" : arms.length >= 2 ? `${arms.length} versions${data ? ` on ${data}` : ""}` : noInputs ? "" : "Two values or more"}</span>
 				{!noInputs && <Button variant="accent" size="sm" onClick={create} disabled={!ready || busy}>{busy ? "Setting up…" : "Set up the experiment"}</Button>}
 			</div>
 		</div>
@@ -281,7 +314,7 @@ export default function TrySetups({ app, wf, spec, onClose, onCreated }: {
 	app: string; wf: SpecWorkflow; spec: AppSpec; onClose: () => void; onCreated: (experimentId: string) => void;
 }) {
 	return (
-		<FormDialog size="sm" label="Try setups" title="Try setups" description={wfLabel(wf)} onClose={onClose}>
+		<FormDialog size="sm" label="New experiment" title="New experiment" description={wfLabel(wf)} onClose={onClose}>
 			<TrySetupsBody app={app} wf={wf} spec={spec} onCreated={onCreated} />
 		</FormDialog>
 	);

@@ -27,17 +27,21 @@ import {
 	nameHint, settingFields, startsFromWords, versionIdFrom, versionSettings, versionsYaml, type SettingField,
 } from "@/lib/version-form";
 import type { MeExperiment } from "@/api/me";
+import { useSetupChoices } from "@/hooks/useSetupChoices";
+import { choiceForPath, versionNameExample, type SetupChoice } from "@/lib/setups";
 
 const fieldCls = "w-full rounded-md border border-ink-200 bg-card px-2 py-1 text-caption text-ink-900 focus:outline-none focus:ring-2 focus:ring-plum-300";
 
-function SettingRow({ f, value, onChange, onReset, onRemove }: {
+function SettingRow({ f, value, onChange, onReset, onRemove, choice }: {
+	/** The same setting as New experiment names it, with its values to pick from. */
+	choice?: SetupChoice;
 	f: SettingField; value: string | boolean; onChange: (v: string | boolean) => void; onReset: () => void; onRemove?: () => void;
 }) {
 	const id = useId();
 	const changed = fieldChange(f, value);
 	return (
 		<div className={cn("grid grid-cols-1 gap-1 border-l-2 py-1 pl-2 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)] sm:gap-3", changed ? "border-plum-500" : "border-transparent")}>
-			<label htmlFor={id} className="pt-1 text-caption text-ink-700">{f.label}</label>
+			<label htmlFor={id} className="pt-1 text-caption text-ink-700">{choice?.title ?? f.label}</label>
 			<div className="min-w-0 space-y-0.5">
 				<div className="flex items-start gap-1.5">
 					{f.kind === "yesno" ? (
@@ -60,6 +64,14 @@ function SettingRow({ f, value, onChange, onReset, onRemove }: {
 							className="mt-1 rounded p-0.5 text-ink-600 hover:bg-ink-100 hover:text-ink-900"><RotateCcw className="size-3.5" /></button>
 					) : null}
 				</div>
+				{choice && choice.values.length > 0 && f.kind !== "yesno" && f.kind !== "json" && (
+					<div className="flex flex-wrap gap-1 pt-0.5" data-setting-values>
+						{choice.values.map((v) => (
+							<button key={v} type="button" aria-pressed={String(value) === v} onClick={() => onChange(v)}
+								className={cn("rounded-md border px-1.5 py-0.5 font-mono text-micro transition-colors", String(value) === v ? "border-ink-800 bg-ink-800 text-white" : "border-ink-200 bg-card text-ink-700 hover:border-ink-400")}>{v}</button>
+						))}
+					</div>
+				)}
 				{changed ? <div className="text-micro text-plum-700">{changed}</div> : null}
 			</div>
 		</div>
@@ -80,6 +92,7 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 	const taken = useMemo(() => [...new Set([...versionIds(text, e.id), ...arms.map((a) => String(a.id))])], [text, e.id, arms]);
 	const template = useMemo(() => (text ? versionTemplate(text, e.id) : ""), [text, e.id]);
 	const existing = useMemo(() => arms.map((a) => ({ id: String(a.id), label: versionLabel(e, String(a.id)), settings: versionSettings(a) })), [arms, e]);
+	const choices = useSetupChoices(app, graph?.spec.workflows.find((w) => w.id === loop));
 	const firstLabel = arms[0] ? versionLabel(e, String(arms[0].id)) : "its first version";
 
 	// ── the form ──
@@ -154,7 +167,7 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 						<div className="space-y-1">
 							<label className="block text-caption font-medium text-ink-900" htmlFor="add-version-name">Name</label>
 							<input id="add-version-name" value={name} onChange={(ev) => setName(ev.target.value)} autoFocus
-								placeholder="e.g. Six-month momentum, top 500" className={cn(fieldCls, "text-body")} />
+								placeholder={versionNameExample(choices ?? [])} className={cn(fieldCls, "text-body")} />
 							{name.trim() ? <div className="text-micro text-ink-600">Saved as <span className="font-mono">{id}</span></div> : null}
 						</div>
 						<div className="space-y-1">
@@ -167,7 +180,7 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 							{fields.length ? (
 								<div className="space-y-0.5">
 									{fields.map((f) => (
-										<SettingRow key={f.key} f={f} value={f.key in edits ? edits[f.key] : f.initial}
+										<SettingRow key={f.key} f={f} choice={choices ? choiceForPath(f.path, choices) : undefined} value={f.key in edits ? edits[f.key] : f.initial}
 											onChange={(v) => edit(f.key, v)} onReset={() => reset(f.key)}
 											onRemove={f.original === undefined ? () => { setAdded((cur) => cur.filter((k) => k !== f.key)); reset(f.key); } : undefined} />
 									))}

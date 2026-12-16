@@ -130,7 +130,7 @@ check("a big grid's versions are read once per experiment, and stay right (2026-
 	const a = versionsOf(big);
 	eq(a.length, 600);
 	eq(a[7].label, "Seven");
-	eq(a[8].label, "Max concurrency 8 \u00b7 model llm-0.6b");
+	eq(a[8].label, "8 \u00b7 llm-0.6b");
 	eq(versionsOf(big) === a, true, "the same list for the same experiment");
 	if (Date.now() - t0 > 2000) throw new Error(`versionsOf took ${Date.now() - t0} ms for 600 versions`);
 	// A new object (a refetch) is read afresh; asking with tried runs is never served from the cache.
@@ -249,7 +249,7 @@ check("a grid of two settings (2026-12-14): the node says both, each version its
 	const s = experimentSettings(g);
 	eq([s.setting, s.grid], ["Max concurrency × model", true]);
 	eq(s.values.map((v) => [v.text, v.tag]), [["4 × llm-0.6b", "not run yet"], ["4 × llm-1.7b", "not run yet"], ["8 × llm-0.6b", "leading"], ["8 × llm-1.7b", "not run yet"]]);
-	eq(versionLabel(g, "c8_llm-1.7b"), "Max concurrency 8 · model llm-1.7b");
+	eq(versionLabel(g, "c8_llm-1.7b"), "8 · llm-1.7b");
 });
 check("summary line counts only versions that actually ran", () => {
 	eq(mapSummary([kol, won], props), "2 experiments · 5 versions tried · 1 suggested");

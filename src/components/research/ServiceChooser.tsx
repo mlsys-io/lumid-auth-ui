@@ -8,7 +8,7 @@
 // mapping: lib/measure-service.
 
 import { useEffect, useMemo, useState } from "react";
-import { Gauge, Plus } from "lucide-react";
+import { Gauge, Plus, Search } from "lucide-react";
 import ModuleSheet from "@/components/modules/ModuleSheet";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -17,12 +17,14 @@ import { Button } from "@/components/ui/button";
 import { plainCause } from "@/lib/activity";
 import { measureServices, serviceMetricWords, makeServiceChatPrompt, type MeasureService } from "@/lib/measure-service";
 import { fieldCls as field } from "@/components/ui/form-dialog";
-import { chooserBusyWords, groupByOffer, type CatalogRow } from "@/lib/app-services";
+import { chooserBusyWords, groupByOffer, searchServices, type CatalogRow } from "@/lib/app-services";
 
 type Save = (edit: (text: string) => string) => Promise<unknown>;
 
-export function ServiceChooser({ app, appName, save, busy, onPick, onCancel, narrow }: {
+export function ServiceChooser({ app, appName, save, busy, onPick, onCancel, narrow, used }: {
 	app: string; appName: string; save: Save; busy?: boolean;
+	/** The service refs the workflow already uses: those apps' services come first, as in Add a step. */
+	used?: string[];
 	onPick: (s: MeasureService) => void; onCancel?: () => void;
 	/** In a side panel: one column, the provider under the title. */
 	narrow?: boolean;
@@ -65,7 +67,10 @@ export function ServiceChooser({ app, appName, save, busy, onPick, onCancel, nar
 		me.services().then((r) => { if (live) setCatalog(r.apps ?? []); }).catch(() => { if (live) setCatalog(null); });
 		return () => { live = false; };
 	}, [tick]);
-	const groups = useMemo(() => groupByOffer(services ?? [], appName), [services, appName]);
+	const [q, setQ] = useState("");
+	const usedKey = (used ?? []).join("\u0001");
+	const nearKey = useMemo(() => [...new Set((services ?? []).filter((s) => usedKey.split("\u0001").some((u) => u && (u === s.ref || u === s.name))).map((s) => s.by))].join("\u0001"), [services, usedKey]);
+	const groups = useMemo(() => groupByOffer(searchServices(services ?? [], q), appName, nearKey ? nearKey.split("\u0001") : []), [services, appName, q, nearKey]);
 	const ownIds = useMemo(() => (services ?? []).filter((x) => x.by === "this app").map((x) => x.name.slice(app.length + 1)), [services, app]);
 
 	return (
@@ -74,6 +79,12 @@ export function ServiceChooser({ app, appName, save, busy, onPick, onCancel, nar
 				<p className="flex-1 text-caption text-ink-700">{narrow ? "Pick a service; it scores each run and its numbers become the run's results." : "A service is a small program lum.id runs for you — centrally, as you, within limits — that returns numbers. Pick one; its numbers become this step's results."}</p>
 				{onCancel && <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={busy}>Cancel</Button>}
 			</div>
+			{services !== null && !readError && (
+				<label className="relative block">
+					<Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-600" aria-hidden />
+					<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search services" aria-label="Search services" className={cn(field, "py-1.5 pl-8")} data-service-search />
+				</label>
+			)}
 			{services === null ? (
 				<div className={narrow ? "grid gap-2" : "grid gap-2 sm:grid-cols-2"}>{[0, 1].map((k) => <div key={k} className="h-20 rounded-xl lumen-skeleton" role="status" aria-label="Reading the services" />)}</div>
 			) : readError ? (
@@ -81,7 +92,7 @@ export function ServiceChooser({ app, appName, save, busy, onPick, onCancel, nar
 					<button type="button" className="underline underline-offset-2" onClick={() => setTick((n) => n + 1)}>Try again</button></p>
 			) : (
 				[...groups.map((g) => ({ ...g, empty: g.key === "own" ? `${appName} offers no services yet — make one below.` : "" })),
-				 ...(groups.length === 1 ? [{ key: "shared", title: "From other apps", list: [] as typeof services, empty: "No other app shares a service yet." }] : [])].map((g) => (
+				 ...(groups.length === 1 && !q.trim() ? [{ key: "shared", title: "From other apps", list: [] as typeof services, empty: "No other app shares a service yet." }] : [])].filter((g) => !q.trim() || g.list.length > 0).map((g) => (
 					<div key={g.key} className="space-y-1.5" data-service-group={g.key === "own" ? "own" : "shared"} data-offered-by={g.key.startsWith("from:") ? g.key.slice(5) : undefined}>
 						<h4 className="eyebrow">{g.title}</h4>
 						{!g.list.length ? <p className="text-micro text-ink-600">{g.empty}</p> : (

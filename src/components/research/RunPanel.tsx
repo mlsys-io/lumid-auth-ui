@@ -32,10 +32,11 @@ import { useRunContext, versionWords } from "@/hooks/useRunContext";
 import { fmtAgo, fmtDuration, dirIdToSec } from "@/lib/activity";
 import { stepsFromCycle } from "@/lib/progress-dots";
 import { asLiveSteps, cycleSeconds, liveStepsLine, resolveRun } from "@/lib/run-details";
-import { liveRunLine, type LiveJob } from "@/lib/run-live";
+import { liveRunLine, siteWords, type LiveJob } from "@/lib/run-live";
 import { runAnswer, runFiles, runMark, runOutputs, runSaid } from "@/lib/run-answer";
 import { cycleStatus, runStatus } from "@/lib/runStatus";
 import { inputsWords } from "@/lib/workflow-inputs";
+import { DISCARD_HINT, KEEP_HINT, runningOnWords } from "@/lib/run-words";
 import { cn } from "@/lib/utils";
 
 const ask = (prompt: string, context: Record<string, unknown>) =>
@@ -122,7 +123,7 @@ export default function RunPanel({ app, loop, runId, title, onClose, onBack, bac
 			<div className="scrollbar-hide min-h-0 flex-1 space-y-3 overflow-y-auto px-3.5 py-3" data-run-panel={shownTs}>
 				{res.kind === "reading" ? <div className="h-24 lumen-skeleton rounded-lg" role="status" aria-label="Reading the run" />
 					: missing ? <MissingRun loop={title} runId={runId} />
-					: live ? <LiveRun app={app} loop={loop} ts={ts} row={row} starting={res.kind === "starting"} onChanged={() => { void reload(); }} />
+					: live ? <LiveRun app={app} loop={loop} ts={ts} row={row} starting={res.kind === "starting"} elapsed={sec != null ? now - sec : null} onChanged={() => { void reload(); }} />
 					: <DoneRun app={app} loop={loop} ts={shownTs} detail={detail} row={row} cycles={cycles ?? []} answerFailed={info.status === "failed"} onChanged={() => { void reload(); }} />}
 				{/* Everything else, one fold: what it used, its logs, every number, what it produced. Open while it runs. */}
 				{res.kind !== "reading" && !missing && (
@@ -150,10 +151,10 @@ function MissingRun({ loop, runId }: { loop: string; runId: string }) {
 }
 
 /** Pressed and not finished: where it is now, and Cancel. Its steps as they go are in Details, open. */
-function LiveRun({ app, loop, ts, row, starting, onChanged }: {
+function LiveRun({ app, loop, ts, row, starting, elapsed, onChanged }: {
 	app: string; loop: string; ts: string | null;
 	row: { queued?: boolean; job?: { id?: string; site?: string; status?: string } | null; running?: boolean } | null;
-	starting: boolean; onChanged: () => void;
+	starting: boolean; elapsed?: number | null; onChanged: () => void;
 }) {
 	const [job, setJob] = useState<LiveJob | null>(null);
 	const [stepLine, setStepLine] = useState("");
@@ -184,7 +185,7 @@ function LiveRun({ app, loop, ts, row, starting, onChanged }: {
 		catch (e) { toast.error("Couldn't cancel it", { description: String((e as Error).message || e) }); }
 		finally { setBusy(false); }
 	};
-	const words = starting ? "Starting — lum.id lists it in a moment" : row ? liveRunLine(row, job) : "";
+	const words = starting ? (elapsed != null && elapsed >= 30 ? runningOnWords(siteWords(row?.job?.site), elapsed) : "Starting…") : row ? liveRunLine(row, job) : "";
 	return (
 		<div className="space-y-2" data-run-live>
 			<div className="flex items-start gap-2 rounded-lg border border-lagoon-200 bg-lagoon-50/40 px-2.5 py-2 text-caption">
@@ -254,7 +255,7 @@ function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }
 				{!answerFailed && (mark === "kept" ? (
 					<span className="inline-flex items-center gap-1 rounded-lg border border-gold-300 bg-gold-50 px-2 py-1 text-micro text-gold-800" data-kept><Check className="h-3 w-3" /> Kept</span>
 				) : (
-					<button type="button" onClick={() => void act("keep")} disabled={acting !== null} data-keep title="What this run learned carries forward"
+					<button type="button" onClick={() => void act("keep")} disabled={acting !== null} data-keep title={KEEP_HINT}
 						className="inline-flex items-center gap-1 rounded-lg border border-ink-200 bg-card px-2 py-1 text-micro text-ink-800 hover:bg-ink-50 disabled:opacity-50">
 						{acting === "keep" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />} Keep
 					</button>
@@ -269,7 +270,7 @@ function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }
 						<button type="button" onClick={() => setConfirmDiscard(false)} className="px-1 py-1 text-micro text-ink-600 hover:text-ink-900">Cancel</button>
 					</span>
 				) : (
-					<button type="button" onClick={() => setConfirmDiscard(true)} data-discard title="What this run learned won't carry forward"
+					<button type="button" onClick={() => setConfirmDiscard(true)} data-discard title={DISCARD_HINT}
 						className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-micro text-brick-700 hover:bg-brick-50">
 						<XCircle className="h-3 w-3" /> Discard
 					</button>

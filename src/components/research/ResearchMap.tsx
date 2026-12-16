@@ -1529,7 +1529,7 @@ export default function ResearchMap({ app }: { app: string }) {
 			{listShown ? (
 				<div className="absolute inset-0" style={panelOpen ? { right: listInset } : undefined}>
 					<ResearchTable app={app} initialPicked={picksAsked.current.map((x) => `${x.exp}:${x.version}`)} exps={exps} pending={pending} workflows={workflows} groups={groups} rows={rows} wfLabel={wfLabel}
-						selected={selected} onSelect={(id) => onSelect(id)}
+						selected={selected} onSelect={(id) => onSelect(id)} appGoalLimits={graph?.spec.goal?.limits}
 						compareHref={(v) => compareHref(app, { versions: v.map((k) => { const i = k.indexOf(":"); return { exp: k.slice(0, i), version: k.slice(i + 1) }; }) })} />
 				</div>
 			) : (
@@ -1583,8 +1583,8 @@ export default function ResearchMap({ app }: { app: string }) {
 	);
 	const updated = new Date(data?.asOf ?? Date.now()).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
 
-	const dashboard = (inRail: boolean) => (
-		<ResearchDashboard app={app} exps={exps} pending={pending} rows={rows} inRail={inRail}
+	const dashboard = (inRail: boolean, railHas = false) => (
+		<ResearchDashboard app={app} exps={exps} pending={pending} rows={rows} inRail={inRail} railHas={railHas}
 			label={(id) => { const w = workflows.find((x) => x.id === id); return w ? wfLabel(w) : humanId(id); }}
 			onSelect={(id) => onSelect(id)} />
 	);
@@ -1598,7 +1598,7 @@ export default function ResearchMap({ app }: { app: string }) {
 			)}
 			{/* The summary tiles live in the chat rail's top stack while the rail is open
 			    beside the page (2026-12-11); closed rail or a phone: here, above the map. */}
-			{summarySlot ? createPortal(dashboard(true), summarySlot) : dashboard(false)}
+			{summarySlot ? <>{createPortal(dashboard(true), summarySlot)}{dashboard(false, true)}</> : dashboard(false)}
 			{/* The space header: a name, Live while it works, Graph | List, New, the counts in words. (Its "What should I
 			    run next?" ask went 2026-12-11, operator: "can be removed" — the chat's own question covers it.) */}
 			<div className="flex items-center gap-2 px-0.5">

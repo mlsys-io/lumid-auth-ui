@@ -601,7 +601,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 			</section>}
 			{/* Its experiments' runs in 3D, the goal in view (2026-12-13; GoalLandscape). */}
 			{ownExpsHere.length > 0 && (
-				<section aria-label="Its experiments, by setup and goal" className="space-y-1.5">
+				<section aria-label="Its experiments, by version and goal" className="space-y-1.5">
 					<h3 className="eyebrow">Its experiments, against the goal</h3>
 					<GoalLandscape app={app} loop={wf.id} branch={branchRoot(spec.workflows, wf)} goal={wf.goal} exps={ownExpsHere} stages={stageSources({ feedback: wf.feedback, stages: chainStages(wf.steps) })}
 						settings={workflowSettings({ inputs: wf.inputs, steps: chainStages(wf.steps), feedback: wf.feedback })} />

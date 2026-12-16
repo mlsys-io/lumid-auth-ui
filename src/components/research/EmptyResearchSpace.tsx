@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 // the way the tree grows (app → workflow → its setups → a comparison).
 const STEPS = [
 	{ n: 1, title: "Add a workflow", text: "What to measure, and how a result is judged.", x: 30, y: 34 },
-	{ n: 2, title: "Try setups", text: "Run it with a few inputs; each setup becomes a dot, coloured by how it did.", x: 54, y: 34 },
+	{ n: 2, title: "New experiment", text: "Run it with a few inputs; each version becomes a dot, coloured by how it did.", x: 54, y: 34 },
 	{ n: 3, title: "Compare and decide", text: "Pick two dots to see which is ahead, then ask what to run next.", x: 78, y: 34 },
 ] as const;
 // The setups fan out from the workflow: three faint dots in step 2's column.
