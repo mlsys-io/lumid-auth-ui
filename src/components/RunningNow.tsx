@@ -159,6 +159,7 @@ function QueueRunTile({ app, row, now }: { app: string; row: QueueRow; now: numb
 			title={<>{wfName}{version && <span className="font-normal text-ink-600"> · {version}</span>}</>}
 			action={waiting ? <span className="text-ink-700">Waiting its turn</span> : <><span className="lumen-shine">{live.step || "Running"}</span><WorkingDots /></>}
 			cells={<ProgressCells p={null} elapsed={elapsed} late={false} />}
+			stop={waiting && row.req_id ? { app, workflow: row.loop, reqId: String(row.req_id) } : undefined}
 		/>
 	);
 }
@@ -255,7 +256,7 @@ function minsAgo(sec: number, now: number): string {
 
 function Tile({ to, label, startedAt, now, live, title, action, cells, late, bar, app, where, stop }: {
 	/** Stop what this tile shows: the workflow's current run (identity POST …/workflows/:id/cancel). Asked twice, so a slip does not stop a run. */
-	stop?: { app: string; workflow: string };
+	stop?: { app: string; workflow: string; reqId?: string };
 	to: string; label: string; startedAt: number; now: number; live: boolean;
 	/** Where it runs now: the measurement, its GPU, machine and site, or its place in line. */
 	where?: string;
@@ -279,7 +280,7 @@ function Tile({ to, label, startedAt, now, live, title, action, cells, late, bar
 			<div className="mt-0.5 line-clamp-2 text-caption font-medium leading-snug text-ink-900">{title}</div>
 			<div className="mt-0.5 flex items-center gap-1.5">
 				<div className="min-w-0 flex-1 truncate text-micro italic text-ink-600" title={typeof action === "string" ? action : undefined}>{action}</div>
-				{stop && <StopButton app={stop.app} workflow={stop.workflow} />}
+				{stop && <StopButton app={stop.app} workflow={stop.workflow} reqId={stop.reqId} />}
 			</div>
 			{where && <div className="truncate text-micro text-ink-700" title={where} data-tile-where>{where}</div>}
 			<div className="mt-auto">{cells}</div>
@@ -288,7 +289,7 @@ function Tile({ to, label, startedAt, now, live, title, action, cells, late, bar
 }
 
 /** "Cancel" on a running tile. The platform stops a WORKFLOW's current run (not one version), says so, and asks twice. */
-function StopButton({ app, workflow }: { app: string; workflow: string }) {
+function StopButton({ app, workflow, reqId }: { app: string; workflow: string; reqId?: string }) {
 	const [armed, setArmed] = useState(false);
 	const [busy, setBusy] = useState(false);
 	useEffect(() => { if (!armed) return; const t = window.setTimeout(() => setArmed(false), 4000); return () => window.clearTimeout(t); }, [armed]);
@@ -296,14 +297,14 @@ function StopButton({ app, workflow }: { app: string; workflow: string }) {
 		e.preventDefault(); e.stopPropagation();
 		if (!armed) { setArmed(true); return; }
 		setBusy(true);
-		try { await me.stopLoop(app, workflow); toast.success("Cancelling the run", { description: "It stops at its next step." }); window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["runs"] } })); }
+		try { await me.stopLoop(app, workflow, reqId); toast.success(reqId ? "Cancelled this waiting run" : "Cancelling the run", { description: reqId ? "The workflow's other runs are not touched." : "It stops at its next step." }); window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["runs"] } })); }
 		catch (err) { toast.error("Couldn't cancel it", { description: String((err as Error)?.message ?? err).slice(0, 160) }); }
 		finally { setBusy(false); setArmed(false); }
 	};
 	return (
-		<button type="button" onClick={go} disabled={busy} data-tile-cancel title="Stops this workflow's current run at its next step"
+		<button type="button" onClick={go} disabled={busy} data-tile-cancel title={reqId ? "Cancels this waiting run only" : "Stops this workflow's current run at its next step"}
 			className={cn("flex-shrink-0 rounded border px-1 text-nano not-italic", armed ? "border-brick-300 bg-brick-50 text-brick-700" : "border-ink-200 text-ink-700 hover:border-brick-300 hover:text-brick-700", busy && "opacity-50")}>
-			{armed ? "Stop it?" : "Cancel"}
+			{armed ? (reqId ? "Cancel it?" : "Stop it?") : "Cancel"}
 		</button>
 	);
 }

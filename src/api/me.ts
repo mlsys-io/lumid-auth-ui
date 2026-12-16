@@ -694,10 +694,13 @@ export const me = {
         { verdict: "discard", note },
       ),
     ),
-  stopLoop: (app: string, loop: string) =>
+  // With `reqId` (a row of the app's queue) only that ONE queued run is cancelled and the workflow's other runs stay
+  // (identity v0.5.634); a run already running is not stopped this way, so the caller passes it for queued rows only.
+  stopLoop: (app: string, loop: string, reqId?: string) =>
     call<{ loop: string; stopped_cycle: string }>(
       "POST",
       `/agents/${encodeURIComponent(app)}/workflows/${encodeURIComponent(loop)}/cancel`,
+      reqId ? { req_id: reqId } : undefined,
     ),
   loopsHealth: () => call<{ apps: MeAppHealth[] }>("GET", "/loops/health"),
 
