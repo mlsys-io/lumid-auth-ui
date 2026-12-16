@@ -37,7 +37,7 @@ immediately, so it works the moment it is saved.
 
 | field | what to know |
 |---|---|
-| **Site** | `home`, `office` and `amd` are open to every signed-in user. `nus` is admin+. |
+| **Site** | `home` and `office` are open to every signed-in user. `nus` is admin+. (The AMD 395 lab runs FlowMesh work only for now: no sandboxes there.) |
 | **Name** | yours, per site. Re-creating the same name after a delete reuses your home directory. |
 | **CPU cores** | a CPU sandbox comes in **1, 2, 4 or 8** cores, with 4 GiB of memory per core. Any other size is refused. |
 | **GPUs** | see §4 — the ceiling is **per machine**, not per site. |
@@ -58,12 +58,12 @@ ssh -t -p 8443 gw@lum.id 'ctl enter NAME'      # a shell in your sandbox NAME (-
 ```
 
 `gw@lum.id` on port **8443** is the front door. Your SSH key tells it who you are, it finds your sandboxes at every site
-(home, office, AMD, and NUS for admin+) and takes you into the one you name. You never pick a site or a port.
+(home, office, and NUS for admin+) and takes you into the one you name. You never pick a site or a port.
 
 ```
-ctl ls                list your sandboxes at every site (SITE, NAME, state)
+ctl ls                list your sandboxes at every site (SITE, NAME, state); NAME is exactly what this prints
 ctl enter [SITE/]NAME shell into one (a bare ssh with no command is `ctl enter`)
-ctl new   ...         create one (NUS only; at home, office and AMD create in Studio)
+ctl new   ...         create one (NUS only; at home and office create in Studio)
 ctl rm    NAME        delete one (NUS only; elsewhere delete in Studio)
 ctl logs  NAME        its output
 ctl quota             your limits and use (NUS only)
@@ -91,7 +91,7 @@ You need a lum.id username (Sandboxes page) before the front door can find your 
 
 > **Connection times out?** 8443 is one of the few ports that campus and corporate networks usually let through (the NUS
 > campus allows 22, 80, 443, 993, 8080 and 8443), which is why the front door is there. The older per-site ports
-> (home 31223, office 31226, NUS 31222, AMD 31227) still work for now but are often blocked; prefer 8443.
+> (home 31223, office 31226, NUS 31222) still work for now but are often blocked; prefer 8443.
 
 > **With two boxes up, know which one a command lands in.** A one-shot
 > `ssh gw@lum.id '<cmd>'` goes to your *newest running* sandbox, and there is no
@@ -111,7 +111,7 @@ that machine.** The site total is not the limit.
 |---|---|---|
 | **home** | 5 × RTX PRO 4000 Blackwell 24 GB | **1** — one per mini |
 | **office** | 3 × RTX 5080 16 GB + 4 × GB10 (arm64) + 1 × AMD Radeon 8060S (see below) (+ 2 × RTX 6000 Ada 48 GB, admin+) | **1** (admins: 2 — one box holds both Adas) |
-| **amd** | 3 × AMD Radeon 8060S (Ryzen AI Max+ 395, one per machine) | **1** — a sandbox takes the whole machine |
+| **amd** | 3 × AMD Radeon 8060S (Ryzen AI Max+ 395, one per machine) — **FlowMesh work only for now; no sandboxes** | — |
 | **nus** (admin+) | 2 × H100 NVL 94 GB (`h0`) + 4 × H200 NVL 141 GB (`s0`) | **4** — see §11 |
 
 **GB10 boxes (office).** Four NVIDIA GB10 machines (DGX Spark class: 20 Arm cores, 128 GB memory
@@ -132,10 +132,9 @@ ROCm PyTorch (`rocm/pytorch`, PyTorch 2.12 on ROCm 7.14); PyTorch uses it throug
 (`torch.cuda.get_device_name(0)` prints the card). An image you name yourself needs a ROCm build that supports
 gfx1151. No Docker inside on it. Low-use stopping works as for the other dedicated cards.
 
-**AMD 395 lab (site `amd`).** Three Ryzen AI Max+ 395 machines (`amd-205`, `amd-206`, `amd-201`), each with one
-Radeon 8060S (gfx1151) and 124 GB of memory shared by CPU and GPU. Pick the site **amd** and the card
-**AMD Radeon 8060S Graphics**; any signed-in user may rent one. Reach it with `ssh -p 31227 gw@lum.id`, or the API at
-`https://lum.id/sbx/amd/api`.
+**AMD 395 lab (site `amd`) — no sandboxes for now.** The lab (three Ryzen AI Max+ 395 machines, `amd-205`, `amd-206`,
+`amd-201`, each with one Radeon 8060S) runs FlowMesh work only at the moment, so a sandbox there would never start and the
+site is not offered. What follows is how its sandboxes work, for when they return.
 
 - **You get the whole machine**: a 96 GB GPU pool, about 20 GiB of CPU memory (the GPU's memory is not counted against it,
   but the two share the same RAM), 30 cores. Fill the GPU and the CPU side has less.
@@ -590,7 +589,7 @@ page. Use it from a script, a notebook, CI, or an agent.
 |---|---|---|
 | **home** | `https://lum.id/sbx/api` | any signed-in user |
 | **office** | `https://lum.id/sbx/office/api` | any signed-in user |
-| **amd** | `https://lum.id/sbx/amd/api` | any signed-in user |
+| **amd** | `https://lum.id/sbx/amd/api` | not offered: FlowMesh work only for now |
 | **nus** | `https://lum.id/sbx/nus/api` | admin+ (§11) |
 
 Note the shape: home is `/sbx/api`, **not** `/sbx/home/api` — that path does not

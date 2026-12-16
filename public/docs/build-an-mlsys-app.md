@@ -231,7 +231,7 @@ Lumid also has three **AMD Ryzen AI Max+ 395** machines (`amd-205`, `amd-206`, `
 |---|---|---|---|
 | A prediction in seconds, to rank designs | **Simulate a design** (sections 3–11) | The simulator. Profile `protocol-v1.21` is an **RTX 5080**, `protocol-v1.20` an RX 9070 XT, and **`protocol-v1.22` a Ryzen AI Max+ 395** (24 TFLOPS, 210 GB/s, 117 GiB shared). It is uncalibrated and reports no energy for the 395. | Free |
 | The winner measured for real, with latency, memory and energy | **Run a design on a real GPU** (section 12) | NVIDIA cards (office RTX 5080 / RTX 5090, home RTX PRO 4000, office GB10 at a memory share of 0.5 or less) **or a 395** (`amd-205`, `amd-206`) | Waits in line, a few minutes |
-| Your own code or serving stack on the 395 | A **sandbox on the `amd` site** (below) | One whole 395 machine | Free, up to 24 hours per sandbox |
+| Your own code or serving stack on the 395 | A **sandbox on the `amd` site** (below) — **not offered for now**: the AMD lab runs FlowMesh work only | One whole 395 machine | Free, up to 24 hours per sandbox |
 
 ### Run your design on a 395
 
@@ -241,9 +241,11 @@ One run, to show the order of magnitude: the template baseline with `serving.max
 
 ### Rent a 395 as a sandbox
 
+> **Not available for now.** The AMD lab runs FlowMesh work only at the moment (the guided GPU run above still works), so a sandbox there would never start and the site is not offered. The steps below are for when sandboxes return.
+
 1. Open **Research Fleet → Sandboxes**, press **New sandbox**, and choose site **amd** and card **AMD Radeon 8060S Graphics**. Any signed-in account can. Add an SSH key first ([Sandboxes guide, step 1](/studio/docs/sandboxes)).
 2. You get the **whole machine**: a 96 GB GPU pool, about 20 GiB of CPU memory, 30 cores, and a 50 GiB home that stays when you delete the box. It is ready in about 10 seconds.
-3. Connect with `ssh -p 31227 gw@lum.id`. The default image has PyTorch 2.13 on ROCm 10.1, and `torch.cuda` works. **vLLM is not installed in the sandbox image** (the guided run above uses its own image), and only port 443 leaves the lab (no Docker Hub; Hugging Face downloads go through a mirror), so bring a ROCm-built serving stack as files or pip packages from PyPI.
+3. Connect with `ssh -t -p 8443 gw@lum.id 'ctl enter NAME'`. The default image has PyTorch 2.13 on ROCm 10.1, and `torch.cuda` works. **vLLM is not installed in the sandbox image** (the guided run above uses its own image), and only port 443 leaves the lab (no Docker Hub; Hugging Face downloads go through a mirror), so bring a ROCm-built serving stack as files or pip packages from PyPI.
 4. A FlowMesh job already running on that machine is stopped while your sandbox runs, and starts again when you delete it.
 
 What was measured there: a bf16 matrix multiply at about 29–34 TFLOPS (28–30 held over three minutes), 70–75 °C and 85–110 W, with 32 GiB on the GPU and 16 GiB on the CPU held at once. GPU memory is not charged to the box's 20 GiB, but it comes out of the same RAM, so fill the GPU and the CPU side has less.
