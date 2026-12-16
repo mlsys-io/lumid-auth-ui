@@ -20,7 +20,7 @@ import { useEffect, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useCollapse } from "@/hooks/useCollapse";
 import RunningNow from "@/components/RunningNow";
-import { RAIL_SUMMARY_ID, RailStackHeading } from "@/components/rail/RailSection";
+import { RAIL_GOAL_ID, RAIL_SUMMARY_ID, RailStackHeading } from "@/components/rail/RailSection";
 import { setRailSummaryShown, useDockedChatHasMessages } from "@/lib/rail-top";
 import { cn } from "@/lib/utils";
 
@@ -42,6 +42,9 @@ export default function RailTop({ app }: {
 	useEffect(() => () => setRailSummaryShown(false), []);
 	return (
 		<div data-rail-sections className={cn("flex flex-col", talking ? "max-h-[40vh]" : "max-h-[calc(50dvh-2rem)]", !shown && "hidden")}>
+			{/* ONE line, above Running: the app's goal and best (2026-12-16, operator: "do B", tester item 4). It is the
+			    only goal / best in the rail; each workflow's own are on its node's tag. The map portals it in. */}
+			{app && <div id={RAIL_GOAL_ID} className="empty:hidden" />}
 			<div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-0.5 pb-3">
 				{/* Unfolds rather than snapping in and shoving the chat down (2026-12-13, operator: "the running job
 				    boxes appear very abrupt"); the animation restarts each time the section is shown again. */}

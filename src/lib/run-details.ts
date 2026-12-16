@@ -11,6 +11,8 @@
 //     writes ~100 numbers: power, energy, VRAM and KV peaks, latencies, the engine it ran),
 //     the run's memory peak and limit, its LLM cost by model.
 
+import { dollarWords, notionalPart } from "./spend";
+
 export interface RunMeasurement {
 	key: string;
 	instrument?: string;
@@ -141,6 +143,35 @@ export function servedWords(outcome?: string): string {
 		case "fresh": case "submitted": return "measured for this run";
 		default: return "";
 	}
+}
+
+/** The part of a measurement's dollars that is device time at the platform's rates (notional: nothing is billed). */
+export function measurementNotionalUsd(m: Pick<RunMeasurement, "cost_usd" | "gpu_s" | "cpu_s" | "gpu_type">): number {
+	return notionalPart({ cost_usd: m.cost_usd ?? 0, gpu_s: m.gpu_s ?? 0, cpu_s: m.cpu_s ?? 0, gpu_type: m.gpu_type });
+}
+
+/** One measurement's cost cell, and whether it was charged (round 15: "$0.02 notional" gave no way to tell):
+ *  "free" with "nothing charged" for a reused or zero-cost one; "$0.0200" with "not charged" when all of it is device
+ *  time at platform rates; "of it not charged" when part is; "charged (model calls)" only for a measurement that spent
+ *  model tokens and has money beyond its device time; no note when the data does not say. */
+export function measurementCostWords(m: Pick<RunMeasurement, "cost_usd" | "gpu_s" | "cpu_s" | "gpu_type" | "tokens_in" | "tokens_out" | "outcome" | "reused">): { text: string; note: string } {
+	if (measurementReused(m)) return { text: "free", note: "reused, nothing charged" };
+	const cost = m.cost_usd ?? null;
+	if (cost == null) return { text: "\u2014", note: "" };
+	if (!(cost > 0)) return { text: "free", note: "nothing charged" };
+	const notional = measurementNotionalUsd(m);
+	const billed = cost - notional;
+	const text = `$${cost.toFixed(4)}`;
+	if (billed < 0.005) return { text, note: "not charged" };
+	if (notional >= 0.005) return { text, note: `$${notional.toFixed(2)} of it not charged` };
+	return { text, note: (m.tokens_in || m.tokens_out) ? "charged (model calls)" : "" };
+}
+
+/** The run's services total in one line: "$0.04 (not charged)" / "$1.52 ($0.03 of it notional)" (spend.dollarWords). */
+export function measurementsCostWords(ms: RunMeasurement[]): string {
+	const fresh = ms.filter((m) => !measurementReused(m));
+	const cost = fresh.reduce((a, m) => a + (m.cost_usd || 0), 0);
+	return cost > 0 ? dollarWords(cost, fresh.reduce((a, m) => a + measurementNotionalUsd(m), 0)) : "";
 }
 
 export interface UsageTotals { gpu_s: number; cpu_s: number; cost_usd: number; tokens: number; measured: number; cached: number }
@@ -421,8 +452,29 @@ export interface StepProgress {
 
 const fmtN = (v: number) => (Number.isInteger(v) ? String(v) : String(+v.toFixed(2)));
 
+/** The GPU an open measurement of this run is placed on, as a person says it ("RTX 5080", "2× H200"); "" when none is. */
+export function liveGpuOf(items: RunMeasurement[] | null | undefined): string {
+	const placed = [...(items || []).filter((m) => !m.settled_at)].reverse().find((m) => m.placement?.gpu);
+	const p = placed?.placement;
+	return p?.gpu ? `${(p.gpus ?? 0) > 1 ? `${p.gpus}× ` : ""}${p.gpu}` : "";
+}
+
+/** LumidOS words a request "Asked <owner-id>/<app>.<service> to measure" (round 15: the owner's uuid showed on the
+ *  panel). Said as what is happening: "Measuring on RTX 5080" when the GPU is known, else "Measuring with <service>"
+ *  (its name from the reference's last part, "gpu_run" → "gpu run"); never an owner id, a uuid or a dotted id. Any
+ *  other text is left alone. */
+export function measuringWords(text: string, gpu = ""): string {
+	const m = /^Asked\s+(\S+)\s+to measure$/i.exec(text.trim());
+	if (!m) return text;
+	if (gpu) return `Measuring on ${gpu}`;
+	const tail = m[1].slice(m[1].lastIndexOf("/") + 1);
+	const raw = tail.slice(tail.lastIndexOf(".") + 1);
+	const name = raw.replace(/[_-]+/g, " ").trim();
+	return name && !/^[0-9a-f-]{8,}$/i.test(raw) ? `Measuring with ${name}` : "Measuring";
+}
+
 /** A step's progress in words — "12 of 40 inputs · about 5 min left", "Step 2 of 5 · propose", "#2 in line for Fleet GPU". */
-export function stepProgressWords(p: StepProgress | null | undefined): string {
+export function stepProgressWords(p: StepProgress | null | undefined, opts: { gpu?: string } = {}): string {
 	if (!p) return "";
 	const d = typeof p.done === "number" && Number.isFinite(p.done) ? p.done : null;
 	const t = typeof p.total === "number" && Number.isFinite(p.total) && p.total > 0 ? p.total : null;
@@ -431,7 +483,7 @@ export function stepProgressWords(p: StepProgress | null | undefined): string {
 	if (unit === "steps" && d != null && t != null) count = `Step ${Math.min(Math.floor(d) + 1, Math.floor(t))} of ${Math.floor(t)}`;
 	else if (d != null && t != null) count = `${fmtN(d)} of ${fmtN(t)}${unit ? ` ${unit}` : ""}`;
 	else if (d != null) count = `${fmtN(d)}${unit ? ` ${unit}` : ""}`;
-	const text = typeof p.text === "string" ? p.text.trim() : "";
+	const text = typeof p.text === "string" ? measuringWords(p.text.trim(), opts.gpu) : "";
 	return [count, text].filter(Boolean).join(" · ");
 }
 
@@ -462,12 +514,12 @@ export function liveStepSeconds(s: LiveStep, now = Date.now() / 1000): number | 
 }
 
 /** One line for where the run is: "Step 3 of 6 · gpu, running · 12 of 40 inputs" / "5 of 6 steps done" / "" without steps. */
-export function liveStepsLine(steps: LiveStep[] | null | undefined, opts: { finished?: boolean } = {}): string {
+export function liveStepsLine(steps: LiveStep[] | null | undefined, opts: { finished?: boolean; gpu?: string } = {}): string {
 	if (!steps?.length) return "";
 	const n = steps.length;
 	const i = steps.findIndex((s) => s.status === "running");
 	if (i >= 0) {
-		const how = stepProgressWords(steps[i].progress);
+		const how = stepProgressWords(steps[i].progress, { gpu: opts.gpu });
 		return `Step ${i + 1} of ${n} · ${steps[i].id}, running${how ? ` · ${how}` : ""}`;
 	}
 	const failed = steps.find((s) => s.status === "failed");

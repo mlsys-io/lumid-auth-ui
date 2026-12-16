@@ -96,8 +96,9 @@ check("goal limits: TTFT 1,158.4 ms against 700 ms is over, and says whose limit
 	eq(ownLimitsLabel("goodput_tok_s"), null);
 });
 check("hover words: keep, discard, metric names, running on, place, state, money", () => {
-	eq(KEEP_HINT.includes("memories and settings"), true);
-	eq(DISCARD_HINT.includes("numbers stay"), true);
+	eq(KEEP_HINT.includes("Nothing is changed or deleted"), true);
+	eq(/carr|start from|memor/i.test(KEEP_HINT + DISCARD_HINT), false, "no claim the platform does not make");
+	eq(DISCARD_HINT.includes("Nothing is deleted"), true);
 	eq(metricExplain("critical_path_s")!.startsWith("The longest chain"), true);
 	eq(metricExplain("makespan")!.startsWith("The time from"), true);
 	eq(metricExplain("capacity_x")!.includes("load"), true);

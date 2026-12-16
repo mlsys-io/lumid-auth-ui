@@ -43,7 +43,7 @@ import { cn } from "@/lib/utils";
 import { dataJobs } from "@/api/dataJobs";
 import { jobElapsedS, jobStatusLabel, type Job } from "@/lib/data-jobs";
 import { fleet, type FleetJob } from "@/api/fleet";
-import { asLiveSteps, liveStepsLine, liveWhereWords } from "@/lib/run-details";
+import { asLiveSteps, liveGpuOf, liveStepsLine, liveWhereWords } from "@/lib/run-details";
 import { liveRunLine, pressSeen, pressedRunsToShow, pressesToShow, queueTilesToShow, PRESS_HOLD_S, type LocalPress } from "@/lib/run-live";
 import { fromCycleId } from "@/lib/cycle-id";
 import { railAction, railFleetJobs, railToConfirm, type FleetFresh } from "@/lib/fleet-view";
@@ -222,7 +222,7 @@ function useLiveRun(q: { run_id: string } | { app: string; workflow: string; ts:
 		const tick = async () => {
 			try {
 				const r = await me.runMeasurements(JSON.parse(key));
-				if (!stop) setOut({ step: liveStepsLine(asLiveSteps(r.steps)), where: liveWhereWords(r.items) });
+				if (!stop) setOut({ step: liveStepsLine(asLiveSteps(r.steps), { gpu: liveGpuOf(r.items) }), where: liveWhereWords(r.items) });
 			} catch { /* keep the last words; the next read may answer */ }
 			if (!stop && document.visibilityState !== "hidden") timer = window.setTimeout(tick, 10_000);
 			else if (!stop) timer = window.setTimeout(tick, 30_000);

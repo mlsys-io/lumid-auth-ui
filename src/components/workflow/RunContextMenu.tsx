@@ -288,7 +288,7 @@ export default function RunContextMenu({
 						onClick={() => {
 							if (armed !== "promote") { setArmed("promote"); return; }
 							setArmed(null);
-							runtimeOp("promote", () => me.promoteRun(actions.app, target.ts!), "Kept — what this run learned carries forward.");
+							runtimeOp("promote", () => me.promoteRun(actions.app, target.ts!), "Kept — marked as the run you chose.");
 						}} />
 					<Row icon={XCircle}
 						label={armed === "discard" ? "Discard — click again to confirm" : "Discard this run"}

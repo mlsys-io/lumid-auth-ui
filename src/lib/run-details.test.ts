@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import {
-	cleanLogMessage, cycleSeconds, resolveRun, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveStepsLine, liveStepWord, liveWhereWords, logEntriesOf, stepProgressAge, stepProgressFraction, stepProgressWords, logTone, measurementName, measurementState, measurementTimes, mergeLog,
+	cleanLogMessage, cycleSeconds, resolveRun, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveGpuOf, liveStepsLine, liveStepWord, liveWhereWords, measuringWords, measurementCostWords, measurementsCostWords, logEntriesOf, stepProgressAge, stepProgressFraction, stepProgressWords, logTone, measurementName, measurementState, measurementTimes, mergeLog,
 	runFacts, servedWords, measurementWhere, measurementReused, stageJobs, stageTimeline, usageTotals, type RunMeasurement,
 } from "./run-details";
 import { pressedRunsToShow, pressSeen, pressesToShow, queueTilesToShow, PRESS_HOLD_S } from "./run-live";
@@ -254,6 +254,36 @@ check("a model or graph step names its job on the row itself; each job once", ()
 		{ id: "x", fleet_jobs: { job: "not a job id" } },
 	]);
 	eq(jobs, [{ step: "propose", role: "job", id: "office:ll:abc123" }, { step: "simulate", role: "measure", id: "home:fm:wf-9" }]);
+});
+
+check("service name: never the owner id, the GPU when known (R15 GPU run panel)", () => {
+	const ask = "Asked a3f48236-ffe9-4fb9-9548-6e044d5cd9c7/mlsys-research.gpu_run to measure";
+	eq(measuringWords(ask, "RTX 5080"), "Measuring on RTX 5080");
+	eq(measuringWords(ask), "Measuring with gpu run");
+	eq(measuringWords("Asked a3f48236-ffe9-4fb9-9548-6e044d5cd9c7 to measure"), "Measuring");
+	eq(measuringWords("Measuring"), "Measuring");
+	eq(measuringWords("Waiting in the service's line"), "Waiting in the service's line");
+	eq(stepProgressWords({ text: ask }, { gpu: "GB10" }), "Measuring on GB10");
+	eq(stepProgressWords({ done: 7, total: 20, unit: "cases", text: ask }), "7 of 20 cases \u00b7 Measuring with gpu run");
+	const m = (x: Partial<RunMeasurement>): RunMeasurement => ({ key: "k", status: "running", title: "Run a design on a real GPU", ...x });
+	eq(liveGpuOf([m({ placement: { site: "office", gpu: "GB10", gpus: 1 } })]), "GB10");
+	eq(liveGpuOf([m({ placement: { site: "home", gpu: "H200", gpus: 2 } })]), "2\u00d7 H200");
+	eq(liveGpuOf([m({})]), "");
+	eq(liveGpuOf(null), "");
+	const steps = [{ id: "gpu", status: "running", progress: { text: ask } }] as never;
+	eq(liveStepsLine(steps, { gpu: "RTX 5080" }), "Step 1 of 1 \u00b7 gpu, running \u00b7 Measuring on RTX 5080");
+});
+
+check("cost cell says whether it was charged (R15 'does this cost me money?')", () => {
+	eq(measurementCostWords({ cost_usd: 0.02, gpu_s: 600, gpu_type: "RTX 5080", outcome: "fresh" }), { text: "$0.0200", note: "not charged" });
+	eq(measurementCostWords({ cost_usd: 0, outcome: "fresh" }), { text: "free", note: "nothing charged" });
+	eq(measurementCostWords({ cost_usd: 0.5, outcome: "cached" }), { text: "free", note: "reused, nothing charged" });
+	eq(measurementCostWords({ cost_usd: null }), { text: "\u2014", note: "" });
+	// Money beyond device time, with model tokens: said as charged; without tokens the data does not say, so no claim.
+	eq(measurementCostWords({ cost_usd: 1.2, tokens_in: 1000, tokens_out: 50 }), { text: "$1.2000", note: "charged (model calls)" });
+	eq(measurementCostWords({ cost_usd: 1.2 }), { text: "$1.2000", note: "" });
+	eq(measurementsCostWords([{ key: "a", status: "ok", cost_usd: 0.02, gpu_s: 600, gpu_type: "RTX 5080" }, { key: "b", status: "ok", outcome: "cached", cost_usd: 0.5 }]), "$0.02 (not charged)");
+	eq(measurementsCostWords([{ key: "a", status: "ok" }]), "");
 });
 
 export function run(): number {
