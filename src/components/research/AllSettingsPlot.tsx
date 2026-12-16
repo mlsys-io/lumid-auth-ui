@@ -179,7 +179,7 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 										const word = a.kind === "metric" ? tickNum(Number(t.v)) : cut(tickWords(t.v), tickRoom);
 										return (
 											<g key={k}>
-												<rect x={x + 2.5} y={yAt(t.t) - 6} width={word.length * TICK_CHAR + 3} height={12} rx={2} className="fill-card" />
+												<rect x={x + 2.5} y={yAt(t.t) - 7.5} width={word.length * TICK_CHAR + 8} height={15} rx={3} className="fill-card" />
 												<text x={x + 4} y={yAt(t.t) + 3.5} className="fill-ink-700 text-micro tabular-nums">
 													<title>{a.kind === "metric" ? tickNum(Number(t.v)) : tickWords(t.v)}</title>
 													{word}
@@ -187,7 +187,7 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 											</g>
 										);
 									})}
-									<rect x={ttl.left - 2} y={ty - 10} width={title.length * CHAR + 4} height={14} rx={2} className="fill-card" />
+									<rect x={ttl.left - 3} y={ty - 11} width={title.length * CHAR + 8} height={16} rx={3} className="fill-card" />
 									<text x={ttl.left} y={ty} className={cn("text-micro font-medium", a.kind === "metric" ? "fill-ink-900" : "fill-ink-800")} data-landscape-par-title={a.key}>
 										<title>{a.kind === "metric" ? `${mLabel}, ${goal.better === "lower" ? "lower" : "higher"} is better (at the top)` : `${dimName(a.key)} (${a.key})${a.log ? ", on a log scale" : ""}`}</title>
 										{title}
