@@ -57,6 +57,8 @@ import WorkflowPanel, { NodePanel, CompareView, RunsView, useCycles, wfLabel, ty
 import TrySetups from "@/components/research/TrySetups";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { useRankedExperiments } from "@/hooks/useRankings";
+import { MAX_SIDES } from "@/lib/compare-sides";
+import { picksFromQuery, selectionFromQuery, selectionQuery } from "@/lib/selection-url";
 import type { SpecNode, SpecWorkflow } from "@/lib/app-spec";
 import { chainStages, removeExperiment } from "@/lib/app-spec";
 import type { MeWorkflowRow } from "@/api/me";
@@ -627,7 +629,7 @@ function Fold({ id, title, hint, children }: { id: string; title: string; hint?:
 	);
 }
 
-function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, style, onCompare, onPickVersion, pickedVersion, spec, specText, onForm, onDelete }: {
+function ExperimentDetail({ app, e, initialPicked, panel = false, onClose, onBack, backLabel, style, onCompare, onPickVersion, pickedVersion, spec, specText, onForm, onDelete }: {
 	/** Delete it from the app (asks first); absent when the app can't be changed here. */
 	onDelete?: () => void;
 	/** The app's spec (and its text): the feedback steps of the experiment's workflow. */
@@ -635,6 +637,8 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 	/** A version card was clicked: select it (graph + panel). */
 	onPickVersion?: (arm: string) => void; pickedVersion?: string | null;
 	app: string; e: MeExperiment;
+	/** Versions ticked when it opens (Compare's back link). */
+	initialPicked?: string[];
 	/** Set when a setup (version) is selected: pick another to compare it with. */
 	onCompare?: () => void;
 	/** Told when a form (Add versions) takes the panel, so the map widens it. */
@@ -759,11 +763,12 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 	const evidence = <EvidenceGrid app={app} e={e} steps={steps} limits={limits} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />;
 	const hasResults = versions.some((v) => v.n > 0) || !!expRows?.length;
 	// Results and compare are one table (2026-12-11): tick the versions with a result, then "Compare N".
-	const [picked, setPicked] = useState<string[]>([]);
+	const [picked, setPicked] = useState<string[]>(() => (initialPicked ?? []).slice(0, MAX_SIDES));
 	const compare = useMemo(() => ({
 		ids: new Set(versions.filter((v) => v.n > 0).map((v) => v.id)),
 		picked,
-		onToggle: (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= 5 ? p : [...p, id])),
+		onToggle: (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= MAX_SIDES ? p : [...p, id])),
+		max: MAX_SIDES,
 		href: picked.length >= 2 ? compareHref(app, { versions: picked.map((version) => ({ exp: e.id, version })) }) : null,
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	}), [versions.map((v) => `${v.id}:${v.n}`).join(","), picked, app, e.id]);
@@ -1258,6 +1263,33 @@ export default function ResearchMap({ app }: { app: string }) {
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [wantWf, graph]);
 
+	// An experiment (or version) open on the map is an address (?exp=…&version=…): a refresh keeps it, and it can be
+	// sent; Compare's back link returns to it with its ticks (?pick=…, read once by the panel / the List).
+	const wantExp = params.get("exp"), wantVersion = params.get("version");
+	const urlSel = useRef<string | null>(null);
+	const picksAsked = useRef(picksFromQuery(params.get("pick")));
+	useEffect(() => {
+		if (!wantExp || !data) return;
+		const want = selectionFromQuery(wantExp, wantVersion);
+		if (!want || urlSel.current === want) return;
+		if (data.exps.some((x) => x.id === wantExp)) { urlSel.current = want; setSelected(want); }
+	}, [wantExp, wantVersion, data]);
+	useEffect(() => {
+		const q = selectionQuery(selected);
+		const now = selectionFromQuery(q.exp, q.version);
+		if (now === urlSel.current) return;
+		urlSel.current = now;
+		picksAsked.current = [];
+		setParams((prev) => {
+			const next = new URLSearchParams(prev);
+			if (q.exp) next.set("exp", q.exp); else next.delete("exp");
+			if (q.version) next.set("version", q.version); else next.delete("version");
+			next.delete("pick");
+			return next;
+		}, { replace: true });
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [selected]);
+
 	const workflows = graph?.spec.workflows ?? [];
 	const groups = graph?.spec.nodes ?? [];
 	const rows = graph?.rows ?? EMPTY_ROWS;
@@ -1417,7 +1449,7 @@ export default function ResearchMap({ app }: { app: string }) {
 		<VersionPanel key={selected!} app={app} e={selExp} version={selected!.split(":")[2]} style={panelStyle} onClose={close}
 			onBack={() => onSelect(`exp:${selExp.id}`)} onCompare={() => setPicking(true)} />
 	) : selExp && selKind !== "fam" ? (
-		<ExperimentDetail key={selExp.id} app={app} e={selExp} panel onClose={close} style={panelStyle} spec={graph?.spec} specText={graph?.text} onForm={setFormOpen}
+		<ExperimentDetail key={selExp.id} app={app} e={selExp} initialPicked={picksAsked.current.filter((x) => x.exp === selExp.id).map((x) => x.version)} panel onClose={close} style={panelStyle} spec={graph?.spec} specText={graph?.text} onForm={setFormOpen}
 			{...(() => {
 				// Back to the workflow it belongs to, when the map draws it (an experiment of a
 				// workflow hangs under that workflow; a shared or orphan one has no parent panel).
@@ -1496,7 +1528,7 @@ export default function ResearchMap({ app }: { app: string }) {
 		<div className="relative min-w-0" style={{ height: workHeight }}>
 			{listShown ? (
 				<div className="absolute inset-0" style={panelOpen ? { right: listInset } : undefined}>
-					<ResearchTable app={app} exps={exps} pending={pending} workflows={workflows} groups={groups} rows={rows} wfLabel={wfLabel}
+					<ResearchTable app={app} initialPicked={picksAsked.current.map((x) => `${x.exp}:${x.version}`)} exps={exps} pending={pending} workflows={workflows} groups={groups} rows={rows} wfLabel={wfLabel}
 						selected={selected} onSelect={(id) => onSelect(id)}
 						compareHref={(v) => compareHref(app, { versions: v.map((k) => { const i = k.indexOf(":"); return { exp: k.slice(0, i), version: k.slice(i + 1) }; }) })} />
 				</div>

@@ -50,7 +50,9 @@ function Mark({ state }: { state: CellState }) {
  *  stopped (why in the tooltip). The step-by-step grid lives behind Details. */
 /** Pick versions to compare, in the answer table itself (2026-12-11, operator: "results and compare don't need
  *  two separate sections"): a tick per version with a result, and "Compare N" in the table's foot. */
-export type AnswerCompare = { ids: ReadonlySet<string>; picked: readonly string[]; onToggle: (id: string) => void; href: string | null };
+export type AnswerCompare = { ids: ReadonlySet<string>; picked: readonly string[]; onToggle: (id: string) => void; href: string | null;
+	/** The most versions Compare takes: past it, the other boxes are off and the foot says why. */
+	max?: number };
 
 export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFailed, lines, compare }: {
 	ev: Evidence; decided?: boolean;
@@ -92,7 +94,8 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 								<td className="border-t border-ink-100 py-1 pr-1 align-top" onClick={(ev) => ev.stopPropagation()}>
 									{ticks.ids.has(r.id) && (
 										<input type="checkbox" checked={ticks.picked.includes(r.id)} onChange={() => ticks.onToggle(r.id)}
-											aria-label={`Pick ${r.label}`} title="Run it again (with the button below) or compare it" className="mt-0.5 h-3.5 w-3.5 cursor-pointer accent-plum-700" data-compare-tick={r.id} />
+											disabled={!ticks.picked.includes(r.id) && ticks.max != null && ticks.picked.length >= ticks.max}
+											aria-label={`Pick ${r.label}`} title={!ticks.picked.includes(r.id) && ticks.max != null && ticks.picked.length >= ticks.max ? `Compare takes up to ${ticks.max} versions at a time — untick one first` : "Run it again (with the button below) or compare it"} className="mt-0.5 h-3.5 w-3.5 cursor-pointer accent-plum-700" data-compare-tick={r.id} />
 									)}
 								</td>
 							)}
@@ -126,13 +129,14 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 					<span className="font-medium">{r.label}</span>: {r.why}
 				</p>
 			))}
-			<div className="flex items-center gap-2 text-micro text-ink-600">
+			<div className="flex flex-wrap items-center gap-2 text-micro text-ink-600">
 				<span>{a.foot}</span>
 				{foot && <span className="ml-auto">{foot}</span>}
 				{ticks && (ticks.href && ticks.picked.length >= 2 ? (
 					<Link to={ticks.href} data-compare-link
 						className="ml-auto rounded-md bg-plum-700 px-2 py-0.5 font-medium text-white hover:bg-plum-800">Compare {ticks.picked.length} →</Link>
 				) : <span className="ml-auto">{ticks.picked.length ? "tick another to compare" : "tick to run again or compare"}</span>)}
+				{ticks && ticks.max != null && ticks.picked.length >= ticks.max && <span className="basis-full text-right text-nano text-ink-600" data-compare-max>Compare takes up to {ticks.max} versions at a time.</span>}
 			</div>
 			{action}
 		</section>

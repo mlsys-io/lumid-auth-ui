@@ -15,6 +15,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { compareBackHref } from "@/lib/selection-url";
 import { ArrowLeft, ChevronRight, Pin, Star } from "lucide-react";
 import { me, type MeCycleDetail, type MeExperimentDetail } from "@/api/me";
 import { compareSides, rowIsSame, type MetricRow } from "@/lib/compare";
@@ -87,12 +88,14 @@ export default function CompareRuns({ app }: { app: string }) {
 	const diffs = useMemo(() => settingDiffs(sides), [sides]);
 	const kind = refs.every((r) => r.kind === "run") ? "runs" : refs.every((r) => r.kind === "version") ? "versions" : "runs and versions";
 	const appHref = `/studio/apps/${encodeURIComponent(app)}`;
+	// Back returns to the experiment these versions came from, ticks kept.
+	const backHref = compareBackHref(app, refs);
 
 	return (
 		<div className="flex-1 min-h-0 overflow-y-auto">
 			<div className="max-w-[1100px] mx-auto w-full px-4 sm:px-6 py-5 space-y-6">
 				<header className="space-y-1">
-					<Link to={appHref} className="inline-flex items-center gap-1 text-caption text-ink-600 hover:text-ink-900">
+					<Link to={backHref} className="inline-flex items-center gap-1 text-caption text-ink-600 hover:text-ink-900">
 						<ArrowLeft className="w-3.5 h-3.5" /> {appTitle(app)}
 					</Link>
 					<h1 className="font-display text-h2 text-ink-900">Compare {refs.length > 1 ? `${refs.length} ` : ""}{kind}</h1>

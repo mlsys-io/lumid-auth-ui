@@ -20,6 +20,7 @@ import type { SpecNode, SpecWorkflow } from "@/lib/app-spec";
 import {
 	buildResearchTree, DOT_SIZE, experimentStatus, humanId, rowStatus, versionLabel, versionsOf, OTHER_NODE,
 	type MapNode, type Proposal, type Tone, experimentLabel} from "@/lib/research-map";
+import { MAX_SIDES } from "@/lib/compare-sides";
 import { bestCellWords, experimentMatches, familyMatches, runFacts, versionListStatus, workflowMatches, type ListFilter } from "@/lib/research-list";
 import { familyBestWords, familyStatus, withFamilies } from "@/lib/version-families";
 import { useRunsFeed } from "@/components/activity/hooks";
@@ -50,8 +51,10 @@ interface Row {
 
 const TONE_TEXT: Record<string, string> = { ok: "text-gold-700", failing: "text-brick-700", running: "text-lagoon-700", attention: "text-ember-700", idle: "text-ink-600" };
 
-export default function ResearchTable({ app, exps, pending, workflows, groups, rows, wfLabel, selected, onSelect, compareHref }: {
+export default function ResearchTable({ app, initialPicked, exps, pending, workflows, groups, rows, wfLabel, selected, onSelect, compareHref }: {
 	app: string;
+	/** Versions ticked when it opens ("<exp>:<version>"; Compare's back link). */
+	initialPicked?: string[];
 	exps: MeExperiment[];
 	pending: Proposal[];
 	workflows: SpecWorkflow[];
@@ -68,7 +71,8 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 	const [closed, setClosed] = useState<Set<string>>(() => new Set());
 	// A family starts folded (one row for its versions); the rest start open.
 	const [openFams, setOpenFams] = useState<Set<string>>(() => new Set());
-	const [picked, setPicked] = useState<string[]>([]);
+	const [picked, setPicked] = useState<string[]>(() => (initialPicked ?? []).slice(0, MAX_SIDES));
+	const [capNote, setCapNote] = useState(false);
 	// A workflow's last runs (oldest → newest) from the 7-day feed, for rows
 	// whose summary carries no run_spark. One read, shared with the tiles.
 	const { runs } = useRunsFeed(7);
@@ -163,7 +167,11 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 	function isClosed(n: MapNode): boolean { return n.kind === "family" ? !openFams.has(n.id) : closed.has(n.id); }
 	const flip = (s: Set<string>, id: string) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; };
 	const toggle = (n: MapNode) => (n.kind === "family" ? setOpenFams((s) => flip(s, n.id)) : setClosed((s) => flip(s, n.id)));
-	const pick = (k: string) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : p.length >= 5 ? p : [...p, k]));
+	const pick = (k: string) => {
+		if (!picked.includes(k) && picked.length >= MAX_SIDES) { setCapNote(true); return; }
+		setCapNote(false);
+		setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
+	};
 
 	const cell = "px-2 py-1.5 align-middle";
 	return (
@@ -208,7 +216,7 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 			{picked.length > 0 && (
 				<div className="mt-2 flex items-center gap-2 rounded-xl border border-plum-200 bg-plum-50 px-3 py-1.5 text-caption text-plum-900">
 					<Scale className="h-3.5 w-3.5" aria-hidden />
-					<span>{picked.length === 1 ? "Pick one more version to compare" : `${picked.length} versions picked`}</span>
+					<span>{capNote ? `Compare takes up to ${MAX_SIDES} versions at a time — untick one first` : picked.length === 1 ? "Pick one more version to compare" : `${picked.length} versions picked`}</span>
 					<button type="button" onClick={() => setPicked([])} className="text-micro text-plum-800 underline">clear</button>
 					{picked.length >= 2 && (
 						<Link to={compareHref(picked)} className="ml-auto rounded-lg bg-plum-700 px-2.5 py-1 text-caption font-medium text-white hover:bg-plum-800">Compare {picked.length}</Link>
