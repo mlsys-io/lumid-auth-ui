@@ -144,15 +144,7 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 						return (
 							<g key={a.key} data-landscape-par-axis={a.key}>
 								<line x1={x} y1={yAt(0)} x2={x} y2={yAt(1)} className={a.kind === "metric" ? "stroke-ink-700" : "stroke-ink-400"} strokeWidth={a.kind === "metric" ? 1.5 : 1} />
-								{(() => { const words = spacedTicks(a.ticks.map((t) => yAt(t.t))); return a.ticks.map((t, k) => (
-									<g key={k}>
-										<line x1={x - 2} y1={yAt(t.t)} x2={x + 2} y2={yAt(t.t)} className="stroke-ink-500" strokeWidth={1} />
-										{words.has(k) && <text x={x + 4} y={yAt(t.t) + 3.5} className="fill-ink-700 stroke-card text-micro tabular-nums" strokeWidth={6} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>
-											<title>{a.kind === "metric" ? tickNum(Number(t.v)) : tickWords(t.v)}</title>
-											{a.kind === "metric" ? tickNum(Number(t.v)) : cut(tickWords(t.v), tickRoom)}
-										</text>}
-									</g>
-								)); })()}
+								{a.ticks.map((t, k) => <line key={k} x1={x - 2} y1={yAt(t.t)} x2={x + 2} y2={yAt(t.t)} className="stroke-ink-500" strokeWidth={1} />)}
 								{a.kind === "metric" && goalT != null && (
 									<g data-landscape-par-goal>
 										<line x1={x - 6} y1={yAt(goalT)} x2={x + 6} y2={yAt(goalT)} className="stroke-gold-600" strokeWidth={2} />
@@ -160,10 +152,6 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 									</g>
 								)}
 								{placed.rows > 1 && <line x1={x} y1={ty + 2} x2={x} y2={yAt(1) - 3} className="stroke-ink-300" strokeWidth={0.75} />}
-								<text x={ttl.left} y={ty} className={cn("stroke-card text-micro font-medium", a.kind === "metric" ? "fill-ink-900" : "fill-ink-800")} strokeWidth={4} strokeLinejoin="round" style={{ paintOrder: "stroke" }} data-landscape-par-title={a.key}>
-									<title>{a.kind === "metric" ? `${mLabel}, ${goal.better === "lower" ? "lower" : "higher"} is better (at the top)` : `${dimName(a.key)} (${a.key})${a.log ? ", on a log scale" : ""}`}</title>
-									{cut(titles[i], Math.floor(ttl.width / CHAR))}
-								</text>
 								{b && <rect x={x - 5} y={yAt(Math.max(b[0], b[1]))} width={10} height={Math.max(2, yAt(Math.min(b[0], b[1])) - yAt(Math.max(b[0], b[1])))} rx={2} className="pointer-events-none fill-ink-900 stroke-ink-700" fillOpacity={0.12} strokeWidth={1} data-landscape-brush={a.key} />}
 								{/* The axis's grip: drag along it to keep a range; a click clears it. */}
 								<rect x={x - 7} y={yAt(1) - 4} width={14} height={yAt(0) - yAt(1) + 8} className="cursor-ns-resize fill-transparent"
@@ -174,6 +162,40 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 							</g>
 						);
 					})}
+					{/* Tick words and axis titles, last, each on a solid page-colour backing: the lines fan out from an axis
+					    straight through the words beside it, and a stroke halo alone let them show through (R15 live check,
+					    2026-12-16: "llm-4b", "512", "not set" crossed; a neighbour's connector ran through a title). */}
+					<g className="pointer-events-none" data-landscape-par-text>
+						{P.axes.map((a, i) => {
+							const x = ax(i);
+							const ttl = placed.at[i];
+							const ty = top - 9 - (placed.rows - 1 - ttl.row) * ROW;
+							const words = spacedTicks(a.ticks.map((t) => yAt(t.t)));
+							const title = cut(titles[i], Math.floor(ttl.width / CHAR));
+							return (
+								<g key={a.key}>
+									{a.ticks.map((t, k) => {
+										if (!words.has(k)) return null;
+										const word = a.kind === "metric" ? tickNum(Number(t.v)) : cut(tickWords(t.v), tickRoom);
+										return (
+											<g key={k}>
+												<rect x={x + 2.5} y={yAt(t.t) - 6} width={word.length * TICK_CHAR + 3} height={12} rx={2} className="fill-card" />
+												<text x={x + 4} y={yAt(t.t) + 3.5} className="fill-ink-700 text-micro tabular-nums">
+													<title>{a.kind === "metric" ? tickNum(Number(t.v)) : tickWords(t.v)}</title>
+													{word}
+												</text>
+											</g>
+										);
+									})}
+									<rect x={ttl.left - 2} y={ty - 10} width={title.length * CHAR + 4} height={14} rx={2} className="fill-card" />
+									<text x={ttl.left} y={ty} className={cn("text-micro font-medium", a.kind === "metric" ? "fill-ink-900" : "fill-ink-800")} data-landscape-par-title={a.key}>
+										<title>{a.kind === "metric" ? `${mLabel}, ${goal.better === "lower" ? "lower" : "higher"} is better (at the top)` : `${dimName(a.key)} (${a.key})${a.log ? ", on a log scale" : ""}`}</title>
+										{title}
+									</text>
+								</g>
+							);
+						})}
+					</g>
 					{/* The hovered run, drawn again over everything (2026-12-14, operator: "mouse hover one line, not obvious"):
 					    dark ink on a card-coloured halo, a dot and its value at every axis. */}
 					{hov && (

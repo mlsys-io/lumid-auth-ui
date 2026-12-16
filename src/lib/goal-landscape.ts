@@ -207,6 +207,20 @@ export function keepInside<L extends PlotLabel>(l: L, w: number, charW = 5.6, ed
 	return shift ? { ...l, x: l.x + shift } : l;
 }
 
+/** Where a hover card of `card` size goes beside a point, in px inside a plot box `box` (all in the same px): right of
+ *  and below the point by default, flipped to its left when it would pass the right edge, above when it would pass
+ *  the bottom, then clamped so the whole card stays inside the box (never up over the pickers above the plot). A card
+ *  wider or taller than the box sticks to its top-left. (R15, 2026-12-16: the card ran off the panel's edge.) */
+export function placeTip(pt: { x: number; y: number }, box: { w: number; h: number }, card: { w: number; h: number }, gap = 10, edge = 2): { left: number; top: number } {
+	let left = pt.x + gap;
+	if (left + card.w > box.w - edge) left = pt.x - gap - card.w;
+	let top = pt.y + gap;
+	if (top + card.h > box.h - edge) top = pt.y - gap - card.h;
+	left = Math.max(edge, Math.min(left, box.w - card.w - edge));
+	top = Math.max(edge, Math.min(top, box.h - card.h - edge));
+	return { left, top };
+}
+
 /** A run's key: its id is a start time to the second, so two experiments' runs can share it (2026-12-14: with the
  *  workflows of My Serving Lab merged, React kept stale dots and stems when two keys collided). */
 export const runKey = (r: { exp: string; id: string }) => `${r.exp}:${r.id}`;

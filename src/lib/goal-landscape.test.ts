@@ -1,7 +1,7 @@
 // goal-landscape.test.ts — the workflow panel's 3D plot: runs placed by setup, raised by the goal.
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
 import { stageSources, rowMeasuredBy, serviceMeasuredBy, measuredByWords } from "./measured-by";
-import { armSettings, BASE_TICK, declutter, inBrushes, placeTitles, goodStep, keptThird, layoutParallel, rampLines, runKey, sliceWords, tickWords, branchShades, surfaceShades, meshShades, surfaceName, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, workflowSettings, withWorkflowSettings, keepInside, spacedTicks, toggleRoom, TOGGLE_ROOM, type LandscapeRun } from "./goal-landscape";
+import { armSettings, BASE_TICK, declutter, inBrushes, placeTitles, goodStep, keptThird, layoutParallel, rampLines, runKey, sliceWords, tickWords, branchShades, surfaceShades, meshShades, surfaceName, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, workflowSettings, withWorkflowSettings, keepInside, placeTip, spacedTicks, toggleRoom, TOGGLE_ROOM, type LandscapeRun } from "./goal-landscape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -409,6 +409,27 @@ check("axis titles: each starts at its axis; one row when they fit, else rows th
 		for (let i = 1; i < row.length; i++) eq(row[i].left >= row[i - 1].left + row[i - 1].width, true, `row ${r}: no overlap`);
 	}
 	eq(many.at.every((a) => a.left >= 0 && a.left + a.width <= 360 && a.width <= 135), true, "inside the plot, cut to the room");
+});
+
+check("the live case: eight axes at 62 units, real titles; no two titles in a row touch", () => {
+	const names = ["Model", "GPU memory utilization", "Chunked prefill tokens", "Max concurrency", "Base", "Tensor parallel", "Quantization", "↑ Goodput (tok/s)"];
+	const xs = names.map((_, i) => 12 + i * 62);
+	const p = placeTitles(xs, names.map((t) => t.length * 6.4), 12 + 36 + 7 * 62);
+	for (let r = 0; r < p.rows; r++) {
+		const row = p.at.filter((a) => a.row === r);
+		for (let i = 1; i < row.length; i++) eq(row[i].left >= row[i - 1].left + row[i - 1].width + 3, true, `row ${r}: a gap between titles`);
+	}
+	eq(p.rows <= 3, true);
+});
+
+check("hover card placement: beside the point, flipped at an edge, always inside the box", () => {
+	const box = { w: 330, h: 220 }, card = { w: 160, h: 70 };
+	const inside = (r: { left: number; top: number }) => r.left >= 0 && r.top >= 0 && r.left + card.w <= box.w && r.top + card.h <= box.h;
+	eq(placeTip({ x: 40, y: 30 }, box, card), { left: 50, top: 40 }, "right and below by default");
+	eq(placeTip({ x: 300, y: 30 }, box, card).left, 300 - 10 - 160, "flips to the left of a point near the right edge");
+	eq(placeTip({ x: 100, y: 200 }, box, card).top, 200 - 10 - 70, "above a point near the bottom");
+	for (const [x, y] of [[0, 0], [330, 0], [0, 220], [330, 220], [165, 110], [320, 215]]) eq(inside(placeTip({ x, y }, box, card)), true, `inside at ${x},${y}`);
+	eq(placeTip({ x: 10, y: 10 }, { w: 100, h: 50 }, card), { left: 2, top: 2 }, "a card bigger than the box sticks to its corner");
 });
 
 check("a setting a version left alone stands at the workflow's own value", () => {
