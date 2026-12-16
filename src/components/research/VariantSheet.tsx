@@ -57,12 +57,14 @@ const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCa
 import { addServiceSteps, andWords, dropArg, removeStage, renameArg, serviceOf, suggestedSteps, wireOf, wireValue, type StepPlace } from "@/lib/service-steps";
 import { readParentsIfEmpty, addNode, afterMeasure, ancestors, askIsEmpty, asRunSummary, changeKind, connect, descendants, disconnect, freeFileName, freeId, graphProblems, parentsOf, refsIn, renameNode, setNeeds, settingsWords, stageKind, withNeeds, stepReadsWords } from "@/lib/step-graph";
 import { AskFields, KIND_WORDS, kindIcon, NodeWires, OpFields, opLabel, RunsAfter, StepTypePicker, WhenItRuns, type StepChoice, type Upstream } from "@/components/research/StepNodePanel";
+import { limitProblem } from "@/lib/form-checks";
 import { LUMILAKE_REGISTRY, seedParams } from "@/workflow/registry/lumilake";
 import { inputLabel } from "@/lib/modules";
 import type { WfEdit } from "@/workflow/model";
 import {
 	BLANK_CODE, BLANK_DAG, EMPTY_STEPS_WORDS, buildVariants, dagIsEmpty, codePath, createdToast, createsSentence, dagPath, describePrompt, draftChatPrompt, draftSnapshotText, syncDataSteps, type DataStepSource, idProblem, inputRowsFrom,
 	inputValue, measurementFor, newWorkflowName, saveErrorWords, suggestId, type ChangeKind, type InputRow, type Placement, type VariantRow,
+	rowAfterEdit,
 } from "@/lib/variant-form";
 
 // The DAG editor (canvas + inspector) is heavy; load it only when "Edit the steps" opens.
@@ -284,6 +286,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			setError((e as Error).message);
 			return;
 		}
+		{ const lp = parent ? null : limitProblem(goalLimit.metric, goalLimit.value); if (lp) { setError(lp); return; } }
 		setBusy(true);
 		try {
 			// The goal goes on the workflow itself; a variant keeps its parent's.
@@ -335,6 +338,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				setError("Only admins can change Python code, because it runs on the machines as written. Ask in the chat to have it changed.");
 				return;
 			}
+			{ const lp = limitProblem(goalLimit.metric, goalLimit.value); if (lp) { setError(lp); return; } }
 			const lim = goalLimit.metric && goalLimit.value.trim() && Number.isFinite(Number(goalLimit.value)) ? [{ metric: goalLimit.metric, op: goalLimit.op, value: Number(goalLimit.value) }] : undefined;
 			const gm = allMetrics.find((m) => m.name === goalMetric);
 			const goal: AppGoal | null = goalText.trim() ? { ...(edit.goal ?? {}), statement: goalText.trim(), ...(gm ? { metric: gm.name, better: gm.better } : {}), ...(lim ? { limits: lim } : {}) } : null;
@@ -715,8 +719,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 										<select value={goalLimit.op} onChange={(e) => setGoalLimit({ ...goalLimit, op: e.target.value as GoalLimit["op"] })} className={cn(fieldCls, "w-auto shrink-0")} aria-label="Limit">
 											<option value="<=">≤</option><option value=">=">≥</option><option value="<">&lt;</option><option value=">">&gt;</option>
 										</select>
-										<input value={goalLimit.value} onChange={(e) => setGoalLimit({ ...goalLimit, value: e.target.value })} inputMode="decimal" placeholder="value" className={cn(fieldCls, "w-24 shrink-0")} aria-label="Limit value" />
+										<input value={goalLimit.value} onChange={(e) => setGoalLimit({ ...goalLimit, value: e.target.value })} inputMode="decimal" placeholder="value" className={cn(fieldCls, "w-24 shrink-0")} aria-label="Limit value" aria-invalid={!!limitProblem(goalLimit.metric, goalLimit.value)} />
 									</div>
+									{limitProblem(goalLimit.metric, goalLimit.value) && goalLimit.value.trim() && <p className="mt-1 text-caption text-brick-700" role="alert">{limitProblem(goalLimit.metric, goalLimit.value)}</p>}
 								</Field>
 							</div>
 	);
@@ -872,12 +877,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 										problem={idProblem(r.id.trim(), taken, rows.slice(0, i).map((x) => x.id.trim()))}
 										parentInputs={parent?.inputs ?? {}}
 										withInputs={!!parent}
-										onChange={(next) => setRows(rows.map((x, j) => {
-											if (j !== i) return x;
-											// With no parent, the id follows the title until it is edited by hand.
-											if (!parent && next.title !== x.title && x.id === autoId(x.title)) return { ...next, id: autoId(next.title) };
-											return next;
-										}))}
+										onChange={(next) => setRows(rows.map((x, j) => (j !== i ? x : rowAfterEdit(x, next, autoId, !parent))))}
 										onRemove={() => setRows(rows.filter((_, j) => j !== i))}
 									/>
 								))}

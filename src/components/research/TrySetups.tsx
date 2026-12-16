@@ -4,6 +4,7 @@
 // nothing else — the runs start when the reader presses "Run the N untried
 // versions" in the experiment's panel (manual dispatch).
 
+import { valueProblem } from "@/lib/form-checks";
 import { uniqueMetricLabels } from "@/lib/compare-sides";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -96,16 +97,26 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 	const [picked2, setPicked2] = useState<string[]>([]);
 	const [adding2, setAdding2] = useState("");
 	function pick2(k: string) { setKey2(k); setPicked2((choices?.find((c) => c.key === k)?.values ?? []).slice(0, 6)); setAdding2(""); }
+	const [bad2, setBad2] = useState<string | null>(null);
 	const addValue2 = () => {
 		const parts = adding2.split(",").map((v) => v.trim()).filter(Boolean);
+		// A value the setting can't take is said, not added (R15 bug 9).
+		const problem = choice2 ? parts.map((v) => valueProblem(choice2.title, choice2.values, choice2.about, v)).find(Boolean) ?? null : null;
+		setBad2(problem);
+		if (problem) return;
 		if (parts.length) setPicked2((p) => [...p, ...parts.filter((v) => !p.includes(v))]);
 		setAdding2("");
 	};
 	const toggle2 = (v: string) => setPicked2((p) => (p.includes(v) ? p.filter((x) => x !== v) : [...p, v]));
 	useEffect(() => { if (choices && !choices.some((c) => c.key === key) && choices[0]) pick(choices[0].key); }, [choices]); // eslint-disable-line react-hooks/exhaustive-deps
 	const [adding, setAdding] = useState("");
+	const [bad, setBad] = useState<string | null>(null);
 	const addValue = () => {
 		const parts = adding.split(",").map((v) => v.trim()).filter(Boolean);
+		// A value the setting can't take is said, not added (R15 bug 9): abc and 999 for "1 to 64".
+		const problem = choice ? parts.map((v) => valueProblem(choice.title, choice.values, choice.about, v)).find(Boolean) ?? null : null;
+		setBad(problem);
+		if (problem) return;
 		if (parts.length) setPicked((p) => [...p, ...parts.filter((v) => !p.includes(v))]);
 		setAdding("");
 	};
@@ -191,12 +202,13 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 								</div>
 							) : null}
 							<div className="flex gap-2">
-								<input id="ts-values" value={adding} onChange={(e) => setAdding(e.target.value)}
+								<input id="ts-values" value={adding} onChange={(e) => { setAdding(e.target.value); setBad(null); }} aria-invalid={!!bad}
 									onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addValue(); } }}
 									onBlur={addValue}
 									placeholder={choice?.values.length ? "Another value" : "e.g. 8, 16, 32"} className={cn(fieldCls, "font-mono")} />
 								<Button size="sm" variant="secondary" onClick={addValue} disabled={!adding.trim()}>Add</Button>
 							</div>
+							{bad && <p className="text-caption text-brick-700" role="alert" data-value-problem>{bad}</p>}
 						</div>
 					</Field>
 					<Field label="And across" htmlFor="ts-vary2" hint={choice2 ? choice2.about ?? "One version per combination of the two settings' values." : "A second setting makes a grid: one version per combination."}>
@@ -215,12 +227,13 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 									</div>
 								) : null}
 								<div className="flex gap-2">
-									<input id="ts-values2" value={adding2} onChange={(e) => setAdding2(e.target.value)}
+									<input id="ts-values2" value={adding2} onChange={(e) => { setAdding2(e.target.value); setBad2(null); }} aria-invalid={!!bad2}
 										onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addValue2(); } }}
 										onBlur={addValue2}
 										placeholder={choice2.values.length ? "Another value" : "e.g. 8, 16, 32"} className={cn(fieldCls, "font-mono")} />
 									<Button size="sm" variant="secondary" onClick={addValue2} disabled={!adding2.trim()}>Add</Button>
 								</div>
+								{bad2 && <p className="text-caption text-brick-700" role="alert">{bad2}</p>}
 							</div>
 						</Field>
 					)}
