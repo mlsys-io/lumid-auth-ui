@@ -162,7 +162,7 @@ const TAG_CLS: Record<string, string> = {
 	current: "border-ink-200 text-ink-700 bg-ink-50",
 	"not run yet": "border-dashed border-ink-300 text-ink-600",
 	"ran, no score": "border-dashed border-ember-200 text-ember-700",
-	trying: "border-lagoon-200 text-lagoon-700 bg-lagoon-50",
+	done: "border-ink-200 text-ink-700 bg-card",
 	"can't tell apart": "border-ember-200 text-ember-700 bg-ember-50",
 };
 
@@ -174,11 +174,11 @@ const TAG_CLS: Record<string, string> = {
 
 // A version's certainty as a shade of its branch's colour.
 const VERSION_SHADE: Record<string, string> = {
-	winning: "", leading: "opacity-90", current: "opacity-75", trying: "opacity-75", "can't tell apart": "opacity-60",
+	winning: "", leading: "opacity-90", current: "opacity-75", done: "opacity-75", "can't tell apart": "opacity-60",
 };
 const VERSION_DOT: Record<string, string> = {
 	winning: "bg-plum-700", leading: "bg-plum-600", current: "bg-plum-400",
-	trying: "bg-plum-400", "can't tell apart": "bg-plum-300", "not run yet": "bg-card border border-dashed border-plum-400",
+	done: "bg-plum-400", "can't tell apart": "bg-plum-300", "not run yet": "bg-card border border-dashed border-plum-400",
 };
 
 function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = true, panel, ringClass, panelClass, mark, ping, inner, faint }: { size: number; className: string; label: string; labelClass: string; sub?: string; subClass?: string; rings?: boolean | "live";

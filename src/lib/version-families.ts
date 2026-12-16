@@ -42,7 +42,7 @@ export interface VersionFamily {
 	keyWords: string;
 	/** "concurrency 4 · 8 · 12 · 16 · 32" */
 	sub: string;
-	/** The best member's state (versionsOf's tag); "current" reads "trying" for a family. */
+	/** The best member's state (versionsOf's tag); "current" reads "done" for a family. */
 	tag: string;
 	tone: Tone;
 	/** The member holding that state. */
@@ -128,7 +128,7 @@ function splitTitles(titles: string[]): { name: string; rest: string[] } | null 
 	return null;
 }
 
-const TAG_RANK = ["winning", "leading", "tied", "can't tell apart", "trying", "current"];
+const TAG_RANK = ["winning", "leading", "tied", "can't tell apart", "done", "current"];
 function tagRank(tag: string): number {
 	const i = TAG_RANK.indexOf(tag);
 	if (i >= 0) return i;
@@ -294,7 +294,7 @@ function finish(e: MeExperiment, all: ReturnType<typeof versionsOf>, members: st
 		if (r < lr || (r === lr && better(score(id), score(lead)))) lead = id;
 	}
 	const leadTag = info.get(lead)?.tag ?? "not run yet";
-	const tag = leadTag === "current" ? "trying" : leadTag;
+	const tag = leadTag === "current" ? "done" : leadTag;
 	const tone: Tone = leadTag === "current" ? "running" : info.get(lead)?.tone ?? "idle";
 	let bestId: string | null = null;
 	for (const id of members) if (score(id) != null && (bestId == null || better(score(id), score(bestId)))) bestId = id;

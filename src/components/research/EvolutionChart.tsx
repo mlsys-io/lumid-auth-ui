@@ -80,7 +80,7 @@ type ChartProps = {
 	/** The steps in order and each in words (`seriesFromRows`), when points name a step. */
 	steps?: string[];
 	stepLabels?: Record<string, string>;
-	/** Each version's state, shown beside its name in the small charts ("trying"). */
+	/** Each version's state, shown beside its name in the small charts ("done"). */
 	tagOf?: (id: string) => { text: string; className: string } | null;
 };
 

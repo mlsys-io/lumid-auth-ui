@@ -18,7 +18,7 @@ const CHIP: Record<ChainLink["state"], string> = {
 	"best so far": "bg-plum-50 border-plum-300 text-ink-900",
 	tied: "bg-plum-50 border-plum-300 text-ink-900",
 	"can't tell apart yet": "bg-card border-plum-300 text-ink-900",
-	trying: "bg-card border-plum-200 text-ink-900",
+	done: "bg-card border-plum-200 text-ink-900",
 	collecting: "bg-card border-dashed border-plum-300 text-ink-900",
 	dropped: "bg-ember-50 border-ember-200 text-ember-800",
 	"over limit": "bg-brick-50 border-brick-100 text-brick-700",

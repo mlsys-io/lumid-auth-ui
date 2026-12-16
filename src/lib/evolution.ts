@@ -25,7 +25,7 @@
 // TIES (2026-11-28). Versions the noise can't separate from the best (compare.ts
 // `noiseTie`: the same number, inside twice the standard error, or one result
 // each under 2% apart) are "tied", never one "best so far" and the rest
-// "trying"; a declared secondary metric decides when it separates them. After
+// "done"; a declared secondary metric decides when it separates them. After
 // a decision, a version inside the noise of the winner "can't tell apart yet"
 // before it is ever "dropped".
 //
@@ -46,7 +46,7 @@ export interface EvoPoint { t: number; arm: string; mean: number; n: number; cou
 /** `i`: the index in `points` of the result that moved the line (for an
  *  axis laid out in the order tried — lib/evolution-axis). */
 export interface StepPoint { t: number; arm: string; value: number; i?: number }
-export type ChainState = "winning" | "best so far" | "tied" | "can't tell apart yet" | "collecting" | "trying" | "dropped" | "over limit" | "not run yet";
+export type ChainState = "winning" | "best so far" | "tied" | "can't tell apart yet" | "collecting" | "done" | "dropped" | "over limit" | "not run yet";
 export interface ChainLink {
 	arm: string; index: number; state: ChainState; mean: number | null; n: number;
 	/** The version's numbers at the OTHER steps (never averaged in). */
@@ -371,7 +371,7 @@ export function buildEvolution(series: SeriesIn[], opts: {
 		else if (!l.counted) state = "collecting";
 		else if (tie?.arms.includes(arm)) state = tie.decidedBy && hero?.arm === arm ? "best so far" : "tied";
 		else if (hero?.arm === arm) state = "best so far";
-		else state = "trying";
+		else state = "done";
 		const link: ChainLink = { arm, index, state, mean: l ? l.mean : null, n: l ? l.n : 0 };
 		const at = otherSteps.get(arm);
 		if (at) link.atSteps = at;

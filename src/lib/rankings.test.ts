@@ -79,7 +79,7 @@ check("runs feed: running now and failed per version", () => {
 	eq([...f.failed.keys()], ["sim\u0000c4"]);
 	eq(failedWords("Stage 2 (hardware) failed: nope"), "failed at Hardware");
 	eq(versionListStatus("passed hardware", "running", "sim", "c4", f), { text: "failed at Hardware", tone: "failing", match: ["failing"] });
-	eq(versionListStatus("trying", "running", "sim", "c8", f).match, ["running"]);
+	eq(versionListStatus("done", "idle", "sim", "c8", f).match, ["running"]);
 	eq(versionListStatus("leading", "ok", "sim", "c16", f).match, ["winning"]);
 });
 check("filters: Running is empty when nothing runs; Winning finds leading", () => {
