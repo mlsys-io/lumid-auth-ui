@@ -697,19 +697,19 @@ removed when its `ttl_hours` run out.
 
 ### Operate — run things inside it
 
-Commands run over the **SSH gateway**, with the key on your account (§1) — not
+Commands run over the **SSH front door** (§3), with the key on your account (§1) — not
 over HTTP:
 
 ```bash
-ssh -p 31223 gw@lum.id 'nvidia-smi; cd /home/$USER && python train.py'   # home
-ssh -p 31226 gw@lum.id 'sbx ls'                                          # office
-ssh -p 31223 gw@lum.id 'sbx logs sbx-<you>-dev'
-scp -O -P 31223 data.csv gw@lum.id:/home/<you>/
+ssh -p 8443 gw@lum.id 'nvidia-smi; cd /home/$USER && python train.py'   # your newest running sandbox
+ssh -p 8443 gw@lum.id 'ctl ls'                                           # list yours, every site
+ssh -p 8443 gw@lum.id 'ctl logs dev'                                     # its output (NAME as `ctl ls` prints it)
+scp -O -P 8443 data.csv gw@lum.id:/home/<you>/
 ```
 
-A one-shot command runs in your **newest running sandbox** — when scripting against
-an older one, keep one sandbox per site or delete the newer one first, or you may be running in the
-wrong box (§3).
+A one-shot command runs in your **newest running sandbox**. With running sandboxes at more than one site the front door
+refuses and lists them rather than guess; inside one site, with two sandboxes up, it is the newer one, so when scripting against
+an older one delete the newer one first or use `ctl enter NAME` (§3).
 
 After adding a key through the API rather than the page, push it to the gateway:
 
