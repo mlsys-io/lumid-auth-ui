@@ -355,7 +355,7 @@ export function newWorkflowChatPrompt(appName: string): string {
 export function nextRunsChatPrompt(appName: string): string {
 	return [
 		`What should I run next in ${appName}? Look at each workflow's recent runs, their feedback metrics and the experiments first (workflow_get, the runs and experiments reads); cite run ids.`,
-		"Then propose the next runs for my approval: new setups of a workflow as experiment cards with stage_proposals (only settings that workflow reads — its inputs), or a changed workflow with draft_workflow (parent: the workflow it's made from).",
+		"Then propose the next runs for my approval: new versions of a workflow as experiment cards with stage_proposals (only settings that workflow reads — its inputs), or a changed workflow with draft_workflow (parent: the workflow it's made from).",
 		HANDOFF_NO_SEARCH,
 	].join(" ");
 }
@@ -724,7 +724,7 @@ export function experimentChatPrompt(o: {
 	lines.push(`Judged on: ${has(o.metric) ? o.metric : "a number its runs already report — read its last run first"}`);
 	lines.push(o.inputs.length
 		? `It can vary these inputs today: ${o.inputs.join(", ")}.`
-		: "It has no inputs today, so every setup would run the same.");
+		: "It has no inputs today, so every version would run the same.");
 	if (o.stepsFile) lines.push(`Its steps are in ${o.stepsFile} — read that file with agent_get first, and change it rather than starting over.`);
 	lines.push("");
 	lines.push(`If it doesn't read that setting yet, call draft_workflow with the WHOLE changed draft and parent: "${o.workflow}" — the setting in inputs with a default, and any web address using {name} — then tell me to create it. Then propose the experiment with stage_proposals (kind "arms", one arm per value, dispatched to the workflow that reads the setting) so it shows as a card for me to approve. ${HANDOFF_NO_SEARCH}`);

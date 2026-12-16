@@ -35,6 +35,7 @@ import { cycleStatus, runStatus, runStatusTitle, RUN_STATUS_LABEL, RUN_STATUS_TO
 import { runPath, compareHref, type RunPane } from "@/lib/run-routes";
 import { TONES } from "@/lib/tones";
 import { inputsWords } from "@/lib/workflow-inputs";
+import { DISCARD_HINT, KEEP_HINT } from "@/lib/run-words";
 import { cn } from "@/lib/utils";
 import { RunDetails } from "./RunDetails";
 import { cycleSeconds } from "@/lib/run-details";
@@ -432,7 +433,7 @@ export function RunDetail({
 					<h2 className="text-body font-semibold text-ink-900">Run · {runLocalTime(runId)}</h2>
 					<span className="text-micro text-ink-600">{runAgo(runId)}</span>
 					<span className="text-micro text-ink-600 tabular-nums" title="duration">· {fmtDur(duration)}</span>
-					{mark === "discarded" && <span className="rounded-full border border-ink-200 bg-ink-50 px-1.5 text-micro text-ink-700" title="Discarded: what it learned doesn't carry forward">Discarded</span>}
+					{mark === "discarded" && <span className="rounded-full border border-ink-200 bg-ink-50 px-1.5 text-micro text-ink-700" title="Discarded: its memories and settings are not carried into the next runs; its numbers stay">Discarded</span>}
 					{listRow?.args && (
 						<span className="text-micro text-ink-700 bg-ink-50 border border-ink-200 rounded px-1.5 font-mono" title="The inputs this run had" data-run-inputs-line>{inputsWords(listRow.args, 6)}</span>
 					)}
@@ -465,7 +466,7 @@ export function RunDetail({
 					) : (
 						<button type="button" onClick={() => void keep()} disabled={acting !== null} data-keep
 							className="inline-flex items-center gap-1 px-2 py-1 text-micro rounded-lg border border-ink-200 bg-card text-ink-800 hover:bg-ink-50 disabled:opacity-50"
-							title="Keep this run: what it learned carries forward">
+							title={KEEP_HINT}>
 							{acting === "keep" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />} Keep
 						</button>
 					))}
@@ -505,7 +506,7 @@ export function RunDetail({
 					) : (
 						<button type="button" onClick={() => setConfirmDiscard(true)} data-discard
 							className="ml-auto inline-flex items-center gap-1 px-2 py-1 text-micro rounded-lg border border-ink-200 bg-card text-brick-700 hover:bg-brick-50"
-							title="Discard this run: what it learned won't carry forward">
+							title={DISCARD_HINT}>
 							<XCircle className="w-3 h-3" /> Discard
 						</button>
 					))}

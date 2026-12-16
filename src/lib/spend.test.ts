@@ -37,7 +37,7 @@ check("a step's spend: GPU first, dollars notional, reuse saved, unmetered said"
 	];
 	const s = stepSpend(rows, "sandbox");
 	eq([s.runs, s.metered, s.reused, s.gpu_s], [3, 2, 1, 412]);
-	eq(spendWords(s), "6.9 GPU-min on RTX 5080 · 8 CPU-s · $0.03 notional · reuse saved 6.7 GPU-min · 1 run not metered");
+	eq(spendWords(s), "6.9 GPU-min on RTX 5080 · 8 CPU-s · $0.03 (not charged) · reuse saved 6.7 GPU-min · 1 run not metered");
 	eq(spendWords(stepSpend([row("c", "x", { duration_s: 90 })])), "Not metered · 1.5 min of run time");
 	eq(spendWords(sumUsage([])), "Nothing has run yet");
 });
@@ -45,7 +45,7 @@ check("a step's spend: GPU first, dollars notional, reuse saved, unmetered said"
 check("one run in words", () => {
 	eq(usageWords(null), "Not metered");
 	eq(usageWords({ metered: "reused", saved_gpu_s: 414 }), "Free — reused (saved 6.9 GPU-min)");
-	eq(usageWords({ gpu_s: 414, gpu_type: "RTX 5080", cost_usd: 0.03, metered: "estimated" }), "About 6.9 GPU-min on RTX 5080 · $0.03 notional (estimated)");
+	eq(usageWords({ gpu_s: 414, gpu_type: "RTX 5080", cost_usd: 0.03, metered: "estimated" }), "About 6.9 GPU-min on RTX 5080 · $0.03 (not charged) (estimated)");
 });
 
 const usage168: MeUsage = {
@@ -74,7 +74,7 @@ check("press words say the cost before it happens, and block when over", () => {
 
 check("the summary tile's spend line", () => {
 	eq(usageLine(usage168, undefined, { instruments: ["mlsys-sandbox"] }), "Budget: 38 of 168 GPU-min used · 130 GPU-min left (about 18 more runs)");
-	eq(usageLine({ used: { gpu_s: 1462, cpu_s: 44, cost_usd: 0.1, runs: 6, by_device: { "RTX 5080": 1462, CPU: 44 } } }), "24 GPU-min on RTX 5080 · 44 CPU-s used · $0.10 notional");
+	eq(usageLine({ used: { gpu_s: 1462, cpu_s: 44, cost_usd: 0.1, runs: 6, by_device: { "RTX 5080": 1462, CPU: 44 } } }), "24 GPU-min on RTX 5080 · 44 CPU-s used · $0.10 (not charged)");
 	eq(usageLine({ used: { gpu_s: 0, cpu_s: 0, cost_usd: 0, runs: 0 } }), null);
 	eq(usageLine(null), null);
 });
@@ -220,7 +220,7 @@ check("budget: 'notional' only on the notional part", () => {
 });
 
 check("dollars say notional only where they are", () => {
-	eq(dollarWords(0.03, 0.03), "$0.03 notional");
+	eq(dollarWords(0.03, 0.03), "$0.03 (not charged)");
 	eq(dollarWords(1.49, 0), "$1.49");
 	eq(dollarWords(1.52, 0.03), "$1.52 ($0.03 of it notional)");
 	eq(dollarWords(0, 0), "$0");
@@ -277,7 +277,7 @@ check("this week: what the week's step rows used", () => {
 		row("c", "bar_backtest", { cpu_s: 99 * 3600, cost_usd: 9 }, { metered: "measured" }, iso(9)),   // last week
 		row("d", "bar_backtest", { sharpe: 1 }, {}, iso(2)),                                            // unmetered
 	];
-	eq(weekSpendWords(weekSpend(rows, now)), "9 CPU-h · $0.04 notional this week");
+	eq(weekSpendWords(weekSpend(rows, now)), "9 CPU-h · $0.04 (not charged) this week");
 	eq(weekSpendWords(weekSpend([row("e", "dev_eval", { cost_usd: 0.92, cpu_s: 1 }, { metered: "measured" }, iso(0.5))], now)), "1 CPU-s · $0.92 this week");
 	eq(weekSpendWords(weekSpend([rows[3]], now)), null);
 });

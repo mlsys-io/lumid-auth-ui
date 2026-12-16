@@ -60,7 +60,7 @@ export function ComputePicker({ value, onChange, inheritedLabel = "App default",
 					: <Segmented size="sm" aria-label="GPU memory" options={gpuOptions} value={auto?.on ? "__auto" : gpu} onChange={onGpu} />}
 				<p className="text-caption text-ink-600 mt-1.5">
 					{auto?.on
-						? `Auto: ${auto.gpu ? `a GPU with ${auto.gpu.replace(/Gi$/, " GB")}` : "no GPU"} — ${auto.why}. It follows the steps as they change.`
+						? (auto.gpu ? `Auto: a GPU with ${auto.gpu.replace(/Gi$/, " GB")} — ${auto.why}. This updates as you add steps.` : "No GPU needed so far. This updates as you add steps.")
 						: gpu ? `Each run asks for a GPU with at least ${gpu.replace(/Gi$/, " GB")} of memory.` : "No GPU asked for."}
 				</p>
 			</div>

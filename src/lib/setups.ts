@@ -124,3 +124,47 @@ export function setupGridArms(a: SetupChoice, aValues: string[], b: SetupChoice,
 export function defaultJudgedOn(goalMetric: string | undefined, feedback: FeedbackStep[]): string {
 	return goalMetric?.trim() || feedback.flatMap((f) => f.metrics.map((m) => m.name)).find((n) => n.trim()) || "";
 }
+
+// ── the experiment's name (round 15) ─────────────────────────────────────
+// The tester saw "Simulate serving max concurrency deploym" (cut mid-word) and a name ending "…gfys" (a random
+// suffix that happened to read as an insult). The id IS the name on screen (`humanId`) unless the server keeps a
+// title, so: cut at a word, no random letters, a number only when the name is taken, and the reader may type one.
+
+/** Cut at a word (underscore) boundary at most `max` long; a single long word is cut hard. */
+export function cutAtWord(s: string, max: number): string {
+	if (s.length <= max) return s;
+	const cut = s.slice(0, max);
+	const at = cut.lastIndexOf("_");
+	return at >= Math.floor(max / 2) ? cut.slice(0, at) : cut;
+}
+
+/** The experiment's id from what the reader typed, else from the workflow and what it varies; `taken` are the ids that exist. */
+export function experimentId(o: { name?: string; workflow: string; settings: string[]; taken?: Iterable<string> }, max = 44): string {
+	const typed = slug(o.name ?? "");
+	const base = cutAtWord(typed || slug(`${o.workflow}_${o.settings.join("_")}`), max - 3).replace(/_+$/g, "") || "experiment";
+	const taken = new Set(o.taken ?? []);
+	if (!taken.has(base)) return base;
+	for (let k = 2; k < 1000; k++) if (!taken.has(`${base}_${k}`)) return `${base}_${k}`;
+	return `${base}_${taken.size + 1}`;
+}
+
+/** The name as the page will show it, so the form can say it before saving: "Simulate serving design max concurrency". */
+export function experimentNameWords(id: string): string {
+	const t = id.replace(/_/g, " ").trim();
+	return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
+}
+
+// ── Add versions speaks like New experiment (round 15) ───────────────────
+
+/** The choice New experiment offers for a setting field of Add versions: ["overrides", "serving.max_concurrency"] → "Max concurrency". */
+export function choiceForPath(path: readonly string[], choices: readonly SetupChoice[]): SetupChoice | undefined {
+	const dotted = path.join(".");
+	return choices.find((c) => c.key === dotted || dotted === (c.path ? `${c.input}.${c.path}` : c.input));
+}
+
+/** An example name for a new version that matches the experiment's own setting ("Max concurrency 64"), never another app's. */
+export function versionNameExample(choices: readonly SetupChoice[]): string {
+	const c = choices.find((x) => x.values.length > 0);
+	if (!c) return "A short name for this version";
+	return `e.g. ${c.title} ${c.values[c.values.length - 1]}`;
+}

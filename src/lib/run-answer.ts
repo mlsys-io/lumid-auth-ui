@@ -191,7 +191,7 @@ function constraintKeys(d: MeCycleDetail | null): string[] {
  *  metrics its limits are about, then up to `max` others in recorded order;
  *  bookkeeping fields left out, and pairs said as one line (beforeAfter) left
  *  to that line. */
-export function runMetrics(d: MeCycleDetail | null, max = 8, experiment?: RunExperimentRef | null): RunMetric[] {
+export function runMetrics(d: MeCycleDetail | null, max = 8, experiment?: RunExperimentRef | null, goalKeys: readonly string[] = []): RunMetric[] {
 	const m = flatMetrics(d);
 	const primary = primaryMetricKey(d, experiment);
 	const measured = isMeasuredRun(d);
@@ -201,7 +201,9 @@ export function runMetrics(d: MeCycleDetail | null, max = 8, experiment?: RunExp
 	const keys = Object.keys(m).filter((k) => typeof m[k] === "number" && isFinite(m[k] as number) && !NOT_A_FINDING.test(k) && !paired.has(k) && !(said && k === "rows"));
 	// Findings before bookkeeping: a cap of 6 used to fill with counters
 	// (backtests_open, prints_replayed, …) and drop the P&L.
-	const pinned = constraintKeys(d).filter((k) => k !== primary && keys.includes(k));
+	// The goal's own limits (round 15) come before the measuring service's.
+	const goal = goalKeys.filter((k) => k !== primary && keys.includes(k));
+	const pinned = [...goal, ...constraintKeys(d).filter((k) => k !== primary && keys.includes(k) && !goal.includes(k))];
 	const rest = keys.filter((k) => k !== primary && !pinned.includes(k));
 	const ranked = [...pinned, ...rest.filter((k) => !BOOKKEEPING.test(k)), ...rest.filter((k) => BOOKKEEPING.test(k))];
 	const ordered = primary ? [primary, ...ranked] : ranked;

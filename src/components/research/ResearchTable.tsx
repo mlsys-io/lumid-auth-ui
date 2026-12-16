@@ -12,11 +12,15 @@
 // Phone (below 640 px, 2026-11-28): one column. The name wraps instead of
 // being cut to "C…", and the status and best result sit under it.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, ChevronRight, Lightbulb, Search, Scale } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Lightbulb, Plus, Search, Scale, X } from "lucide-react";
 import type { MeExperiment, MeWorkflowRow } from "@/api/me";
-import type { SpecNode, SpecWorkflow } from "@/lib/app-spec";
+import { readRows } from "@/hooks/useExperimentRows";
+import { cellWords, columnChoices, meetsLimits, sortSiblings, versionNumbers, type Nums } from "@/lib/version-columns";
+import { humanMetric } from "@/lib/run-answer";
+import { experimentLoop } from "@/lib/research-map";
+import type { GoalLimit, SpecNode, SpecWorkflow } from "@/lib/app-spec";
 import {
 	buildResearchTree, DOT_SIZE, experimentStatus, humanId, rowStatus, versionLabel, versionsOf, OTHER_NODE,
 	type MapNode, type Proposal, type Tone, experimentLabel} from "@/lib/research-map";
@@ -27,11 +31,13 @@ import { useRunsFeed } from "@/components/activity/hooks";
 import { fmtAgo } from "@/lib/activity";
 import { cn } from "@/lib/utils";
 
-type Filter = ListFilter;
+type Filter = ListFilter | "meets";
 const FILTERS: Array<{ id: Filter; label: string }> = [
 	{ id: "all", label: "All" }, { id: "running", label: "Running" }, { id: "failing", label: "Failing" },
 	{ id: "winning", label: "Winning" }, { id: "idle", label: "Not run yet" },
 ];
+/** Offered once a goal has limits and the versions' numbers are read (round 15). */
+const MEETS: { id: Filter; label: string } = { id: "meets", label: "Meets the limits" };
 
 interface Row {
 	node: MapNode;
@@ -47,14 +53,18 @@ interface Row {
 	pick?: string;
 	match: Filter[];
 	kids: string[];
+	/** A version: its experiment and id, for its own numbers (extra columns, the limits filter). */
+	ver?: { exp: string; id: string };
 }
 
 const TONE_TEXT: Record<string, string> = { ok: "text-gold-700", failing: "text-brick-700", running: "text-lagoon-700", attention: "text-ember-700", idle: "text-ink-600" };
 
-export default function ResearchTable({ app, initialPicked, exps, pending, workflows, groups, rows, wfLabel, selected, onSelect, compareHref }: {
+export default function ResearchTable({ app, initialPicked, exps, pending, workflows, groups, rows, wfLabel, selected, onSelect, compareHref, appGoalLimits }: {
 	app: string;
 	/** Versions ticked when it opens ("<exp>:<version>"; Compare's back link). */
 	initialPicked?: string[];
+	/** The app goal's limits, for an experiment whose workflow states none. */
+	appGoalLimits?: GoalLimit[];
 	exps: MeExperiment[];
 	pending: Proposal[];
 	workflows: SpecWorkflow[];
@@ -73,6 +83,34 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 	const [openFams, setOpenFams] = useState<Set<string>>(() => new Set());
 	const [picked, setPicked] = useState<string[]>(() => (initialPicked ?? []).slice(0, MAX_SIDES));
 	const [capNote, setCapNote] = useState(false);
+	// Extra columns, sort and "Meets the limits" (round 15): the versions' numbers are read, once, only when asked for.
+	const [cols, setCols] = useState<string[]>([]);
+	const [sort, setSort] = useState<{ metric: string; dir: "asc" | "desc" } | null>(null);
+	const [wantNums, setWantNums] = useState(false);
+	const [nums, setNums] = useState<Map<string, Map<string, Nums>>>(() => new Map());
+	const readNums = wantNums || cols.length > 0 || sort != null;
+	const expKey = exps.map((e) => e.id).join(",");
+	useEffect(() => {
+		if (!readNums) return;
+		let live = true;
+		Promise.allSettled(exps.map((e) => readRows(app, e.id).then((rows) => [e.id, versionNumbers(rows)] as const)))
+			.then((rs) => { if (live) setNums(new Map(rs.flatMap((r) => (r.status === "fulfilled" ? [r.value] : [])))); });
+		return () => { live = false; };
+	// eslint-disable-next-line react-hooks/exhaustive-deps -- exps by id
+	}, [app, expKey, readNums]);
+	const limitsOfExp = useMemo(() => {
+		const m = new Map<string, GoalLimit[]>();
+		for (const e of exps) {
+			const wf = workflows.find((w) => w.id === experimentLoop(e));
+			const l = wf?.goal?.limits?.length ? wf.goal.limits : appGoalLimits ?? [];
+			if (l.length) m.set(e.id, l);
+		}
+		return m;
+	}, [exps, workflows, appGoalLimits]);
+	const choices = useMemo(() => columnChoices([...nums.values()].flatMap((m) => [...m.values()]), [...limitsOfExp.values()].flat()), [nums, limitsOfExp]);
+	const numOf = (r: Row, metric: string): number | undefined => (r.ver ? nums.get(r.ver.exp)?.get(r.ver.id)?.[metric] : undefined);
+	const meetsOf = (r: Row): boolean | null => (r.ver ? meetsLimits(nums.get(r.ver.exp)?.get(r.ver.id), limitsOfExp.get(r.ver.exp) ?? []) : null);
+	const canMeet = limitsOfExp.size > 0;
 	// A workflow's last runs (oldest → newest) from the 7-day feed, for rows
 	// whose summary carries no run_spark. One read, shared with the tiles.
 	const { runs } = useRunsFeed(7);
@@ -127,7 +165,7 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 				const v = e ? versionsOf(e).find((x) => x.id === vid) : undefined;
 				const vs = versionListStatus(v?.tag ?? "", v?.tone ?? "idle", e ? e.dispatch?.loop || e.loops?.[0] || "" : "", vid ?? "", facts);
 				const match: Filter[] = vs.match;
-				row = { node: n, depth, name: e && vid ? versionLabel(e, vid) : humanId(vid ?? n.ref), status: { text: vs.text, tone: vs.tone }, best: v && v.n ? v.line : undefined, pick: `${expId}:${vid}`, match, kids: children };
+				row = { node: n, depth, name: e && vid ? versionLabel(e, vid) : humanId(vid ?? n.ref), status: { text: vs.text, tone: vs.tone }, best: v && v.n ? v.line : undefined, pick: `${expId}:${vid}`, ver: { exp: expId, id: vid }, match, kids: children };
 			} else if (n.kind === "family") {
 				const f = tree.families.get(n.id);
 				const st = f ? familyStatus(f) : { text: "", tone: "idle" as Tone };
@@ -151,7 +189,7 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 	// filter, and no ancestor is folded.
 	const visible = useMemo(() => {
 		const needle = q.trim().toLowerCase();
-		const hit = (r: Row) => (!needle || r.name.toLowerCase().includes(needle)) && (filter === "all" || r.match.includes(filter));
+		const hit = (r: Row) => (!needle || r.name.toLowerCase().includes(needle)) && (filter === "all" || (filter === "meets" ? meetsOf(r) === true : r.match.includes(filter)));
 		const keep = new Set<string>();
 		const byId = new Map(table.rows.map((r) => [r.node.id, r]));
 		for (const r of table.rows) {
@@ -160,9 +198,10 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 			while (cur) { keep.add(cur.node.id); cur = cur.node.parent ? byId.get(cur.node.parent) : undefined; }
 		}
 		const hiddenBy = (r: Row): boolean => { let p = r.node.parent ? byId.get(r.node.parent) : undefined; while (p) { if (isClosed(p.node)) return true; p = p.node.parent ? byId.get(p.node.parent) : undefined; } return false; };
-		return table.rows.filter((r) => keep.has(r.node.id) && (needle || filter !== "all" || !hiddenBy(r)));
+		const shown = table.rows.filter((r) => keep.has(r.node.id) && (needle || filter !== "all" || !hiddenBy(r)));
+		return sort ? sortSiblings(shown, (r) => r.node.parent, (r) => r.node.kind === "version", (r) => numOf(r, sort.metric), sort.dir) : shown;
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [table, q, filter, closed, openFams]);
+	}, [table, q, filter, closed, openFams, sort, nums, limitsOfExp]);
 
 	function isClosed(n: MapNode): boolean { return n.kind === "family" ? !openFams.has(n.id) : closed.has(n.id); }
 	const flip = (s: Set<string>, id: string) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; };
@@ -183,11 +222,19 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 						className="h-8 w-full rounded-lg border border-ink-200 bg-card pl-7 pr-2 text-caption text-ink-900 placeholder:text-ink-500 focus:outline-none focus:ring-2 focus:ring-ring/40" />
 				</label>
 				<div role="group" aria-label="Show" className="flex flex-wrap gap-1">
-					{FILTERS.map((f) => (
-						<button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}
+					{[...FILTERS, ...(canMeet ? [MEETS] : [])].map((f) => (
+						<button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => { setFilter(f.id); if (f.id === "meets") setWantNums(true); }}
 							className={cn("rounded-lg px-2 py-1 text-micro", filter === f.id ? "bg-ink-800 text-white" : "text-ink-700 hover:bg-ink-100 hover:text-ink-900")}>{f.label}</button>
 					))}
 				</div>
+				<label className="inline-flex items-center gap-1 text-micro text-ink-700" data-add-column>
+					<Plus className="h-3 w-3" aria-hidden />
+					<select aria-label="Add a column" value="" onFocus={() => setWantNums(true)} onChange={(e) => { if (e.target.value) setCols((c) => (c.includes(e.target.value) ? c : [...c, e.target.value])); }}
+						className="h-7 rounded-lg border border-ink-200 bg-card px-1.5 text-micro text-ink-800 focus:outline-none focus:ring-2 focus:ring-ring/40">
+						<option value="">{readNums && choices.length === 0 ? "Add a column (reading…)" : "Add a column"}</option>
+						{choices.filter((c) => !cols.includes(c.name)).map((c) => <option key={c.name} value={c.name}>{c.label}</option>)}
+					</select>
+				</label>
 			</div>
 			<div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto rounded-xl border border-ink-200 bg-card">
 				<table className="w-full table-fixed text-caption">
@@ -198,12 +245,25 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 							<th className={cn(cell, "hidden w-[15%] font-medium md:table-cell")}>Last runs</th>
 							<th className={cn(cell, "hidden w-[25%] font-medium sm:table-cell")}>Best result</th>
 							<th className={cn(cell, "hidden w-[8%] font-medium lg:table-cell")}>Last run</th>
+							{cols.map((m) => (
+								<th key={m} className={cn(cell, "hidden w-[8rem] font-medium lg:table-cell")} aria-sort={sort?.metric === m ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+									<span className="inline-flex items-center gap-0.5">
+										<button type="button" className="inline-flex items-center gap-0.5 hover:text-ink-900" onClick={() => setSort((s) => (s?.metric === m ? (s.dir === "asc" ? { metric: m, dir: "desc" } : null) : { metric: m, dir: "asc" }))}
+											title="Sort the versions of each experiment by this number">
+											{humanMetric(m).label}
+											{sort?.metric === m && (sort.dir === "asc" ? <ArrowUp className="h-3 w-3" aria-hidden /> : <ArrowDown className="h-3 w-3" aria-hidden />)}
+										</button>
+										<button type="button" aria-label="Remove this column" className="text-ink-500 hover:text-ink-900" onClick={() => { setCols((c) => c.filter((x) => x !== m)); setSort((s) => (s?.metric === m ? null : s)); }}><X className="h-3 w-3" /></button>
+									</span>
+								</th>
+							))}
 						</tr>
 					</thead>
 					<tbody>
 						{visible.map((r) => <TableRow key={r.node.id} r={r} selected={selected === r.node.id} open={!isClosed(r.node)} onToggle={() => toggle(r.node)}
-							onSelect={() => onSelect(r.node.id)} picked={!!r.pick && picked.includes(r.pick)} onPick={r.pick ? () => pick(r.pick!) : undefined} cell={cell} />)}
-						{visible.length === 0 && <tr><td colSpan={5} className="px-3 py-6 text-center text-caption text-ink-600">Nothing matches{q ? ` "${q}"` : ""}.</td></tr>}
+							onSelect={() => onSelect(r.node.id)} picked={!!r.pick && picked.includes(r.pick)} onPick={r.pick ? () => pick(r.pick!) : undefined} cell={cell}
+							extra={cols.map((m) => (r.ver ? { metric: m, text: cellWords(m, numOf(r, m)) } : { metric: m, text: "" }))} />)}
+						{visible.length === 0 && <tr><td colSpan={5 + cols.length} className="px-3 py-6 text-center text-caption text-ink-600">Nothing matches{q ? ` "${q}"` : ""}.</td></tr>}
 						{table.ideas.length > 0 && filter === "all" && !q && (
 							<>
 								<tr><td colSpan={5} className="border-t border-ink-100 px-2 pb-1 pt-3"><span className="eyebrow inline-flex items-center gap-1"><Lightbulb className="h-3 w-3 text-ember-600" aria-hidden />Ideas to try</span></td></tr>
@@ -227,7 +287,8 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 	);
 }
 
-function TableRow({ r, selected, open, onToggle, onSelect, picked, onPick, cell }: {
+function TableRow({ r, selected, open, onToggle, onSelect, picked, onPick, cell, extra = [] }: {
+	extra?: Array<{ metric: string; text: string }>;
 	r: Row; selected: boolean; open: boolean; onToggle: () => void; onSelect: () => void; picked: boolean; onPick?: () => void; cell: string;
 }) {
 	const size = r.node.kind === "workflow" ? (r.sub?.startsWith("made from ") ? DOT_SIZE.variant : DOT_SIZE.workflow)
@@ -277,6 +338,7 @@ function TableRow({ r, selected, open, onToggle, onSelect, picked, onPick, cell 
 			</td>
 			<td className={cn(cell, "hidden truncate font-mono tabular-nums text-ink-800 sm:table-cell")} title={r.best}>{r.best}</td>
 			<td className={cn(cell, "hidden truncate text-ink-600 lg:table-cell")}>{r.when}</td>
+			{extra.map((x) => <td key={x.metric} className={cn(cell, "hidden truncate font-mono tabular-nums text-ink-800 lg:table-cell")} title={x.text}>{x.text}</td>)}
 		</tr>
 	);
 }

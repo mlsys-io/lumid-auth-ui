@@ -1097,3 +1097,10 @@ with no workflow at all.
 - **The open experiment is an address** (`lib/selection-url.ts`): `?exp=<id>[&version=<v>]`, Compare's
   back link returns with `?pick=` ticks. Compare takes 5 versions (`MAX_SIDES`) and says so.
 - **Scrollbars**: still none, except `.scrollbar-x-visible` (horizontal only) on the run's services table.
+
+## Round 15 UX notes (S2)
+
+- Rail Running folds (`rail-top:running-folded`). Goal/Best stay out of the rail tabs (operator, 2026-12-11).
+- Compare: goal and limit numbers first, the rest folded; `lib/compare-view.ts` holds the words (same / unranked / sim vs real) and Copy / CSV / Markdown export.
+- Research List: "Add a column", sortable headers (siblings only), "Meets the limits" filter (`lib/version-columns.ts`).
+- `lib/gpu-check.ts` `GPU_MEMORY_CAP` is a client-side table (no API exposes the limit); replace when the service reports it.

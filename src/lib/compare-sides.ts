@@ -14,6 +14,7 @@ import { humanMetric, fmtMetricValue, primaryMetricKey, measuredOn, isFindingKey
 import { humanId, versionsOf, experimentLabel} from "@/lib/research-map";
 import { toCycleId } from "@/lib/cycle-id";
 import { dirIdToSec } from "@/lib/activity";
+import { rowMeasuredBy, type MeasuredBy } from "@/lib/measured-by";
 
 export const MIN_SIDES = 2;
 export const MAX_SIDES = 5;
@@ -92,6 +93,10 @@ export interface CompareSide extends SideInput {
 	ok?: boolean;
 	/** The experiment itself says its versions can't be ranked. */
 	incomparable?: string;
+	/** What measured these numbers: the simulator or a real GPU; null when not said (round 15). */
+	measuredBy?: MeasuredBy | null;
+	/** The workflow it ran in (its goal's limits decide what the table shows first). */
+	loop?: string;
 }
 
 /** "27 Nov 12:44" in the reader's time zone. */
@@ -166,8 +171,13 @@ export function runSide(ref: { loop: string; ts: string }, d: MeCycleDetail | nu
 		primary: primaryMetricKey(d ?? null) ?? undefined,
 		higherIsBetter: typeof hib === "boolean" ? hib : null,
 		ok: d ? d.ok !== false : undefined,
+		loop: ref.loop,
+		...sideWay(on ? rowMeasuredBy({ metrics: {}, dims: { measured_on: on } } as never) : null),
 	};
 }
+
+/** `measuredBy`, and a simulator's "more runs change nothing" (`deterministic`). */
+const sideWay = (by: MeasuredBy | null): { measuredBy: MeasuredBy | null; deterministic?: boolean } => (by === "sim" ? { measuredBy: by, deterministic: true } : { measuredBy: by });
 
 /** How a side is named in a sentence: "B (Util 0 9)", or just "B" when the
  *  name is too long to read inline (the column header carries it). */
@@ -198,7 +208,7 @@ function dedupeSettings(s: Array<[string, string]>): Array<[string, string]> {
  *  ONE step's rows (2026-11-28): a version measured by the simulator and on a
  *  GPU is compared at the last step it reached (or `opts.step`), never on the
  *  average of both — the side says which step. */
-export function versionSide(e: MeExperimentDetail, versionId: string, index: number, opts: { workflowTitle?: (loop: string) => string; showExperiment?: boolean; step?: string; steps?: Array<{ step: string; metrics?: Array<{ name: string }> }> } = {}): CompareSide {
+export function versionSide(e: MeExperimentDetail, versionId: string, index: number, opts: { workflowTitle?: (loop: string) => string; showExperiment?: boolean; step?: string; stages?: Record<string, MeasuredBy>; steps?: Array<{ step: string; metrics?: Array<{ name: string }> }> } = {}): CompareSide {
 	const all = (e.results || []).filter((r) => r.variant_id === versionId);
 	const order = stepOrder(all, opts.steps);
 	const step = order.length > 1 ? (opts.step !== undefined && order.includes(opts.step) ? opts.step : order[order.length - 1]) : null;
@@ -235,10 +245,18 @@ export function versionSide(e: MeExperimentDetail, versionId: string, index: num
 		values, stats, settings,
 		primary: metric || undefined,
 		higherIsBetter: e.metric?.higher_is_better ?? e.higher_is_better ?? null,
+		loop: loop || undefined,
+		...sideWay(rowsMeasuredBy(rows, opts.stages)),
 		incomparable: comparable === false
 			? `The experiment says its versions were measured ${instruments && instruments > 1 ? `${instruments} different ways` : "differently"}, so it does not rank them`
 			: undefined,
 	};
+}
+
+/** One way for all of a side's rows, else null (a mix is not said). */
+function rowsMeasuredBy(rows: Array<{ metrics?: unknown; dims?: unknown }>, stages: Record<string, MeasuredBy> = {}): MeasuredBy | null {
+	const by = new Set(rows.map((r) => rowMeasuredBy(r as never, stages)));
+	return by.size === 1 ? [...by][0] : null;
 }
 
 /** The metrics to compare, primary first: each side's judged-on metric, then

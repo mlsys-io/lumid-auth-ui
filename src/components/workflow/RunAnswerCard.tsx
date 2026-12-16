@@ -20,6 +20,8 @@ import {
 	runAnswer, runMetrics, primaryMetricKey, primaryHigherIsBetter, runExperiment, vsUsual, fmtMetricValue, runLimits, measuredOn,
 	runGate, gateBasis, gateWords, gateMissing, beforeAfter, isCountKey, sameVersionRuns,
 } from "@/lib/run-answer";
+import { goalLimitRows, goalLimitsHeadline, limitMetricKeys, ownLimitsLabel } from "@/lib/goal-limits";
+import { metricExplain } from "@/lib/run-words";
 import { runTables, visibleRows, type RunTable } from "@/lib/run-tables";
 import { humanId } from "@/lib/research-map";
 import MetricReveal from "@/components/workflow/MetricReveal";
@@ -60,7 +62,7 @@ function RowsTable({ t }: { t: RunTable }) {
 				<table className="min-w-full w-max text-caption tabular-nums">
 					<thead>
 						<tr className="text-left text-micro text-ink-600">
-							{t.columns.map((c) => <th key={c.key} title={c.key} className={cn("py-0.5 pr-3 font-medium whitespace-nowrap", c.numeric && "text-right")}>{c.label}</th>)}
+							{t.columns.map((c) => <th key={c.key} title={metricExplain(c.key) ?? c.key} className={cn("py-0.5 pr-3 font-medium whitespace-nowrap", c.numeric && "text-right")}>{c.label}</th>)}
 						</tr>
 					</thead>
 					<tbody>
@@ -105,7 +107,12 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 	// A table where every measured cell says "not measured" repeats the headline.
 	const agree = agreeRaw && !nothingMeasured(agreeRaw) ? agreeRaw : null;
 	const agreeRows = agree ? visibleRows(agree.rows, allAgree) : null;
-	const metrics = done ? runMetrics(detail, 6, experiment) : a.tone === "failed" || a.tone === "not_run" ? runMetrics(detail, 6, experiment).filter((m) => m.value !== 0) : [];
+	// The goal's limits (not the measuring service's own): its limit metrics lead the numbers, and met or over is said (round 15).
+	const goalLimits = ctx?.limits?.[loop];
+	const goalKeys = limitMetricKeys(goalLimits);
+	const metrics = done ? runMetrics(detail, 6, experiment, goalKeys) : a.tone === "failed" || a.tone === "not_run" ? runMetrics(detail, 6, experiment).filter((m) => m.value !== 0) : [];
+	const goalRows = done ? goalLimitRows(goalLimits, Object.fromEntries(runMetrics(detail, 200).map((m) => [m.key, m.value]))) : [];
+	const goalHead = goalLimitsHeadline(goalRows);
 	const pairs = a.tone === "running" || a.tone === "failed" ? [] : beforeAfter(detail);
 	// A run that didn't run measured nothing: its per-item rows are predictions only.
 	const tables = a.tone === "running" || a.tone === "not_run" ? [] : runTables(detail);
@@ -175,11 +182,28 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 				))}
 			</div>
 
+			{goalHead && (
+				<div data-testid="goal-limits" data-tone={goalHead.tone}>
+					<div className="eyebrow text-ink-600 mb-1">Your goal&apos;s limits</div>
+					<p className={cn("text-meta font-medium", goalHead.tone === "over" ? "text-brick-700" : goalHead.tone === "ok" ? "text-gold-700" : "text-ink-700")}>{goalHead.text}</p>
+					<ul className="mt-1 space-y-0.5">
+						{goalRows.map((r) => (
+							<li key={r.metric} className="flex items-center gap-2 text-caption">
+								<span className="font-medium text-ink-900">{r.label}</span>
+								<span className="text-ink-600">{r.rule}</span>
+								<span className="ml-auto tabular-nums text-ink-800">{r.observed}</span>
+								<span className="w-20 text-right"><MetWord met={r.met} no="over limit" /></span>
+							</li>
+						))}
+					</ul>
+				</div>
+			)}
+
 			{/* What it was held to comes before the numbers: the limits, met or missed —
 			    raw and calibrated side by side when the run reports both. */}
 			{limits.length > 0 && (
 				<div data-testid="run-limits">
-					<div className="eyebrow text-ink-600 mb-1">Limits</div>
+					<div className="eyebrow text-ink-600 mb-1">{goalHead ? "The measurement's own limits" : "Limits"}</div>
 					{hasCalibrated ? (
 						<div className="overflow-x-auto">
 							<table className="w-full text-caption tabular-nums">
@@ -270,9 +294,9 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 					{metrics.map((m) => {
 						const isPrimary = m.key === primary;
 						return (
-							<div key={m.key} title={m.key}
+							<div key={m.key} title={metricExplain(m.key) ?? m.key}
 								className={cn("rounded-md border bg-card px-2 py-1.5 min-w-0", isPrimary ? "border-gold-300" : "border-ink-200")}>
-								<dt className="text-micro text-ink-600 leading-tight">{m.label}</dt>
+								<dt className="text-micro text-ink-600 leading-tight" title={ownLimitsLabel(m.key) ? "The limits the measuring service applies itself, not your goal's" : undefined}>{ownLimitsLabel(m.key) ?? m.label}</dt>
 								<dd className={cn("tabular-nums text-ink-900 break-words", isPrimary ? "text-read font-semibold" : "text-meta font-medium")}>{m.text}</dd>
 								{isPrimary && expName && m.key === experiment?.metric?.name && (
 									<dd className="text-micro text-ink-600 leading-tight" data-testid="run-experiment-metric">Experiment: {expName} · {hib ? "higher" : "lower"} is better</dd>
@@ -308,10 +332,10 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 	);
 }
 
-function MetWord({ met }: { met: boolean | null }) {
+function MetWord({ met, no = "missed" }: { met: boolean | null; no?: string }) {
 	return (
 		<span className={cn("text-micro font-medium", met === true ? "text-gold-700" : met === false ? "text-brick-700" : "text-ink-600")}>
-			{met === true ? "met" : met === false ? "missed" : "—"}
+			{met === true ? "met" : met === false ? no : "—"}
 		</span>
 	);
 }

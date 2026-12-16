@@ -29,7 +29,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import type { MapEdge, MapNode } from "@/lib/research-map";
 import {
-	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, branchWidth, branchRoute3D, elbowRoute3D, midpointAlong, planRoutes, polylinePath, roundCorners, taperedRoute, TREE_X, HOME, PITCH_LIMIT, depthCue, dustField, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
+	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, branchWidth, branchRoute3D, elbowRoute3D, midpointAlong, planRoutes, polylinePath, roundCorners, taperedRoute, TREE_X, HOME, PITCH_LIMIT, depthCue, dustField, homeLabelRoom, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
 	type Camera, BOB_UNITS, SWAY_UNITS, BoxGrid, declutterLabels, placeFallbacks, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem, type LabelMemory, type LabelMetrics,
 } from "@/lib/space3d";
 import { ancestorsOf, childrenOf, defaultCollapsed, TREE_COL } from "@/lib/research-tree";
@@ -490,7 +490,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			// Beside the panel: room for the labels right of the outermost dots.
 			? frameCamera(pts, facing, W, H, boxAbove({ top: 56, bottom: 0.9, margin: side ? 70 : 110 }, H, insetRef.current, side ? rightRef.current + 110 : 0))
 			: (() => {
-				const home = openOnApp(frameCamera(hullPts, { ...cam }, W, H, boxAbove(HOME_BOX, H, insetRef.current, rightRef.current)), W, H);
+				const home = openOnApp(frameCamera(hullPts, { ...cam }, W, H, boxAbove(HOME_BOX, H, insetRef.current, rightRef.current + homeLabelRoom(W))), W, H);
 				s.current.homeZoom = home.zoom; // the overview's zoom: zooming back to it un-parks
 				return home;
 			})();
@@ -1175,7 +1175,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	};
 	const reset = () => {
 		const st = s.current;
-		const to = openOnApp(frameCamera(hullPts, HOME, st.W, st.H, boxAbove(HOME_BOX, st.H, insetRef.current, rightRef.current)), st.W, st.H);
+		const to = openOnApp(frameCamera(hullPts, HOME, st.W, st.H, boxAbove(HOME_BOX, st.H, insetRef.current, rightRef.current + homeLabelRoom(st.W))), st.W, st.H);
 		st.homeZoom = to.zoom;
 		st.parked = false;
 		if (reduced) st.cam = to; else springTo(to);

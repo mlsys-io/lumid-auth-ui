@@ -16,9 +16,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { compareBackHref } from "@/lib/selection-url";
-import { ArrowLeft, ChevronRight, Pin, Star } from "lucide-react";
+import { ArrowLeft, ChevronRight, Copy, Download, Pin, Star } from "lucide-react";
+import { toast } from "sonner";
 import { me, type MeCycleDetail, type MeExperimentDetail } from "@/api/me";
-import { compareSides, rowIsSame, type MetricRow } from "@/lib/compare";
+import { compareSides, compareHeadline, rowIsSame, type MetricRow } from "@/lib/compare";
+import { calmRows, splitRows, focusMetrics, simVsReal, compareCsv, compareMarkdown, exportName, type CalmRow, type SimReal } from "@/lib/compare-view";
+import { stageSources } from "@/lib/measured-by";
+import { copyText, downloadText } from "@/lib/save-text";
 import {
 	parseCompareQuery, runSide, versionSide, metricsToCompare, settingDiffs, sameSettingsWords, sameMetricsWords, measuredDifferently,
 	deltaWords, deltaIsBetter, meanWords, chartScale, mVal, distinctNames, type CompareSide, type SideRef,
@@ -70,7 +74,7 @@ export default function CompareRuns({ app }: { app: string }) {
 		return distinctNames(loaded.map((l, i) => l.kind === "run"
 			? runSide(l.ref, l.detail, i, wfTitle(l.ref.loop))
 			: l.exp
-				? versionSide(l.exp, l.ref.version, i, { workflowTitle: wfTitle, showExperiment: manyExps })
+				? versionSide(l.exp, l.ref.version, i, { workflowTitle: wfTitle, showExperiment: manyExps, stages: stageSources(graph?.spec.workflows.find((w) => w.id === (l.exp?.dispatch?.loop || l.exp?.loops?.[0]))) })
 				: { key: `v:${l.ref.exp}:${l.ref.version}`, letter: "ABCDE"[i], name: humanId(l.ref.version), label: `${"ABCDE"[i]} (${humanId(l.ref.version)})`, sub: "couldn't read this experiment", values: {}, settings: [["Experiment", humanId(l.ref.exp)]] }));
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [loaded, graph]);
@@ -84,6 +88,22 @@ export default function CompareRuns({ app }: { app: string }) {
 	};
 	const metrics = useMemo(() => metricsToCompare(sides), [sides]);
 	const cmp = useMemo(() => compareSides(sides, metrics, base, { fmt: mVal }), [sides, metrics, base]);
+	// Round 15: the goal's and its limits' metrics first, the rest folded; no best where nothing is being raced.
+	const focus = useMemo(() => {
+		const out: string[] = [];
+		for (const loop of new Set(sides.map((s) => s.loop).filter(Boolean))) {
+			const wf = graph?.spec.workflows.find((w) => w.id === loop);
+			for (const m of focusMetrics(wf?.goal?.limits?.length || wf?.goal?.metric ? wf?.goal : graph?.spec.goal)) if (!out.includes(m)) out.push(m);
+		}
+		return out;
+	}, [sides, graph]);
+	const view = useMemo(() => {
+		const calm = calmRows(sides, cmp.rows);
+		const { first, rest } = splitRows(calm, focus);
+		const minN = sides.length > 0 && sides.every((s) => s.deterministic) ? 1 : 3;
+		return { rows: [...first, ...rest], nFirst: rest.length ? first.length : calm.length, headline: compareHeadline(first[0] ?? null, sides.map((s) => s.label), base, { minN, fmt: mVal }) };
+	}, [sides, cmp, focus, base]);
+	const simReal = useMemo(() => simVsReal(sides, metrics.map((m) => m.name), view.rows.map((r) => r.metric)), [sides, metrics, view]);
 	const differently = useMemo(() => measuredDifferently(sides), [sides]);
 	const diffs = useMemo(() => settingDiffs(sides), [sides]);
 	const kind = refs.every((r) => r.kind === "run") ? "runs" : refs.every((r) => r.kind === "version") ? "versions" : "runs and versions";
@@ -112,15 +132,17 @@ export default function CompareRuns({ app }: { app: string }) {
 					</div>
 				) : (
 					<>
-						<Verdict text={cmp.headline.text} tone={cmp.headline.tone} />
+						<Verdict text={view.headline.text} tone={view.headline.tone} />
+						<ExportBar sides={sides} rows={view.rows} base={base} kind={kind} simReal={simReal} />
 						{differently && (
 							<p role="note" className={cn("rounded-lg border px-3 py-2 text-meta", TONES.attention.bg, TONES.attention.border, TONES.attention.text)}>
 								{differently}
 							</p>
 						)}
-						<MetricsTable sides={sides} rows={cmp.rows} base={base} onPin={pin} app={app} />
+						<MetricsTable sides={sides} rows={view.rows} nFirst={view.nFirst} base={base} onPin={pin} app={app} />
+						{simReal && <SimRealTable sr={simReal} />}
 						<Differences sides={sides} diffs={diffs} base={base} />
-						{cmp.rows.some((r, i) => i === 0 || !rowIsSame(r)) && <Charts sides={sides} rows={cmp.rows.filter((r, i) => i === 0 || !rowIsSame(r))} />}
+						{view.rows.some((r, i) => i === 0 || !rowIsSame(r)) && <Charts sides={sides} rows={view.rows.filter((r, i) => i === 0 || !rowIsSame(r))} />}
 					</>
 				)}
 			</div>
@@ -167,13 +189,15 @@ function SideHead({ s, i, isBase, onPin, app }: { s: CompareSide; i: number; isB
 /** The baseline first, then the others in their own order. */
 const columnOrder = (n: number, base: number) => [base, ...Array.from({ length: n }, (_, i) => i).filter((i) => i !== base)];
 
-function MetricsTable({ sides, rows: allRows, base, onPin, app }: { sides: CompareSide[]; rows: MetricRow[]; base: number; onPin: (i: number) => void; app: string }) {
+function MetricsTable({ sides, rows: allRows, nFirst, base, onPin, app }: { sides: CompareSide[]; rows: CalmRow[]; nFirst: number; base: number; onPin: (i: number) => void; app: string }) {
 	const order = columnOrder(sides.length, base);
 	// Differences first: rows that read the same on every side fold away
 	// (the first, judged-on metric always shows).
 	const [showSame, setShowSame] = useState(false);
-	const same = allRows.filter((r, i) => i > 0 && rowIsSame(r));
-	const rows = showSame ? allRows : allRows.filter((r, i) => i === 0 || !rowIsSame(r));
+	// The goal's and its limits' metrics come first (`nFirst`); the others fold under one button (round 15).
+	const hidden = allRows.filter((r, i) => (i >= nFirst && nFirst < allRows.length) || (i > 0 && i < nFirst && rowIsSame(r)));
+	const rows = showSame ? allRows : allRows.filter((r) => !hidden.includes(r));
+	const same = hidden;
 	return (
 		<section aria-label="The numbers" className="space-y-2">
 			<h2 className="text-meta font-semibold text-ink-800">The numbers</h2>
@@ -201,7 +225,7 @@ function MetricsTable({ sides, rows: allRows, base, onPin, app }: { sides: Compa
 								</th>
 								{order.map((i) => {
 									const c = r.cells[i];
-									const better = deltaIsBetter(c, r.better);
+									const better = r.unranked ? null : deltaIsBetter(c, r.better);
 									return (
 										<td key={sides[i].key} title={c.verdict?.text} className={cn("align-top px-3 py-2 tabular-nums", c.best && "bg-gold-50")}>
 											{c.stats ? (
@@ -229,10 +253,62 @@ function MetricsTable({ sides, rows: allRows, base, onPin, app }: { sides: Compa
 			{same.length > 0 && (
 				<button type="button" onClick={() => setShowSame((v) => !v)} aria-expanded={showSame}
 					className="inline-flex items-center gap-1 text-caption text-ink-600 hover:text-ink-900">
-					{showSame ? "Hide the metrics that read the same" : sameMetricsWords(same.length)}
+					{showSame ? (nFirst < allRows.length ? "Show only the goal's numbers" : "Hide the metrics that read the same") : nFirst < allRows.length ? `Show ${same.length} other number${same.length === 1 ? "" : "s"}` : sameMetricsWords(same.length)}
 					<ChevronRight className={cn("w-3 h-3 transition-transform", showSame && "rotate-90")} aria-hidden />
 				</button>
 			)}
+		</section>
+	);
+}
+
+/** Copy the table, or download it as CSV or Markdown (round 15: "I could only screenshot or copy by hand"). */
+function ExportBar({ sides, rows, base, kind, simReal }: { sides: CompareSide[]; rows: MetricRow[]; base: number; kind: string; simReal: SimReal | null }) {
+	const title = `Comparison of ${sides.map((s) => s.name).join(" vs ")}`;
+	const btn = "inline-flex items-center gap-1 rounded-lg border border-ink-200 bg-card px-2.5 py-1 text-caption text-ink-800 hover:bg-ink-50";
+	return (
+		<div className="flex flex-wrap items-center gap-2" data-compare-export>
+			<button type="button" className={btn} data-compare-copy onClick={async () => {
+				const ok = await copyText(compareMarkdown(sides, rows, base, title, simReal));
+				if (ok) toast.success("Copied the comparison", { description: "As a Markdown table." }); else toast.error("Couldn't copy it", { description: "Use Download instead." });
+			}}><Copy className="w-3.5 h-3.5" aria-hidden /> Copy</button>
+			<button type="button" className={btn} data-compare-csv onClick={() => downloadText(exportName(kind, sides.length, "csv"), compareCsv(sides, rows, base), "text/csv")}><Download className="w-3.5 h-3.5" aria-hidden /> CSV</button>
+			<button type="button" className={btn} data-compare-md onClick={() => downloadText(exportName(kind, sides.length, "md"), compareMarkdown(sides, rows, base, title, simReal), "text/markdown")}><Download className="w-3.5 h-3.5" aria-hidden /> Markdown</button>
+		</div>
+	);
+}
+
+/** A simulated version beside a measured one of the same design: how far off the simulator is. */
+function SimRealTable({ sr }: { sr: SimReal }) {
+	if (!sr.rows.length) return null;
+	return (
+		<section aria-label="Simulator against the real GPU" className="space-y-2" data-sim-real>
+			<h2 className="text-meta font-semibold text-ink-800">Simulator against the real GPU</h2>
+			<p className="text-caption text-ink-600">
+				{sr.simulated.letter} is simulated and {sr.real.letter} was measured on a GPU, so this shows how far the simulator is from the real number, not who wins.
+				{sr.sameDesign === false ? " The two do not run the same design, so read the gaps with care." : ""}
+			</p>
+			<div className="rounded-xl border border-ink-200 bg-card overflow-x-auto">
+				<table className="w-full text-caption">
+					<thead className="bg-ink-50/60 border-b border-ink-200">
+						<tr>
+							<th scope="col" className="text-left px-3 py-2 font-medium text-ink-700">Metric</th>
+							<th scope="col" className="text-left px-3 py-2 font-medium text-ink-700">Simulated ({sr.simulated.letter})</th>
+							<th scope="col" className="text-left px-3 py-2 font-medium text-ink-700">Real ({sr.real.letter})</th>
+							<th scope="col" className="text-left px-3 py-2 font-medium text-ink-700">Simulator off by</th>
+						</tr>
+					</thead>
+					<tbody>
+						{sr.rows.map((r) => (
+							<tr key={r.metric} className="border-b border-ink-100 last:border-b-0">
+								<th scope="row" className="text-left px-3 py-2 font-medium text-ink-800">{r.label}</th>
+								<td className="px-3 py-2 tabular-nums text-ink-900">{r.sim}</td>
+								<td className="px-3 py-2 tabular-nums text-ink-900">{r.real}</td>
+								<td className="px-3 py-2 tabular-nums text-ink-900" data-deviation>{r.deviation}</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
 		</section>
 	);
 }

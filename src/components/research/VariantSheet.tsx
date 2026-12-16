@@ -469,10 +469,10 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// least one step, and a name — said in words in the footer.
 	const unsettled: string | null = parent || change === "describe" ? null : (() => {
 		const todo = [
-			!edit && !goalText.trim() && "the goal (Goal tab)",
-			stepCount === 0 && !stages.length && !(measured && change === "steps") && (change === "code" ? "the code (Steps tab)" : dagMode ? "a step, or a measurement (the Measure each run node)" : "at least one step (Steps tab), or a measurement by a service (Goal tab)"),
+			!edit && !goalText.trim() && "a goal",
+			stepCount === 0 && !stages.length && !(measured && change === "steps") && (change === "code" ? "the code" : dagMode ? "a step or a measurement" : "at least one step or measurement"),
 		].filter(Boolean) as string[];
-		return todo.length ? `Still to settle: ${todo.join(" and ")}.` : null;
+		return todo.length ? `Still needed: ${todo.join(", and ")}.` : null;
 	})();
 	// Edit: Save stays grey until something differs from the saved workflow.
 	// The steps compare by meaning, not text: the canvas re-writes the YAML as it mounts.
@@ -841,7 +841,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 						<Field label="What should this workflow find out?" htmlFor="wf-goal"
 							hint={goalFromApp ? "Filled in from the app's goal — this workflow had none of its own. Save keeps it here." : edit ? "This workflow's goal — every result will say how close it gets." : "This workflow's goal — every result will say how close it gets. Needed before Create."}>
 							<textarea id="wf-goal" rows={2} value={goalText} onChange={(e) => setGoalText(e.target.value)} maxLength={300} className={cn(fieldCls, "resize-y")}
-								placeholder="e.g. Tell me each morning whether I need an umbrella in Singapore" />
+								placeholder="e.g. The most goodput with TTFT p99 under 700 ms" />
 						</Field>
 						{!dagMode && <Field label="How is a run judged?" optional
 							hint={<>The numbers its steps report, by name — a step that returns <span className="font-mono">{"{\"rain_prob\": 0.7}"}</span> reports <span className="font-mono">rain_prob</span> — and which way is better. Or <span className="font-medium text-ink-800">Measure with a service</span>: a service (like the MLSys simulator) measures each run after its steps and reports its own numbers. Not sure yet? Leave it; the chat can propose them with the steps.</>}>
@@ -1646,7 +1646,7 @@ export function FeedbackEditor({ value, onChange, measure, services, narrow }: {
 				</div>
 			))}
 			{choosing && measure ? (
-				<ServiceChooser app={measure.app} appName={measure.appName} save={measure.save} onPick={addMeasurement} onCancel={() => setChoosing(false)} narrow={narrow} />
+				<ServiceChooser app={measure.app} appName={measure.appName} save={measure.save} used={value.map((f) => f.module ?? "")} onPick={addMeasurement} onCancel={() => setChoosing(false)} narrow={narrow} />
 			) : narrow && value.length === 0 ? (
 				// Nothing yet, in the side panel: the two ways, as two clear choices.
 				<div className="grid gap-2" data-measure-choices>

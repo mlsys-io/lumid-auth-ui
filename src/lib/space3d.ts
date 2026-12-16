@@ -36,6 +36,12 @@ export const DISTANCE = 4060;
 // the upper right (2026-11-30: −0.45 read right to left): an angled look down
 // that fills the box's height as well as its width (operator, 2026-11-30: "the
 // default view … can be an angled look down, to fully leverage the display area").
+/** Room kept at the right of the opening frame for the labels and cards that hang off the outermost dots (round 15:
+ *  "the workflow and experiment cards on the right are clipped, drag to see them"): the dots were framed, their cards not. */
+export function homeLabelRoom(W: number): number {
+	return Math.round(Math.max(0, Math.min(200, W * 0.2)));
+}
+
 export const HOME: Camera = { yaw: 0.45, pitch: -0.85, zoom: 1, focusX: 0, focusY: 0 };
 
 const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { me } from "@/api/me";
 import type { QueueRow } from "@/lib/compute";
 import { runningVersions } from "@/lib/evidence";
@@ -14,8 +14,11 @@ import { versionLines, type VersionRun } from "@/lib/service-line";
  *  the versions still in flight back through `onRunning`, so the panel's marks
  *  stay current and the poll stops itself when the runs end. */
 export function useVersionLines(app: string, experimentId: string, loops: string[], versionIds: string[], inFlight: boolean,
-	onRunning: (v: Set<string>) => void): ReadonlyMap<string, string> {
+	onRunning: (v: Set<string>) => void, whereOf?: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
 	const [lines, setLines] = useState<ReadonlyMap<string, string>>(() => new Map());
+	// The GPU each version asks for: "Running on GB10" beats the service's title. Read at each poll.
+	const whereRef = useRef<ReadonlyMap<string, string> | undefined>(whereOf);
+	whereRef.current = whereOf;
 	const loopKey = loops.join(","), idKey = versionIds.join(",");
 	useEffect(() => {
 		if (!inFlight) { setLines(new Map()); return; }
@@ -38,7 +41,7 @@ export function useVersionLines(app: string, experimentId: string, loops: string
 				if (r.branch_label && (study === experimentId || (!study && ids.has(r.branch_label)))) live.add(r.branch_label);
 			}
 			onRunning(live);
-			if (m.status === "fulfilled") setLines(versionLines(m.value.items ?? [], rows, app, experimentId, runs, ids));
+			if (m.status === "fulfilled") setLines(versionLines(m.value.items ?? [], rows, app, experimentId, runs, ids, whereRef.current));
 		};
 		void read();
 		const t = window.setInterval(() => void read(), 10_000);

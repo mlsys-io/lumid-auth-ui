@@ -158,7 +158,7 @@ export function MouseHelp() {
 export function PlotMouseHelp({ className, metric, meshes }: { className?: string; metric: string; meshes?: boolean }) {
 	const rows: Array<[ReactNode, ReactNode]> = [
 		[<MouseGlyph left className="w-4 h-6" />, "Drag to move the plot."],
-		[<MouseGlyph wheel className="w-4 h-6" />, "Scroll the wheel to zoom in and out, about the pointer."],
+		[<MouseGlyph wheel className="w-4 h-6" />, "Hold Ctrl (⌘) and scroll to zoom in and out, about the pointer. Zoomed in, the wheel alone zooms; at the start it scrolls the page."],
 		[<MouseGlyph right className="w-4 h-6" />, "Right-drag, or hold shift and drag, to turn and tilt it."],
 		[<TwoFingerGlyph className="w-5 h-5" />, "On a trackpad or a phone: pinch to zoom, drag with two fingers to move."],
 		[<span className="font-mono text-caption text-ink-700">←→</span>, "Arrow keys move it; shift and an arrow turn it. + and − zoom."],
@@ -166,7 +166,7 @@ export function PlotMouseHelp({ className, metric, meshes }: { className?: strin
 		[<span className="inline-block h-3 w-3 rounded-full bg-ink-700" />, <>Point at a dot for its run; click it to open the run.</>],
 		[<span className="font-mono text-caption text-ink-700">↑</span>, meshes
 			? <>The floor&apos;s axes are the settings you picked; height is <b className="font-medium">{metric}</b>, better up. A surface joins the average of the runs at each setting; experiments scoring another number get a second surface, on its own scale.</>
-			: <>Height is <b className="font-medium">{metric}</b>, better up. Runs with alike setups sit close on the floor.</>],
+			: <>Height is <b className="font-medium">{metric}</b>, better up. Runs with alike settings sit close on the floor.</>],
 		[<span className="inline-flex gap-0.5"><span className="inline-block h-2.5 w-2.5 rounded-full bg-gold-500" /><span className="inline-block h-2.5 w-2.5 rounded-full border-[1.5px] border-gold-600 bg-card" /></span>,
 			<>Each experiment is a shade of its workflow&apos;s colour, as on the map. Filled meets the goal; hollow misses it.</>],
 	];
