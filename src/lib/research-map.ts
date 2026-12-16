@@ -418,7 +418,8 @@ export function batchProgress(
 export interface VersionInfo {
 	id: string;
 	label: string;
-	/** "winning" | "leading" | "current" | "not run yet" | "trying" | "can't tell apart". */
+	/** "winning" | "leading" | "current" | "not run yet" | "done" | "can't tell apart". A version with a result and nothing
+	 *  more to say is "done" (R15: it read "trying" beside its own number); a run going now is said by the List ("running now"). */
 	tag: string;
 	tone: Tone;
 	/** "357 results · avg 121,610.6 ticks" */
@@ -542,9 +543,9 @@ function versionsOfUncached(e: MeExperiment, tried: string[]): VersionInfo[] {
 		const v = e.variants?.[id];
 		const n = v?.n ?? 0;
 		const gp = e.gate_progress?.[id];
-		let tag = "trying", tone: Tone = "running";
+		let tag = "done", tone: Tone = "idle";
 		// A gated chain says where the version stands before any ranking does:
-		// "stopped at Robustness" is final; "trying" invited another run.
+		// "stopped at Robustness" is final; "passed X" invites another run.
 		if (gp && !gp.passed) { tag = `stopped at ${humanId(gp.reached)}`; tone = "idle"; }
 		else if (!v || n === 0) { tag = gp ? `passed ${humanId(gp.reached)}` : triedSet.has(id) ? "ran, no score" : "not run yet"; tone = gp ? "running" : "idle"; }
 		else if (e.ranked ? tiedOf(e).includes(id) : topTie.includes(id)) { tag = "tied"; tone = "running"; }

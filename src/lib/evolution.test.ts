@@ -113,10 +113,10 @@ check("the story is told at the LAST step with data, and names it", () => {
 
 const flat = (vals: Record<string, number[]>) => Object.entries(vals).map(([id, vs]) => ({ id, points: vs.map((v, i) => ({ ts: ts(i + 1), v })) }));
 
-check("equal values are tied for best, not one best and the rest trying", () => {
+check("equal values are tied for best, not one best and the rest done", () => {
 	const e = buildEvolution(flat({ c4: [22.4], c8: [22.4], c16: [22.4], c4b: [19.2] }), {})!;
 	eq(e.tie && [e.tie.arms.length, e.tie.value, e.tie.how], [3, 22.4, "equal"]);
-	eq(Object.fromEntries(e.chain.map((c) => [c.arm, c.state])), { c16: "tied", c4: "tied", c4b: "trying", c8: "tied" });
+	eq(Object.fromEntries(e.chain.map((c) => [c.arm, c.state])), { c16: "tied", c4: "tied", c4b: "done", c8: "tied" });
 	eq(chainHeadline(e, (a) => a.toUpperCase(), (v) => `${v} tok/s`), "Tied for best (3 at 22.4 tok/s)");
 });
 
@@ -141,7 +141,7 @@ check("inside the noise is a tie; one result each under 2% can't be told apart",
 	// a noise tie names the best, not one value for all ("3 at 134,900" read as if all three had it)
 	eq(chainHeadline(noisy, (a) => a, (v) => String(v)).startsWith("Can't tell the top 2 apart yet (best"), true);
 	const apart = buildEvolution(flat({ a: [10, 10, 10], b: [12, 12, 12] }), {})!;
-	eq([apart.tie, apart.chain.map((c) => c.state)], [null, ["trying", "best so far"]]);
+	eq([apart.tie, apart.chain.map((c) => c.state)], [null, ["done", "best so far"]]);
 });
 
 check("can't tell apart yet comes before dropped; the winner says by how much and on how many", () => {

@@ -43,7 +43,3 @@ export function costWords(o: { notionalUsd?: number | null; costUsd?: number | n
 	return "Nothing charged";
 }
 
-/** A version's state in the List: "trying" read like work still going on, for a version that finished and has a number. */
-export function stateWords(tag: string): string {
-	return tag === "trying" ? "Done" : tag;
-}

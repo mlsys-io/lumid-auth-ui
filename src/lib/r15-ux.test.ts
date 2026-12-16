@@ -3,7 +3,7 @@ import { sideStats, compareSides, compareVerdict, compareHeadline, isTiny, type 
 import { calmRows, splitRows, focusMetrics, simVsReal, deviationWords, compareCsv, compareMarkdown, exportName } from "./compare-view";
 import { meanWords, type CompareSide } from "./compare-sides";
 import { goalLimitRows, goalLimitsHeadline, limitMetricKeys, ownLimitsLabel } from "./goal-limits";
-import { KEEP_HINT, DISCARD_HINT, metricExplain, runningOnWords, placeWords, stateWords } from "./run-words";
+import { KEEP_HINT, DISCARD_HINT, metricExplain, runningOnWords, placeWords } from "./run-words";
 import { choiceForPath, cutAtWord, experimentId, experimentNameWords, versionNameExample, type SetupChoice } from "./setups";
 import { capsFromApi, estimateWords, fleetOptions, gpuOfArm, refusedVersions, refusedWords, unionValues, withFleetValues } from "./gpu-check";
 import { columnChoices, meetsLimits, sortSiblings, versionNumbers, cellWords } from "./version-columns";
@@ -11,6 +11,9 @@ import { groupByOffer, searchServices } from "./app-services";
 import { homeLabelRoom, keepRightRoom, project } from "./space3d";
 import { gridPairs, gridValues } from "./setup-grid";
 import { dollarWords } from "./spend";
+import { versionsOf } from "./research-map";
+import { runFacts, versionListStatus } from "./research-list";
+import type { MeExperiment } from "@/api/me";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -108,8 +111,6 @@ check("hover words: keep, discard, metric names, running on, place, state, money
 	eq(placeWords(true, undefined, "GB10", "Run a design on a real GPU"), "Running on GB10");
 	eq(placeWords(true, undefined, null, "Run a design on a real GPU"), "Running \u2014 Run a design on a real GPU");
 	eq(placeWords(false, 2, "GB10", "x"), "#2 in line for GB10");
-	eq(stateWords("trying"), "Done");
-	eq(stateWords("leading"), "leading");
 	eq(dollarWords(0.02, 0.02), "$0.02 (not charged)");
 	eq(dollarWords(1.52, 0.03), "$1.52 ($0.03 of it notional)");
 });
@@ -170,6 +171,21 @@ check("pre-submit: the API's limit overrides the table; a failed read keeps the 
 	const caps = capsFromApi([{ gpu: "GB10", max_memory_share: 0.7 }, { gpu: "RTX 5080", max_memory_share: 0.95 }]);
 	eq(refusedVersions(arms, "", caps).map((x) => x.id), ["b"]);
 	eq(refusedVersions(arms, "", capsFromApi([{ gpu: "GB10", max_memory_share: null }])).map((x) => x.id), ["a"]);
+});
+check("a version with a result is \"done\", never \"trying\"; a run going says \"running now\"", () => {
+	// MLSys sla_concurrency (R15 live): C32/C16 tie at 22.4, C8 also has 1 result at 22.4 but is not in the tie, C4 has none.
+	const e = { id: "sla", kind: "arms", metric: { name: "goodput_tok_s", higher_is_better: true },
+		arms: ["c32", "c16", "c8", "c4"].map((id) => ({ id })),
+		variants: { c32: { n: 1, mean: 22.4 }, c16: { n: 1, mean: 22.4 }, c8: { n: 1, mean: 21 } }, best_variant: "c32", comparable: true } as unknown as MeExperiment;
+	const tags = Object.fromEntries(versionsOf(e).map((v) => [v.id, v.tag]));
+	eq(tags.c8, "done");
+	eq(tags.c4, "not run yet");
+	eq(Object.values(tags).includes("trying"), false, "no version is trying");
+	const idle = runFacts([], "app");
+	eq(versionListStatus("done", "idle", "sim", "c8", idle), { text: "done", tone: "idle", match: ["all"] });
+	const going = runFacts([{ workflow_slug: "app:sim", state: "running", version: "c8", app: "app" }] as never, "app");
+	eq(versionListStatus("done", "idle", "sim", "c8", going), { text: "running now", tone: "running", match: ["running"] });
+	eq(versionListStatus("not run yet", "idle", "sim", "c4", going), { text: "not run yet", tone: "idle", match: ["idle"] });
 });
 check("estimate: from the service's line only when it says", () => {
 	eq(estimateWords({ typical_s: 240, waiting: 2, busy: 1, capacity: 1 }, 3), "about 4 min a run \u00b7 3 versions in about 12 min at best \u00b7 2 waiting ahead of you");

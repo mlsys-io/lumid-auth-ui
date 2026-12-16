@@ -112,7 +112,7 @@ check("status: never ran / starved / unfed", () => {
 check("versions: tags and lines", () => {
 	const v = versionsOf(kol);
 	eq(v.map((x) => x.label), ["Current version", "Musk v1", "Musk LLM scored"]);
-	eq(v[0].tag, "current"); eq(v[1].tag, "trying");
+	eq(v[0].tag, "current"); eq(v[1].tag, "done");
 	eq(v[0].line, "357 results · avg 121,610.6 ticks");
 	eq(v[1].description, "keyword lean");
 	const w = versionsOf(won);
@@ -238,7 +238,7 @@ check("an experiment's settings, said on its one node", () => {
 		variants: { max_concurrency_16: { n: 3, mean: 22.4 }, max_concurrency_8: { n: 3, mean: 12 } }, best_variant: "max_concurrency_16", comparable: true } as unknown as MeExperiment;
 	const s = experimentSettings(mc);
 	eq(s.setting, "Max concurrency");
-	eq(s.values.map((v) => [v.text, v.tag]), [["8", "trying"], ["16", "leading"], ["32", "not run yet"]]);
+	eq(s.values.map((v) => [v.text, v.tag]), [["8", "done"], ["16", "leading"], ["32", "not run yet"]]);
 	// Versions that don't share one setting keep their own labels.
 	eq(experimentSettings({ id: "x", kind: "arms", arms: [{ id: "a" }, { id: "b_two" }] } as unknown as MeExperiment), { setting: null, values: [
 		{ id: "a", text: "A", tag: "not run yet" }, { id: "b_two", text: "B two", tag: "not run yet" }] });
