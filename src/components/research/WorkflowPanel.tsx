@@ -17,6 +17,7 @@
 // Every run starts from a button press here (manual dispatch, for this stage).
 
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useStudioRefetch } from "@/hooks/useStudioRefetch";
 import { usePanelEnter } from "@/hooks/usePanelEnter";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ChevronDown, FlaskConical, GitBranch, MessagesSquare, Pencil, Play, Plus, Scale, Target, Trash2, X } from "lucide-react";
@@ -103,6 +104,9 @@ export function useCycles(app: string, loop: string | null, limit = 40) {
 		} catch { if (onScreen.current === key) setCycles((cur) => cur ?? []); }
 	}, [app, loop, key, limit]);
 	useEffect(() => { setCycles(loop ? cyclesCache.get(key)?.cycles ?? null : null); void load(); }, [key, loop, load]);
+	// A run started, moved or ended (the runs feed fires this): read the list again (R15 bug 6: "No runs of this
+	// experiment yet" beside "All 4 runs finished" until a reload).
+	useStudioRefetch(["cycles", "workflows", "experiments"], () => { void load(); });
 	const running = !!cycles?.some((c) => c.running);
 	// After Run is pressed, watch for a while even before the run shows up: the
 	// list used to be read once 1.5 s after the press, and a run that took longer

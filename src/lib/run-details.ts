@@ -462,7 +462,7 @@ export function liveStepSeconds(s: LiveStep, now = Date.now() / 1000): number | 
 }
 
 /** One line for where the run is: "Step 3 of 6 · gpu, running · 12 of 40 inputs" / "5 of 6 steps done" / "" without steps. */
-export function liveStepsLine(steps: LiveStep[] | null | undefined): string {
+export function liveStepsLine(steps: LiveStep[] | null | undefined, opts: { finished?: boolean } = {}): string {
 	if (!steps?.length) return "";
 	const n = steps.length;
 	const i = steps.findIndex((s) => s.status === "running");
@@ -473,7 +473,10 @@ export function liveStepsLine(steps: LiveStep[] | null | undefined): string {
 	const failed = steps.find((s) => s.status === "failed");
 	if (failed) return `${failed.id} failed`;
 	const done = steps.filter((s) => s.status === "done" || s.status === "reused" || s.status === "filtered").length;
-	return done === n ? `All ${n} steps done` : `${done} of ${n} steps done`;
+	// Every step reports done while the run is still in flight (a GPU job it submitted runs on): not "All 4 steps
+	// done" (R15 bug 6). Only a finished run says that.
+	if (done === n) return opts.finished ? `All ${n} steps done` : `All ${n} steps reported done — the run is still finishing`;
+	return `${done} of ${n} steps done`;
 }
 
 /** The steps as the run page reads them: unknown statuses dropped, at most 60. */
