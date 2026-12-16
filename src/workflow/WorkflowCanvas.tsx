@@ -360,7 +360,7 @@ function WorkflowCanvasInner({
 					if (n.type !== "wf") return;
 					const found = g.nodes.find((x) => x.id === n.id);
 					const el = wrap.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(n.id)}"]`);
-					if (found && el) setHoverAt({ node: found, rect: el.getBoundingClientRect() });
+					if (found && el) setHoverAt({ node: found, rect: el.getBoundingClientRect(), bounds: wrap.current?.getBoundingClientRect() });
 				}}
 				onNodeMouseLeave={(_e, n) => setHoverAt((h) => (h?.node.id === n.id ? null : h))}
 				onNodeDragStart={() => setHoverAt(null)}

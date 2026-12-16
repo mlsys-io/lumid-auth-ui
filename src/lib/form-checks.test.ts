@@ -3,6 +3,10 @@ import { rowAfterEdit, suggestId, type VariantRow } from "./variant-form";
 import { nodeIdFrom } from "./app-spec";
 import { appNameFrom, newAppProblems } from "./new-app";
 import { versionName } from "./compute";
+import { placeHoverCard } from "./workflow-dag";
+import { plainCause } from "./activity";
+import { triageFailure } from "./failure-triage";
+import { heightTicks } from "./goal-landscape";
 import { rangeOf, valueProblem, limitProblem } from "./form-checks";
 
 type Check = { name: string; run: () => void };
@@ -79,6 +83,49 @@ check("run card names keep their decimals and hyphens before a number", () => {
 	eq(versionName("RTX 5080 0.7"), "RTX 5080 0.7");
 	eq(versionName("max_concurrency_4"), "Max concurrency 4");
 	eq(versionName("llm_1_7b"), "Llm 1.7B");
+});
+
+check("a node's hover card stays inside the canvas, never over the form beside it", () => {
+	const view = { w: 1400, h: 800 };
+	// Canvas 0–700, the form 700–1400: a node near the canvas's right edge puts its card to its LEFT.
+	const node = { left: 560, right: 640, top: 100, bottom: 140 };
+	const p = placeHoverCard(node, { left: 0, right: 700 }, view, { w: 256 });
+	eq(p.side, "left");
+	eq(p.left + 256 <= 700, true);
+	// No room either side: under it, clamped inside the canvas.
+	const q = placeHoverCard({ left: 250, right: 330, top: 100, bottom: 140 }, { left: 0, right: 400 }, view, { w: 256 });
+	eq(q.side, "below");
+	eq(q.left + 256 <= 400 && q.left >= 8, true);
+	// Room on the right inside the canvas: beside it, as before.
+	eq(placeHoverCard({ left: 20, right: 100, top: 10, bottom: 50 }, { left: 0, right: 700 }, view, { w: 256 }).side, "right");
+	// No canvas known: the viewport, as before.
+	eq(placeHoverCard({ left: 20, right: 100, top: 10, bottom: 50 }, null, view, { w: 256 }).side, "right");
+});
+
+check("a failure reason keeps its key part when the run's answer asks for more room", () => {
+	const reason = "Stage 5 (gpu_run) failed: the server rejected the request (GB10) because gpu_memory_utilization 0.7 is above the 0.5 this machine allows for a shared GPU";
+	eq(plainCause(reason).endsWith("…"), true, plainCause(reason));
+	eq(plainCause(reason, 400).includes("0.5 this machine allows"), true, plainCause(reason, 400));
+	// The default stays short everywhere else, and one call never leaks its limit into the next.
+	eq(plainCause(reason, 400) === plainCause(reason), false);
+	eq(plainCause(reason).length <= 100, true);
+});
+
+check("Diagnose in chat names the run and quotes the whole error", () => {
+	const err = `${"x".repeat(150)} the server rejected gpu_memory_utilization 0.7: the limit on GB10 is 0.5`;
+	const ask = triageFailure(err, "lab", "gpu_run", "20261215T113235Z").cta!.ask!;
+	eq(ask.includes("the limit on GB10 is 0.5"), true);
+	eq(ask.includes("run 20261215T113235Z of gpu_run"), true, ask);
+	eq(ask.includes("the last run"), false);
+	eq(triageFailure(err, "lab", "gpu_run").cta!.ask!.includes("the latest run of gpu_run"), true);
+});
+
+check("the height axis never repeats one number; equal values give one tick", () => {
+	eq(heightTicks(22.4, 22.4, "higher"), [{ t: 0.5, v: 22.4, text: "22.4" }]);
+	eq(heightTicks(0, 30, "higher").map((x) => x.text), ["0", "10", "20", "30"]);
+	eq(heightTicks(0, 30, "lower").map((x) => x.text), ["30", "20", "10", "0"]);
+	// A span too small for the figures collapses to the distinct ones.
+	eq(heightTicks(22.4, 22.4004, "higher").map((x) => x.text), ["22.4"]);
 });
 
 export function run(): number {

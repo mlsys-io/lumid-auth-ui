@@ -481,7 +481,7 @@ export function runAnswer(d: MeCycleDetail | null, opts: { ok?: boolean; running
 			return { tone: "cancelled", headline: dur ? `Cancelled after ${dur}` : "Cancelled", sentence: "Stopped by hand, so there's nothing to fix. Re-run it if you still want the result." };
 		}
 		const outcome = typeof s.outcome === "string" && !QUIET_OUTCOMES.has(s.outcome) ? s.outcome : "";
-		const sentence = raw ? plainCause(raw) : outcome ? plainCause(outcome) : (failedStep && stepLine(failedStep)) || "No reason was recorded";
+		const sentence = raw ? plainCause(raw, 400) : outcome ? plainCause(outcome, 400) : (failedStep && stepLine(failedStep)) || "No reason was recorded";
 		return { tone: "failed", headline: dur ? `Failed after ${dur}` : "Failed", sentence, raw: raw || undefined };
 	}
 	if (d) {

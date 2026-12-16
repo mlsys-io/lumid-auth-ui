@@ -20,7 +20,7 @@ import { Minus, Plus, RotateCcw } from "lucide-react";
 import { PlotMouseHelp } from "@/components/research/MapHelp";
 import type { MeExperiment } from "@/api/me";
 import { keptRows, readRows } from "@/hooks/useExperimentRows";
-import { BASE_TICK, branchShades, meshShades, surfaceName, cellPlace, declutter, defaultPick, dimName, keptThird, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, keepInside, runKey, runsFromRows, TOGGLE_ROOM, toggleRoom, sliceWords, axisFor, tickNum, tickWords, withWorkflowSettings, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
+import { BASE_TICK, branchShades, meshShades, surfaceName, cellPlace, declutter, defaultPick, dimName, keptThird, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, keepInside, runKey, runsFromRows, TOGGLE_ROOM, toggleRoom, sliceWords, axisFor, tickNum, tickWords, heightTicks, withWorkflowSettings, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
 import AllSettingsPlot from "@/components/research/AllSettingsPlot";
 import { Segmented } from "@/components/ui/segmented";
 import { experimentLabel, versionLabel, humanId } from "@/lib/research-map";
@@ -313,7 +313,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 	const wallCorners = [wallIs[0][0], farI, wallIs[1][1]].sort((a, b) => floor[a].x - floor[b].x);
 	const axisCorner = [wallCorners[0], wallCorners[wallCorners.length - 1]];
 	const axisAt = (t: number, li = 0) => { const c = axisCorner[li] ?? axisCorner[0]; return proj(XZ[c][0], t * TALL, XZ[c][1], cam, fit); };
-	const tickValue = (t: number, li = 0) => { const ly = layers[li]; const top = ly.better === "lower" ? ly.lo : ly.hi, bottom = ly.better === "lower" ? ly.hi : ly.lo; return bottom + t * (top - bottom); };
+	const hTicks = (li = 0) => { const ly = layers[li]; return heightTicks(ly.lo, ly.hi, ly.better); };
 	const pts = layers.flatMap((ly, li) => ly.points.map((p) => ({ p, li, q: at(p), base: floorAt(p.fx, p.fy) }))).sort((a, b) => b.q.depth - a.q.depth);
 	// Farther points are fainter, so the eye sorts them by depth.
 	const dLo = Math.min(...pts.map((x) => x.q.depth)), dHi = Math.max(...pts.map((x) => x.q.depth));
@@ -388,7 +388,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 			const right = li === 1, hi = axisAt(1, li);
 			return [
 				{ id: `title${li}`, x: layers.length > 1 ? (right ? W - 4 : 4) : Math.max(4, hi.x - 30), y: layers.length > 1 ? 12 + room.h : hi.y - 10, anchor: (right ? "end" : "start") as PlotLabel["anchor"], text: titleOf(li), prio: 0, cls: "fill-ink-700 font-medium" },
-				...TICKS.map((t) => { const q = axisAt(t, li); return { id: `h${li}:${t}`, x: right ? q.x + 5 : q.x - 5, y: q.y + 3, anchor: (right ? "start" : "end") as PlotLabel["anchor"], text: tickNum(tickValue(t, li)), prio: t === 0 ? 5 : 1, cls: "fill-ink-600 tabular-nums" }; }),
+				...hTicks(li).map(({ t, text }) => { const q = axisAt(t, li); return { id: `h${li}:${t}`, x: right ? q.x + 5 : q.x - 5, y: q.y + 3, anchor: (right ? "start" : "end") as PlotLabel["anchor"], text, prio: t === 0 ? 5 : 1, cls: "fill-ink-600 tabular-nums" }; }),
 			];
 		}),
 		...xTicks.map(({ v, q }, i) => ({ id: `x${i}`, x: q.x, y: q.y + 3, anchor: "middle" as const, text: tickWords(v), prio: 2, cls: "fill-ink-600 tabular-nums", tag: "x" })),
@@ -564,7 +564,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 						return (
 							<g key={li} data-landscape-axis={li}>
 								<line x1={lo.x} y1={lo.y} x2={hi.x} y2={hi.y} className={twoSurfaces?.[li].line ?? "stroke-ink-400"} strokeWidth={twoSurfaces ? 2 : 1} data-landscape-axis-colour={twoSurfaces?.[li].line} />
-								{TICKS.map((t) => { const q = axisAt(t, li); return (
+								{hTicks(li).map(({ t }) => { const q = axisAt(t, li); return (
 									<g key={t}>
 										<line x1={right ? q.x : q.x - 3} y1={q.y} x2={right ? q.x + 3 : q.x} y2={q.y} className="stroke-ink-400" strokeWidth={1} />
 									</g>

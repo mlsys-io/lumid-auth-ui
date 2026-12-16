@@ -240,7 +240,7 @@ function TableRow({ r, selected, open, onToggle, onSelect, picked, onPick, cell 
 	return (
 		<tr aria-selected={selected} onClick={onSelect}
 			className={cn("cursor-pointer border-b border-ink-100 last:border-0 hover:bg-ink-50", selected && "bg-plum-50 hover:bg-plum-50")}>
-			<td className={cell}>
+			<td className={cn(cell, "overflow-hidden")}>
 				<div className="flex min-w-0 items-center gap-1.5" style={{ paddingLeft: r.depth * 16 }}>
 					{r.kids.length > 0 ? (
 						<button type="button" aria-label={open ? "Fold" : "Unfold"} aria-expanded={open} onClick={(e) => { e.stopPropagation(); onToggle(); }}
@@ -252,8 +252,9 @@ function TableRow({ r, selected, open, onToggle, onSelect, picked, onPick, cell 
 							className="h-3.5 w-3.5 flex-shrink-0 accent-plum-700" />
 					) : <span className="w-4 flex-shrink-0" />}
 					<span className={cn("flex-shrink-0 rounded-full", dot)} style={{ width: size, height: size }} aria-hidden />
-					<span className={cn("min-w-0 break-words sm:truncate", r.node.kind === "version" ? "text-ink-800" : "font-medium text-ink-900")}>{r.name}</span>
-					{r.sub && r.node.kind !== "experiment" && <span className={cn("text-micro text-ink-600", r.node.kind === "family" ? "min-w-0 truncate" : "flex-shrink-0")} title={r.sub}>{r.sub}</span>}
+					<span className={cn("min-w-0 break-words sm:truncate", r.node.kind === "version" ? "text-ink-800" : "font-medium text-ink-900")} title={r.name}>{r.name}</span>
+					{/* "made from X" is cut with the name, never over the Status column beside it (R15 UI/UX 10). */}
+					{r.sub && r.node.kind !== "experiment" && <span className="min-w-0 max-w-[45%] flex-shrink truncate text-micro text-ink-600" title={r.sub}>{r.sub}</span>}
 				</div>
 				{/* Phones: one stacked row — the status and best result under the name,
 				    so the name gets the width (it was cut to "Bac…" at 390 px). */}
