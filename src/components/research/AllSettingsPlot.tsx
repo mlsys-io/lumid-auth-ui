@@ -25,7 +25,13 @@ const AXIS_ROOM = 62;
 /** A title's character width in viewBox units (nano, medium weight), and a row of titles' height. */
 const CHAR = 6.4, ROW = 14;
 /** A tick's character width (nano, regular, tabular figures). */
-const TICK_CHAR = 5.7;
+const TICK_CHAR = 6.5;
+/** A tick word sits ABOVE its tick: a line leaving the axis flat at the tick runs under the word, 4 units clear of its
+ *  baseline, and a steeper one is hidden under the word's backing, which is 4 units wider than the glyphs on every side
+ *  (R15 live check 2026-12-16: words centred on the tick had every line running into them). */
+const TICK_UP = 4, TEXT_H = 11, PAD_W = 4;
+/** Room above the top tick for its word, under the titles. */
+const WORD_ROOM = TEXT_H + TICK_UP + 2;
 
 /** Cut to `n` characters, with an ellipsis. */
 const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, Math.max(1, n - 1))}…`);
@@ -55,9 +61,12 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 	const ax = (i: number) => PAD.l + i * step;
 	// Titles: each axis's setting name, in as many rows (up to three) as they need not to overlap.
 	const titles = P.axes.map((a) => (a.kind === "metric" ? `↑ ${mLabel}${unit ? ` (${unit})` : ""}` : dimName(a.key)));
-	const placed = placeTitles(P.axes.map((_, i) => ax(i)), titles.map((t) => t.length * CHAR), W);
-	const top = 14 + (corner ? TOGGLE_ROOM : 0) + placed.rows * ROW;
+	const placed = placeTitles(P.axes.map((_, i) => ax(i)), titles.map((t) => t.length * CHAR), W, 3, 12);
+	const top = 14 + (corner ? TOGGLE_ROOM : 0) + placed.rows * ROW + WORD_ROOM;
 	const yAt = (t: number) => top + (1 - t) * (H - top - PAD.b);
+	/** The ticks whose words are drawn on each axis (far enough apart to read). */
+	const drawn = P.axes.map((a) => spacedTicks(a.ticks.map((t) => yAt(t.t))));
+	const tickWord = (a: (typeof P.axes)[number], v: string | number) => (a.kind === "metric" ? tickNum(Number(v)) : cut(tickWords(v), tickRoom));
 	const tOf = (y: number) => Math.max(0, Math.min(1, 1 - (y - top) / (H - top - PAD.b)));
 	const toBox = (cx: number, cy: number) => {
 		const r = svgRef.current?.getBoundingClientRect();
@@ -140,7 +149,7 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 					{P.axes.map((a, i) => {
 						const x = ax(i), b = brushes[i];
 						const ttl = placed.at[i];
-						const ty = top - 9 - (placed.rows - 1 - ttl.row) * ROW;
+						const ty = top - WORD_ROOM - 5 - (placed.rows - 1 - ttl.row) * ROW;
 						return (
 							<g key={a.key} data-landscape-par-axis={a.key}>
 								<line x1={x} y1={yAt(0)} x2={x} y2={yAt(1)} className={a.kind === "metric" ? "stroke-ink-700" : "stroke-ink-400"} strokeWidth={a.kind === "metric" ? 1.5 : 1} />
@@ -169,18 +178,17 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 						{P.axes.map((a, i) => {
 							const x = ax(i);
 							const ttl = placed.at[i];
-							const ty = top - 9 - (placed.rows - 1 - ttl.row) * ROW;
-							const words = spacedTicks(a.ticks.map((t) => yAt(t.t)));
+							const ty = top - WORD_ROOM - 5 - (placed.rows - 1 - ttl.row) * ROW;
 							const title = cut(titles[i], Math.floor(ttl.width / CHAR));
 							return (
 								<g key={a.key}>
 									{a.ticks.map((t, k) => {
-										if (!words.has(k)) return null;
-										const word = a.kind === "metric" ? tickNum(Number(t.v)) : cut(tickWords(t.v), tickRoom);
+										if (!drawn[i].has(k)) return null;
+										const word = tickWord(a, t.v);
 										return (
 											<g key={k}>
-												<rect x={x + 2.5} y={yAt(t.t) - 7.5} width={word.length * TICK_CHAR + 8} height={15} rx={3} className="fill-card" />
-												<text x={x + 4} y={yAt(t.t) + 3.5} className="fill-ink-700 text-micro tabular-nums">
+												<rect x={x + 2} y={yAt(t.t) - TICK_UP - TEXT_H - PAD_W + 1} width={word.length * TICK_CHAR + 2 * PAD_W} height={TEXT_H + PAD_W + 2} rx={3} className="fill-card" />
+												<text x={x + 2 + PAD_W} y={yAt(t.t) - TICK_UP} className="fill-ink-700 text-micro tabular-nums">
 													<title>{a.kind === "metric" ? tickNum(Number(t.v)) : tickWords(t.v)}</title>
 													{word}
 												</text>
@@ -205,13 +213,22 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 								strokeDasharray={P.mixed && hov.by === "sim" ? "4 2.5" : undefined} />
 							{P.axes.map((a, i) => {
 								const x = ax(i), y = yAt(hov.ts[i]);
-								const words = a.kind === "metric" ? fmt(hov.value) : cut(tickWords(hov.settings[a.key] ?? BASE_TICK), tickRoom + 2);
+								const value = a.kind === "metric" ? hov.value : hov.settings[a.key] ?? BASE_TICK;
+								// The value is usually a tick whose word is already drawn: say it again IN PLACE, darker, on the same
+								// backing, so the words never double (R15 live check: bold copies sat offset over the real ones).
+								const k = a.kind === "metric" ? -1 : a.ticks.findIndex((t) => String(t.v) === String(value));
+								const inPlace = k >= 0 && drawn[i].has(k);
 								const left = i === n - 1;
+								const word = a.kind === "metric" ? fmt(hov.value) : cut(tickWords(value), tickRoom + 2);
+								const w = word.length * (TICK_CHAR + 0.4) + 2 * PAD_W;
+								const tx = inPlace ? x + 2 + PAD_W : left ? x - 2 - PAD_W : x + 2 + PAD_W;
+								const rx = inPlace ? x + 2 : left ? x - 2 - w : x + 2;
+								const by = (inPlace ? yAt(a.ticks[k].t) : y) - TICK_UP;
 								return (
 									<g key={a.key}>
+										<rect x={rx} y={by - TEXT_H - PAD_W + 1} width={w} height={TEXT_H + PAD_W + 2} rx={3} className="fill-card" />
+										<text x={tx} y={by} textAnchor={!inPlace && left ? "end" : "start"} className="fill-ink-900 text-micro font-semibold tabular-nums">{word}</text>
 										<circle cx={x} cy={y} r={2.8} className="fill-ink-900 stroke-card" strokeWidth={1.2} />
-										<text x={left ? x - 5 : x + 5} y={y - 4} textAnchor={left ? "end" : "start"} className="fill-ink-900 stroke-card text-micro font-medium tabular-nums"
-											strokeWidth={4} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>{words}</text>
 									</g>
 								);
 							})}
