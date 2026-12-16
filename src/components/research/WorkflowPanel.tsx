@@ -73,6 +73,9 @@ import { readGraphInputs, type WfInput } from "@/lib/workflow-inputs";
 import { inputsWords } from "@/lib/workflow-inputs";
 import { cn } from "@/lib/utils";
 
+/** Compare takes this many runs (the experiment Compare's MAX_SIDES is the same). */
+const RUN_PICK_MAX = 5;
+
 /** The panel shows one page (what it found, then its runs); Compare joins it
  *  only while a B is picked. ("runs" / "feedback" were tabs until 2026-12-03.) */
 export type PanelView = "overview" | "compare";
@@ -804,7 +807,10 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 	const ordered = [...cycles.filter((c) => c.running), ...cycles.filter((c) => !c.running)];
 	const inFlight = ordered.filter((c) => c.in_flight);
 	const done = ordered.filter((c) => !c.in_flight);
-	const pick = (ts: string) => setPicked((p) => (p.includes(ts) ? p.filter((x) => x !== ts) : p.length >= 5 ? p : [...p, ts]));
+	const pick = (ts: string) => {
+		if (!picked.includes(ts) && picked.length >= RUN_PICK_MAX) { toast.message(`Compare takes up to ${RUN_PICK_MAX} runs`, { description: "Untick one to pick another." }); return; }
+		setPicked((p) => (p.includes(ts) ? p.filter((x) => x !== ts) : [...p, ts]));
+	};
 	const cancel = async () => {
 		setBusy("cancel");
 		try { await me.stopLoop(app, wf.id); toast.success(`Cancelling ${wfLabel(wf)}'s run`, { description: "It stops at its next step." }); onChanged(); }
@@ -861,7 +867,7 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 			{picked.length > 0 && (
 				<div className="sticky bottom-0 flex items-center gap-2 rounded-lg border border-plum-200 bg-plum-50 px-2.5 py-1.5 text-caption text-plum-900">
 					<Scale className="h-3.5 w-3.5" aria-hidden />
-					<span>{picked.length === 1 ? "Pick one more run" : `${picked.length} runs picked`}</span>
+					<span>{picked.length === 1 ? "Pick one more run" : `${picked.length} runs picked`}{picked.length >= RUN_PICK_MAX ? ` (the most Compare takes)` : ""}</span>
 					<button type="button" onClick={() => setPicked([])} className="text-micro underline">clear</button>
 					{picked.length >= 2 && (
 						<Link to={compareHref(app, { runs: picked.map((ts) => ({ loop: wf.id, ts })) })}
