@@ -63,10 +63,10 @@ ssh -t -p 8443 gw@lum.id 'ctl enter NAME'      # a shell in your sandbox NAME (-
 ```
 ctl ls                list your sandboxes at every site (SITE, NAME, state)
 ctl enter [SITE/]NAME shell into one (a bare ssh with no command is `ctl enter`)
-ctl new   ...         create one
-ctl rm    NAME        delete one
+ctl new   ...         create one (NUS only; at home, office and AMD create in Studio)
+ctl rm    NAME        delete one (NUS only; elsewhere delete in Studio)
 ctl logs  NAME        its output
-ctl quota             your limits and use
+ctl quota             your limits and use (NUS only)
 ctl data              how to query the attached stores without copying them
 ```
 
@@ -85,6 +85,9 @@ scp -O -P 8443 data.csv gw@lum.id:/home/<you>/   # to your newest running sandbo
 ```
 
 You need a lum.id username (Sandboxes page) before the front door can find your sandboxes; without one it says so.
+
+> **"Host key has changed" on 8443?** 8443 used to be the NUS gateway alone and is now the front door, which has its own host
+> key. If you connected to 8443 before 2026-12-16, remove the old entry once: `ssh-keygen -R "[lum.id]:8443"`.
 
 > **Connection times out?** 8443 is one of the few ports that campus and corporate networks usually let through (the NUS
 > campus allows 22, 80, 443, 993, 8080 and 8443), which is why the front door is there. The older per-site ports
@@ -535,10 +538,11 @@ ctl quota              what you are using
 
 Anything that is not `ctl …` runs in your **default** box if you have one, otherwise in your
 **newest running** box — so a box you just created in the page is where a plain
-`ssh -p 8443 gw@lum.id` lands. A 2-core `default` box is created only when you have **no running
-box at all**. `ssh -p 8443 gw@lum.id '<command>'`, `scp -O -P 8443` and
-`rsync -e 'ssh -p 8443'` work as on the other sites. To use a box other than the default, name it: `ssh -t -p 8443 gw@lum.id 'ctl enter NAME'`
-(`ctl ls` lists yours). Plain `ssh`, `scp` and `rsync` cannot take a name.
+`ssh -p 8443 gw@lum.id` lands. A plain `ssh` no longer creates a `default` box for you: with no running box, make one
+with `ctl new NAME` (or in the page). `ssh -p 8443 gw@lum.id '<command>'`, `scp -O -P 8443` and
+`rsync -e 'ssh -p 8443'` work as on the other sites (NUS has no sftp: use `scp -O` or `rsync`). To use a box other than
+the default, name it: `ssh -t -p 8443 gw@lum.id 'ctl enter NAME'` (`ctl ls` lists yours). Plain `ssh`, `scp` and
+`rsync` cannot take a name.
 
 **GPU boxes over SSH are for admins.** The H100s are admin-only, and an SSH session counts as admin
 when your NUS user belongs to an account on the site's admin list. Then `ctl new` takes `--gpu`
