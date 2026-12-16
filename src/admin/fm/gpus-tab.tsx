@@ -11,7 +11,8 @@ import { cn } from "@/lib/utils";
 import { getGpuMap, SANDBOX_SITES, type AdminSandbox } from "../../api/sandboxes";
 import { machineName } from "../../lib/fleet-view";
 import { listTasksForSite, listWorkers, type FmTask, type FmWorker } from "../../api/fm";
-import { onWorkerFor, workerJobRows } from "../../lib/worker-jobs";
+import { onWorkerFor, whoIs, workerJobRows } from "../../lib/worker-jobs";
+import { fetchAdminUsers } from "../../api/super-admin";
 import {
 	RENTAL_KIND_WORD, dueIn, nodeFree, nodeSplit, policyLine, rentalRows, shortCard,
 	type GpuMap, type GpuMapNode, type RentalRow,
@@ -89,6 +90,28 @@ function MachineRow({ n }: { n: GpuMapNode }) {
 
 type SiteState = { map: GpuMap | null; error: string | null };
 
+/** user id -> email + name, for naming a job's submitter. Read once, all pages (an unreadable list leaves ids as recorded). */
+function useUserDirectory(enabled: boolean) {
+	const [users, setUsers] = useState<Map<string, { email: string; name?: string }>>(() => new Map());
+	useEffect(() => {
+		if (!enabled) return;
+		let alive = true;
+		(async () => {
+			const m = new Map<string, { email: string; name?: string }>();
+			try {
+				for (let page = 1; page <= 25; page++) {
+					const r = await fetchAdminUsers(page, 200);
+					for (const u of r.users) m.set(u.id, { email: u.email, name: u.name });
+					if (m.size >= r.total || !r.users.length) break;
+				}
+			} catch { /* ids stay as recorded */ }
+			if (alive) setUsers(m);
+		})();
+		return () => { alive = false; };
+	}, [enabled]);
+	return users;
+}
+
 /** FlowMesh jobs on workers, for an admin (operator 2026-12-16: "who is running flowmesh jobs on each worker"). Workers
  *  come from the merged registry (sees every site, and which are BUSY); jobs are each site's DISPATCHED tasks, read
  *  per site, so a site that answers empty or not at all is said instead of drawn idle. */
@@ -149,6 +172,7 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 	const maps = useMemo(() => SANDBOX_SITES.map((site) => ({ site, map: state[site]?.map ?? null })), [state]);
 	const rows = useMemo(() => rentalRows(maps, admin?.items ?? [], SANDBOX_SITES), [maps, admin]);
 	const fmJobs = useWorkerJobs(!!admin && show !== "machines");
+	const directory = useUserDirectory(!!admin && show !== "machines");
 	const jobs = useMemo(() => (fmJobs ? workerJobRows(fmJobs.tasks, fmJobs.workers, SANDBOX_SITES) : null), [fmJobs]);
 	const policy = policyLine(maps);
 	const unreadable = (admin?.sites ?? []).filter((x) => !x.ok);
@@ -278,7 +302,11 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 									{jobs?.rows.map((r) => (
 										<tr key={r.key} className="align-top" data-testid="fm-worker-job-row">
 											<td className="whitespace-nowrap py-1.5 pl-3 pr-3 text-ink-700">{r.site} · {r.worker}</td>
-											<td className="py-1.5 pr-3 text-ink-900">{r.who ?? <span className="text-ink-600">not recorded</span>}</td>
+											<td className="py-1.5 pr-3">
+												{(() => { const w = whoIs(r.who, directory); return w
+													? <><div className="text-ink-900">{w.text}</div>{w.sub && <div className="text-micro text-ink-600">{w.sub}</div>}</>
+													: <span className="text-ink-600">not recorded</span>; })()}
+											</td>
 											<td className="py-1.5 pr-3 font-mono text-ink-700">{r.job}</td>
 											<td className="whitespace-nowrap py-1.5 pr-3 text-ink-700">{onWorkerFor(r.since, now)}</td>
 										</tr>

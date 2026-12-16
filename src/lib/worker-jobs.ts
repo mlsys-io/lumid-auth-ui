@@ -60,6 +60,16 @@ export function workerJobRows(
 	return { rows, hiddenBusy };
 }
 
+/** A submitter as the person they are: an email stands for itself, a user id becomes that user's email (and name), an
+ *  unknown id stays as recorded. `users` is the admin user list (id, email, name). */
+export function whoIs(who: string | null, users: ReadonlyMap<string, { email: string; name?: string }>): { text: string; sub: string | null } | null {
+	if (!who) return null;
+	if (who.includes("@")) return { text: who, sub: null };
+	const u = users.get(who);
+	if (!u) return { text: who, sub: null };
+	return u.name && u.name !== u.email ? { text: u.name, sub: u.email } : { text: u.email, sub: null };
+}
+
 /** "12 min", "3 h 5 min": how long a job has been on its worker. */
 export function onWorkerFor(since: number | null, now: number = Date.now()): string {
 	if (since == null) return "—";
