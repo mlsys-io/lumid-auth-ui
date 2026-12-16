@@ -51,48 +51,44 @@ immediately, so it works the moment it is saved.
 
 ## 3. Get in
 
-```bash
-ssh -p 31223 gw@lum.id          # home
-ssh -p 31226 gw@lum.id          # office
-ssh -p 8443 gw@lum.id           # nus (admin+) — its commands are `ctl …`, see §11. 31222 reaches the same gateway
-ssh -p 31227 gw@lum.id          # amd — the AMD 395 lab, see §4
-```
-
-One port per site for everyone — **your key decides whose sandbox you land in**.
-
-Inside the gateway:
-
-```
-sbx ls              list your sandboxes
-sbx enter [NAME]    shell into one (no NAME: your newest running one)
-sbx logs  NAME      its output
-sbx data            how to query the attached stores without copying them
-```
-
-Anything that is not `sbx ...` runs in your **newest running sandbox**, so `scp`, `rsync`
-and `ssh gw@lum.id '<command>'` keep working. When you have more than one, the gateway says
-which it picked on stderr (`entering your newest sandbox: …`), which leaves `scp`/`rsync` output
-untouched.
-
-### Pick which sandbox
-
-With one sandbox there is nothing to choose. With several, the gateway uses your **newest running** one unless you
-name another. Use the site's port from the list above (`-p 31226` is office; `-p 8443` is NUS, where the commands are
-`ctl …`, see §11):
+One command, the same for every site:
 
 ```bash
-ssh -p 31226 gw@lum.id sbx ls                  # list yours (the newest running one is the default)
-ssh -t -p 31226 gw@lum.id sbx enter train      # interactive shell in the one called "train" (-t: it needs a TTY)
-ssh -p 31226 gw@lum.id sbx logs train          # its output
-ssh -t -p 8443 gw@lum.id ctl enter train       # the same on NUS
+ssh -t -p 8443 gw@lum.id 'ctl enter NAME'      # a shell in your sandbox NAME (-t: a shell needs a TTY)
 ```
 
-A plain `ssh -p 31226 gw@lum.id`, a one-shot `'<command>'`, `scp` and `rsync` always go to the default (newest running)
-box; they cannot take a name. To point them at a particular box, that box has to be the newest running one.
+`gw@lum.id` on port **8443** is the front door. Your SSH key tells it who you are, it finds your sandboxes at every site
+(home, office, AMD, and NUS for admin+) and takes you into the one you name. You never pick a site or a port.
 
-> **Connection times out?** Some networks only let a few outbound ports through. The NUS campus network allows 22, 80,
-> 443, 993, 8080 and 8443, which is why NUS is on **8443**. The other sites use high ports (31223, 31226, 31227) that a
-> campus or corporate firewall may block; try from another network.
+```
+ctl ls                list your sandboxes at every site (SITE, NAME, state)
+ctl enter [SITE/]NAME shell into one (a bare ssh with no command is `ctl enter`)
+ctl new   ...         create one
+ctl rm    NAME        delete one
+ctl logs  NAME        its output
+ctl quota             your limits and use
+ctl data              how to query the attached stores without copying them
+```
+
+If two sites each have a sandbox called `train`, say which: `ctl enter office/train`. `sbx ...` is accepted as a spelling of the
+same commands.
+
+Anything that is not a `ctl` command (`ssh -p 8443 gw@lum.id '<command>'`, `scp`, `rsync`) runs in your **newest running
+sandbox**. If you have running sandboxes at more than one site, the front door does not guess: it refuses and lists them. Use
+`ctl enter SITE/NAME`, or keep one site running.
+
+```bash
+ssh -p 8443 gw@lum.id ctl ls                     # list yours, all sites
+ssh -t -p 8443 gw@lum.id 'ctl enter train'       # interactive shell in "train"
+ssh -p 8443 gw@lum.id 'ctl logs train'           # its output
+scp -O -P 8443 data.csv gw@lum.id:/home/<you>/   # to your newest running sandbox
+```
+
+You need a lum.id username (Sandboxes page) before the front door can find your sandboxes; without one it says so.
+
+> **Connection times out?** 8443 is one of the few ports that campus and corporate networks usually let through (the NUS
+> campus allows 22, 80, 443, 993, 8080 and 8443), which is why the front door is there. The older per-site ports
+> (home 31223, office 31226, NUS 31222, AMD 31227) still work for now but are often blocked; prefer 8443.
 
 > **With two boxes up, know which one a command lands in.** A one-shot
 > `ssh gw@lum.id '<cmd>'` goes to your *newest running* sandbox, and there is no

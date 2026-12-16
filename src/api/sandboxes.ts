@@ -806,13 +806,17 @@ export async function syncKeys(site: string): Promise<{ user: string; keys_autho
  * sidecar plus a nodePort on the cloud `site-sshfwd` Service; if a port moves
  * there and not here, the UI hands users a command that silently fails.
  */
+/** The one login for every site (SSH front door, 2026-12-16): the key names the person, NAME (or SITE/NAME) the sandbox.
+ *  8443 is open from networks that block the old per-site ports (31223/31226/31227/31222), which still work as a fallback. */
+const FRONT_DOOR = "ssh -t -p 8443 gw@lum.id 'ctl enter NAME'";
+
 const SITE_SSH: Record<string, string | null> = {
 	// site-sshfwd nodePort 31223 -> socat -> home k3s 31223 -> sandbox-gateway sshd.
-	home: "ssh -p 31223 gw@lum.id",
+	home: FRONT_DOOR,
 	// nus-waypoint's nus-gateway-ssh NodePort 31222 -> ssh -L -> the container-gateway. Shown on :8443 (LB frontend
 	// nus-ssh-8443, same backend, 2026-12-16): the NUS campus network lets only 22/80/443/993/8080/8443 out, so 31222
 	// times out there. 31222 and 2222 still reach the same gateway.
-	nus: "ssh -p 8443 gw@lum.id",
+	nus: FRONT_DOOR,
 	// CORRECTED 2026-09-13. This was `null`, with a comment claiming office had
 	// "a sandbox-control but no gateway of its own". That has not been true
 	// since office's gateway went in: lumid-sandboxes/sandbox-gateway-ssh is a
@@ -828,10 +832,10 @@ const SITE_SSH: Record<string, string | null> = {
 	// 31226 and not 31223: each socat here shares ONE pod, so two sites cannot
 	// both bind the same listener port. office is 31225/31226 (control/ssh),
 	// clear of home's 31223/31224.
-	office: "ssh -p 31226 gw@lum.id",
+	office: FRONT_DOOR,
 	// The AMD lab (2026-12-15) can't be dialled, so its gateway rides the amd-tunnel: lum.id:31227 (LB frontend
 	// sbxssh-31227) -> cloud NodePort amd-tunnel-ssh -> wss tunnel -> amd-205 NodePort 31227 -> sandbox-gateway.
-	amd: "ssh -p 31227 gw@lum.id",
+	amd: FRONT_DOOR,
 };
 
 export function sshCommandForSite(site?: string): string | null {

@@ -121,7 +121,8 @@ export function curlFor(g: FleetApiGroup, e: FleetEndpoint, site: FleetSite): st
 	return parts.join(" ");
 }
 
-const GATEWAY: Record<FleetSite, number> = { home: 31223, office: 31226, nus: 8443 };
+/** The SSH front door answers on 8443 for every site (the old per-site ports still work as a fallback). */
+const GATEWAY: Record<FleetSite, number> = { home: 8443, office: 8443, nus: 8443 };
 const SANDBOX_HOME: Record<FleetSite, string> = {
 	home: "20 GiB network volume",
 	office: "20 GiB network volume",
@@ -232,8 +233,10 @@ export function agentGuide(site: FleetSite): string {
   \`flowmesh:workflows:write\`. Never print or store the token in files you leave behind.
 - Sandbox API: ${sbx}    Fleet (FlowMesh) API: ${fm}
 ${site === "nus" ? "- NUS is admin+: other accounts get 403 from every call except GET /gpu-map.\n" : ""}- GPUs at this site: ${GPU_ACCESS[site]}.
-- SSH into your sandboxes: \`ssh -p ${gw} gw@lum.id '<command>'\` (your lum.id SSH key picks the sandbox;
-  \`scp -O -P ${gw}\` and \`rsync -e 'ssh -p ${gw}'\` work). SSH needs no public port.
+- SSH into your sandboxes, one login for every site: \`ssh -t -p ${gw} gw@lum.id 'ctl enter NAME'\` (\`ctl ls\` lists
+  them; \`SITE/NAME\` if two sites share a name). A one-shot \`ssh -p ${gw} gw@lum.id '<command>'\`, \`scp -O -P ${gw}\` and
+  \`rsync -e 'ssh -p ${gw}'\` go to your newest running sandbox, and are refused when you have running sandboxes at more
+  than one site. SSH needs no public port.
 
 ## Where files go (same paths on every cluster)
 Inside a sandbox:

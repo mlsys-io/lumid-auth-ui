@@ -1646,8 +1646,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				<p className="mt-2 text-xs text-ink-600">
 					{connectHint ? (
 						<>
-							Connect with <code className="rounded bg-card px-1">{connectHint}</code> — your key
-							decides which sandbox you land in.{" "}
+							Connect with <code className="rounded bg-card px-1">{connectHint}</code> — NAME is the
+							sandbox (<code className="rounded bg-card px-1">SITE/NAME</code> if two sites share a name); <code className="rounded bg-card px-1">ctl ls</code> lists yours.{" "}
 						</>
 					) : (
 						<>
