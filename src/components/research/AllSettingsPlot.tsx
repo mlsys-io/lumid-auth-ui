@@ -29,7 +29,7 @@ const TICK_CHAR = 6.5;
 /** A tick word sits ABOVE its tick: a line leaving the axis flat at the tick runs under the word, 4 units clear of its
  *  baseline, and a steeper one is hidden under the word's backing, which is 4 units wider than the glyphs on every side
  *  (R15 live check 2026-12-16: words centred on the tick had every line running into them). */
-const TICK_UP = 4, TEXT_H = 11, PAD_W = 5;
+const TICK_UP = 4, TEXT_H = 11, PAD_W = 6;
 // The text box of an 11px word reaches ASC above and DESC below its baseline; the page-colour backing adds PAD_W of margin to every side of that box, so a line is cut at least PAD_W away from any word (R15 live check: 0 px).
 const ASC = 11, DESC = 3;
 // Width of an 11px word, by letter shape (digits are tabular, so all 6.4): the old flat per-letter width left 1-2 px
@@ -189,60 +189,75 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 					    straight through the words beside it, and a stroke halo alone let them show through (R15 live check,
 					    2026-12-16: "llm-4b", "512", "not set" crossed; a neighbour's connector ran through a title). */}
 					<g className="pointer-events-none" data-landscape-par-text>
-						{P.axes.map((a, i) => {
-							const x = ax(i);
-							const ttl = placed.at[i];
-							const ty = top - WORD_ROOM - 5 - (placed.rows - 1 - ttl.row) * ROW;
-							const title = cut(titles[i], Math.floor(ttl.width / CHAR));
+						{/* Painted in passes over the whole set (R15 live check: one axis's title backing clipped the bottom of the previous
+						    title's text when each axis drew its backing and text together): every backing first, then every word. */}
+						{(() => {
+							const items = P.axes.map((a, i) => {
+								const x = ax(i);
+								const ttl = placed.at[i];
+								const ty = top - WORD_ROOM - 5 - (placed.rows - 1 - ttl.row) * ROW;
+								const title = cut(titles[i], Math.floor(ttl.width / CHAR));
+								const words = a.ticks.flatMap((t, k) => (drawn[i].has(k) ? [{ k, t, word: tickWord(a, t.v) }] : []));
+								return { a, i, x, ttl, ty, title, words };
+							});
 							return (
-								<g key={a.key}>
-									{a.ticks.map((t, k) => {
-										if (!drawn[i].has(k)) return null;
-										const word = tickWord(a, t.v);
-										return (
-											<g key={k}>
-												<rect x={x + 2} y={backY(yAt(t.t) - TICK_UP)} width={wordW(word) + 2 * PAD_W} height={backH} rx={3} className="fill-card" data-landscape-par-back />
-												<text x={x + 2 + PAD_W} y={yAt(t.t) - TICK_UP} className="fill-ink-700 text-micro tabular-nums">
-													<title>{a.kind === "metric" ? tickNum(Number(t.v)) : tickWords(t.v)}</title>
-													{word}
+								<>
+									<g data-landscape-par-backs>
+										{items.map(({ a, x, ttl, ty, title, words }) => (
+											<g key={a.key}>
+												{words.map(({ k, t, word }) => <rect key={k} x={x + 2} y={backY(yAt(t.t) - TICK_UP)} width={wordW(word) + 2 * PAD_W} height={backH} rx={3} className="fill-card" data-landscape-par-back />)}
+												<rect x={ttl.left - PAD_W} y={backY(ty)} width={title.length * CHAR + 2 * PAD_W} height={backH} rx={3} className="fill-card" data-landscape-par-back />
+											</g>
+										))}
+									</g>
+									<g data-landscape-par-words>
+										{items.map(({ a, x, ttl, ty, title, words }) => (
+											<g key={a.key}>
+												{words.map(({ k, t, word }) => (
+													<text key={k} x={x + 2 + PAD_W} y={yAt(t.t) - TICK_UP} className="fill-ink-700 text-micro tabular-nums">
+														<title>{a.kind === "metric" ? tickNum(Number(t.v)) : tickWords(t.v)}</title>
+														{word}
+													</text>
+												))}
+												<text x={ttl.left} y={ty} className={cn("text-micro font-medium", a.kind === "metric" ? "fill-ink-900" : "fill-ink-800")} data-landscape-par-title={a.key}>
+													<title>{a.kind === "metric" ? `${mLabel}, ${goal.better === "lower" ? "lower" : "higher"} is better (at the top)` : `${dimName(a.key)} (${a.key})${a.log ? ", on a log scale" : ""}`}</title>
+													{title}
 												</text>
 											</g>
-										);
-									})}
-									<rect x={ttl.left - PAD_W} y={backY(ty)} width={title.length * CHAR + 2 * PAD_W} height={backH} rx={3} className="fill-card" data-landscape-par-back />
-									<text x={ttl.left} y={ty} className={cn("text-micro font-medium", a.kind === "metric" ? "fill-ink-900" : "fill-ink-800")} data-landscape-par-title={a.key}>
-										<title>{a.kind === "metric" ? `${mLabel}, ${goal.better === "lower" ? "lower" : "higher"} is better (at the top)` : `${dimName(a.key)} (${a.key})${a.log ? ", on a log scale" : ""}`}</title>
-										{title}
-									</text>
-								</g>
+										))}
+									</g>
+								</>
 							);
-						})}
+						})()}
 					</g>
 					{/* The hovered run's emphasised words and dots, on top of everything: the line itself is drawn UNDER the text layer
 					    (so its halo never covers a neighbour's word), these words redraw their own tick in place. */}
 					{hov && (
 						<g className="pointer-events-none" data-landscape-line-lit>
-							{P.axes.map((a, i) => {
-								const x = ax(i), y = yAt(hov.ts[i]);
-								const value = a.kind === "metric" ? hov.value : hov.settings[a.key] ?? BASE_TICK;
-								// The value is usually a tick whose word is already drawn: say it again IN PLACE, darker, on the same
-								// backing, so the words never double (R15 live check: bold copies sat offset over the real ones).
-								const k = a.kind === "metric" ? -1 : a.ticks.findIndex((t) => String(t.v) === String(value));
-								const inPlace = k >= 0 && drawn[i].has(k);
-								const left = i === n - 1;
-								const word = a.kind === "metric" ? fmt(hov.value) : cut(tickWords(value), tickRoom + 2);
-								const w = wordW(word) + 2 * PAD_W;
-								const tx = inPlace ? x + 2 + PAD_W : left ? x - 2 - PAD_W : x + 2 + PAD_W;
-								const rx = inPlace ? x + 2 : left ? x - 2 - w : x + 2;
-								const by = (inPlace ? yAt(a.ticks[k].t) : y) - TICK_UP;
+							{(() => {
+								const es = P.axes.map((a, i) => {
+									const x = ax(i), y = yAt(hov.ts[i]);
+									const value = a.kind === "metric" ? hov.value : hov.settings[a.key] ?? BASE_TICK;
+									// The value is usually a tick whose word is already drawn: say it again IN PLACE, darker, on the same
+									// backing, so the words never double (R15 live check: bold copies sat offset over the real ones).
+									const k = a.kind === "metric" ? -1 : a.ticks.findIndex((t) => String(t.v) === String(value));
+									const inPlace = k >= 0 && drawn[i].has(k);
+									const left = i === n - 1;
+									const word = a.kind === "metric" ? fmt(hov.value) : cut(tickWords(value), tickRoom + 2);
+									const w = wordW(word) + 2 * PAD_W;
+									const tx = inPlace ? x + 2 + PAD_W : left ? x - 2 - PAD_W : x + 2 + PAD_W;
+									const rx = inPlace ? x + 2 : left ? x - 2 - w : x + 2;
+									const by = (inPlace ? yAt(a.ticks[k].t) : y) - TICK_UP;
+									return { a, x, y, word, w, tx, rx, by, inPlace, left };
+								});
 								return (
-									<g key={a.key}>
-										<rect x={rx} y={backY(by)} width={w} height={backH} rx={3} className="fill-card" data-landscape-par-back />
-										<text x={tx} y={by} textAnchor={!inPlace && left ? "end" : "start"} className="fill-ink-900 text-micro font-semibold tabular-nums">{word}</text>
-										<circle cx={x} cy={y} r={2.8} className="fill-ink-900 stroke-card" strokeWidth={1.2} />
-									</g>
+									<>
+										{es.map((e) => <rect key={e.a.key} x={e.rx} y={backY(e.by)} width={e.w} height={backH} rx={3} className="fill-card" data-landscape-par-back />)}
+										{es.map((e) => <text key={e.a.key} x={e.tx} y={e.by} textAnchor={!e.inPlace && e.left ? "end" : "start"} className="fill-ink-900 text-micro font-semibold tabular-nums">{e.word}</text>)}
+										{es.map((e) => <circle key={e.a.key} cx={e.x} cy={e.y} r={2.8} className="fill-ink-900 stroke-card" strokeWidth={1.2} />)}
+									</>
 								);
-							})}
+							})()}
 						</g>
 					)}
 				</svg>
