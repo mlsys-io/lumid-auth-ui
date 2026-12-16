@@ -63,12 +63,17 @@ ssh -t -p 8443 gw@lum.id 'ctl enter NAME'      # a shell in your sandbox NAME (-
 ```
 ctl ls                list your sandboxes at every site (SITE, NAME, state); NAME is exactly what this prints
 ctl enter [SITE/]NAME shell into one (a bare ssh with no command is `ctl enter`)
-ctl new   ...         create one (NUS only; at home and office create in Studio)
-ctl rm    NAME        delete one (NUS only; elsewhere delete in Studio)
+ctl new   SITE/NAME [--image I --cpu N --mem N --gpu N --ttl H --home auto|host|volume]   create one
+ctl rm    [SITE/]NAME delete one (your home volume is kept)
 ctl logs  NAME        its output
-ctl quota             your limits and use (NUS only)
+ctl quota SITE        your limits and use at that site
 ctl data              how to query the attached stores without copying them
 ```
+
+`ctl new` and `ctl quota` never guess a site: write `ctl new home/train --cpu 2 --ttl 8` and `ctl quota office`. Only the options you
+give are sent, so each site's own defaults and limits apply, exactly as in the page. At home and office your **first** sandbox
+is created in Studio (that sets up your namespace); after that `ctl new` works. NUS is for admin+ accounts and does not appear
+for anyone else.
 
 If two sites each have a sandbox called `train`, say which: `ctl enter office/train`. `sbx ...` is accepted as a spelling of the
 same commands.
@@ -523,34 +528,34 @@ and the GPU quota for other users is zero.
 | **Limits** | Up to 4 whole GPUs in one box and 8 sandboxes per admin; 48h for a CPU box, 24h with a GPU. Whole H100/H200 cards need a Studio session or a token with scope `*`. |
 
 **Getting a shell — `ssh -p 8443 gw@lum.id`.** (`-p 31222` reaches the same gateway, but the NUS campus network blocks it; 8443 works from campus.) Same key rules as the other sites (§1): your lum.id
-key, pushed to NUS when you create a sandbox there or with `POST /sbx/nus/api/keys/sync`. The NUS
-gateway speaks `ctl` rather than `sbx`:
+key, pushed to NUS when you create a sandbox there or with `POST /sbx/nus/api/keys/sync`. NUS is for admin+ accounts. The same
+`ctl` commands as at every site, with the site written out:
 
 ```
-ctl ls                 your boxes at NUS
-ctl new NAME [--gpu N] [--cpu N] [--mem N] [--ttl H] [--host h0] [--home volume]   create one (GPU: admins, see below)
-ctl enter NAME         shell into one
-ctl rm NAME            delete one
-ctl logs NAME          its output
-ctl quota              what you are using
+ctl ls                              your boxes (every site; NUS rows are the ones with SITE nus)
+ctl new nus/NAME [--gpu N] [--cpu N] [--mem N] [--ttl H] [--host h0] [--home volume]   create one (GPU: admins, see below)
+ctl enter nus/NAME                  shell into one
+ctl rm nus/NAME                     delete one
+ctl logs nus/NAME                   its output
+ctl quota nus                       what you are using
 ```
 
 Anything that is not `ctl …` runs in your **default** box if you have one, otherwise in your
 **newest running** box — so a box you just created in the page is where a plain
 `ssh -p 8443 gw@lum.id` lands. A plain `ssh` no longer creates a `default` box for you: with no running box, make one
-with `ctl new NAME` (or in the page). `ssh -p 8443 gw@lum.id '<command>'`, `scp -O -P 8443` and
+with `ctl new nus/NAME` (or in the page). `ssh -p 8443 gw@lum.id '<command>'`, `scp -O -P 8443` and
 `rsync -e 'ssh -p 8443'` work as on the other sites (NUS has no sftp: use `scp -O` or `rsync`). To use a box other than
 the default, name it: `ssh -t -p 8443 gw@lum.id 'ctl enter NAME'` (`ctl ls` lists yours). Plain `ssh`, `scp` and
 `rsync` cannot take a name.
 
 **GPU boxes over SSH are for admins.** The H100s are admin-only, and an SSH session counts as admin
 when your NUS user belongs to an account on the site's admin list. Then `ctl new` takes `--gpu`
-directly; anyone else creates GPU boxes in the page or the API. Either way, enter it with `-t` —
+directly; anyone else creates GPU boxes in the page or the API (NUS itself is admin+ only). Either way, enter it with `-t` —
 an interactive shell needs a TTY:
 
 ```bash
-ssh -p 8443 gw@lum.id 'ctl new train --gpu 1 --cpu 8 --mem 32 --ttl 8'
-ssh -t -p 8443 gw@lum.id 'ctl enter train'      # -t: an interactive shell needs a TTY
+ssh -p 8443 gw@lum.id 'ctl new nus/train --gpu 1 --cpu 8 --mem 32 --ttl 8'
+ssh -t -p 8443 gw@lum.id 'ctl enter nus/train'      # -t: an interactive shell needs a TTY
 ```
 
 ```bash
