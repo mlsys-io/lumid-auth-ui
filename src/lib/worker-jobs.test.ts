@@ -1,5 +1,5 @@
 // Who is running what on each FlowMesh worker. Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { onWorkerFor, workerJobRows } from "./worker-jobs";
+import { onWorkerFor, whoIs, workerJobRows } from "./worker-jobs";
 import type { FmTask, FmWorker } from "../api/fm";
 
 type Check = { name: string; run: () => void };
@@ -47,6 +47,15 @@ check("same worker id at two sites is not confused", () => {
 		[T("a", "home", "w1", "DISPATCHED")], [W("w1", "home", "BUSY", "h"), W("w1", "office", "BUSY", "o")], ["home", "office"]);
 	eq(rows.map((r) => r.worker), ["h"]);
 	eq(hiddenBusy, [{ site: "office", worker: "o" }]);
+});
+
+check("who: an email stands, a user id becomes the user, an unknown id stays", () => {
+	const users = new Map([["u1", { email: "al@x.com", name: "Al" }], ["u2", { email: "bo@x.com" }]]);
+	eq(whoIs(null, users), null);
+	eq(whoIs("cy@x.com", users), { text: "cy@x.com", sub: null });
+	eq(whoIs("u1", users), { text: "Al", sub: "al@x.com" });
+	eq(whoIs("u2", users), { text: "bo@x.com", sub: null });
+	eq(whoIs("zzz", users), { text: "zzz", sub: null });
 });
 
 check("how long on the worker, in words", () => {
