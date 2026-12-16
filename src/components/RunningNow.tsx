@@ -581,10 +581,12 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 								<h3 className="eyebrow mb-1.5 text-ink-600">Waiting · {waiting.length}</h3>
 								<ol className="divide-y divide-ink-100 rounded-lg border border-ink-200">
 									{waiting.map((w) => (
-										<li key={w.key} className="flex items-baseline gap-2 px-3 py-1.5 text-caption">
+										<li key={w.key} className="flex items-center gap-2 px-3 py-1.5 text-caption">
 											<span className="w-8 flex-shrink-0 font-mono tabular-nums text-ink-600">{w.position ? `#${w.position}` : "·"}</span>
 											<span className="min-w-0 flex-1 truncate text-ink-800">{loopLabel("", w.loop)}{w.version ? ` · ${versionLabel(w.version)}` : ""}</span>
 											<span className="flex-shrink-0 text-ink-600">{w.line}</span>
+											{/* Cancels this one waiting run; the workflow's other runs stay (identity v0.5.634). */}
+											{app && <StopButton app={app} workflow={w.loop} reqId={w.key} />}
 										</li>
 									))}
 								</ol>
