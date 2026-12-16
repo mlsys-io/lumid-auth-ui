@@ -30,7 +30,7 @@ check("every write names the token scope it needs (or is identity's own)", () =>
 
 check("agent brief: per-site base, gateway, storage rules, never a real token", () => {
 	const g = agentGuide("office");
-	eq(g.includes("https://lum.id/sbx/office/api") && g.includes("ssh -p 31226 gw@lum.id"), true);
+	eq(g.includes("https://lum.id/sbx/office/api") && g.includes("ssh -t -p 8443 gw@lum.id"), true);
 	eq(g.includes("/mnt/datasets") && g.includes("shared/") && g.includes("500 GiB"), true);
 	eq(/lm_pat_live_[A-Za-z0-9]/.test(g), false);
 	eq(agentGuide("nus").includes("/models") && agentGuide("nus").includes("8443"), true);
