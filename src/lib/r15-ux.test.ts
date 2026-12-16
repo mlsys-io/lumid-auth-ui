@@ -1,8 +1,8 @@
 // Round 15 (stream S2): tester-doc UX words and features, as pure functions. Run by scripts/test-workflow.mjs.
 import { sideStats, compareSides, compareVerdict, compareHeadline, isTiny, type SideInput } from "./compare";
 import { calmRows, splitRows, focusMetrics, simVsReal, deviationWords, compareCsv, compareMarkdown, exportName } from "./compare-view";
-import { meanWords, type CompareSide } from "./compare-sides";
-import { goalLimitRows, goalLimitsHeadline, limitMetricKeys, ownLimitsLabel } from "./goal-limits";
+import { meanWords, metricsToCompare, type CompareSide } from "./compare-sides";
+import { exerciseIn, exerciseOfRun, goalLimitRows, goalLimitsHeadline, limitMetricKeys, meetsLimitsWords, ownLimitsLabel, ownLimitsTitle } from "./goal-limits";
 import { KEEP_HINT, DISCARD_HINT, metricExplain, runningOnWords, placeWords } from "./run-words";
 import { choiceForPath, cutAtWord, experimentId, experimentNameWords, versionNameExample, type SetupChoice } from "./setups";
 import { capsFromApi, estimateWords, fleetOptions, gpuOfArm, refusedVersions, refusedWords, unionValues, withFleetValues } from "./gpu-check";
@@ -186,6 +186,33 @@ check("a version with a result is \"done\", never \"trying\"; a run going says \
 	const going = runFacts([{ workflow_slug: "app:sim", state: "running", version: "c8", app: "app" }] as never, "app");
 	eq(versionListStatus("done", "idle", "sim", "c8", going), { text: "running now", tone: "running", match: ["running"] });
 	eq(versionListStatus("not run yet", "idle", "sim", "c4", going), { text: "not run yet", tone: "idle", match: ["idle"] });
+});
+check("meets constraints: says whose limits, only from an exercise an input carries", () => {
+	eq(exerciseIn({ id: "a", task: "9.2" }), "9.2");
+	eq(exerciseIn({ inputs: { task: 9.1 } }), "9.1");
+	eq(exerciseIn({ task: "serving" }), null, "a word is not an exercise");
+	eq(exerciseIn({ id: "task_4", description: "Task = 4" }), null, "never read from a name");
+	eq(exerciseOfRun({ args: { task: "9.2" }, metrics: {} }), "9.2");
+	eq(exerciseOfRun({ metrics: { expanded_args: { task: "9.1" } } }), "9.1");
+	eq(exerciseOfRun({ metrics: {} }), null);
+	eq(meetsLimitsWords(["9.2", "9.2"])?.label, "Meets exercise 9.2 limits");
+	eq(meetsLimitsWords(["9.2", "9.1"])?.label, "Meets each exercise's limits");
+	eq(meetsLimitsWords(["9.2", null]), null, "one that names none: nothing is claimed");
+	eq(meetsLimitsWords([]), null);
+	const goal = [{ metric: "ttft_ms_p99", op: "<=" as const, value: 700 }];
+	eq(meetsLimitsWords(["9.2"], goal)?.title, "The limits exercise 9.2 sets, checked by the measuring service itself. Your goal's limits are separate: TTFT p99 \u2264 700 ms.");
+	eq(ownLimitsLabel("meets_constraints", "9.2"), "Meets exercise 9.2 limits");
+	eq(ownLimitsLabel("meets_constraints", null), "Meets the exercise's own limits");
+	eq(ownLimitsLabel("goodput_tok_s", "9.2"), null);
+	eq(ownLimitsTitle("meets_constraints", null), "The limits the measuring service applies itself, not your goal's");
+	eq(ownLimitsTitle("goodput_tok_s", "9.2"), undefined);
+});
+check("meets constraints: the Compare view names the exercise when every side does", () => {
+	const side = (letter: string, exercise: string | null): CompareSide => ({ key: letter, letter, name: letter, sub: "", settings: [], values: { meets_constraints: [1], goodput_tok_s: [20] }, primary: "goodput_tok_s", exercise }) as unknown as CompareSide;
+	const label = (sides: CompareSide[]) => metricsToCompare(sides).find((m) => m.name === "meets_constraints")?.label;
+	eq(label([side("A", "9.2"), side("B", "9.2")]), "Meets exercise 9.2 limits");
+	eq(label([side("A", "9.2"), side("B", "9.1")]), "Meets each exercise's limits");
+	eq(label([side("A", "9.2"), side("B", null)]), "Meets constraints");
 });
 check("estimate: from the service's line only when it says", () => {
 	eq(estimateWords({ typical_s: 240, waiting: 2, busy: 1, capacity: 1 }, 3), "about 4 min a run \u00b7 3 versions in about 12 min at best \u00b7 2 waiting ahead of you");
