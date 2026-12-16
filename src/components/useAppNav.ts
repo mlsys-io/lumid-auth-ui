@@ -11,7 +11,7 @@ import {
   Target, Sparkles, Shield, Wrench, Rocket, Layers, Network, Search,
   type LucideIcon,
 } from "lucide-react";
-import { me, type MeAppCard } from "@/api/me";
+import { clearMeCache, me, type MeAppCard } from "@/api/me";
 import { registerAppLabel, registerAppSurfacePresence } from "@/components/workflow/AppCard";
 
 export const APP_NAV_INVALIDATE = "studio:apps-invalidate";
@@ -125,7 +125,15 @@ export function useAppNav(): AppNavSection[] {
     const id = window.setInterval(tick, POLL_MS);
     const onInvalidate = () => tick();
     window.addEventListener(APP_NAV_INVALIDATE, onInvalidate);
+    // An app made, restored, installed or removed (studio:data "apps"): read the list again, past the short cache
+    // (R15 bug 12: a new app appeared in the sidebar only after a refresh).
+    const onData = (e: Event) => {
+      const scopes = (e as CustomEvent<{ scopes?: string[] }>).detail?.scopes;
+      if (scopes?.includes("apps")) { clearMeCache(); tick(); }
+    };
+    window.addEventListener("studio:data", onData);
     return () => {
+      window.removeEventListener("studio:data", onData);
       live = false;
       window.clearInterval(id);
       window.removeEventListener(APP_NAV_INVALIDATE, onInvalidate);

@@ -1,6 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/lib/r15-ui.test.ts.
 import { rowAfterEdit, suggestId, type VariantRow } from "./variant-form";
 import { nodeIdFrom } from "./app-spec";
+import { appNameFrom, newAppProblems } from "./new-app";
 import { rangeOf, valueProblem, limitProblem } from "./form-checks";
 
 type Check = { name: string; run: () => void };
@@ -56,6 +57,17 @@ check("with no hand-edited id the id still follows the title", () => {
 	eq(row.id, "my_sim");
 	// A version of a parent (follow = false) never follows.
 	eq(rowAfterEdit({ id: "x_variant", title: "", inputs: [] }, { id: "x_variant", title: "T", inputs: [] }, auto, false).id, "x_variant");
+});
+
+check("a title in Chinese still gets a valid id; a blank one is asked for in words", () => {
+	const id = appNameFrom("大模型推理实验室");
+	eq(/^app-[a-z0-9]{6}$/.test(id), true, id);
+	eq(appNameFrom("大模型推理实验室"), id);
+	eq(appNameFrom("另一个标题") === id, false);
+	eq(newAppProblems({ title: "大模型推理实验室", name: id, summary: "" }), []);
+	eq(appNameFrom("LLM Serving Lab"), "llm-serving-lab");
+	eq(appNameFrom("   "), "");
+	eq(newAppProblems({ title: "x", name: "", summary: "" })[0], "Type an id: 3–64 lowercase letters, digits and hyphens, like my-lab.");
 });
 
 export function run(): number {
