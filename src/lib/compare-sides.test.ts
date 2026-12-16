@@ -1,10 +1,10 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeCycleDetail, MeExperimentDetail } from "@/api/me";
 import { compareHref } from "./run-routes";
-import { compareSides } from "./compare";
+import { compareSides, metricBetter } from "./compare";
 import {
 	parseCompareQuery, runSide, versionSide, metricsToCompare, settingDiffs, sameSettingsWords, measuredDifferently,
-	deltaWords, deltaIsBetter, meanWords, chartScale, versionName, mVal, sideLabel, distinctNames, sameMetricsWords, settingWords,
+	deltaWords, deltaIsBetter, meanWords, chartScale, versionName, mVal, sideLabel, distinctNames, sameMetricsWords, settingWords, uniqueMetricLabels,
 } from "./compare-sides";
 
 type Check = { name: string; run: () => void };
@@ -154,6 +154,23 @@ check("a version side is ONE step, the last it reached, and says which", () => {
 	eq(Object.fromEntries(side.settings).Step, "on the RTX 5080");
 	eq(versionSide(e, "llm_0_6b", 0, { step: "simulate" }).values.estimated_energy_j_per_req, [86.49]);
 	eq(Object.fromEntries(versionSide(e, "llm_0_6b", 0, { step: "simulate" }).settings).Step, "simulated");
+});
+
+check("R15: energy, power, times and the critical path are lower-is-better; an unmeasured 0 is not best", () => {
+	for (const m of ["estimated_energy_j_per_tok", "power_w_avg", "cpu_s", "gpu_s", "critical_path_s", "ttft_ms_p99"]) eq(metricBetter(m), "lower", m);
+	eq(metricBetter("goodput_tok_s"), "higher");
+	const mk = (label: string, v: number[]) => ({ label, values: { vram_peak_gib: v } });
+	const r = compareSides([mk("A", [0]), mk("B", [12.5]), mk("C", [14])], [{ name: "vram_peak_gib", better: "lower" }]);
+	eq(r.rows[0].cells[0].stats, null);
+	eq(r.rows[0].best, 1);
+});
+check("R15: two metrics with one label say what they measure", () => {
+	const u = uniqueMetricLabels(["energy_j_per_tok", "energy_j_per_req", "goodput_tok_s"]);
+	eq(u.energy_j_per_tok, "Energy (J per token)");
+	eq(u.energy_j_per_req, "Energy (J per request)");
+	eq(u.goodput_tok_s, "Goodput");
+	const g = uniqueMetricLabels(["gpu", "gpu_s"]);
+	eq(g.gpu === g.gpu_s, false);
 });
 
 export function run(): number {

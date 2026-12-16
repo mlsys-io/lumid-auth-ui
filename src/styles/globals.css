@@ -416,6 +416,23 @@ html {
 	height: 0 !important;
 }
 
+/* One exception to "no scrollbars" (R15, tester: the run's services table hides 5 columns to the right and nothing
+ * says it scrolls): a thin HORIZONTAL bar on a table wider than its box. A horizontal bar takes height, never
+ * width, so the width/re-fit loop above can't start. Opt in with .scrollbar-x-visible on the scrolling box. */
+.scrollbar-x-visible {
+	scrollbar-width: thin !important;
+	scrollbar-color: var(--border) transparent;
+}
+.scrollbar-x-visible::-webkit-scrollbar {
+	display: block !important;
+	height: 8px !important;
+	width: 0 !important;
+}
+.scrollbar-x-visible::-webkit-scrollbar-thumb {
+	background-color: var(--border);
+	border-radius: 9999px;
+}
+
 /* Hide scrollbar completely for ticker bars and horizontal scroll areas */
 .scrollbar-hide {
 	-ms-overflow-style: none;

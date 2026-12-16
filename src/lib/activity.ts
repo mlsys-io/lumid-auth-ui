@@ -348,7 +348,10 @@ function withPrefix(prefix: string, body: string): string {
 	return prefix + body[0].toLowerCase() + body.slice(1);
 }
 
-function clip(s: string, n = 90): string {
+// How long a plain cause may run before it is cut with an ellipsis. 90 reads in a table cell; a run's own
+// answer passes more, because the key part (the limit, the value) is often at the END (R15 UI/UX 10).
+let clipLimit = 90;
+function clip(s: string, n = clipLimit): string {
 	if (s.length <= n) return s;
 	const cut = s.slice(0, n);
 	const sp = cut.lastIndexOf(" ");
@@ -362,7 +365,13 @@ function plurals(s: string): string {
 
 /** A run's failure reason in plain words. The raw text stays available to the
  *  caller (tooltip / disclosure); this is the one line a person reads. */
-export function plainCause(reason?: string | null): string {
+export function plainCause(reason?: string | null, maxLen = 90): string {
+	const prev = clipLimit;
+	clipLimit = maxLen;
+	try { return plainCauseInner(reason); } finally { clipLimit = prev; }
+}
+
+function plainCauseInner(reason?: string | null): string {
 	let s = String(reason ?? "").trim();
 	if (!s) return "No reason recorded";
 
@@ -376,7 +385,7 @@ export function plainCause(reason?: string | null): string {
 	const stage = s.match(/^Stage \d+ \(([^)]+)\) failed:?\s*([\s\S]*)$/i);
 	if (stage) {
 		const step = sentence(stage[1].replace(/[_-]+/g, " "));
-		return stage[2].trim() ? clip(`At ${step}: ${plainCause(stage[2])}`) : `At ${step}`;
+		return stage[2].trim() ? clip(`At ${step}: ${plainCauseInner(stage[2])}`) : `At ${step}`;
 	}
 
 	// "sandbox:None failed: no error text" — a step that failed and said nothing.

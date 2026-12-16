@@ -220,3 +220,20 @@ export function dagPick(id: string | null): DagPick | null {
 	if (id.startsWith("lumid:service:")) return { k: "service", use: id.slice("lumid:service:".length) };
 	return { k: "op", id };
 }
+
+
+/** Where a node's hover card goes, kept INSIDE the canvas (`bounds`) so it never covers the form beside it
+ *  (R15 UI/UX 10: editing a workflow, the card laid over the right-hand form). Beside the node where the canvas
+ *  has room, else under it, clamped to the canvas. Rects are viewport coordinates. */
+export function placeHoverCard(
+	node: { left: number; right: number; top: number; bottom: number },
+	bounds: { left: number; right: number } | null,
+	view: { w: number; h: number },
+	card: { w: number; gap?: number },
+): { side: "right" | "left" | "below"; left: number; low: boolean } {
+	const gap = card.gap ?? 8;
+	const lo = Math.max(8, bounds?.left ?? 0), hi = Math.min(view.w - 8, bounds?.right ?? view.w);
+	const side = hi - node.right >= card.w + gap ? "right" : node.left - lo >= card.w + gap ? "left" : "below";
+	const left = side === "right" ? node.right + gap : side === "left" ? node.left - gap - card.w : Math.max(lo, Math.min(hi - card.w, node.left));
+	return { side, left, low: (node.top + node.bottom) / 2 > view.h / 2 };
+}

@@ -105,6 +105,19 @@ export function stuckWords(reason: string): string {
 	return `Stuck — ${humanId(m[1])} failed ${runs}${why}`;
 }
 
+/** The best version of an experiment by the ONE rule (R15 bug 7): the evidence's
+ *  answer when it is laid over (`ranked`, lib/rankings: over-limit never best, a
+ *  tie is no best), else the server's `best_variant`. */
+export function bestOf(e: Pick<MeExperiment, "best_variant" | "ranked">): string | null {
+	if (e.ranked) return e.ranked.tied.length > 1 ? null : e.ranked.best;
+	return e.best_variant ?? null;
+}
+
+/** Versions the evidence ties for best (two or more), else []. */
+export function tiedOf(e: Pick<MeExperiment, "ranked">): string[] {
+	return e.ranked && e.ranked.tied.length > 1 ? e.ranked.tied : [];
+}
+
 /** Versions sharing the top mean (two or more = a tie), from the state's means. */
 export function tiedAtTop(e: MeExperiment): string[] {
 	const vs = Object.entries(e.variants || {}).filter(([, v]) => v && v.n > 0 && Number.isFinite(v.mean));
@@ -139,8 +152,9 @@ function gateTally(e: MeExperiment) {
 
 export function experimentStatus(e: MeExperiment): { tone: Tone; text: string } {
 	if (e.status && /concluded|done|archived|closed/i.test(e.status)) {
-		return e.best_variant && e.criteria_met
-			? { tone: "ok", text: `Done — ${humanId(e.best_variant)} won` }
+		const won = bestOf(e);
+		return won && e.criteria_met
+			? { tone: "ok", text: `Done — ${versionLabel(e, won)} won` }
 			: { tone: "idle", text: "Done — no clear winner" };
 	}
 	// A gated chain where the best number comes from a step its version failed:
@@ -168,9 +182,11 @@ export function experimentStatus(e: MeExperiment): { tone: Tone; text: string } 
 	// Only where it would otherwise say "X leads": the server ranked one of a
 	// tie first (MLSys: C16 "leads" at 22.4 = 22.4 tok/s).
 	const tie = tiedAtTop(e);
-	if (tie.length >= 2 && !e.criteria_met && !!e.best_variant && tie.includes(e.best_variant)) {
+	if (!e.ranked && tie.length >= 2 && !e.criteria_met && !!e.best_variant && tie.includes(e.best_variant)) {
 		return { tone: "running", text: `Tied — ${tie.length} versions score the same so far` };
 	}
+	// The evidence's own tie (lib/rankings): the same words on every surface.
+	if (tiedOf(e).length && !e.not_separable_from?.length) return { tone: "running", text: `Tied — ${tiedOf(e).length} versions score the same so far` };
 	if (!e.n_results) {
 		if (e.unfed) return { tone: "attention", text: "Can't start — no workflow runs it" };
 		// Rows exist, none with the experiment's own metric yet: a chained
@@ -202,9 +218,11 @@ export function experimentStatus(e: MeExperiment): { tone: Tone; text: string } 
 		const k = e.instruments && e.instruments > 1 ? `${e.instruments} different setups` : "different setups";
 		return { tone: "attention", text: `Can't compare yet — the versions ran under ${k}` };
 	}
-	if (e.best_variant && e.criteria_met) return { tone: "ok", text: `Winning: ${humanId(e.best_variant)}` };
-	if (e.best_variant && e.not_separable_from?.length) return { tone: "running", text: `${humanId(e.best_variant)} leads, but can't be told apart yet` };
-	if (e.best_variant) return { tone: "running", text: `${humanId(e.best_variant)} leads — not confirmed yet` };
+	const bv = bestOf(e);
+	if (e.ranked && !bv && !tiedOf(e).length && e.ranked.over.length) return { tone: "attention", text: "No version is within the limit yet" };
+	if (bv && e.criteria_met) return { tone: "ok", text: `Winning: ${versionLabel(e, bv)}` };
+	if (bv && e.not_separable_from?.length) return { tone: "running", text: `${versionLabel(e, bv)} leads, but can't be told apart yet` };
+	if (bv) return { tone: "running", text: `${versionLabel(e, bv)} leads — not confirmed yet` };
 	// Every version has the results it needs, yet nothing leads: the averages
 	// are too close for the rule to call. (Was "Collecting results: 209 of 24".)
 	const vs = Object.values(e.variants || {});
@@ -528,9 +546,10 @@ function versionsOfUncached(e: MeExperiment, tried: string[]): VersionInfo[] {
 		// "stopped at Robustness" is final; "trying" invited another run.
 		if (gp && !gp.passed) { tag = `stopped at ${humanId(gp.reached)}`; tone = "idle"; }
 		else if (!v || n === 0) { tag = gp ? `passed ${humanId(gp.reached)}` : triedSet.has(id) ? "ran, no score" : "not run yet"; tone = gp ? "running" : "idle"; }
-		else if (topTie.includes(id)) { tag = "tied"; tone = "running"; }
-		else if (e.best_variant === id && e.criteria_met && e.comparable !== false) { tag = "winning"; tone = "ok"; }
-		else if (e.best_variant === id && e.comparable !== false) { tag = "leading"; tone = "ok"; }
+		else if (e.ranked ? tiedOf(e).includes(id) : topTie.includes(id)) { tag = "tied"; tone = "running"; }
+		else if (e.ranked?.over.includes(id)) { tag = "over limit"; tone = "failing"; }
+		else if (bestOf(e) === id && e.criteria_met && e.comparable !== false) { tag = "winning"; tone = "ok"; }
+		else if (bestOf(e) === id && e.comparable !== false) { tag = "leading"; tone = "ok"; }
 		else if (tied.has(id)) { tag = "can't tell apart"; tone = "running"; }
 		else if (id === base) { tag = "current"; tone = "idle"; }
 		const avg = v && n ? ` · avg ${fmtMetricValue(v.mean, unit, metric)}` : "";

@@ -1078,3 +1078,22 @@ with no workflow at all.
   to `/studio`, whose chat drains it.
 - **Studio is UIUX-only** over an unchanged engine. If a change to Studio
   requires an engine change, that's a signal to reconsider the change.
+
+## Round 15 (tester feedback on the Serving Lab flow, 2026-12-16) — what changed and where
+
+- **One best version everywhere** (`lib/rankings.ts`): the experiment evidence's answer (goal limits keep a
+  version out, ties narrow then are listed) is laid over each experiment as `e.ranked` by
+  `hooks/useRankings` (ResearchMap). Read the best version with `bestOf(e)` / `tiedOf(e)`
+  (`lib/research-map.ts`), never `e.best_variant` directly. Map card, List, status, version tags and
+  How it evolved (`buildEvolution({ ranking })`) all follow it.
+- **Runs refresh what is built from them** (`lib/run-bridge.ts`): a run starting, moving or ending in the
+  runs feed fires `studio:data` (experiments, workflows, loops), at once and twice more; a 20 s poll
+  while a run is in flight.
+- **List filters** (`lib/research-list.ts`): Running = a run in flight now (runs feed), Failing = the
+  version's latest run failed (it says "failed at <step>", red), Winning includes "leading".
+- **Typed values are checked before submit** (`lib/form-checks.ts`): a setting's stated range ("1 to 64"),
+  numbers-only settings, a goal limit that is a number. A hand-edited workflow Id is never changed by the
+  Title (`rowAfterEdit`, `idByHand`).
+- **The open experiment is an address** (`lib/selection-url.ts`): `?exp=<id>[&version=<v>]`, Compare's
+  back link returns with `?pick=` ticks. Compare takes 5 versions (`MAX_SIDES`) and says so.
+- **Scrollbars**: still none, except `.scrollbar-x-visible` (horizontal only) on the run's services table.

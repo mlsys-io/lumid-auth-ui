@@ -9,18 +9,38 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { me, waitForIntent } from "@/api/me";
+import { clearMeCache, me, waitForIntent } from "@/api/me";
 import { PageHeader } from "@/components/ui/page-header";
 import { QuickStarters } from "@/components/studio/QuickStarters";
 import { Button } from "@/components/ui/button";
 import { plainCause } from "@/lib/activity";
 import { appNameFrom, newAppProblems, restoreTarget, purgeConfirmWords, type DeletedApp } from "@/lib/new-app";
 import { agoWords } from "@/lib/data-activity";
-import { appTitle } from "@/components/workflow/AppCard";
+import { appTitle, registerAppLabel } from "@/components/workflow/AppCard";
+import { APP_NAV_INVALIDATE } from "@/components/useAppNav";
 import { setGoal } from "@/lib/app-spec";
 import { cn } from "@/lib/utils";
 
 const field = "w-full rounded-lg border border-ink-200 bg-card px-3 py-2 text-meta text-ink-900 placeholder:text-ink-500 focus:border-gold-400 focus:outline-none focus:ring-4 focus:ring-gold-400/15";
+
+/** Tell the shell a new app exists, and keep telling it until the app list has it (the list is cached
+ *  for a few seconds and the scheduler lists the app a moment after its intent is done). */
+function announceNewApp(name: string): void {
+	const tell = () => {
+		clearMeCache();
+		window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["apps", "workflows"] } }));
+		window.dispatchEvent(new Event(APP_NAV_INVALIDATE));
+	};
+	tell();
+	let tries = 0;
+	const again = () => {
+		if (++tries > 8) return;
+		clearMeCache();
+		me.listApps().then((r) => { if (!(r.apps ?? []).some((a) => a.name === name)) { window.setTimeout(again, 2500); return; } tell(); })
+			.catch(() => window.setTimeout(again, 2500));
+	};
+	window.setTimeout(again, 1500);
+}
 
 export default function NewAppPage() {
 	const navigate = useNavigate();
@@ -59,7 +79,9 @@ export default function NewAppPage() {
 					await me.updateAppConfig(name.trim(), setGoal(c.yaml ?? "", { statement: goal.trim() }), c.sha);
 				} catch { /* the app is made; the goal can be added from its Goal tile */ }
 			}
-			window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["apps", "workflows"] } }));
+			// Its own title at once, and the sidebar reads the list again until the app is in it (it was there only after a refresh).
+			registerAppLabel(name.trim(), title.trim());
+			announceNewApp(name.trim());
 			toast.success(`${title.trim()} is ready`, { description: "Add its first workflow from the graph's New. Publish it from Manage when you're ready." });
 			navigate(`/studio/apps/${encodeURIComponent(name.trim())}`);
 		} catch (e) {
@@ -69,6 +91,9 @@ export default function NewAppPage() {
 	};
 
 	return (
+		// The shell locks /studio/apps/* to the viewport (the app workspace owns its scrolling), so
+		// this page scrolls itself: at 815 px the starters and Restore were cut off (R15 bug 11).
+		<div className="min-h-0 flex-1 overflow-y-auto" data-new-app-scroll>
 		<div className="mx-auto w-full max-w-2xl px-4 pb-10 md:px-6">
 			<PageHeader className="pt-2" eyebrow="Your apps" title="New app"
 				subtitle="A research app of your own: its workflows, the experiments it runs, and what it learns. It starts empty and private; nothing runs until you press Run." />
@@ -118,6 +143,7 @@ export default function NewAppPage() {
 			<div className="mt-8 border-t border-ink-100 pt-6">
 				<RestoreApp />
 			</div>
+		</div>
 		</div>
 	);
 }

@@ -46,7 +46,7 @@ export interface EvoPoint { t: number; arm: string; mean: number; n: number; cou
 /** `i`: the index in `points` of the result that moved the line (for an
  *  axis laid out in the order tried — lib/evolution-axis). */
 export interface StepPoint { t: number; arm: string; value: number; i?: number }
-export type ChainState = "winning" | "best so far" | "tied" | "can't tell apart yet" | "collecting" | "trying" | "dropped" | "not run yet";
+export type ChainState = "winning" | "best so far" | "tied" | "can't tell apart yet" | "collecting" | "trying" | "dropped" | "over limit" | "not run yet";
 export interface ChainLink {
 	arm: string; index: number; state: ChainState; mean: number | null; n: number;
 	/** The version's numbers at the OTHER steps (never averaged in). */
@@ -237,6 +237,12 @@ export function buildEvolution(series: SeriesIn[], opts: {
 	stepLabels?: Record<string, string>;
 	/** Secondary metrics, in order; the first that separates a tie decides it. */
 	tieBreakers?: TieBreaker[];
+	/** The experiment's ranking from its evidence (lib/evidence `best` / `over`):
+	 *  ONE rule for every surface (R15 bug 7). When given, it replaces the server's
+	 *  best_variant and the tie rule above: `best` is the version to name (null:
+	 *  none), `tied` the versions that still tie after every metric (no star), and
+	 *  `over` the versions over a goal limit (never ranked). */
+	ranking?: { best: string | null; tied?: string[]; decidedBy?: Tie["decidedBy"]; over?: string[] };
 }): Evolution | null {
 	const min = Math.max(1, opts.minSamples || 1);
 	const better = (a: number, b: number) => (opts.higherIsBetter === false ? a < b : a > b);
@@ -257,10 +263,12 @@ export function buildEvolution(series: SeriesIn[], opts: {
 	// counted (or best overall) value changes.
 	const latest = new Map<string, EvoPoint>();
 	const best: StepPoint[] = [], frontier: StepPoint[] = [];
+	const overSet = new Set(opts.ranking?.over ?? []);
 	const pick = (counted: boolean) => {
 		let top: EvoPoint | null = null;
 		for (const p of latest.values()) {
 			if (counted && !p.counted) continue;
+			if (overSet.has(p.arm)) continue;
 			if (!top || better(p.mean, top.mean)) top = p;
 		}
 		return top;
@@ -280,6 +288,12 @@ export function buildEvolution(series: SeriesIn[], opts: {
 	let hero = best.length ? { arm: best[best.length - 1].arm, value: best[best.length - 1].value } : null;
 	const leader = frontier.length ? { arm: frontier[frontier.length - 1].arm, value: frontier[frontier.length - 1].value } : null;
 
+	const rk = opts.ranking;
+	if (rk) {
+		const l = rk.best ? latest.get(rk.best) : undefined;
+		hero = l ? { arm: l.arm, value: l.mean } : null;
+	}
+
 	// Each arm's spread at the step, for the noise rule. Served running means
 	// carry no spread: n results at sd 0 (only an equal number ties).
 	const statsOf = (arm: string): SideStats | null => {
@@ -293,7 +307,10 @@ export function buildEvolution(series: SeriesIn[], opts: {
 	// best. Not once the experiment decided — then the winner stands, and the
 	// versions in its noise "can't tell apart yet" (the chain, below).
 	let tie: Tie | null = null;
-	if (hero && !(opts.decided && opts.winner)) {
+	if (rk) {
+		const arms = (rk.tied ?? []).filter((a) => latest.has(a));
+		if (arms.length > 1) tie = { arms, value: latest.get(arms[0])!.mean, how: "equal", ...(rk.decidedBy ? { decidedBy: rk.decidedBy } : {}) };
+	} else if (hero && !(opts.decided && opts.winner)) {
 		const top = statsOf(hero.arm);
 		const kinds = [...latest.values()].filter((p) => p.counted).map((p) => ({ arm: p.arm, how: p.arm === hero!.arm ? "equal" as const : noiseTie(top, statsOf(p.arm)) }))
 			.filter((x): x is { arm: string; how: "equal" | "noise" | "near" } => x.how !== null);
@@ -342,11 +359,12 @@ export function buildEvolution(series: SeriesIn[], opts: {
 	for (const p of all) if (!order2.includes(p.arm)) order2.push(p.arm);
 	for (const s of series) if (!order2.includes(s.id) && otherSteps.has(s.id)) order2.push(s.id);
 	for (const a of opts.declaredArms || []) if (!order2.includes(a)) order2.push(a);
-	const winner = opts.decided && opts.winner ? opts.winner : null;
+	const winner = rk ? (opts.decided && rk.best && !tie ? rk.best : null) : opts.decided && opts.winner ? opts.winner : null;
 	const chain: ChainLink[] = order2.map((arm, index) => {
 		const l = latest.get(arm);
 		let state: ChainState;
 		if (!l) state = "not run yet";
+		else if (overSet.has(arm)) state = "over limit";
 		else if (winner === arm) state = "winning";
 		else if (winner && noiseTie(statsOf(winner), statsOf(arm))) state = "can't tell apart yet";
 		else if (winner) state = "dropped";

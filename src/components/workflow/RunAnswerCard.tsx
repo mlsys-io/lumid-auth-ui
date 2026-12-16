@@ -135,7 +135,7 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 		return { values, currentTs: runId, usual: sorted[Math.floor(sorted.length / 2)], delta: usual.text, better: usual.better,
 			format: (v: number) => fmtMetricValue(v, p.unit, p.key) };
 	})();
-	const t = a.tone === "failed" ? triageFailure(a.raw || a.sentence, app, loop) : null;
+	const t = a.tone === "failed" ? triageFailure(a.raw || a.sentence, app, loop, runId) : null;
 	// The generic triage ("Run failed — hasn't recovered yet") repeats the
 	// headline; only a SPECIFIC triage (Connect Google, quota…) adds a fact.
 	const triageAddsFact = t && t.kind !== "unknown";

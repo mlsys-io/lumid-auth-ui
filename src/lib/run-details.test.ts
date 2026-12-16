@@ -206,7 +206,8 @@ check("live steps: where the run is, in one line; how long each ran or has run",
 	eq(liveStepSeconds(steps[2], 80), 60);
 	eq(liveStepSeconds(steps[3]), null);
 	eq(liveStepsLine(asLiveSteps([{ id: "a", status: "done" }, { id: "b", status: "failed" }])), "b failed");
-	eq(liveStepsLine(asLiveSteps([{ id: "a", status: "done" }, { id: "b", status: "done" }])), "All 2 steps done");
+	eq(liveStepsLine(asLiveSteps([{ id: "a", status: "done" }, { id: "b", status: "done" }])), "All 2 steps reported done — the run is still finishing");
+	eq(liveStepsLine(asLiveSteps([{ id: "a", status: "done" }, { id: "b", status: "done" }]), { finished: true }), "All 2 steps done");
 	eq(liveStepsLine(asLiveSteps([{ id: "a", status: "done" }, { id: "b", status: "pending" }])), "1 of 2 steps done");
 	eq(liveStepsLine([]), "");
 	eq(liveStepWord("filtered"), "Stopped by its gate");

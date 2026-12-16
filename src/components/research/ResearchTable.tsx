@@ -20,13 +20,14 @@ import type { SpecNode, SpecWorkflow } from "@/lib/app-spec";
 import {
 	buildResearchTree, DOT_SIZE, experimentStatus, humanId, rowStatus, versionLabel, versionsOf, OTHER_NODE,
 	type MapNode, type Proposal, type Tone, experimentLabel} from "@/lib/research-map";
-import { bestResult, bestResultValue } from "@/lib/research-dashboard";
+import { MAX_SIDES } from "@/lib/compare-sides";
+import { bestCellWords, experimentMatches, familyMatches, runFacts, versionListStatus, workflowMatches, type ListFilter } from "@/lib/research-list";
 import { familyBestWords, familyStatus, withFamilies } from "@/lib/version-families";
 import { useRunsFeed } from "@/components/activity/hooks";
 import { fmtAgo } from "@/lib/activity";
 import { cn } from "@/lib/utils";
 
-type Filter = "all" | "running" | "failing" | "winning" | "idle";
+type Filter = ListFilter;
 const FILTERS: Array<{ id: Filter; label: string }> = [
 	{ id: "all", label: "All" }, { id: "running", label: "Running" }, { id: "failing", label: "Failing" },
 	{ id: "winning", label: "Winning" }, { id: "idle", label: "Not run yet" },
@@ -50,8 +51,10 @@ interface Row {
 
 const TONE_TEXT: Record<string, string> = { ok: "text-gold-700", failing: "text-brick-700", running: "text-lagoon-700", attention: "text-ember-700", idle: "text-ink-600" };
 
-export default function ResearchTable({ app, exps, pending, workflows, groups, rows, wfLabel, selected, onSelect, compareHref }: {
+export default function ResearchTable({ app, initialPicked, exps, pending, workflows, groups, rows, wfLabel, selected, onSelect, compareHref }: {
 	app: string;
+	/** Versions ticked when it opens ("<exp>:<version>"; Compare's back link). */
+	initialPicked?: string[];
 	exps: MeExperiment[];
 	pending: Proposal[];
 	workflows: SpecWorkflow[];
@@ -68,10 +71,13 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 	const [closed, setClosed] = useState<Set<string>>(() => new Set());
 	// A family starts folded (one row for its versions); the rest start open.
 	const [openFams, setOpenFams] = useState<Set<string>>(() => new Set());
-	const [picked, setPicked] = useState<string[]>([]);
+	const [picked, setPicked] = useState<string[]>(() => (initialPicked ?? []).slice(0, MAX_SIDES));
+	const [capNote, setCapNote] = useState(false);
 	// A workflow's last runs (oldest → newest) from the 7-day feed, for rows
 	// whose summary carries no run_spark. One read, shared with the tiles.
 	const { runs } = useRunsFeed(7);
+	// What is running now and what last failed, per workflow and version (bugs 8, 13).
+	const facts = useMemo(() => runFacts(runs, app), [runs, app]);
 	const sparkOf = useMemo(() => {
 		const m = new Map<string, string>();
 		for (const r of [...(runs || [])].sort((a, b) => a.started_at - b.started_at)) {
@@ -103,7 +109,7 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 				const w = wfById.get(n.ref);
 				const r = rows.get(n.ref);
 				const st = rowStatus(r);
-				const match: Filter[] = [st.tone === "running" ? "running" : st.tone === "failing" ? "failing" : st.tone === "idle" ? "idle" : "all"];
+				const match: Filter[] = workflowMatches(st.tone, !!r?.running || facts.loops.has(n.ref), !!r?.last_run_ts);
 				row = { node: n, depth, name: w ? wfLabel(w) : humanId(n.ref), sub: w?.parent ? `made from ${wfById.get(w.parent) ? wfLabel(wfById.get(w.parent)!) : humanId(w.parent)}` : undefined, status: st, spark: r?.run_spark || sparkOf.get(n.ref), when: r?.last_run_ts ? fmtAgo(r.last_run_ts) : undefined, match, kids: children };
 			} else if (n.kind === "node") {
 				const g = groupById.get(n.ref);
@@ -113,19 +119,21 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 			} else if (n.kind === "experiment") {
 				const e = expById.get(n.ref);
 				const st = e ? experimentStatus(e) : { text: "", tone: "idle" as Tone };
-				const b = e ? bestResult(e) : null;
-				const match: Filter[] = [st.tone === "ok" ? "winning" : st.tone === "failing" ? "failing" : st.tone === "running" ? "running" : !e?.n_results ? "idle" : "all"];
-				row = { node: n, depth, name: e ? experimentLabel(e) : n.ref, sub: "experiment", status: st, best: b ? `${b.leader}: ${bestResultValue(b)}` : undefined, when: e?.updated_at ? fmtAgo(Date.parse(e.updated_at) / 1000) : undefined, match, kids: children };
+				const match: Filter[] = e ? experimentMatches(e, st.tone, versionsOf(e).map((x) => x.id), facts) : ["all"];
+				row = { node: n, depth, name: e ? experimentLabel(e) : n.ref, sub: "experiment", status: st, best: e ? bestCellWords(e) : undefined, when: e?.updated_at ? fmtAgo(Date.parse(e.updated_at) / 1000) : undefined, match, kids: children };
 			} else if (n.kind === "version") {
 				const [, expId, vid] = n.id.split(":");
 				const e = expById.get(expId);
 				const v = e ? versionsOf(e).find((x) => x.id === vid) : undefined;
-				const match: Filter[] = [v?.tag === "winning" ? "winning" : v?.tag === "not run yet" ? "idle" : "all"];
-				row = { node: n, depth, name: e && vid ? versionLabel(e, vid) : humanId(vid ?? n.ref), status: { text: v?.tag ?? "", tone: v?.tone ?? "idle" }, best: v && v.n ? v.line : undefined, pick: `${expId}:${vid}`, match, kids: children };
+				const vs = versionListStatus(v?.tag ?? "", v?.tone ?? "idle", e ? e.dispatch?.loop || e.loops?.[0] || "" : "", vid ?? "", facts);
+				const match: Filter[] = vs.match;
+				row = { node: n, depth, name: e && vid ? versionLabel(e, vid) : humanId(vid ?? n.ref), status: { text: vs.text, tone: vs.tone }, best: v && v.n ? v.line : undefined, pick: `${expId}:${vid}`, match, kids: children };
 			} else if (n.kind === "family") {
 				const f = tree.families.get(n.id);
 				const st = f ? familyStatus(f) : { text: "", tone: "idle" as Tone };
-				const match: Filter[] = [f?.tag === "winning" ? "winning" : f?.tag === "not run yet" ? "idle" : "all"];
+				const fe = f ? expById.get(f.experiment) : undefined;
+				const fl = fe ? fe.dispatch?.loop || fe.loops?.[0] || "" : "";
+				const match: Filter[] = f ? familyMatches(f.tag, f.members, fl, facts) : ["all"];
 				row = { node: n, depth, name: f?.name ?? n.ref, sub: f?.sub, status: st, best: f ? familyBestWords(f) || undefined : undefined, match, kids: children };
 			} else if (n.kind === "suggested") {
 				const p = pending.find((x) => x.id === n.ref);
@@ -137,7 +145,7 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 		};
 		for (const c of kids.get(`app:${app}`) ?? []) visit(c, 0);
 		return { rows: out, ideas };
-	}, [app, exps, pending, workflows, groups, rows, wfLabel, sparkOf]);
+	}, [app, exps, pending, workflows, groups, rows, wfLabel, sparkOf, facts]);
 
 	// A row shows when it (or something under it) matches the search and the
 	// filter, and no ancestor is folded.
@@ -159,7 +167,11 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 	function isClosed(n: MapNode): boolean { return n.kind === "family" ? !openFams.has(n.id) : closed.has(n.id); }
 	const flip = (s: Set<string>, id: string) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; };
 	const toggle = (n: MapNode) => (n.kind === "family" ? setOpenFams((s) => flip(s, n.id)) : setClosed((s) => flip(s, n.id)));
-	const pick = (k: string) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : p.length >= 5 ? p : [...p, k]));
+	const pick = (k: string) => {
+		if (!picked.includes(k) && picked.length >= MAX_SIDES) { setCapNote(true); return; }
+		setCapNote(false);
+		setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
+	};
 
 	const cell = "px-2 py-1.5 align-middle";
 	return (
@@ -204,7 +216,7 @@ export default function ResearchTable({ app, exps, pending, workflows, groups, r
 			{picked.length > 0 && (
 				<div className="mt-2 flex items-center gap-2 rounded-xl border border-plum-200 bg-plum-50 px-3 py-1.5 text-caption text-plum-900">
 					<Scale className="h-3.5 w-3.5" aria-hidden />
-					<span>{picked.length === 1 ? "Pick one more version to compare" : `${picked.length} versions picked`}</span>
+					<span>{capNote ? `Compare takes up to ${MAX_SIDES} versions at a time — untick one first` : picked.length === 1 ? "Pick one more version to compare" : `${picked.length} versions picked`}</span>
 					<button type="button" onClick={() => setPicked([])} className="text-micro text-plum-800 underline">clear</button>
 					{picked.length >= 2 && (
 						<Link to={compareHref(picked)} className="ml-auto rounded-lg bg-plum-700 px-2.5 py-1 text-caption font-medium text-white hover:bg-plum-800">Compare {picked.length}</Link>
@@ -228,7 +240,7 @@ function TableRow({ r, selected, open, onToggle, onSelect, picked, onPick, cell 
 	return (
 		<tr aria-selected={selected} onClick={onSelect}
 			className={cn("cursor-pointer border-b border-ink-100 last:border-0 hover:bg-ink-50", selected && "bg-plum-50 hover:bg-plum-50")}>
-			<td className={cell}>
+			<td className={cn(cell, "overflow-hidden")}>
 				<div className="flex min-w-0 items-center gap-1.5" style={{ paddingLeft: r.depth * 16 }}>
 					{r.kids.length > 0 ? (
 						<button type="button" aria-label={open ? "Fold" : "Unfold"} aria-expanded={open} onClick={(e) => { e.stopPropagation(); onToggle(); }}
@@ -240,8 +252,9 @@ function TableRow({ r, selected, open, onToggle, onSelect, picked, onPick, cell 
 							className="h-3.5 w-3.5 flex-shrink-0 accent-plum-700" />
 					) : <span className="w-4 flex-shrink-0" />}
 					<span className={cn("flex-shrink-0 rounded-full", dot)} style={{ width: size, height: size }} aria-hidden />
-					<span className={cn("min-w-0 break-words sm:truncate", r.node.kind === "version" ? "text-ink-800" : "font-medium text-ink-900")}>{r.name}</span>
-					{r.sub && r.node.kind !== "experiment" && <span className={cn("text-micro text-ink-600", r.node.kind === "family" ? "min-w-0 truncate" : "flex-shrink-0")} title={r.sub}>{r.sub}</span>}
+					<span className={cn("min-w-0 break-words sm:truncate", r.node.kind === "version" ? "text-ink-800" : "font-medium text-ink-900")} title={r.name}>{r.name}</span>
+					{/* "made from X" is cut with the name, never over the Status column beside it (R15 UI/UX 10). */}
+					{r.sub && r.node.kind !== "experiment" && <span className="min-w-0 max-w-[45%] flex-shrink truncate text-micro text-ink-600" title={r.sub}>{r.sub}</span>}
 				</div>
 				{/* Phones: one stacked row — the status and best result under the name,
 				    so the name gets the width (it was cut to "Bac…" at 390 px). */}

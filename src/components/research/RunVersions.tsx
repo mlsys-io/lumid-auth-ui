@@ -224,8 +224,9 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 	return (
 		<div className="min-w-0 space-y-1">
 			<div className={cn("flex items-center gap-2", compact && "flex-wrap")}>
-				<Button size="sm" variant={untried || only || sel ? "accent" : "secondary"} onClick={go} disabled={busy || running || (!!sent && "chat" in sent) || !!press?.blocked}>
-					<Play className="w-3.5 h-3.5" /> {busy ? "Queuing…" : running ? "Running…" : over ? "Run again" : label}
+				<Button size="sm" variant={untried || only || sel ? "accent" : "secondary"} onClick={go} disabled={busy || running || (!!sent && "chat" in sent) || !!press?.blocked}
+					className="min-w-0 max-w-full" title={label}>
+					<Play className="h-3.5 w-3.5 flex-shrink-0" /> <span className="min-w-0 truncate">{busy ? "Queuing…" : running ? "Running…" : over ? "Run again" : label}</span>
 				</Button>
 				{/* One dot per queued run: hollow waiting, breathing running, gold done, brick failed. */}
 				{prog && (

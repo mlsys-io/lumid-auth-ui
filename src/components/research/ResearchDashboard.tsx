@@ -31,6 +31,7 @@
 //     an idea is offered and roughly what it costs; This week's budget can't
 //     say less was used than the week's own rows show.
 
+import { limitProblem } from "@/lib/form-checks";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, CircleDot, Lightbulb, Pencil, Sparkles, Target } from "lucide-react";
@@ -645,6 +646,7 @@ function GoalDialog({ goal, metrics, onSave, onClose, onAskChat }: { goal: AppGo
 	const run = async (g: AppGoal | null) => { setBusy(true); try { await onSave(g); } finally { setBusy(false); } };
 	const submit = () => {
 		if (!statement.trim() || busy) return;
+		if (limitProblem(limMetric, limValue)) return;
 		const g: AppGoal = { statement: statement.trim() };
 		if (metric.trim()) { g.metric = metric.trim(); g.better = better; }
 		if (target.trim() && Number.isFinite(Number(target))) g.target = Number(target);
@@ -656,7 +658,7 @@ function GoalDialog({ goal, metrics, onSave, onClose, onAskChat }: { goal: AppGo
 	return (
 		<FormDialog title={goal ? "Your goal" : "Add a goal"} busy={busy} onClose={onClose} onSubmit={submit}
 			description="What is this app trying to find out? Say it in a sentence. Make it measurable and every result says how close it gets — or leave that to the chat."
-			footer={<FormFooter busy={busy} onCancel={onClose} submit action="Save goal" busyAction="Saving…" actionDisabled={!statement.trim()}
+			footer={<FormFooter busy={busy} onCancel={onClose} submit action="Save goal" busyAction="Saving…" actionDisabled={!statement.trim() || !!limitProblem(limMetric, limValue)}
 				left={goal && <Button type="button" variant="ghost" size="sm" className="text-brick-700 hover:bg-brick-50" disabled={busy} onClick={() => void run(null)}>Remove goal</Button>} />}>
 			<datalist id={listId}>{metrics.map((m) => <option key={m} value={m} />)}</datalist>
 			<Field label="What are you trying to find out?" htmlFor={`${listId}-s`}>
@@ -681,8 +683,9 @@ function GoalDialog({ goal, metrics, onSave, onClose, onAskChat }: { goal: AppGo
 					<select value={limOp} onChange={(e) => setLimOp(e.target.value as GoalLimit["op"])} className={cn(fieldCls, "w-auto")} aria-label="Limit">
 						<option value="<=">≤</option><option value=">=">≥</option><option value="<">&lt;</option><option value=">">&gt;</option>
 					</select>
-					<input value={limValue} onChange={(e) => setLimValue(e.target.value)} inputMode="decimal" placeholder="value" className={cn(fieldCls, "w-24")} aria-label="Limit value" />
+					<input value={limValue} onChange={(e) => setLimValue(e.target.value)} inputMode="decimal" placeholder="value" className={cn(fieldCls, "w-24")} aria-label="Limit value" aria-invalid={!!limitProblem(limMetric, limValue)} />
 				</div>
+				{limitProblem(limMetric, limValue) && limValue.trim() && <p className="mt-1 text-caption text-brick-700" role="alert">{limitProblem(limMetric, limValue)}</p>}
 			</Field>
 			<AskChatLink onClick={onAskChat}>{goal ? "or ask the chat to make it measurable" : "or ask the chat to help — it asks what you're after and proposes a goal for you to approve"}</AskChatLink>
 		</FormDialog>

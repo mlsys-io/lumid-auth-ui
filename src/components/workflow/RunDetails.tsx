@@ -322,7 +322,7 @@ function Timeline({ bars }: { bars: ReturnType<typeof stageTimeline> }) {
 
 function MeasurementsTable({ items, now, onLog }: { items: RunMeasurement[]; now: number; onLog: (key: string) => void }) {
 	return (
-		<div className="overflow-x-auto rounded-lg border border-ink-200">
+		<div className="scrollbar-x-visible overflow-x-auto rounded-lg border border-ink-200">
 			<table className="w-full text-micro">
 				<thead className="bg-ink-50 text-ink-700">
 					<tr className="text-left">

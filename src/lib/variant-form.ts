@@ -25,7 +25,22 @@ export type Placement =
 	| { mode: "into"; node: string };  // an existing node
 
 export interface InputRow { key: string; value: string }
-export interface VariantRow { id: string; title: string; inputs: InputRow[] }
+export interface VariantRow {
+	id: string; title: string; inputs: InputRow[];
+	/** The id was typed or edited by hand: the title never changes it again. */
+	idByHand?: boolean;
+}
+
+/** A row after an edit. A new workflow's id follows its title until the id is
+ *  edited by hand — and an id edited by hand is never changed again (R15 bug 10:
+ *  typing Id "simulate", then Title "Simulate a serving design", turned the Id
+ *  into simulate_a_serving_design the moment the title's slug equalled it).
+ *  `follow`: the id follows the title (a new workflow, no parent). */
+export function rowAfterEdit(prev: VariantRow, next: VariantRow, autoId: (title: string) => string, follow: boolean): VariantRow {
+	if (next.id !== prev.id) return { ...next, idByHand: next.id.trim() !== "" };
+	if (follow && next.title !== prev.title && !prev.idByHand && prev.id === autoId(prev.title)) return { ...next, id: autoId(next.title) };
+	return next;
+}
 
 export interface VariantForm {
 	change: Exclude<ChangeKind, "describe">;

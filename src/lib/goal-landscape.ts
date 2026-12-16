@@ -551,6 +551,20 @@ export function tickNum(v: number): string {
 	return t.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 }
 
+/** The height axis's ticks: four evenly spaced, but never one number four times. When every point has the same
+ *  value (a simulator's goodput) the axis has no span: ONE tick at mid-height, where the points sit (R15 UI/UX 10:
+ *  the Y axis read 22.4 / 22.4 / 22.4 / 22.4). Ticks whose words repeat are dropped, first kept. */
+export function heightTicks(lo: number, hi: number, better: "higher" | "lower"): Array<{ t: number; v: number; text: string }> {
+	if (!(hi > lo)) return Number.isFinite(lo) ? [{ t: 0.5, v: lo, text: tickNum(lo) }] : [];
+	const top = better === "lower" ? lo : hi, bottom = better === "lower" ? hi : lo;
+	const out: Array<{ t: number; v: number; text: string }> = [];
+	for (const t of [0, 1 / 3, 2 / 3, 1]) {
+		const v = bottom + t * (top - bottom), text = tickNum(v);
+		if (!out.some((x) => x.text === text)) out.push({ t, v, text });
+	}
+	return out;
+}
+
 /** What a run that left a setting alone ran with, when the workflow doesn't say the value (2026-12-15, operator: "it is
  *  unclear what \"default\" is"): the setting wasn't set, so the workflow's own value (e.g. its design's) applied. */
 export const UNSET_WORDS = "not set";

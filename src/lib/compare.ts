@@ -94,7 +94,17 @@ export type Better = "higher" | "lower";
 export function metricBetter(name: string, higherIsBetter?: boolean | null): Better {
 	if (higherIsBetter === true) return "higher";
 	if (higherIsBetter === false) return "lower";
-	return /(loss|error|regress|drawdown|latency|cost|fail|ttft|tpot|e2e|makespan|(^|_)ms(_|$)|vram|peak_gib|duration|wait)/i.test(name) ? "lower" : "higher";
+	return LOWER_IS_BETTER.test(name) ? "lower" : "higher";
+}
+
+// Energy, power, CPU/GPU time and the critical path are costs: low is good
+// (R15 bug 4: they read "higher is better" and the hungriest GPU was "best").
+const LOWER_IS_BETTER = /(loss|error|regress|drawdown|latency|cost|fail|ttft|tpot|e2e|makespan|(^|_)ms(_|$)|vram|peak_gib|duration|wait|energy|power|joule|watt|(^|_)(cpu|gpu)_(s|sec|seconds)$|critical_path|(^|_)j_per_)/i;
+
+/** A memory reading of exactly 0 is "not measured" (a GPU that does not report
+ *  VRAM peak writes 0), never the best possible value. */
+export function isUnmeasuredZero(name: string, v: number): boolean {
+	return v === 0 && /(vram|peak_gib|peak_mib|_gib$|_mib$)/i.test(name);
 }
 
 export interface SideInput {
@@ -119,8 +129,9 @@ export interface MetricRow { metric: string; label: string; better: Better; cell
 export interface SidesComparison { baseline: number; rows: MetricRow[]; headline: Verdict }
 
 function statsFor(s: SideInput, m: string): SideStats | null {
-	const v = s.values[m];
+	const v = s.values[m]?.filter((x) => !isUnmeasuredZero(m, x));
 	if (v && v.length) return sideStats(v);
+	if (s.values[m]?.length) return null;
 	return s.stats?.[m] ?? null;
 }
 

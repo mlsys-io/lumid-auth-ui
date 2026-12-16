@@ -34,9 +34,23 @@ export interface FailureTriage {
 	};
 }
 
-export function triageFailure(error: string, app?: string, loop?: string): FailureTriage {
+/** The run a question is about, named ("run 20261215T113235Z of simulate"), else "the latest run". */
+export function runRef(loop?: string, run?: string): string {
+	if (run) return `run ${run}${loop ? ` of ${loop}` : ''}`;
+	return loop ? `the latest run of ${loop}` : 'the latest run';
+}
+
+/** The whole error, for a question to the chat: cut only when it is very long, and then says so
+ *  (R15 UI/UX 10: the quoted error ended mid-sentence at 200 characters). */
+export function quoteError(e: string, max = 1500): string {
+	const t = e.trim();
+	return t.length <= max ? t : `${t.slice(0, max)} … [${t.length - max} more characters]`;
+}
+
+export function triageFailure(error: string, app?: string, loop?: string, run?: string): FailureTriage {
 	const e = String(error || '');
 	const where = app && loop ? ` in ${app}'s ${loop}` : app ? ` in ${app}` : '';
+	const q = quoteError(e);
 
 	if (/google.*(isn't|is not|not).*(connect|authoriz)|invalid_grant|google (token|oauth|credential)/i.test(e)) {
 		return {
@@ -61,7 +75,7 @@ export function triageFailure(error: string, app?: string, loop?: string): Failu
 			explanation: 'The app references a skill or prompt card that isn\'t installed — usually a skill_imports[] entry that didn\'t get pulled. Updating the app re-pulls its imports.',
 			cta: {
 				label: 'Fix it',
-				ask: `My workflow${where} is failing with: "${e.slice(0, 180)}". Diagnose the missing skill import and fix it (try updating the app to re-pull skill_imports).`,
+				ask: `My workflow${where} is failing with: "${q}". Diagnose the missing skill import and fix it (try updating the app to re-pull skill_imports).`,
 			},
 		};
 	}
@@ -75,7 +89,7 @@ export function triageFailure(error: string, app?: string, loop?: string): Failu
 			explanation: 'A service this workflow calls did not accept its credential. This is not a passing glitch — running again gives the same error until the credential is fixed.',
 			cta: {
 				label: 'Ask what to fix',
-				ask: `My workflow${where} failed because a service refused its credential: "${e.slice(0, 180)}". Which service, why, and what fixes it?`,
+				ask: `My workflow${where} failed because a service refused its credential: "${q}". Which service, why, and what fixes it?`,
 			},
 		};
 	}
@@ -86,7 +100,7 @@ export function triageFailure(error: string, app?: string, loop?: string): Failu
 			explanation: 'A required API key or secret isn\'t configured for this app.',
 			cta: {
 				label: 'Fix it',
-				ask: `My workflow${where} is failing with a missing credential: "${e.slice(0, 160)}". What secret does it need and where do I set it?`,
+				ask: `My workflow${where} is failing with a missing credential: "${q}". What secret does it need and where do I set it?`,
 			},
 		};
 	}
@@ -108,7 +122,7 @@ export function triageFailure(error: string, app?: string, loop?: string): Failu
 			explanation: 'The LLM backend dropped or refused a call mid-run. These are usually transient — the next scheduled run often succeeds.',
 			cta: {
 				label: 'Run again now',
-				ask: `My workflow${where} failed with an LLM backend error ("${e.slice(0, 120)}"). Fire a one-off run now and tell me if it recovers.`,
+				ask: `My workflow${where} failed with an LLM backend error ("${q}"). Fire a one-off run now and tell me if it recovers.`,
 			},
 		};
 	}
@@ -118,7 +132,7 @@ export function triageFailure(error: string, app?: string, loop?: string): Failu
 		explanation: 'The last run failed and hasn\'t recovered yet.',
 		cta: {
 			label: 'Diagnose in chat',
-			ask: `My workflow${where} is failing with: "${e.slice(0, 200)}". Look at the last run and tell me what's wrong and how to fix it.`,
+			ask: `My workflow${where} is failing with: "${q}". Look at ${runRef(loop, run)} and tell me what's wrong and how to fix it.`,
 		},
 	};
 }
