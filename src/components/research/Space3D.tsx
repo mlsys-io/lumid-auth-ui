@@ -29,7 +29,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import type { MapEdge, MapNode } from "@/lib/research-map";
 import {
-	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, branchWidth, branchRoute3D, elbowRoute3D, midpointAlong, planRoutes, polylinePath, roundCorners, taperedRoute, TREE_X, HOME, PITCH_LIMIT, depthCue, dustField, homeLabelRoom, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
+	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, branchWidth, branchRoute3D, elbowRoute3D, midpointAlong, planRoutes, polylinePath, roundCorners, taperedRoute, TREE_X, HOME, PITCH_LIMIT, depthCue, dustField, homeLabelRoom, keepRightRoom, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
 	type Camera, BOB_UNITS, SWAY_UNITS, BoxGrid, declutterLabels, placeFallbacks, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem, type LabelMemory, type LabelMetrics,
 } from "@/lib/space3d";
 import { ancestorsOf, childrenOf, defaultCollapsed, TREE_COL } from "@/lib/research-tree";
@@ -344,7 +344,9 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		// frame's own vertical centring — only move the app to the left.
 		// …but never open with the app itself off the top or bottom.
 		const dy = Math.abs(cam.yaw) < 0.1 ? H * 0.52 - at.y : at.y < 90 ? 90 - at.y : at.y > H * 0.7 ? H * 0.7 - at.y : 0;
-		return { ...cam, focusX: cam.focusX + (wantX - at.x), focusY: cam.focusY + dy };
+		const moved = { ...cam, focusX: cam.focusX + (wantX - at.x), focusY: cam.focusY + dy };
+		// Moving the app to the left edge moved every card with it: keep the last one's label inside the box.
+		return keepRightRoom(moved, hullPts, W, H, W - rightRef.current - homeLabelRoom(W));
 	};
 	// Where the space opens (and "back to the start" returns): the app and its
 	// workflows at reading size — not the whole tree (operator, 2026-11-29).

@@ -8,7 +8,7 @@
 // mapping: lib/measure-service.
 
 import { useEffect, useMemo, useState } from "react";
-import { Gauge, Plus, Search } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import ModuleSheet from "@/components/modules/ModuleSheet";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -74,7 +74,7 @@ export function ServiceChooser({ app, appName, save, busy, onPick, onCancel, nar
 	const ownIds = useMemo(() => (services ?? []).filter((x) => x.by === "this app").map((x) => x.name.slice(app.length + 1)), [services, app]);
 
 	return (
-		<div className="rounded-xl border border-gold-300 bg-gold-50/30 p-3 space-y-3" data-service-chooser>
+		<div className="space-y-3" data-service-chooser>
 			<div className="flex items-start gap-2">
 				<p className="flex-1 text-caption text-ink-700">{narrow ? "Pick a service; it scores each run and its numbers become the run's results." : "A service is a small program lum.id runs for you — centrally, as you, within limits — that returns numbers. Pick one; its numbers become this step's results."}</p>
 				{onCancel && <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={busy}>Cancel</Button>}
@@ -82,38 +82,34 @@ export function ServiceChooser({ app, appName, save, busy, onPick, onCancel, nar
 			{services !== null && !readError && (
 				<label className="relative block">
 					<Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-600" aria-hidden />
-					<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search services" aria-label="Search services" className={cn(field, "py-1.5 pl-8")} data-service-search />
+					<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search services" aria-label="Search services" autoFocus className={cn(field, "py-1.5 pl-8")} data-service-search />
 				</label>
 			)}
 			{services === null ? (
-				<div className={narrow ? "grid gap-2" : "grid gap-2 sm:grid-cols-2"}>{[0, 1].map((k) => <div key={k} className="h-20 rounded-xl lumen-skeleton" role="status" aria-label="Reading the services" />)}</div>
+				<div className="grid gap-1">{[0, 1, 2].map((k) => <div key={k} className="h-12 rounded-lg lumen-skeleton" role="status" aria-label="Reading the services" />)}</div>
 			) : readError ? (
 				<p className="text-caption text-brick-700">Couldn&apos;t read the services: {readError}{" "}
 					<button type="button" className="underline underline-offset-2" onClick={() => setTick((n) => n + 1)}>Try again</button></p>
 			) : (
 				[...groups.map((g) => ({ ...g, empty: g.key === "own" ? `${appName} offers no services yet — make one below.` : "" })),
 				 ...(groups.length === 1 && !q.trim() ? [{ key: "shared", title: "From other apps", list: [] as typeof services, empty: "No other app shares a service yet." }] : [])].filter((g) => !q.trim() || g.list.length > 0).map((g) => (
-					<div key={g.key} className="space-y-1.5" data-service-group={g.key === "own" ? "own" : "shared"} data-offered-by={g.key.startsWith("from:") ? g.key.slice(5) : undefined}>
-						<h4 className="eyebrow">{g.title}</h4>
-						{!g.list.length ? <p className="text-micro text-ink-600">{g.empty}</p> : (
-							<div className={narrow ? "grid gap-2" : "grid gap-2 sm:grid-cols-2"}>
-								{g.list.map((s) => (
-									<button key={s.name} type="button" data-service={s.name} onClick={() => onPick(s)} disabled={busy}
-										className="flex flex-col items-stretch justify-start text-left rounded-xl border border-ink-200 bg-card p-3 transition-colors hover:border-gold-300 lumen-press">
-										<span className="flex items-baseline gap-2">
-											<Gauge className="h-4 w-4 shrink-0 self-center text-gold-700" aria-hidden />
-											<span className="min-w-0 text-meta font-medium text-ink-900">{s.title}</span>
-										</span>
-										{s.about && <span className={cn("mt-1 text-caption text-ink-700", narrow ? "line-clamp-3" : "block")}>{s.about}</span>}
-										<span className={cn("mt-1 text-micro text-ink-600", narrow ? "line-clamp-2" : "block")}>{serviceMetricWords(s.metrics)}</span>
-										{g.key !== "own" && chooserBusyWords(s.name, catalog) && (
-											<span className="mt-1 block text-micro font-medium text-lagoon-700" data-service-busy>{chooserBusyWords(s.name, catalog)}</span>
-										)}
-									</button>
-								))}
-							</div>
-						)}
-					</div>
+					<section key={g.key} className="space-y-0.5" aria-label={g.title} data-service-group={g.key === "own" ? "own" : "shared"} data-offered-by={g.key.startsWith("from:") ? g.key.slice(5) : undefined}>
+						<h4 className="eyebrow px-2 pb-1">{g.title}</h4>
+						{!g.list.length ? <p className="px-2 text-micro text-ink-600">{g.empty}</p> : g.list.map((s) => (
+							<button key={s.name} type="button" data-service={s.name} onClick={() => onPick(s)} disabled={busy}
+								className="flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-ink-50 disabled:cursor-not-allowed disabled:opacity-60">
+								<Plus className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold-700" aria-hidden />
+								<span className="min-w-0 flex-1">
+									<span className="flex items-baseline justify-between gap-2"><span className="text-caption font-medium text-ink-900">{s.title}</span><span className="shrink-0 text-nano text-ink-600">{s.by}</span></span>
+									{s.about && <span className="line-clamp-2 text-micro text-ink-600">{s.about}</span>}
+									<span className="line-clamp-2 text-micro text-ink-600">{serviceMetricWords(s.metrics)}</span>
+									{g.key !== "own" && chooserBusyWords(s.name, catalog) && (
+										<span className="block text-micro font-medium text-lagoon-700" data-service-busy>{chooserBusyWords(s.name, catalog)}</span>
+									)}
+								</span>
+							</button>
+						))}
+					</section>
 				))
 			)}
 			<div className="rounded-xl border border-dashed border-ink-300 bg-card p-3 space-y-2" data-make-service>
