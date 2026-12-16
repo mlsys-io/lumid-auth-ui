@@ -31,7 +31,7 @@ import { useCollapse } from "@/hooks/useCollapse";
 import { useRunContext, versionWords } from "@/hooks/useRunContext";
 import { fmtAgo, fmtDuration, dirIdToSec } from "@/lib/activity";
 import { stepsFromCycle } from "@/lib/progress-dots";
-import { asLiveSteps, cycleSeconds, liveStepsLine, resolveRun } from "@/lib/run-details";
+import { asLiveSteps, cycleSeconds, liveGpuOf, liveStepsLine, resolveRun } from "@/lib/run-details";
 import { liveRunLine, siteWords, type LiveJob } from "@/lib/run-live";
 import { runAnswer, runFiles, runMark, runOutputs, runSaid } from "@/lib/run-answer";
 import { cycleStatus, runStatus } from "@/lib/runStatus";
@@ -173,7 +173,7 @@ function LiveRun({ app, loop, ts, row, starting, elapsed, onChanged }: {
 		let on = true;
 		const read = () => {
 			if (document.visibilityState !== "visible") return;
-			me.runMeasurements({ app, workflow: loop, ts }).then((r) => { if (on) setStepLine(liveStepsLine(asLiveSteps(r.steps))); }).catch(() => {});
+			me.runMeasurements({ app, workflow: loop, ts }).then((r) => { if (on) setStepLine(liveStepsLine(asLiveSteps(r.steps), { gpu: liveGpuOf(r.items) })); }).catch(() => {});
 		};
 		read();
 		const t = window.setInterval(read, 10_000);
@@ -227,7 +227,7 @@ function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }
 				toast.success("Started — it shows in Running as it goes.");
 			} else if (what === "keep") {
 				await me.promoteRun(app, ts, undefined, loop); setMarked("kept");
-				toast.success("Kept — what this run learned carries forward.");
+				toast.success("Kept — marked as the run you chose.");
 			} else {
 				await me.discardRun(app, ts, undefined, loop); setMarked("discarded");
 				toast.success("Discarded — what this run learned won't carry forward.");

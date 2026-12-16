@@ -1100,7 +1100,8 @@ with no workflow at all.
 
 ## Round 15 UX notes (S2)
 
-- Rail Running folds (`rail-top:running-folded`). Goal/Best stay out of the rail tabs (operator, 2026-12-11).
+- Rail Running folds (`rail-top:running-folded`). Goal/Best stay out of the rail's tabs and tiles (operator, 2026-12-11), with ONE exception (operator, 2026-12-16, "do B" on tester item 4): a single "Goal · Best" line at the top of the rail, above Running (`rail/RailGoalBest.tsx`, portaled into `RAIL_GOAL_ID` by `ResearchMap`; words `lib/research-dashboard railGoalBest` = the first workflow with a goal, as its node tag says it, the rest in the tooltip; click selects that workflow; hidden with no goal and no best).
+- GPU run panel: LumidOS words a request "Asked <owner-id>/<app>.<service> to measure"; `lib/run-details measuringWords` shows "Measuring on RTX 5080" (`liveGpuOf` from the run's measurements) or "Measuring with <service>", never the owner id. Run details' cost says whether it was charged (`measurementCostWords`, `measurementsCostWords`): "not charged" for device time at platform rates, "charged (model calls)" only with tokens, else no claim. Keep / Discard hovers (`run-words KEEP_HINT/DISCARD_HINT`) say only what `mark_run` does: an advisory mark, nothing deleted or rewritten (checked 2026-12-16; note retention.py looks for `promoted.json` while the scheduler's mark_run writes `.promote`, so "kept runs are never cleaned up" is NOT claimed).
 - Compare: goal and limit numbers first, the rest folded; `lib/compare-view.ts` holds the words (same / unranked / sim vs real) and Copy / CSV / Markdown export.
 - Research List: "Add a column", sortable headers (siblings only), "Meets the limits" filter (`lib/version-columns.ts`).
 - `lib/gpu-check.ts` `GPU_MEMORY_CAP` is a client-side table (no API exposes the limit); replace when the service reports it.

@@ -352,3 +352,22 @@ export function workflowTagLines(
 	}
 	return out;
 }
+
+
+/** The ONE line at the top of the chat rail (2026-12-16, operator, tester item 4: "Goal · Best" visible without
+ *  closing the rail; "do B"): the first workflow (in the app's order) that has a goal, else the first with a best, said
+ *  as its node tag says it ("Goal: TTFT p99 ≤ 700 ms · Best 669.7 ms · max concurrency 16"). `others` lists the rest,
+ *  one line each, for the tooltip. null when no workflow has a goal or a best, so the row is not drawn. */
+export function railGoalBest(
+	workflows: ReadonlyArray<{ id: string; title?: string; goal?: Parameters<typeof workflowTagLines>[0] }>,
+	exps: MeExperiment[],
+): { select: string; text: string; reached: boolean; others: string[] } | null {
+	const rows = workflows.map((w) => {
+		const t = workflowTagLines(w.goal, exps.filter((e) => (e.loops ?? []).includes(w.id)));
+		return { w, t, text: [t.goal, t.best].filter(Boolean).join(" · ") };
+	}).filter((r) => r.text);
+	if (!rows.length) return null;
+	const first = rows.find((r) => r.t.goal) ?? rows[0];
+	const others = rows.filter((r) => r !== first).map((r) => `${r.w.title || r.w.id}: ${r.text}`);
+	return { select: `wf:${first.w.id}`, text: first.text, reached: !!first.t.reached, others };
+}

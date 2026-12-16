@@ -36,7 +36,7 @@ import { isBranched, settingsWords, stageKind, stepReadsWords } from "@/lib/step
 import { opLabel } from "@/components/research/StepNodePanel";
 import { useMeasureServices } from "@/hooks/useMeasureServices";
 import { useRunLine } from "@/hooks/useRunLine";
-import { asLiveSteps, liveStepsLine } from "@/lib/run-details";
+import { asLiveSteps, liveGpuOf, liveStepsLine } from "@/lib/run-details";
 import { runLineWords } from "@/lib/service-line";
 import { chainStages } from "@/lib/app-spec";
 import { stageSources } from "@/lib/measured-by";
@@ -750,7 +750,7 @@ function InFlightRun({ app, workflow, row, onCancel, cancelling, lineWords, href
 		const read = () => {
 			if (document.visibilityState !== "visible") return;
 			me.runMeasurements({ app, workflow, ts: row.ts })
-				.then((r) => { if (live) setStepLine(liveStepsLine(asLiveSteps(r.steps))); }).catch(() => {});
+				.then((r) => { if (live) setStepLine(liveStepsLine(asLiveSteps(r.steps), { gpu: liveGpuOf(r.items) })); }).catch(() => {});
 		};
 		read();
 		const t = window.setInterval(read, 10_000);

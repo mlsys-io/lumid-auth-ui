@@ -25,9 +25,9 @@ import { toCycleId } from "@/lib/cycle-id";
 import { fetchCycleConversation, type CycleLogRow } from "@/api/trajectory";
 import { LogRow } from "@/components/workflow/TrajectoryLogView";
 import {
-	asLiveSteps, cleanLogMessage, cycleSeconds, everyNumber, finishedRunFor, liveStepSeconds, liveStepsLine, liveStepWord,
+	asLiveSteps, cleanLogMessage, cycleSeconds, everyNumber, finishedRunFor, liveStepSeconds, liveGpuOf, liveStepsLine, liveStepWord,
 	stepProgressAge, stepProgressFraction, stepProgressWords,
-	logEntriesOf, logTone, measurementName,
+	logEntriesOf, logTone, measurementCostWords, measurementName, measurementsCostWords,
 	measurementReused, measurementState, measurementTimes, measurementWhere, mergeLog, runFacts, servedWords, stageJobs, stageTimeline, usageTotals,
 	type LiveStep, type LiveStepStatus, type StepProgress, type MeasurementState, type RunLogEntry, type RunMeasurement,
 } from "@/lib/run-details";
@@ -172,13 +172,13 @@ export function RunDetails({ app, loop, runId, detail, live, job, cycles }: {
 					{live && (
 						<div className="rounded-lg border border-lagoon-200 bg-lagoon-50 px-3 py-2 space-y-0.5" data-run-live-job>
 							{/* With steps reported, the headline is the step; the fleet job's own count is of its tasks. */}
-							<p className="text-caption text-ink-900">{liveSteps.length ? liveStepsLine(liveSteps) : liveRunLine({ job: job ?? null }, liveJob)}</p>
+							<p className="text-caption text-ink-900">{liveSteps.length ? liveStepsLine(liveSteps, { gpu: liveGpuOf(ms) }) : liveRunLine({ job: job ?? null }, liveJob)}</p>
 							{job?.id && <p className="text-micro text-ink-700">Its fleet job now: <span className="font-mono">{job.id}</span>{liveSteps.length ? ` · ${liveRunLine({ job }, liveJob).replace(/ steps done$/, " tasks done")}` : liveJob?.native_status ? ` · ${liveJob.native_status}` : ""}</p>}
 							{!liveSteps.length && <p className="text-micro text-ink-700">Its steps show here as they start and end; the services it asks for and their logs too.</p>}
 						</div>
 					)}
 
-					{live && liveSteps.length > 0 && <LiveSteps steps={liveSteps} now={now} />}
+					{live && liveSteps.length > 0 && <LiveSteps steps={liveSteps} now={now} gpu={liveGpuOf(ms)} />}
 
 					{timeline.length > 0 && <Timeline bars={timeline} />}
 
@@ -190,7 +190,7 @@ export function RunDetails({ app, loop, runId, detail, live, job, cycles }: {
 									{[
 										totals.gpu_s ? `${dur(totals.gpu_s)} of GPU` : "",
 										totals.cpu_s ? `${dur(totals.cpu_s)} of CPU` : "",
-										totals.cost_usd ? `$${totals.cost_usd.toFixed(4)}` : "",
+										measurementsCostWords(ms ?? []),
 										totals.tokens ? `${totals.tokens.toLocaleString()} tokens` : "",
 										totals.cached ? `${totals.cached} from earlier identical measurements` : "",
 									].filter(Boolean).join(" · ") || "nothing metered"}
@@ -235,12 +235,12 @@ const LIVE_TONE: Record<LiveStepStatus, { dot: string; text: string }> = {
 };
 
 /** The run's steps as they go: one row each, the running one counting up. */
-function LiveSteps({ steps, now }: { steps: LiveStep[]; now: number }) {
+function LiveSteps({ steps, now, gpu }: { steps: LiveStep[]; now: number; gpu?: string }) {
 	return (
 		<div className="space-y-1.5" data-run-live-steps>
 			<div className="flex items-baseline gap-2">
 				<h4 className="text-micro uppercase tracking-wide font-semibold text-ink-600">Its steps, as they go</h4>
-				<span className="text-micro text-ink-700">{liveStepsLine(steps)}</span>
+				<span className="text-micro text-ink-700">{liveStepsLine(steps, { gpu })}</span>
 			</div>
 			<ol className="rounded-lg border border-ink-200 divide-y divide-ink-100">
 				{steps.map((s, i) => {
@@ -258,7 +258,7 @@ function LiveSteps({ steps, now }: { steps: LiveStep[]; now: number }) {
 									</span>
 									{s.attempts && s.attempts > 1 ? <span className="text-micro text-ink-600">try {s.attempts}</span> : null}
 								</div>
-								{s.status === "running" && s.progress && <StepProgressLine p={s.progress} now={now} />}
+								{s.status === "running" && s.progress && <StepProgressLine p={s.progress} now={now} gpu={gpu} />}
 								{(note || nums) && <p className={cn("text-micro break-words", s.status === "failed" ? "text-brick-700" : "text-ink-600")}>{[note, nums].filter(Boolean).join(" · ")}</p>}
 							</div>
 							<span className="text-micro text-ink-700 tabular-nums pt-0.5">{t != null ? dur(t) : ""}</span>
@@ -271,8 +271,8 @@ function LiveSteps({ steps, now }: { steps: LiveStep[]; now: number }) {
 }
 
 /** How far the running step is: a bar when it gave a total, its words, and how old they are when not fresh. */
-function StepProgressLine({ p, now }: { p: StepProgress; now: number }) {
-	const words = stepProgressWords(p);
+function StepProgressLine({ p, now, gpu }: { p: StepProgress; now: number; gpu?: string }) {
+	const words = stepProgressWords(p, { gpu });
 	const frac = stepProgressFraction(p);
 	const age = stepProgressAge(p, now);
 	if (!words && frac == null) return null;
@@ -357,7 +357,7 @@ function MeasurementsTable({ items, now, onLog }: { items: RunMeasurement[]; now
 								<td className={cn("px-2 py-1.5 text-right tabular-nums", cached ? "text-ink-600" : "text-ink-800")} title={cached ? "used by the earlier measurement, not this run" : undefined}>{m.gpu_s === 0 ? "none" : m.gpu_s != null ? dur(m.gpu_s) : "—"}</td>
 								<td className={cn("px-2 py-1.5 text-right tabular-nums", cached ? "text-ink-600" : "text-ink-800")} title={cached ? "used by the earlier measurement, not this run" : m.cpu_s == null && m.settled_at ? "this service doesn't report its CPU time" : undefined}>{m.cpu_s === 0 ? "none" : m.cpu_s != null ? dur(m.cpu_s) : "—"}</td>
 								<td className="px-2 py-1.5 text-right tabular-nums text-ink-800" title={m.saved_usd ? `reused, so this run paid nothing; the earlier one cost $${m.saved_usd.toFixed(4)}` : m.tokens_in || m.tokens_out ? `${(m.tokens_in || 0).toLocaleString()} in · ${(m.tokens_out || 0).toLocaleString()} out` : undefined}>
-									{m.cost_usd ? `$${m.cost_usd.toFixed(4)}` : m.cost_usd === 0 ? "free" : "—"}
+									{(() => { const c = measurementCostWords(m); return <>{c.text}{c.note && <span className="block text-nano text-ink-600" data-cost-note>{c.note}</span>}</>; })()}
 								</td>
 								<td className="px-2 py-1.5 text-ink-800 whitespace-nowrap">{where || "—"}</td>
 								<td className="px-2 py-1.5 text-right">

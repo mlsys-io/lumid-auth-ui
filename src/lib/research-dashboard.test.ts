@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeExperiment, MeRunRow, MeWorkflowRow } from "@/api/me";
-import { metricText, bestResult, bestResultValue, bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, isYesNoMetric, phoneSummary, researchHeadline, weekSummary, weekDotShade, yesNoWords, goalStanding, goalTermsWords, workflowTagLines } from "./research-dashboard";
+import { railGoalBest, metricText, bestResult, bestResultValue, bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, isYesNoMetric, phoneSummary, researchHeadline, weekSummary, weekDotShade, yesNoWords, goalStanding, goalTermsWords, workflowTagLines } from "./research-dashboard";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -158,6 +158,18 @@ check("workflow tag: its goal and its best, a short line each", () => {
 	if (ng.goal !== undefined || !/^Best Sharpe 1\.42 · /.test(ng.best ?? "")) throw new Error(JSON.stringify(ng));
 	const none = workflowTagLines(undefined, []);
 	if (none.goal !== undefined || none.best !== undefined) throw new Error("nothing to say");
+});
+
+check("rail line: the first workflow with a goal, the rest in the tooltip, nothing when there is nothing", () => {
+	const lead = { id: "k", loops: ["b"], best_variant: "lowvol", n_results: 5, metric: { name: "sharpe" }, variants: { lowvol: { n: 5, mean: 1.42 } } } as unknown as MeExperiment;
+	const wfs = [{ id: "a", title: "Alpha" }, { id: "b", title: "Beta", goal: { statement: "s", metric: "goodput_tok_s", better: "higher" as const, target: 25 } }];
+	const r = railGoalBest(wfs, [lead])!;
+	if (r.select !== "wf:b" || !r.text.startsWith("Goal: Goodput ≥ 25") || !/Best Sharpe 1\.42/.test(r.text)) throw new Error(JSON.stringify(r));
+	if (r.others.length !== 0) throw new Error("only one workflow has anything to say: " + JSON.stringify(r.others));
+	const two = railGoalBest([{ id: "x", title: "X", goal: { statement: "fast", metric: "ttft_ms_p99", better: "lower" as const, target: 700 } }, ...wfs], [lead])!;
+	if (two.select !== "wf:x" || two.others.length !== 1 || !two.others[0].startsWith("Beta: ")) throw new Error(JSON.stringify(two));
+	if (railGoalBest([{ id: "a" }], []) !== null) throw new Error("hidden when there is no goal and no best");
+	if (railGoalBest([], [lead]) !== null) throw new Error("no workflow, no line");
 });
 
 export function run(): number {

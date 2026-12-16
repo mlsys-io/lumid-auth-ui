@@ -380,7 +380,7 @@ export function RunDetail({
 		try {
 			await me.promoteRun(app, runId, undefined, loop);
 			setKeptNow("kept");
-			toast.success("Kept — what this run learned carries forward.");
+			toast.success("Kept — marked as the run you chose.");
 		} catch (e) {
 			toast.error("Couldn't keep it", { description: String((e as Error)?.message ?? e).slice(0, 200) });
 		} finally { setActing(null); }
