@@ -33,7 +33,7 @@ check("agent brief: per-site base, gateway, storage rules, never a real token", 
 	eq(g.includes("https://lum.id/sbx/office/api") && g.includes("ssh -p 31226 gw@lum.id"), true);
 	eq(g.includes("/mnt/datasets") && g.includes("shared/") && g.includes("500 GiB"), true);
 	eq(/lm_pat_live_[A-Za-z0-9]/.test(g), false);
-	eq(agentGuide("nus").includes("/models") && agentGuide("nus").includes("31222"), true);
+	eq(agentGuide("nus").includes("/models") && agentGuide("nus").includes("8443"), true);
 	eq(agentGuide("home").includes("https://lum.id/sbx/api/sandboxes"), true);
 });
 
