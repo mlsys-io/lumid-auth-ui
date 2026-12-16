@@ -14,13 +14,13 @@
  * surface (its runs and its height axis too).
  * Layout and words: `lib/goal-landscape.ts` (tested).
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import { PlotMouseHelp } from "@/components/research/MapHelp";
 import type { MeExperiment } from "@/api/me";
 import { keptRows, readRows } from "@/hooks/useExperimentRows";
-import { BASE_TICK, branchShades, meshShades, surfaceName, cellPlace, declutter, defaultPick, dimName, keptThird, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, keepInside, runKey, runsFromRows, TOGGLE_ROOM, toggleRoom, sliceWords, axisFor, tickNum, tickWords, heightTicks, withWorkflowSettings, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
+import { BASE_TICK, branchShades, meshShades, surfaceName, cellPlace, declutter, defaultPick, dimName, keptThird, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, keepInside, placeTip, runKey, runsFromRows, TOGGLE_ROOM, toggleRoom, sliceWords, axisFor, tickNum, tickWords, heightTicks, withWorkflowSettings, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
 import AllSettingsPlot from "@/components/research/AllSettingsPlot";
 import { Segmented } from "@/components/ui/segmented";
 import { experimentLabel, versionLabel, humanId } from "@/lib/research-map";
@@ -239,6 +239,19 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 	const riseClass = rise ? "animate-lumen-rise [animation-duration:420ms]" : undefined;
 	const risen = () => setRise(false);
 
+	// The hover card is measured, then placed beside its point inside the plot box (flips at an edge; never over the
+	// pickers). Declared before any early return; the hovered point comes through a ref set during render.
+	const boxRef = useRef<HTMLDivElement | null>(null);
+	const tipRef = useRef<HTMLDivElement | null>(null);
+	const hovRef = useRef<{ q: { x: number; y: number } } | null>(null);
+	const [tipAt, setTipAt] = useState<{ left: number; top: number } | null>(null);
+	useLayoutEffect(() => {
+		const box = boxRef.current, tip = tipRef.current, h = hovRef.current;
+		if (!hover || !h || !box || !tip) { setTipAt(null); return; }
+		const r = box.getBoundingClientRect();
+		setTipAt(placeTip({ x: (h.q.x / W) * r.width, y: (h.q.y / H) * r.height }, { w: r.width, h: r.height }, { w: tip.offsetWidth, h: tip.offsetHeight }));
+	}, [hover]);
+
 	if (!exps.length) return null;
 	// While its runs are read, hold the plot's place (the picker row and the 3:2 plot) so nothing below jumps.
 	if (waiting) return (
@@ -326,6 +339,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 	const above = pts.filter(isAbove);
 	const best = layers[0].points.find((p) => p.id === layers[0].best) ?? null;
 	const hov = hover ? pts.find((x) => `${x.li}:${runKey(x.p)}` === hover) ?? null : null;
+	hovRef.current = hov;
 	const allPoints = layers.flatMap((ly) => ly.points);
 	const counts = exps.map((e) => ({ e, n: allPoints.filter((p) => p.exp === e.id).length })).filter((c) => c.n);
 	const met = layers[0].points.filter((p) => p.meets).length;
@@ -487,7 +501,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 					</div>
 			</div>
 			{thirdRow}
-			<div className="relative mx-auto max-w-[26rem]">
+			<div ref={boxRef} className="relative mx-auto max-w-[26rem]">
 				{viewToggle && <div ref={setToggleEl} className="absolute left-0 top-0 z-10">{viewToggle}</div>}
 				<svg viewBox={`0 0 ${W} ${H}`} className={cn("block w-full touch-none select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/40", "cursor-grab active:cursor-grabbing")} role="img"
 					aria-label={meshMode
@@ -606,8 +620,8 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 					))}
 				</svg>
 				{hov && (
-					<div className="pointer-events-none absolute z-10 w-max max-w-[14rem] rounded-md border border-ink-200 bg-card px-2 py-1.5 text-micro text-ink-800 shadow-e2"
-						style={{ left: `${Math.min(62, (hov.q.x / W) * 100)}%`, top: `${(hov.q.y / H) * 100}%`, transform: hov.q.y < H * 0.4 ? "translate(10px, 10px)" : "translate(10px, calc(-100% - 10px))" }}>
+					<div ref={tipRef} className="pointer-events-none absolute z-10 w-max max-w-[min(14rem,calc(100%-4px))] rounded-md border border-ink-200 bg-card px-2 py-1.5 text-micro text-ink-800 shadow-e2" data-landscape-tip
+						style={{ left: tipAt?.left ?? 0, top: tipAt?.top ?? 0, visibility: tipAt ? "visible" : "hidden" }}>
 						<p className="font-medium text-ink-900">{versionLabel(expOf.get(hov.p.exp)!, hov.p.version)}</p>
 						<p className="flex items-center gap-1 text-ink-600"><svg viewBox="0 0 8 8" className="h-2 w-2 flex-shrink-0" aria-hidden><circle cx="4" cy="4" r="4" className={runShade(hov.p.exp, hov.li).fill} /></svg>{experimentLabel(expOf.get(hov.p.exp)!)}</p>
 						<p>{words[hov.li].label} <span className="font-mono tabular-nums text-ink-900">{words[hov.li].fmt(hov.p.value)}</span>{hov.p.meets === true ? (layers[hov.li].meetsBy === "constraints" ? " · meets its constraints" : " · meets the goal") : hov.p.meets === false ? (layers[hov.li].meetsBy === "constraints" ? " · misses its constraints" : " · misses the goal") : ""}</p>
