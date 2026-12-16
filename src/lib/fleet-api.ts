@@ -237,6 +237,9 @@ ${site === "nus" ? "- NUS is admin+: other accounts get 403 from every call exce
   them; \`SITE/NAME\` if two sites share a name). A one-shot \`ssh -p ${gw} gw@lum.id '<command>'\`, \`scp -O -P ${gw}\` and
   \`rsync -e 'ssh -p ${gw}'\` go to your newest running sandbox, and are refused when you have running sandboxes at more
   than one site. SSH needs no public port.
+- Create/delete/quota over SSH, any site: \`ssh -p ${gw} gw@lum.id 'ctl new ${site}/NAME --cpu 2 --ttl 8'\`, \`ctl rm ${site}/NAME\`,
+  \`ctl quota ${site}\` (the site is always written out; options are optional and the site's defaults apply). At home and
+  office the first sandbox is created via the API/Studio, which sets up the namespace.
 
 ## Where files go (same paths on every cluster)
 Inside a sandbox:
