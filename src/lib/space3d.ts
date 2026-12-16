@@ -39,7 +39,25 @@ export const DISTANCE = 4060;
 /** Room kept at the right of the opening frame for the labels and cards that hang off the outermost dots (round 15:
  *  "the workflow and experiment cards on the right are clipped, drag to see them"): the dots were framed, their cards not. */
 export function homeLabelRoom(W: number): number {
-	return Math.round(Math.max(0, Math.min(200, W * 0.2)));
+	return Math.round(Math.max(0, Math.min(210, W * 0.34)));
+}
+
+/** The camera with its outermost point no further right than `limit` (the map's width less the chat rail and the room a
+ *  label needs): shifted left while the leftmost point keeps `left` px, else zoomed out just enough (never under `minZoom`).
+ *  Round 15 (S2 visual check, 1280×720): framing the dots and THEN moving the app to the left edge pushed the last
+ *  experiment's label off the right edge. */
+export function keepRightRoom(cam: Camera, pts: Vec3[], W: number, H: number, limit: number, left = 24, minZoom = 0.5): Camera {
+	if (!pts.length || !W || !H) return cam;
+	const xs = (c: Camera) => { const q = pts.map((p) => project(p, c, W, H).x); return [Math.min(...q), Math.max(...q)] as const; };
+	const [lo, hi] = xs(cam);
+	if (hi <= limit) return cam;
+	const over = hi - limit;
+	if (over <= lo - left) return { ...cam, focusX: cam.focusX - over };
+	const k = (limit - left) / Math.max(1, hi - lo);
+	const z = Math.max(minZoom, cam.zoom * Math.min(1, k));
+	const zoomed = { ...cam, zoom: z };
+	const [lo2] = xs(zoomed);
+	return { ...zoomed, focusX: zoomed.focusX + (left - lo2) };
 }
 
 export const HOME: Camera = { yaw: 0.45, pitch: -0.85, zoom: 1, focusX: 0, focusY: 0 };

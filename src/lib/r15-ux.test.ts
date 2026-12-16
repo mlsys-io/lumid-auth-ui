@@ -8,7 +8,7 @@ import { choiceForPath, cutAtWord, experimentId, experimentNameWords, versionNam
 import { capsFromApi, estimateWords, fleetOptions, gpuOfArm, refusedVersions, refusedWords, unionValues, withFleetValues } from "./gpu-check";
 import { columnChoices, meetsLimits, sortSiblings, versionNumbers, cellWords } from "./version-columns";
 import { groupByOffer, searchServices } from "./app-services";
-import { homeLabelRoom } from "./space3d";
+import { homeLabelRoom, keepRightRoom, project } from "./space3d";
 import { gridPairs, gridValues } from "./setup-grid";
 import { dollarWords } from "./spend";
 
@@ -209,10 +209,24 @@ check("service chooser: apps already used first, then by name; search takes ever
 
 // ── the map opens with its cards in view ─────────────────────────────────
 check("the map's first frame keeps room at the right for labels", () => {
-	eq(homeLabelRoom(1000), 200);
-	eq(homeLabelRoom(600), 120);
+	eq(homeLabelRoom(1000), 210);
+	eq(homeLabelRoom(555), 189);
 	eq(homeLabelRoom(0), 0);
+	// 1280x720 with the chat rail open: the map is ~555 px wide; the last experiment's label must stay inside.
+	for (const W of [555, 900, 1100]) {
+		const H = 580, right = 0;
+		const pts = [{ x: 0, y: 0, z: 0 }, { x: 260, y: 0, z: 40 }, { x: 520, y: 0, z: -120 }, { x: 800, y: 0, z: 200 }];
+		const cam = { yaw: 0.45, pitch: -0.85, zoom: 1.1, focusX: 260, focusY: 0 };
+		const limit = W - right - homeLabelRoom(W);
+		const out = keepRightRoom(cam, pts, W, H, limit);
+		const xs = pts.map((p) => project(p, out, W, H).x);
+		if (Math.max(...xs) > limit + 0.5) throw new Error(`W=${W}: right edge ${Math.max(...xs)} past ${limit}`);
+		if (Math.min(...xs) < 23.5) throw new Error(`W=${W}: left edge ${Math.min(...xs)} off the box`);
+	}
+	const fine = { yaw: 0, pitch: -0.5, zoom: 1, focusX: 0, focusY: 0 };
+	eq(keepRightRoom(fine, [{ x: 0, y: 0, z: 0 }], 600, 400, 500), fine, "inside: untouched");
 });
+
 
 export function run(): number {
 	let failed = 0;

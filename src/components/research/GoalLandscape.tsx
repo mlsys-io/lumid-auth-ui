@@ -325,7 +325,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 	const below = pts.filter((x) => !isAbove(x));
 	const above = pts.filter(isAbove);
 	const best = layers[0].points.find((p) => p.id === layers[0].best) ?? null;
-	const hov = hover ? pts.find((x) => `${x.li}:${x.p.id}` === hover) ?? null : null;
+	const hov = hover ? pts.find((x) => `${x.li}:${runKey(x.p)}` === hover) ?? null : null;
 	const allPoints = layers.flatMap((ly) => ly.points);
 	const counts = exps.map((e) => ({ e, n: allPoints.filter((p) => p.exp === e.id).length })).filter((c) => c.n);
 	const met = layers[0].points.filter((p) => p.meets).length;

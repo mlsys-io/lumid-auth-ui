@@ -17,12 +17,15 @@ import { runPath } from "@/lib/run-routes";
 import { measuredByWords } from "@/lib/measured-by";
 import { cn } from "@/lib/utils";
 
-const W = 360, H = 232;
+const W0 = 360, H = 232;
 const PAD = { l: 12, r: 36, b: 10 };
+/** Room one axis gets at least, in viewBox units; past about five axes the plot is wider than a narrow panel and scrolls
+ *  sideways inside its own box (R15: 8 axes in 330 px cut every tick and title to "llm - …"). */
+const AXIS_ROOM = 62;
 /** A title's character width in viewBox units (nano, medium weight), and a row of titles' height. */
-const CHAR = 5.8, ROW = 12.5;
+const CHAR = 6.4, ROW = 14;
 /** A tick's character width (nano, regular, tabular figures). */
-const TICK_CHAR = 5.2;
+const TICK_CHAR = 5.7;
 
 /** Cut to `n` characters, with an ellipsis. */
 const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, Math.max(1, n - 1))}…`);
@@ -45,6 +48,9 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 	const n = P.axes.length;
 	if (n < 2 || !P.lines.length) return <p className="text-caption text-ink-600">No runs with {mLabel} yet: run versions of an experiment to see them here.</p>;
 
+	// Wide enough for its axes; one unit is one pixel once it outgrows the panel, so the 11 px text stays 11 px.
+	const W = Math.max(W0, PAD.l + PAD.r + (n - 1) * AXIS_ROOM);
+	const scrolls = W > W0;
 	const step = (W - PAD.l - PAD.r) / (n - 1);
 	const ax = (i: number) => PAD.l + i * step;
 	// Titles: each axis's setting name, in as many rows (up to three) as they need not to overlap.
@@ -91,7 +97,8 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 			</div>
 			<div className="relative mx-auto max-w-[26rem]">
 				{corner && <div className="absolute left-0 top-0 z-10">{corner}</div>}
-				<svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="block w-full touch-none select-none" role="img"
+				<div className={cn(scrolls && "scrollbar-x-visible overflow-x-auto")} data-landscape-par-scroll={scrolls ? "" : undefined}>
+				<svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} style={scrolls ? { minWidth: W } : undefined} className={cn("block w-full select-none", scrolls ? "touch-pan-x" : "touch-none")} role="img"
 					aria-label={`${allRuns} runs across ${n - 1} setting${n === 2 ? "" : "s"} and ${mLabel}${brushed ? `; ${keptRuns} in the ranges picked` : ""}`}
 					onPointerMove={(ev) => {
 						const d = drag.current; if (!d) return;
@@ -140,7 +147,8 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 								{(() => { const words = spacedTicks(a.ticks.map((t) => yAt(t.t))); return a.ticks.map((t, k) => (
 									<g key={k}>
 										<line x1={x - 2} y1={yAt(t.t)} x2={x + 2} y2={yAt(t.t)} className="stroke-ink-500" strokeWidth={1} />
-										{words.has(k) && <text x={x + 4} y={yAt(t.t) + 3} className="fill-ink-600 stroke-card text-nano tabular-nums" strokeWidth={5} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>
+										{words.has(k) && <text x={x + 4} y={yAt(t.t) + 3.5} className="fill-ink-700 stroke-card text-micro tabular-nums" strokeWidth={6} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>
+											<title>{a.kind === "metric" ? tickNum(Number(t.v)) : tickWords(t.v)}</title>
 											{a.kind === "metric" ? tickNum(Number(t.v)) : cut(tickWords(t.v), tickRoom)}
 										</text>}
 									</g>
@@ -148,11 +156,11 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 								{a.kind === "metric" && goalT != null && (
 									<g data-landscape-par-goal>
 										<line x1={x - 6} y1={yAt(goalT)} x2={x + 6} y2={yAt(goalT)} className="stroke-gold-600" strokeWidth={2} />
-										<text x={x - 8} y={yAt(goalT) + 3} textAnchor="end" className="fill-gold-800 stroke-card text-nano font-medium" strokeWidth={2.5} style={{ paintOrder: "stroke" }}>Goal</text>
+										<text x={x - 8} y={yAt(goalT) + 3} textAnchor="end" className="fill-gold-800 stroke-card text-micro font-medium" strokeWidth={3.5} style={{ paintOrder: "stroke" }}>Goal</text>
 									</g>
 								)}
 								{placed.rows > 1 && <line x1={x} y1={ty + 2} x2={x} y2={yAt(1) - 3} className="stroke-ink-300" strokeWidth={0.75} />}
-								<text x={ttl.left} y={ty} className={cn("stroke-card text-nano font-medium", a.kind === "metric" ? "fill-ink-900" : "fill-ink-800")} strokeWidth={3} strokeLinejoin="round" style={{ paintOrder: "stroke" }} data-landscape-par-title={a.key}>
+								<text x={ttl.left} y={ty} className={cn("stroke-card text-micro font-medium", a.kind === "metric" ? "fill-ink-900" : "fill-ink-800")} strokeWidth={4} strokeLinejoin="round" style={{ paintOrder: "stroke" }} data-landscape-par-title={a.key}>
 									<title>{a.kind === "metric" ? `${mLabel}, ${goal.better === "lower" ? "lower" : "higher"} is better (at the top)` : `${dimName(a.key)} (${a.key})${a.log ? ", on a log scale" : ""}`}</title>
 									{cut(titles[i], Math.floor(ttl.width / CHAR))}
 								</text>
@@ -180,14 +188,15 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 								return (
 									<g key={a.key}>
 										<circle cx={x} cy={y} r={2.8} className="fill-ink-900 stroke-card" strokeWidth={1.2} />
-										<text x={left ? x - 5 : x + 5} y={y - 4} textAnchor={left ? "end" : "start"} className="fill-ink-900 stroke-card text-nano font-medium tabular-nums"
-											strokeWidth={3} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>{words}</text>
+										<text x={left ? x - 5 : x + 5} y={y - 4} textAnchor={left ? "end" : "start"} className="fill-ink-900 stroke-card text-micro font-medium tabular-nums"
+											strokeWidth={4} strokeLinejoin="round" style={{ paintOrder: "stroke" }}>{words}</text>
 									</g>
 								);
 							})}
 						</g>
 					)}
 				</svg>
+				</div>
 			</div>
 			<div className="mx-auto max-w-[26rem] space-y-0.5 text-micro text-ink-700" data-landscape-par-legend>
 				<p className="flex items-center gap-1.5">
