@@ -17,6 +17,7 @@ import { Link } from "react-router-dom";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Lightbulb, Plus, Search, Scale, X } from "lucide-react";
 import type { MeExperiment, MeWorkflowRow } from "@/api/me";
 import { readRows } from "@/hooks/useExperimentRows";
+import { meetsLimitsWords, exerciseIn } from "@/lib/goal-limits";
 import { cellWords, columnChoices, meetsLimits, sortSiblings, versionNumbers, type Nums } from "@/lib/version-columns";
 import { humanMetric } from "@/lib/run-answer";
 import { experimentLoop } from "@/lib/research-map";
@@ -107,6 +108,9 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 		}
 		return m;
 	}, [exps, workflows, appGoalLimits]);
+	// The service's own yes/no says whose limits when every version listed names its exercise (round 15).
+	const exerciseWords = useMemo(() => meetsLimitsWords(exps.flatMap((e) => (e.arms ?? []).map((a) => exerciseIn(a)))), [exps]);
+	const columnLabel = (m: string) => (/^meets_constraints$/i.test(m) && exerciseWords ? exerciseWords.label : humanMetric(m).label);
 	const choices = useMemo(() => columnChoices([...nums.values()].flatMap((m) => [...m.values()]), [...limitsOfExp.values()].flat()), [nums, limitsOfExp]);
 	const numOf = (r: Row, metric: string): number | undefined => (r.ver ? nums.get(r.ver.exp)?.get(r.ver.id)?.[metric] : undefined);
 	const meetsOf = (r: Row): boolean | null => (r.ver ? meetsLimits(nums.get(r.ver.exp)?.get(r.ver.id), limitsOfExp.get(r.ver.exp) ?? []) : null);
@@ -250,7 +254,7 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 									<span className="inline-flex items-center gap-0.5">
 										<button type="button" className="inline-flex items-center gap-0.5 hover:text-ink-900" onClick={() => setSort((s) => (s?.metric === m ? (s.dir === "asc" ? { metric: m, dir: "desc" } : null) : { metric: m, dir: "asc" }))}
 											title="Sort the versions of each experiment by this number">
-											{humanMetric(m).label}
+											{columnLabel(m)}
 											{sort?.metric === m && (sort.dir === "asc" ? <ArrowUp className="h-3 w-3" aria-hidden /> : <ArrowDown className="h-3 w-3" aria-hidden />)}
 										</button>
 										<button type="button" aria-label="Remove this column" className="text-ink-500 hover:text-ink-900" onClick={() => { setCols((c) => c.filter((x) => x !== m)); setSort((s) => (s?.metric === m ? null : s)); }}><X className="h-3 w-3" /></button>

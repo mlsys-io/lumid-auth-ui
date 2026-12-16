@@ -44,9 +44,63 @@ export function goalLimitsHeadline(rows: readonly GoalLimitRow[]): { tone: "ok" 
 	return { tone: "unknown", text: `This run did not measure ${none.map((r) => r.label).join(" or ")}, so your goal's limit is not checked` };
 }
 
-/** The measuring service's own yes/no ("meets_constraints") is about ITS limits, not the goal's: say whose. */
-export function ownLimitsLabel(key: string): string | null {
-	return /^meets_constraints$/i.test(key.trim()) ? "Meets the exercise's own limits" : null;
+const SERVICE_FLAG = /^meets_constraints$/i;
+const EXERCISE_KEY = /^(task|exercise|exercise_id)$/i;
+/** An exercise as the inputs spell it: a number such as "9.2" (what MLSys's `task` input carries), nothing else. */
+const EXERCISE_VALUE = /^\d+(?:\.\d+)?$/;
+
+const asObj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/** The exercise one set of inputs names ("9.2" from `task: "9.2"`), looking at the top level and one level down
+ *  (`inputs`, `args`, `overrides`-free settings): null when none says so. Never guessed from a name or a title. */
+export function exerciseIn(...sources: unknown[]): string | null {
+	for (const src of sources) {
+		const o = asObj(src);
+		for (const [k, v] of Object.entries(o)) {
+			if (!EXERCISE_KEY.test(k)) continue;
+			const t = typeof v === "number" ? String(v) : typeof v === "string" ? v.trim() : "";
+			if (EXERCISE_VALUE.test(t)) return t;
+		}
+		for (const nest of ["inputs", "args"]) { const hit = exerciseIn(...(o[nest] && typeof o[nest] === "object" ? [o[nest]] : [])); if (hit) return hit; }
+	}
+	return null;
+}
+
+/** The exercise a run was given: its recorded `args`, `inputs` and the measurement's `expanded_args`. */
+export function exerciseOfRun(summary: unknown): string | null {
+	const s = asObj(summary);
+	return exerciseIn(s.args, s.inputs, asObj(s.metrics).expanded_args);
+}
+
+export interface LimitsWords { label: string; title: string }
+
+/** What the measuring service's own yes/no ("meets_constraints") is called, and what its hover says. `exercises` has
+ *  one entry per run or version looked at (null = that one names none). One exercise known for all of them:
+ *  "Meets exercise 9.2 limits"; several: "Meets each exercise's limits"; any one unknown: nothing is claimed.
+ *  The goal's own limits, when given, are listed in the hover as a separate thing ("Your goal's limits: …"). */
+export function meetsLimitsWords(exercises: ReadonlyArray<string | null | undefined>, goal?: readonly GoalLimit[] | null): LimitsWords | null {
+	const known = exercises.filter((x): x is string => !!x);
+	if (!exercises.length || known.length !== exercises.length) return null;
+	const distinct = [...new Set(known)];
+	const goalWords = (goal ?? []).length
+		? ` Your goal's limits are separate: ${(goal ?? []).map((l) => { const h = humanMetric(l.metric); return `${h.label} ${SYMBOL[l.op]} ${fmtMetricValue(l.value, h.unit, l.metric)}`; }).join("; ")}.`
+		: "";
+	return distinct.length === 1
+		? { label: `Meets exercise ${distinct[0]} limits`, title: `The limits exercise ${distinct[0]} sets, checked by the measuring service itself.${goalWords}` }
+		: { label: "Meets each exercise's limits", title: `Each run was checked against the limits of its own exercise (${distinct.join(", ")}), by the measuring service itself.${goalWords}` };
+}
+
+/** The measuring service's own yes/no is about ITS limits, not the goal's: say whose. With the exercise known
+ *  ("9.2"): "Meets exercise 9.2 limits"; without: the exercise's own limits, in general. */
+export function ownLimitsLabel(key: string, exercise?: string | null, goal?: readonly GoalLimit[] | null): string | null {
+	if (!SERVICE_FLAG.test(key.trim())) return null;
+	return meetsLimitsWords(exercise ? [exercise] : [], goal)?.label ?? "Meets the exercise's own limits";
+}
+
+/** The hover for that label: the service applies the limits itself; the goal's are listed apart when known. */
+export function ownLimitsTitle(key: string, exercise?: string | null, goal?: readonly GoalLimit[] | null): string | undefined {
+	if (!SERVICE_FLAG.test(key.trim())) return undefined;
+	return meetsLimitsWords(exercise ? [exercise] : [], goal)?.title ?? "The limits the measuring service applies itself, not your goal's";
 }
 
 /** The metric names a run's number tiles should show first: the goal's limits, in the goal's order. */

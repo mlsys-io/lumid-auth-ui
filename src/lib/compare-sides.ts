@@ -12,6 +12,7 @@ import type { MeCycleDetail, MeExperimentDetail, MeExperimentVariantAgg } from "
 import { runMetricValues, metricBetter, type SideInput, type SideStats, type MetricSpec, type SideCell } from "@/lib/compare";
 import { humanMetric, fmtMetricValue, primaryMetricKey, measuredOn, isFindingKey } from "@/lib/run-answer";
 import { humanId, versionsOf, experimentLabel} from "@/lib/research-map";
+import { exerciseIn, exerciseOfRun, meetsLimitsWords } from "@/lib/goal-limits";
 import { toCycleId } from "@/lib/cycle-id";
 import { dirIdToSec } from "@/lib/activity";
 import { rowMeasuredBy, type MeasuredBy } from "@/lib/measured-by";
@@ -97,6 +98,8 @@ export interface CompareSide extends SideInput {
 	measuredBy?: MeasuredBy | null;
 	/** The workflow it ran in (its goal's limits decide what the table shows first). */
 	loop?: string;
+	/** The exercise its inputs name ("9.2", from `task`); null when they name none. Says whose limits "Meets…" is about. */
+	exercise?: string | null;
 }
 
 /** "27 Nov 12:44" in the reader's time zone. */
@@ -172,6 +175,7 @@ export function runSide(ref: { loop: string; ts: string }, d: MeCycleDetail | nu
 		higherIsBetter: typeof hib === "boolean" ? hib : null,
 		ok: d ? d.ok !== false : undefined,
 		loop: ref.loop,
+		exercise: exerciseOfRun(s),
 		...sideWay(on ? rowMeasuredBy({ metrics: {}, dims: { measured_on: on } } as never) : null),
 	};
 }
@@ -246,6 +250,7 @@ export function versionSide(e: MeExperimentDetail, versionId: string, index: num
 		primary: metric || undefined,
 		higherIsBetter: e.metric?.higher_is_better ?? e.higher_is_better ?? null,
 		loop: loop || undefined,
+		exercise: exerciseIn(arm),
 		...sideWay(rowsMeasuredBy(rows, opts.stages)),
 		incomparable: comparable === false
 			? `The experiment says its versions were measured ${instruments && instruments > 1 ? `${instruments} different ways` : "differently"}, so it does not rank them`
@@ -276,7 +281,9 @@ export function metricsToCompare(sides: CompareSide[]): MetricSpec[] {
 	const labels = uniqueMetricLabels(keep);
 	return keep.map((name) => {
 		const hib = sides.find((s) => s.primary === name)?.higherIsBetter;
-		return { name, label: labels[name], better: metricBetter(name, hib) };
+		// The service's own yes/no says whose limits when every side names its exercise (round 15).
+		const own = /^meets_constraints$/i.test(name) ? meetsLimitsWords(sides.map((x) => x.exercise))?.label : undefined;
+		return { name, label: own ?? labels[name], better: metricBetter(name, hib) };
 	});
 }
 

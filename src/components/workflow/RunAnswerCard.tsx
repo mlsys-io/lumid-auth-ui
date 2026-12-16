@@ -20,7 +20,7 @@ import {
 	runAnswer, runMetrics, primaryMetricKey, primaryHigherIsBetter, runExperiment, vsUsual, fmtMetricValue, runLimits, measuredOn,
 	runGate, gateBasis, gateWords, gateMissing, beforeAfter, isCountKey, sameVersionRuns,
 } from "@/lib/run-answer";
-import { goalLimitRows, goalLimitsHeadline, limitMetricKeys, ownLimitsLabel } from "@/lib/goal-limits";
+import { exerciseOfRun, goalLimitRows, goalLimitsHeadline, limitMetricKeys, ownLimitsLabel, ownLimitsTitle } from "@/lib/goal-limits";
 import { metricExplain } from "@/lib/run-words";
 import { runTables, visibleRows, type RunTable } from "@/lib/run-tables";
 import { humanId } from "@/lib/research-map";
@@ -110,6 +110,8 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 	// The goal's limits (not the measuring service's own): its limit metrics lead the numbers, and met or over is said (round 15).
 	const goalLimits = ctx?.limits?.[loop];
 	const goalKeys = limitMetricKeys(goalLimits);
+	// The exercise this run was given (its `task` input), so the service's own yes/no says whose limits (round 15).
+	const exercise = exerciseOfRun(detail?.summary);
 	const metrics = done ? runMetrics(detail, 6, experiment, goalKeys) : a.tone === "failed" || a.tone === "not_run" ? runMetrics(detail, 6, experiment).filter((m) => m.value !== 0) : [];
 	const goalRows = done ? goalLimitRows(goalLimits, Object.fromEntries(runMetrics(detail, 200).map((m) => [m.key, m.value]))) : [];
 	const goalHead = goalLimitsHeadline(goalRows);
@@ -296,7 +298,7 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 						return (
 							<div key={m.key} title={metricExplain(m.key) ?? m.key}
 								className={cn("rounded-md border bg-card px-2 py-1.5 min-w-0", isPrimary ? "border-gold-300" : "border-ink-200")}>
-								<dt className="text-micro text-ink-600 leading-tight" title={ownLimitsLabel(m.key) ? "The limits the measuring service applies itself, not your goal's" : undefined}>{ownLimitsLabel(m.key) ?? m.label}</dt>
+								<dt className="text-micro text-ink-600 leading-tight" title={ownLimitsTitle(m.key, exercise, goalLimits)}>{ownLimitsLabel(m.key, exercise, goalLimits) ?? m.label}</dt>
 								<dd className={cn("tabular-nums text-ink-900 break-words", isPrimary ? "text-read font-semibold" : "text-meta font-medium")}>{m.text}</dd>
 								{isPrimary && expName && m.key === experiment?.metric?.name && (
 									<dd className="text-micro text-ink-600 leading-tight" data-testid="run-experiment-metric">Experiment: {expName} · {hib ? "higher" : "lower"} is better</dd>
