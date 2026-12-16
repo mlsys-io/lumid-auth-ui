@@ -52,7 +52,7 @@ import AddVersions, { AddVersionsBody } from "@/components/research/AddVersions"
 import ExperimentSpend, { useExperimentRows } from "@/components/research/ExperimentSpend";
 import { usePanelEnter } from "@/hooks/usePanelEnter";
 import HoldoutLine from "@/components/research/HoldoutLine";
-import { cellWords, evidenceOf, versionProgress, experimentSteps } from "@/lib/evidence";
+import { cellWords, evidenceOf, versionProgress, experimentSteps, limitsOf } from "@/lib/evidence";
 import WorkflowPanel, { NodePanel, CompareView, RunsView, useCycles, wfLabel, type CompareSide, type PanelView } from "@/components/research/WorkflowPanel";
 import TrySetups from "@/components/research/TrySetups";
 import { useAppGraph } from "@/hooks/useAppGraph";
@@ -687,6 +687,7 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 	const colorOf = (arm: string) => Math.max(0, versions.findIndex((v) => v.id === arm));
 	// Each version at each feedback step of its workflow (renders once a result lands).
 	const steps = useMemo(() => experimentSteps(spec, e, specText), [spec, e, specText]);
+	const limits = useMemo(() => limitsOf(spec, e), [spec, e]);
 	// Its workflow's service steps (Workload → Hardware → Compose): each run shows them.
 	const quietStages = useMemo(() => {
 		const wf = spec?.workflows.find((w) => w.id === experimentLoop(e));
@@ -752,7 +753,7 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 	const runFailed = useFailedVersionRuns(app, panel && !e.shared ? experimentLoop(e) : "");
 	const nextWords = e.shared ? "" : nextStepWords(e, steps.map((x) => x.step), seriesData?.tried, [...runFailed.keys()], { compareInline: true });
 	const progress = useMemo(() => versionProgress(expRows, steps.map((x) => x.step)), [expRows, steps]);
-	const evidence = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />;
+	const evidence = <EvidenceGrid app={app} e={e} steps={steps} limits={limits} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />;
 	const hasResults = versions.some((v) => v.n > 0) || !!expRows?.length;
 	// Results and compare are one table (2026-12-11): tick the versions with a result, then "Compare N".
 	const [picked, setPicked] = useState<string[]>([]);
@@ -763,7 +764,7 @@ function ExperimentDetail({ app, e, panel = false, onClose, onBack, backLabel, s
 		href: picked.length >= 2 ? compareHref(app, { versions: picked.map((version) => ({ exp: e.id, version })) }) : null,
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	}), [versions.map((v) => `${v.id}:${v.n}`).join(","), picked, app, e.id]);
-	const answer = <EvidenceGrid app={app} e={e} steps={steps} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} compact runFailed={runFailed} compare={compare} />;
+	const answer = <EvidenceGrid app={app} e={e} steps={steps} limits={limits} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} compact runFailed={runFailed} compare={compare} />;
 	const costs = (
 		<>
 			{/* Is a version really better than the baseline on the same items? Renders only when a step reports paired_delta (consulting session). */}

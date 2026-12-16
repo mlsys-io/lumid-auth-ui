@@ -10,7 +10,7 @@ import type { MeExperiment } from "@/api/me";
 import type { AppSpec } from "@/lib/app-spec";
 import { PanelShell } from "@/components/research/WorkflowPanel";
 import { useExperimentRows } from "@/components/research/ExperimentSpend";
-import { cellValue, cellWords, evidenceOf, experimentSteps } from "@/lib/evidence";
+import { cellValue, cellWords, evidenceOf, experimentSteps, limitsOf } from "@/lib/evidence";
 import { experimentLabel } from "@/lib/research-map";
 import { familyBestWords, familyLine, familyStatus, type VersionFamily } from "@/lib/version-families";
 import { TONES } from "@/lib/tones";
@@ -31,11 +31,12 @@ export default function FamilyPanel({ app, e, f, spec, specText, style, onClose,
 	const rows = useExperimentRows(app, e.id);
 	const metric = e.metric?.name || e.metric_name || "";
 	const hib = !(e.higher_is_better === false || e.metric?.higher_is_better === false);
+	const limits = useMemo(() => limitsOf(spec, e), [spec, e]);
 	const ev = useMemo(() => rows && evidenceOf({
-		steps, rows, metric, higherIsBetter: hib,
+		steps, rows, metric, higherIsBetter: hib, ...(limits.length ? { limits } : {}),
 		versions: f.members.map((id) => ({ id, label: f.values[id] })),
 		aggregates: e.comparable === false ? undefined : e.variants ?? undefined,
-	}), [rows, steps, metric, hib, f, e.comparable, e.variants]);
+	}), [rows, steps, metric, hib, limits, f, e.comparable, e.variants]);
 	const bestStep = ev?.best ? ev.steps.find((s) => s.step === ev.best!.step) : undefined;
 	const best = familyBestWords(f, ev?.best && bestStep
 		? { version: ev.best.version, value: ev.best.value, unit: bestStep.unit, metric: bestStep.metric, step: ev.steps.length > 1 ? bestStep.label : undefined }

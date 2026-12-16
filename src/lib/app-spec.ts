@@ -754,10 +754,25 @@ export function addVersions(text: string, experimentId: string, versions: NewVer
 	const d = doc(text);
 	const e = findExperiment(d, experimentId);
 	if (!e) throw new Error(`There is no experiment "${experimentId}" in this app's spec`);
-	if (isSeq(e.get("arms", true)) && !isSeq(e.get("versions", true))) {
-		throw new Error(`"${experimentId}" lists arms (the older form), not versions — add them in Settings (YAML)`);
-	}
 	const taken = new Set(versionIds(text, experimentId));
+	// An experiment made by New experiment (or an older app) keeps its versions
+	// under `arms`. Add to that list, in the entries' own shape: the settings sit
+	// beside the id, which is how the experiment already reads them back.
+	if (isSeq(e.get("arms", true)) && !isSeq(e.get("versions", true))) {
+		const arms = e.get("arms", true) as unknown as YAMLSeq;
+		for (const v of versions) {
+			if (taken.has(v.id)) throw new Error(`There is already a version "${v.id}"`);
+			const clash = Object.keys(v.inputs).filter((k) => k === "id" || k === "title" || k === "description");
+			if (clash.length) throw new Error(`"${clash.join('", "')}" can't be a setting of "${experimentId}": a version already uses that word for its own name.`);
+			taken.add(v.id);
+			const arm: Obj = { id: v.id };
+			if (v.title) arm.title = v.title;
+			if (v.about) arm.description = v.about;
+			Object.assign(arm, v.inputs);
+			arms.add(d.createNode(arm));
+		}
+		return String(d);
+	}
 	const cur = e.get("versions", true);
 	let seq: YAMLSeq;
 	if (isSeq(cur)) seq = cur as YAMLSeq;
