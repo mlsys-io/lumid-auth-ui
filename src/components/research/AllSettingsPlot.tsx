@@ -29,9 +29,15 @@ const TICK_CHAR = 6.5;
 /** A tick word sits ABOVE its tick: a line leaving the axis flat at the tick runs under the word, 4 units clear of its
  *  baseline, and a steeper one is hidden under the word's backing, which is 4 units wider than the glyphs on every side
  *  (R15 live check 2026-12-16: words centred on the tick had every line running into them). */
-const TICK_UP = 4, TEXT_H = 11, PAD_W = 4;
+const TICK_UP = 4, TEXT_H = 11, PAD_W = 5;
+// The text box of an 11px word reaches ASC above and DESC below its baseline; the page-colour backing adds PAD_W of margin to every side of that box, so a line is cut at least PAD_W away from any word (R15 live check: 0 px).
+const ASC = 11, DESC = 3;
+// Width of an 11px word, by letter shape (digits are tabular, so all 6.4): the old flat per-letter width left 1-2 px
+// of backing after "GB10" and "home" but 10 after "llm-0.6b" (measured live, R15).
+const wordW = (w: string) => [...w].reduce((n, c) => n + ("il.,':;|".includes(c) ? 4.2 : "-".includes(c) ? 4.5 : "mwMW".includes(c) ? 10.5 : /[A-Z]/.test(c) ? 7.8 : 6.4), 1);
+const backY = (base: number) => base - ASC - PAD_W, backH = ASC + DESC + 2 * PAD_W;
 /** Room above the top tick for its word, under the titles. */
-const WORD_ROOM = TEXT_H + TICK_UP + 2;
+const WORD_ROOM = TICK_UP + ASC + DESC + 2 * PAD_W - 5; // titles end (backing included) where the top tick word backing begins
 
 /** Cut to `n` characters, with an ellipsis. */
 const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, Math.max(1, n - 1))}…`);
@@ -171,6 +177,14 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 							</g>
 						);
 					})}
+					{/* The hovered run (2026-12-14, operator: "mouse hover one line, not obvious"): dark ink on a card-coloured halo, UNDER the words. */}
+					{hov && (
+						<g className="pointer-events-none" data-landscape-line-lit-path>
+							<path d={path(hov.ts)} fill="none" className="stroke-card" strokeWidth={5} strokeLinejoin="round" strokeLinecap="round" />
+							<path d={path(hov.ts)} fill="none" className="stroke-ink-900" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
+								strokeDasharray={P.mixed && hov.by === "sim" ? "4 2.5" : undefined} />
+						</g>
+					)}
 					{/* Tick words and axis titles, last, each on a solid page-colour backing: the lines fan out from an axis
 					    straight through the words beside it, and a stroke halo alone let them show through (R15 live check,
 					    2026-12-16: "llm-4b", "512", "not set" crossed; a neighbour's connector ran through a title). */}
@@ -187,7 +201,7 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 										const word = tickWord(a, t.v);
 										return (
 											<g key={k}>
-												<rect x={x + 2} y={yAt(t.t) - TICK_UP - TEXT_H - PAD_W + 1} width={word.length * TICK_CHAR + 2 * PAD_W} height={TEXT_H + PAD_W + 2} rx={3} className="fill-card" />
+												<rect x={x + 2} y={backY(yAt(t.t) - TICK_UP)} width={wordW(word) + 2 * PAD_W} height={backH} rx={3} className="fill-card" data-landscape-par-back />
 												<text x={x + 2 + PAD_W} y={yAt(t.t) - TICK_UP} className="fill-ink-700 text-micro tabular-nums">
 													<title>{a.kind === "metric" ? tickNum(Number(t.v)) : tickWords(t.v)}</title>
 													{word}
@@ -195,7 +209,7 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 											</g>
 										);
 									})}
-									<rect x={ttl.left - 3} y={ty - 11} width={title.length * CHAR + 8} height={16} rx={3} className="fill-card" />
+									<rect x={ttl.left - PAD_W} y={backY(ty)} width={title.length * CHAR + 2 * PAD_W} height={backH} rx={3} className="fill-card" data-landscape-par-back />
 									<text x={ttl.left} y={ty} className={cn("text-micro font-medium", a.kind === "metric" ? "fill-ink-900" : "fill-ink-800")} data-landscape-par-title={a.key}>
 										<title>{a.kind === "metric" ? `${mLabel}, ${goal.better === "lower" ? "lower" : "higher"} is better (at the top)` : `${dimName(a.key)} (${a.key})${a.log ? ", on a log scale" : ""}`}</title>
 										{title}
@@ -204,13 +218,10 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 							);
 						})}
 					</g>
-					{/* The hovered run, drawn again over everything (2026-12-14, operator: "mouse hover one line, not obvious"):
-					    dark ink on a card-coloured halo, a dot and its value at every axis. */}
+					{/* The hovered run's emphasised words and dots, on top of everything: the line itself is drawn UNDER the text layer
+					    (so its halo never covers a neighbour's word), these words redraw their own tick in place. */}
 					{hov && (
 						<g className="pointer-events-none" data-landscape-line-lit>
-							<path d={path(hov.ts)} fill="none" className="stroke-card" strokeWidth={5} strokeLinejoin="round" strokeLinecap="round" />
-							<path d={path(hov.ts)} fill="none" className="stroke-ink-900" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
-								strokeDasharray={P.mixed && hov.by === "sim" ? "4 2.5" : undefined} />
 							{P.axes.map((a, i) => {
 								const x = ax(i), y = yAt(hov.ts[i]);
 								const value = a.kind === "metric" ? hov.value : hov.settings[a.key] ?? BASE_TICK;
@@ -220,13 +231,13 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 								const inPlace = k >= 0 && drawn[i].has(k);
 								const left = i === n - 1;
 								const word = a.kind === "metric" ? fmt(hov.value) : cut(tickWords(value), tickRoom + 2);
-								const w = word.length * (TICK_CHAR + 0.4) + 2 * PAD_W;
+								const w = wordW(word) + 2 * PAD_W;
 								const tx = inPlace ? x + 2 + PAD_W : left ? x - 2 - PAD_W : x + 2 + PAD_W;
 								const rx = inPlace ? x + 2 : left ? x - 2 - w : x + 2;
 								const by = (inPlace ? yAt(a.ticks[k].t) : y) - TICK_UP;
 								return (
 									<g key={a.key}>
-										<rect x={rx} y={by - TEXT_H - PAD_W + 1} width={w} height={TEXT_H + PAD_W + 2} rx={3} className="fill-card" />
+										<rect x={rx} y={backY(by)} width={w} height={backH} rx={3} className="fill-card" data-landscape-par-back />
 										<text x={tx} y={by} textAnchor={!inPlace && left ? "end" : "start"} className="fill-ink-900 text-micro font-semibold tabular-nums">{word}</text>
 										<circle cx={x} cy={y} r={2.8} className="fill-ink-900 stroke-card" strokeWidth={1.2} />
 									</g>
