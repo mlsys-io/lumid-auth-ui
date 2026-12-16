@@ -5,7 +5,7 @@ import { meanWords, type CompareSide } from "./compare-sides";
 import { goalLimitRows, goalLimitsHeadline, limitMetricKeys, ownLimitsLabel } from "./goal-limits";
 import { KEEP_HINT, DISCARD_HINT, metricExplain, runningOnWords, placeWords, stateWords } from "./run-words";
 import { choiceForPath, cutAtWord, experimentId, experimentNameWords, versionNameExample, type SetupChoice } from "./setups";
-import { estimateWords, fleetOptions, gpuOfArm, refusedVersions, refusedWords, unionValues, withFleetValues } from "./gpu-check";
+import { capsFromApi, estimateWords, fleetOptions, gpuOfArm, refusedVersions, refusedWords, unionValues, withFleetValues } from "./gpu-check";
 import { columnChoices, meetsLimits, sortSiblings, versionNumbers, cellWords } from "./version-columns";
 import { groupByOffer, searchServices } from "./app-services";
 import { homeLabelRoom } from "./space3d";
@@ -162,6 +162,13 @@ check("pre-submit: GB10 refuses 0.7 / 0.8 / 0.9 memory use; others do not", () =
 	eq(refusedWords([]), null);
 	eq(gpuOfArm({ id: "a", gpu: " GB10 " }), "GB10");
 	eq(gpuOfArm({ id: "a", seed: 1 }), null);
+});
+check("pre-submit: the API's limit overrides the table; a failed read keeps the fallback", () => {
+	const arms = [{ id: "a", gpu: "GB10", gpu_memory_utilization: 0.6 }, { id: "b", gpu: "RTX 5080", gpu_memory_utilization: 0.97 }];
+	eq(refusedVersions(arms, "", capsFromApi(null)).map((x) => x.id), ["a"]);
+	const caps = capsFromApi([{ gpu: "GB10", max_memory_share: 0.7 }, { gpu: "RTX 5080", max_memory_share: 0.95 }]);
+	eq(refusedVersions(arms, "", caps).map((x) => x.id), ["b"]);
+	eq(refusedVersions(arms, "", capsFromApi([{ gpu: "GB10", max_memory_share: null }])).map((x) => x.id), ["a"]);
 });
 check("estimate: from the service's line only when it says", () => {
 	eq(estimateWords({ typical_s: 240, waiting: 2, busy: 1, capacity: 1 }, 3), "about 4 min a run \u00b7 3 versions in about 12 min at best \u00b7 2 waiting ahead of you");

@@ -3,8 +3,8 @@
 //    on top of the service's declared values (RTX 5080 / 5090 / PRO 4000, office / home) — GB10, the AMD boxes and the
 //    `amd` / `nus` sites showed only if typed by hand;
 //  - the versions the chosen GPU would refuse ("GB10 allows at most 0.5 memory use, so 0.7 / 0.8 / 0.9 are refused"),
-//    from a SMALL TABLE here: no API this UI can read exposes a GPU's memory-share ceiling (question for the platform
-//    stream — when one does, replace GPU_MEMORY_CAP with it);
+//    from the platform's own list (`me.measureGpus`, GET /me/measure/gpus: each GPU's max_memory_share), with the small
+//    table GPU_MEMORY_CAP below only as the fallback while that read is missing or failed;
 //  - how long a run takes and how many are waiting, from the service's own line (`me.services()`: typical_s / waiting),
 //    only when the API says.
 // Pure; tested in r15-ux.test.ts.
@@ -18,6 +18,18 @@ import type { SetupChoice } from "@/lib/setups";
 /** Highest GPU-memory share a GPU accepts (0–1). Unified-memory boxes keep most of their memory for the OS
  *  (GB10: 0.5, from the platform's own refusal "(GB10) the server … allows at most 0.5"). */
 export const GPU_MEMORY_CAP: Record<string, number> = { gb10: 0.5 };
+
+/** What GET /me/measure/gpus says per GPU; read into a cap table (normalized GPU name → highest share). */
+export interface MeasureGpu { gpu: string; name?: string; max_memory_share?: number | null }
+export function capsFromApi(gpus: ReadonlyArray<MeasureGpu> | null | undefined): Record<string, number> {
+	const out: Record<string, number> = { ...GPU_MEMORY_CAP };
+	for (const g of gpus ?? []) {
+		const max = Number(g.max_memory_share);
+		if (g.max_memory_share == null || !Number.isFinite(max)) continue;
+		for (const n of [g.gpu, g.name]) if (n) out[norm(n)] = max;
+	}
+	return out;
+}
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
 const GPU_KEY = /^(gpu|gpu_type|gpu_model|gpu_name|device)$/i;
@@ -70,14 +82,14 @@ export function gpuOfArm(arm: Record<string, unknown>): string | null {
 }
 
 /** The versions whose GPU would refuse their memory share. */
-export function refusedVersions(arms: ReadonlyArray<Record<string, unknown> & { id: string; description?: string }>, fixedGpu = ""): Refused[] {
+export function refusedVersions(arms: ReadonlyArray<Record<string, unknown> & { id: string; description?: string }>, fixedGpu = "", caps: Record<string, number> = GPU_MEMORY_CAP): Refused[] {
 	const out: Refused[] = [];
 	for (const a of arms) {
 		const { id, description, ...rest } = a;
 		const ls = leaves(rest);
 		const gpu = String(ls.find(([k]) => GPU_KEY.test(k))?.[1] ?? fixedGpu ?? "");
 		const share = Number(ls.find(([k]) => MEM_KEY.test(k))?.[1]);
-		const max = GPU_MEMORY_CAP[norm(gpu)];
+		const max = caps[norm(gpu)];
 		if (gpu && max != null && Number.isFinite(share) && share > max) {
 			out.push({ id, description: String(description ?? id), gpu, share, max, reason: `${gpu} allows at most ${max} memory use, so ${share} is refused` });
 		}

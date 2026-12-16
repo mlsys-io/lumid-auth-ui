@@ -20,7 +20,7 @@ import { experimentChatPrompt, experimentMetricChoices, experimentNeedsData } fr
 import { measureServices, type MeasureService } from "@/lib/measure-service";
 import { defaultJudgedOn, experimentId, experimentNameWords, setupArms, setupChoices, setupGridArms, setupQuestion } from "@/lib/setups";
 import { gridAsksWords, gridWarning } from "@/lib/setup-grid";
-import { estimateWords, isGpuChoice, refusedVersions, refusedWords, withFleetValues } from "@/lib/gpu-check";
+import { capsFromApi, GPU_MEMORY_CAP, estimateWords, isGpuChoice, refusedVersions, refusedWords, withFleetValues } from "@/lib/gpu-check";
 import type { ComputeCapacity } from "@/lib/compute";
 import type { ServiceSummary } from "@/lib/service-line";
 import { plainCause } from "@/lib/activity";
@@ -87,10 +87,12 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 	const metricLabels = useMemo(() => uniqueMetricLabels(metrics.map((m) => m.name)), [metrics]);
 	// Every GPU and site the fleet lists (not only the service's declared few), and the service's own line for a time estimate.
 	const [cap, setCap] = useState<ComputeCapacity[] | null>(null);
+	const [caps, setCaps] = useState<Record<string, number>>(GPU_MEMORY_CAP);
 	const [lines, setLines] = useState<ServiceSummary[] | null>(null);
 	useEffect(() => {
 		let live = true;
 		me.computeSummary().then((r) => { if (live) setCap(r.capacity ?? null); }).catch(() => {});
+		me.measureGpus().then((r) => { if (live) setCaps(capsFromApi(r.gpus)); }).catch(() => {});
 		me.services().then((r) => { if (live) setLines([...(r.apps ?? []), ...(r.platform ?? [])]); }).catch(() => {});
 		return () => { live = false; };
 	}, []);
@@ -152,7 +154,7 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 	const [excluded, setExcluded] = useState<string[]>([]);
 	useEffect(() => { setExcluded([]); }, [key, key2, picked.join("\u0001"), picked2.join("\u0001")]);
 	const fixedGpu = String(wf.feedback.flatMap((f) => Object.entries(f.inputs ?? {})).find(([k]) => /^gpu$/i.test(k))?.[1] ?? "");
-	const refused = refusedVersions(allArms, fixedGpu);
+	const refused = refusedVersions(allArms, fixedGpu, caps);
 	const arms = allArms.filter((a) => !excluded.includes(a.id));
 	const isGpuExperiment = !!choices?.some(isGpuChoice) || !!fixedGpu;
 	const lineService = lines?.find((l) => wf.feedback.some((f) => { const m = f.module?.trim(); return !!m && (l.id === m || l.id.endsWith(`.${m.slice(m.lastIndexOf(".") + 1)}`)); }));

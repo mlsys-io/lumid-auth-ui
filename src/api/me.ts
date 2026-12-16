@@ -1170,6 +1170,9 @@ export const me = {
   // capacity is unavailable; the Compute panel then leaves it out.
   computeSummary: () =>
     call<{ capacity: import("@/lib/compute").ComputeCapacity[]; sites: Array<{ site: string; ok: boolean }>; as_of: string }>("GET", "/compute"),
+  // GET /me/measure/gpus — the GPUs a measurement can run on, with each one's memory-share limits (identity v0.5.634).
+  measureGpus: () =>
+    call<{ gpus: Array<{ gpu: string; name?: string; site?: string; memory_gib?: number; min_memory_share?: number | null; max_memory_share?: number | null }>; sites?: string[] }>("GET", "/measure/gpus"),
   // GET /me/apps/:app/queue — this app's queued/running/recent run requests,
   // read from the scheduler's queue (identity v0.5.481 + scheduler v0.4.111).
   appQueue: (app: string) =>
