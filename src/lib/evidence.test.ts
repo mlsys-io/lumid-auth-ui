@@ -297,4 +297,59 @@ check("one answer on a two-step chain: a version not at the last step yet shows 
 	eq(a.foot, "3 runs · $0.02");
 });
 
+// ── Round 15: goal limits and ties (2026-12-16, tester feedback items 2 and 7) ──
+// The tester's case: seven versions tie on goodput. Concurrency 4 has the worst
+// TTFT p99 (over the 700 ms limit); 8, 16 and 32 share the best TTFT p99.
+const SIM: EvidenceStepSpec[] = [{ step: "simulate", metrics: [
+	{ name: "goodput_tok_s", better: "higher" }, { name: "ttft_ms_p99", better: "lower" }, { name: "tpot_ms_p99", better: "lower" },
+] }];
+const simRow = (v: string, ttft: number, tpot: number, goodput = 22.4): MeExperimentRow => ({
+	ts: new Date(Date.UTC(2026, 11, 15, 0, t++)).toISOString(), variant_id: v,
+	metrics: { goodput_tok_s: goodput, ttft_ms_p99: ttft, tpot_ms_p99: tpot }, dims: {},
+});
+const simRows = (c8Tpot = 12): MeExperimentRow[] => [
+	simRow("c4", 1398.5, 10), simRow("c8", 560.1, c8Tpot), simRow("c16", 560.1, 15), simRow("c32", 560.1, 15),
+];
+const simVersions = ["c4", "c8", "c16", "c32"].map((id) => ({ id, label: `Max concurrency = ${id.slice(1)}` }));
+const LIMIT = [{ metric: "ttft_ms_p99", op: "<=" as const, value: 700 }];
+
+check("a tie-break keeps only the versions level on it (c4's TPOT no longer wins a tie it lost on TTFT)", () => {
+	const ev = evidenceOf({ steps: SIM, versions: simVersions, rows: simRows(), metric: "goodput_tok_s" });
+	// TTFT p99 ties c8/c16/c32 (560.1); TPOT p99 then separates those three. c4's TPOT (10) is the lowest overall but c4 is out of that tie.
+	eq([ev.best?.version, ev.best?.decidedBy?.name], ["c8", "tpot_ms_p99"]);
+});
+check("a version over a goal limit is marked and never ranked", () => {
+	const ev = evidenceOf({ steps: SIM, versions: simVersions, rows: simRows(), metric: "goodput_tok_s", limits: LIMIT });
+	eq([...ev.over.keys()], ["c4"]);
+	eq(ev.over.get("c4")?.includes("1,398.5") || ev.over.get("c4")?.includes("1398.5"), true, String(ev.over.get("c4")));
+	eq(ev.best?.version, "c8");
+	const a = answerOf(ev);
+	eq(a.rows.map((r) => [r.id, r.mark]), [["c4", "over limit"], ["c8", "best"], ["c16", ""], ["c32", ""]]);
+	eq(a.rows[0].why?.includes("700"), true, String(a.rows[0].why));
+	eq(a.why.includes("1 version is over the limit and not ranked"), true, a.why);
+});
+check("level on every metric: tied, listed, nobody starred", () => {
+	const ev = evidenceOf({ steps: SIM, versions: simVersions, rows: simRows(15), metric: "goodput_tok_s", limits: LIMIT });
+	eq(ev.best?.decidedBy ?? null, null);
+	eq(ev.best?.tied, ["c8", "c16", "c32"]);
+	const a = answerOf(ev);
+	eq(a.rows.map((r) => r.mark), ["over limit", "tied", "tied", "tied"]);
+	eq(a.lead.startsWith("3 versions tie at "), true, a.lead);
+	eq(a.why.startsWith("8, 16 and 32; nothing tells them apart yet"), true, a.why);
+});
+check("no version within the limit: no best, and the panel says so", () => {
+	const rows = [simRow("c4", 1398.5, 10), simRow("c8", 900, 12)];
+	const ev = evidenceOf({ steps: SIM, versions: simVersions.slice(0, 2), rows, metric: "goodput_tok_s", limits: LIMIT });
+	eq(ev.best, null);
+	const a = answerOf(ev);
+	eq(a.lead, "No version is within the limit yet");
+	eq(a.rows.map((r) => r.mark), ["over limit", "over limit"]);
+});
+check("a limit whose number nobody reported judges nothing", () => {
+	const rows = [{ ...simRow("c4", 1, 1), metrics: { goodput_tok_s: 22.4 } }, { ...simRow("c8", 1, 1), metrics: { goodput_tok_s: 20 } }];
+	const ev = evidenceOf({ steps: SIM, versions: simVersions.slice(0, 2), rows, metric: "goodput_tok_s", limits: LIMIT });
+	eq(ev.over.size, 0);
+	eq(ev.best?.version, "c4");
+});
+
 export const caseCount = checks.length;

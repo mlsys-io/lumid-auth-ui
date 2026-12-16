@@ -16,7 +16,7 @@
 
 import { parseDocument } from "yaml";
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
-import type { AppSpec, FeedbackMetric, FeedbackStep } from "@/lib/app-spec";
+import type { AppSpec, FeedbackMetric, FeedbackStep, GoalLimit } from "@/lib/app-spec";
 import { experimentLoop, humanId } from "@/lib/research-map";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
 
@@ -64,6 +64,21 @@ export function experimentSteps(spec: AppSpec | null | undefined, e: MeExperimen
 		return { step: f.step, metrics: f.metrics, ...(gate ? { gate } : {}), ...(f.service ? { service: f.service } : {}) };
 	});
 }
+
+/** The limits the experiment's workflow must stay within (its own goal's, else the app's). */
+export function limitsOf(spec: AppSpec | null | undefined, e: MeExperiment): GoalLimit[] {
+	const loop = experimentLoop(e);
+	const wf = spec?.workflows.find((w) => w.id === loop);
+	return wf?.goal?.limits?.length ? wf.goal.limits : spec?.goal?.limits ?? [];
+}
+
+const OP_WORDS: Record<GoalLimit["op"], string> = { "<=": "at most", "<": "under", ">=": "at least", ">": "over", "==": "exactly" };
+/** "TTFT p99 at most 700 ms". */
+export function limitWords(l: GoalLimit): string {
+	const m = humanMetric(l.metric);
+	return `${m.label} ${OP_WORDS[l.op]} ${fmtMetricValue(l.value, m.unit, l.metric)}`;
+}
+const holds = (x: number, l: GoalLimit): boolean => l.op === "<=" ? x <= l.value : l.op === "<" ? x < l.value : l.op === ">=" ? x >= l.value : l.op === ">" ? x > l.value : x === l.value;
 
 // ── words ────────────────────────────────────────────────────────────────
 
@@ -207,6 +222,11 @@ export interface Evidence {
 	 *  `tied`: every version showing that same number (incl. the best);
 	 *  `decidedBy`: the metric that broke the tie, when one did. */
 	best: { version: string; step: string; metric: string; value: number; tied?: string[]; decidedBy?: { name: string; label: string; unit: string; value: number } } | null;
+	/** Versions that break a goal limit, with the reason in words
+	 *  ("TTFT p99 1,398.5 ms; the limit is at most 700 ms"). Never ranked. */
+	over: Map<string, string>;
+	/** The limits in force, so a panel can say which ones nobody meets. */
+	limits: GoalLimit[];
 	/** Versions ready for the next step: they passed (or were measured at) step k
 	 *  and have no result at k+1. Furthest step first. Nothing runs without a press. */
 	next: EvidenceNext[];
@@ -260,6 +280,8 @@ export function evidenceOf(input: {
 	 *  used, at the step that reports the metric, only when no result row is
 	 *  served (identity returns rows only for the ledger it can read). */
 	aggregates?: Record<string, { n: number; mean: number }>;
+	/** The goal's limits. A version that breaks one is marked and never ranked. */
+	limits?: GoalLimit[];
 }): Evidence {
 	const running = input.running ?? new Set<string>();
 	// No feedback declared: the experiment's metric is the one step.
@@ -397,13 +419,32 @@ export function evidenceOf(input: {
 		if (vals.length && vals.every((x) => x === 0 || x === 1)) st.flag = true;
 	}
 
+	// A version that breaks a goal limit is said so and left out of the ranking.
+	// It reads the newest numbers at any step: a limit's metric (TTFT p99) is
+	// often reported by a different step than the one the goal maximises.
+	const limits = input.limits ?? [];
+	const over = new Map<string, string>();
+	for (const v of versions) {
+		for (const l of limits) {
+			let seen: number | null = null;
+			for (let k = steps.length - 1; k >= 0 && seen == null; k--) {
+				const x = Number(cells.get(v.id)!.get(steps[k].step)!.metrics?.[l.metric]);
+				if (Number.isFinite(x)) seen = x;
+			}
+			if (seen == null || holds(seen, l)) continue;
+			const m = humanMetric(l.metric);
+			over.set(v.id, `${m.label} ${fmtMetricValue(seen, m.unit, l.metric)}; the limit is ${limitWords(l)}`);
+			break;
+		}
+	}
+
 	let best: Evidence["best"] = null;
 	for (let k = steps.length - 1; k >= 0 && !best; k--) {
 		const st = steps[k];
 		if (st.flag) continue;
 		for (const v of versions) {
 			const c = cells.get(v.id)!.get(st.step)!;
-			if (c.value == null || c.state === "failed") continue;
+			if (c.value == null || c.state === "failed" || over.has(v.id)) continue;
 			if (!best || (st.higherIsBetter ? c.value > best.value : c.value < best.value)) best = { version: v.id, step: st.step, metric: st.metric, value: c.value };
 		}
 	}
@@ -417,22 +458,30 @@ export function evidenceOf(input: {
 		const shown = (x: number) => fmtMetricValue(x, st.unit, st.metric);
 		const tied = versions.filter((v) => {
 			const c = cells.get(v.id)!.get(b.step)!;
-			return c.value != null && c.state !== "failed" && shown(c.value) === shown(b.value);
+			return c.value != null && c.state !== "failed" && !over.has(v.id) && shown(c.value) === shown(b.value);
 		}).map((v) => v.id);
 		if (tied.length > 1) {
 			b.tied = tied;
+			// Each tie-break keeps only the versions that share the best value, and
+			// the next one looks at those alone. (It used to go back to the whole
+			// tie, so TPOT p99 chose among all 7 when three had tied on TTFT p99.)
+			let pool = tied;
 			for (const tb of st.tieBreakers ?? []) {
-				const vals = tied
+				const vals = pool
 					.map((id) => ({ id, x: Number(cells.get(id)!.get(b.step)!.metrics?.[tb.name]) }))
 					.filter((o) => Number.isFinite(o.x));
 				if (vals.length < 2) continue;
 				const pickBest = vals.reduce((a, o) => (tb.higherIsBetter ? (o.x > a.x ? o : a) : (o.x < a.x ? o : a)));
 				const fmt = (x: number) => fmtMetricValue(x, tb.unit, tb.name);
-				if (vals.filter((o) => fmt(o.x) === fmt(pickBest.x)).length > 1) continue;
+				const level = vals.filter((o) => fmt(o.x) === fmt(pickBest.x)).map((o) => o.id);
+				if (level.length > 1) { pool = level; continue; }
 				b.version = pickBest.id;
 				b.decidedBy = { name: tb.name, label: tb.label, unit: tb.unit, value: pickBest.x };
 				break;
 			}
+			// Still level after every metric: tied, not a pick. The versions left
+			// in the pool are the ones nothing could tell apart.
+			if (!b.decidedBy) b.tied = pool;
 		}
 	}
 
@@ -446,7 +495,7 @@ export function evidenceOf(input: {
 		if (ready.length) next.push({ step: steps[k + 1].step, label: steps[k + 1].label, versions: ready.map((v) => v.id), labels: ready.map((v) => v.label), runs: ready.length });
 	}
 
-	return { steps, versions, cells, best, next, unplaced, unplacedNames, fromState, cost_usd: steps.reduce((a, s) => a + s.cost_usd, 0) };
+	return { steps, versions, cells, best, over, limits, next, unplaced, unplacedNames, fromState, cost_usd: steps.reduce((a, s) => a + s.cost_usd, 0) };
 }
 
 // ── what the grid says ──────────────────────────────────────────────────
@@ -528,7 +577,7 @@ export function bestWords(ev: Evidence): string {
 // ── One answer (the experiment panel, 2026-12-07, operator: "the experiment
 // panel is still too complex" → "One answer only") ─────────────────────────
 
-export interface AnswerRow { id: string; label: string; value: string; mark: "best" | "failed" | "run failed" | "running" | "not run" | ""; why?: string;
+export interface AnswerRow { id: string; label: string; value: string; mark: "best" | "tied" | "over limit" | "failed" | "run failed" | "running" | "not run" | ""; why?: string;
 	/** The value is from an earlier step than the answer's ("Simulate"): not ranked with the rest. */
 	earlier?: string }
 export interface Answer {
@@ -584,10 +633,13 @@ export function answerOf(ev: Evidence, decided = false, runFailed?: ReadonlyMap<
 		const failed = ev.steps.map((s) => ({ s, c: cells?.get(s.step) })).find((x) => x.c?.state === "failed");
 		const running = ev.steps.some((s) => cells?.get(s.step)?.state === "running");
 		const broke = value === "—" && !failed && !running ? runFailed?.get(v.id) : undefined;
-		const mark: AnswerRow["mark"] = failed ? "failed" : running ? "running" : broke != null ? "run failed" : ev.best?.version === v.id ? "best" : value === "—" ? "not run" : "";
+		const overWhy = ev.over.get(v.id);
+		const stillTied = !!ev.best && !ev.best.decidedBy && (ev.best.tied?.length ?? 0) > 1 && ev.best.tied!.includes(v.id);
+		const mark: AnswerRow["mark"] = failed ? "failed" : running ? "running" : broke != null ? "run failed" : overWhy ? "over limit" : stillTied ? "tied" : ev.best?.version === v.id ? "best" : value === "—" ? "not run" : "";
 		return { id: v.id, label: short.get(v.id) ?? v.label, value, mark, ...(prev ? { earlier: prev.s.label } : {}),
 			...(failed ? { why: `didn't pass ${failed.s.label}${failed.c?.reason ? ` — ${failed.c.reason}` : ""}` } : {}),
-			...(broke != null ? { why: `its run failed ${runFailureWords(broke)}`.trim() } : {}) };
+			...(broke != null ? { why: `its run failed ${runFailureWords(broke)}`.trim() } : {}),
+			...(!failed && broke == null && overWhy ? { why: overWhy } : {}) };
 	});
 	let lead = "", why = "";
 	const b = ev.best;
@@ -595,14 +647,21 @@ export function answerOf(ev: Evidence, decided = false, runFailed?: ReadonlyMap<
 		const num = fmtMetricValue(b.value, st.unit, st.metric);
 		const others = (b.tied ?? [b.version]).filter((x) => x !== b.version);
 		if (others.length && !b.decidedBy) {
-			lead = `${others.length + 1} versions tie at ${num}`;
-			why = "nothing tells them apart yet";
+			const all = b.tied ?? [b.version, ...others];
+			lead = `${all.length} versions tie at ${num}`;
+			why = `${andList(all.map((x) => short.get(x) ?? humanId(x)))}; nothing tells them apart yet`;
 		} else {
 			lead = `${short.get(b.version) ?? humanId(b.version)} ${decided ? "wins" : "leads"} — ${num}`;
 			if (others.length && b.decidedBy) {
 				why = `tied with ${andList(others.map((x) => short.get(x) ?? humanId(x)))}; ${b.decidedBy.label} decides (${fmtMetricValue(b.decidedBy.value, b.decidedBy.unit, b.decidedBy.name)})`;
 			}
 		}
+	}
+	if (!b && ev.over.size) {
+		lead = `No version is within the limit yet`;
+		why = `${andList(ev.limits.map(limitWords))}; ${ev.over.size === 1 ? "1 version is" : `${ev.over.size} versions are`} over it`;
+	} else if (b && ev.over.size) {
+		why = [why, `${ev.over.size === 1 ? "1 version is" : `${ev.over.size} versions are`} over the limit and not ranked`].filter(Boolean).join("; ");
 	}
 	const runs = ev.steps.reduce((n, s) => n + s.runs, 0);
 	const cost = ev.steps.reduce((n, s) => n + s.cost_usd, 0);

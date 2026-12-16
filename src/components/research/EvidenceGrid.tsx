@@ -22,6 +22,7 @@ import { Check, Play, Star, X } from "lucide-react";
 import { me, waitForIntent, type MeExperiment, type MeExperimentRow } from "@/api/me";
 import { askOrStash } from "@/components/chat/askBus";
 import { Button } from "@/components/ui/button";
+import type { GoalLimit } from "@/lib/app-spec";
 import { estimateThrough } from "@/lib/run-through";
 import { pressWords } from "@/lib/spend";
 import { useAppUsage } from "@/components/research/SpendLine";
@@ -99,6 +100,8 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 								<span className="flex min-w-0 items-center gap-1.5">
 									<span className={cn("truncate", r.mark === "best" ? "font-semibold text-ink-900" : "text-ink-800")}>{r.label}</span>
 									{r.mark === "best" && <Star className="h-3 w-3 flex-shrink-0 fill-gold-500 text-gold-600" aria-label="best" />}
+									{r.mark === "tied" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-gold-700" data-mark-tied>tied</span>}
+									{r.mark === "over limit" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-brick-700" data-mark-over><X className="h-3 w-3" strokeWidth={3} aria-hidden />over limit</span>}
 									{r.mark === "failed" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-brick-700"><X className="h-3 w-3" strokeWidth={3} aria-hidden />didn&apos;t pass</span>}
 									{r.mark === "run failed" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-brick-700"><X className="h-3 w-3" strokeWidth={3} aria-hidden />run failed</span>}
 									{r.mark === "running" && !lines?.get(r.id) && <span className="inline-flex flex-shrink-0 items-center gap-1 text-micro text-lagoon-700"><span className="h-2 w-2 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-hidden />running</span>}
@@ -109,7 +112,7 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 									</span>
 								)}
 							</td>
-							<td className={cn("border-t border-ink-100 py-1 text-right font-mono tabular-nums", r.mark === "failed" || r.mark === "run failed" || r.mark === "not run" || r.earlier ? "text-ink-500" : "text-ink-900")}
+							<td className={cn("border-t border-ink-100 py-1 text-right font-mono tabular-nums", r.mark === "failed" || r.mark === "run failed" || r.mark === "not run" || r.mark === "over limit" || r.earlier ? "text-ink-500" : "text-ink-900")}
 								title={r.earlier ? `at ${r.earlier}; not run at the last step yet` : undefined}>
 								{r.value}{r.earlier && <span className="ml-1 font-sans text-nano">at {r.earlier}</span>}
 							</td>
@@ -353,7 +356,9 @@ function RunReady({ app, e, next, rows, steps }: { app: string; e: MeExperiment;
 
 /** The grid for one experiment: reads its results and the app's queue. Renders
  *  nothing until some result lands in a step. */
-export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion, pickedVersion, compact, foot, runFailed, compare }: {
+export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion, pickedVersion, compact, foot, runFailed, compare, limits }: {
+	/** The goal's limits (lib/evidence limitsOf): a version over one is marked, never ranked. */
+	limits?: GoalLimit[];
 	/** Compact only: tick versions in the table to compare them. */
 	compare?: AnswerCompare;
 	/** Compact only: versions whose latest run failed before a result, with its reason. */
@@ -388,10 +393,11 @@ export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion
 	const ev = useMemo(() => rows && evidenceOf({
 		steps, rows, running, metric, higherIsBetter: hib,
 		...(quietStages?.length ? { quietStages: new Set(quietStages) } : {}),
+		...(limits?.length ? { limits } : {}),
 		versions: versionsOf(e).map((v) => ({ id: v.id, label: v.label })),
 		aggregates: e.comparable === false ? undefined : e.variants ?? undefined,
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	}), [rows, running, steps, metric, hib, e.id, e.arms, e.variants, quietStages?.join(",")]);
+	}), [rows, running, steps, metric, hib, e.id, e.arms, e.variants, quietStages?.join(","), JSON.stringify(limits ?? [])]);
 	// Still reading, with results to show: hold the answer's place (its line, a
 	// row per version, the foot) so nothing under it jumps when it lands.
 	if (!rows && compact && versionsOf(e).some((v) => v.n > 0)) return <AnswerPlaceholder rows={versionsOf(e).length} />;

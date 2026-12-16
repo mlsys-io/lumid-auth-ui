@@ -171,8 +171,17 @@ check("versions: added after the last one, comments kept", () => {
 	eq(out.includes("# the funnel"), true);
 	eq(versionIds(out, "strategy_search"), ["baseline_m", "mom_6_1"]);
 	throws(() => addVersions(out, "strategy_search", [{ id: "mom_6_1", inputs: {} }]), /already a version/);
-	throws(() => addVersions(EXP, "old_style", [{ id: "b", inputs: {} }]), /older form/);
+	throws(() => addVersions(EXP, "old_style", [{ id: "a", inputs: {} }]), /already a version/);
+	throws(() => addVersions(EXP, "old_style", [{ id: "b", inputs: { id: "x" } }]), /can't be a setting/);
 	throws(() => addVersions(EXP, "nope", [{ id: "b", inputs: {} }]), /no experiment/);
+});
+
+check("versions: added to an experiment that lists arms (what New experiment writes), in the entries' own shape", () => {
+	const src = "experiments:\n  - id: made_here\n    workflow: simulate\n    arms:\n      - id: task_4\n        description: Task = 4\n        task: \"4\"\n";
+	const out = addVersions(src, "made_here", [{ id: "task_64", title: "Task 64", about: "bigger", inputs: { task: "64" } }]);
+	eq(versionIds(out, "made_here"), ["task_4", "task_64"]);
+	eq(/\n\s+- id: task_64\n\s+title: Task 64\n\s+description: bigger\n\s+task: "?64"?/.test(out), true, out);
+	eq(out.includes("versions:"), false, "no second list is started");
 });
 
 check("reads the simple scheme", () => {
