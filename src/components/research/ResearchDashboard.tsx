@@ -72,9 +72,7 @@ function readSeen(app: string): Record<string, string> | undefined {
 	try { const v = localStorage.getItem(seenKey(app)); return v ? JSON.parse(v) : undefined; } catch { return undefined; }
 }
 
-export default function ResearchDashboard({ app, exps, pending, rows, label, onSelect, inRail = false, railHas = false }: {
-	/** The chat rail is open and carries This week and Needs you: the cards above the map then show the other two (goal, best), so all four are in view by default (round 15). */
-	railHas?: boolean;
+export default function ResearchDashboard({ app, exps, pending, rows, label, onSelect, inRail = false }: {
 	app: string;
 	/** Drawn as the chat rail's Summary section (2026-12-11): the rail's heading, tiles two to a row. */
 	inRail?: boolean;
@@ -115,7 +113,7 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 
 	const usage = useAppUsage(app);
 	const instruments = useMemo(() => specServices(spec), [spec]);
-	const tiles = railHas && !inRail ? tilesNow.filter((t) => t.tile !== "needs" && t.tile !== "week") : tilesNow;
+	const tiles = tilesNow;
 	const phone = phoneSummary({ left: budgetLeftWords(budgetMeter(usage, undefined, { instruments })), needs: pending.length, failing: failing.length });
 	// The tiles hide as ONE row (2026-12-03, operator: "the top 4 boxes should be
 	// hidable as a whole, not individually"), not one ⋯ per tile. A reader's
