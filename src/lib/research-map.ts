@@ -794,7 +794,19 @@ export function mapSummary(exps: MeExperiment[], proposals: Proposal[], workflow
 /** What an experiment tries, said on its node: "Max concurrency" and its
  *  values, the leader marked — when every version reads "<setting> = <value>"
  *  (New experiment writes that); else each version's own label. */
-export function experimentSettings(e: MeExperiment): { setting: string | null; grid?: boolean; values: Array<{ id: string; text: string; tag: string; value?: string }> } {
+type Settings = { setting: string | null; grid?: boolean; values: Array<{ id: string; text: string; tag: string; value?: string }> };
+const settingsCache = new WeakMap<MeExperiment, Settings>();
+/** Per experiment object, like `versionsOf`: the map asked for it once a render, for every experiment, and a 550-version
+ *  experiment's grid of words is not cheap. Callers only read it. */
+export function experimentSettings(e: MeExperiment): Settings {
+	const hit = settingsCache.get(e);
+	if (hit) return hit;
+	const out = experimentSettingsUncached(e);
+	settingsCache.set(e, out);
+	return out;
+}
+
+function experimentSettingsUncached(e: MeExperiment): Settings {
 	const vs = versionsOf(e);
 	// A grid of two settings (2026-12-14): "Max concurrency × Model", each version "8 × llm-0.6b".
 	const grids = vs.map((v) => gridPairs(v.description));
