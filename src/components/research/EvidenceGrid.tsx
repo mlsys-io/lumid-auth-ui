@@ -15,7 +15,7 @@
 // steps carry gates sees which versions got how far. Words come from
 // lib/evidence.ts. Nothing runs without the press.
 
-import { useExperimentRows } from "@/hooks/useExperimentRows";
+import { queueSoon, useExperimentRows } from "@/hooks/useExperimentRows";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, Play, Star, X } from "lucide-react";
@@ -414,13 +414,14 @@ export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion
 	// revisit shows the answer at once instead of popping it in.
 	const rows = useExperimentRows(app, e.id);
 	const [running, setRunning] = useState<Set<string>>(() => new Set());
-	const load = useCallback(() => {
+	const load = useCallback((maxAgeMs?: number) => {
 		let live = true;
-		me.appQueue(app).then((q) => { if (live) setRunning(runningVersions((q.rows || []) as QueueRow[], e.id)); }).catch(() => {});
+		queueSoon(app, maxAgeMs).then((q) => { if (live) setRunning(runningVersions((q.rows || []) as QueueRow[], e.id)); }).catch(() => {});
 		return () => { live = false; };
 	}, [app, e.id]);
+	// On mount a queue read from a moment ago (the hover warm-up) will do; after a studio event it must be fresh.
 	useEffect(() => load(), [load]);
-	useStudioRefetch(["experiments", "runs"], () => { load(); });
+	useStudioRefetch(["experiments", "runs"], () => { load(0); });
 	// While versions are in flight (compact panel only): each one's place in a service's line.
 	const loop = experimentLoop(e);
 	const gpuOf = useMemo(() => new Map((e.arms || []).flatMap((a) => { const g = gpuOfArm(a as Record<string, unknown>); return g ? [[String(a.id), g] as [string, string]] : []; })), [e.arms]);

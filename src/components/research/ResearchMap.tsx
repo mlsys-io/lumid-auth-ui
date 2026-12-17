@@ -52,6 +52,7 @@ import EvidenceGrid from "@/components/research/EvidenceGrid";
 import PairedDelta from "@/components/research/PairedDelta";
 import AddVersions, { AddVersionsBody } from "@/components/research/AddVersions";
 import ExperimentSpend, { useExperimentRows } from "@/components/research/ExperimentSpend";
+import { warmExperiment } from "@/hooks/useExperimentRows";
 import { usePanelEnter } from "@/hooks/usePanelEnter";
 import HoldoutLine from "@/components/research/HoldoutLine";
 import { cellWords, evidenceOf, versionProgress, experimentSteps, limitsOf } from "@/lib/evidence";
@@ -540,6 +541,26 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	// The stage's height is measured by ResearchMap (it also decides whether the
 	// space fits at all); the canvas just uses it.
 	const height = stageHeight;
+	// Warm before the click. Idle: the panels' lazy pieces (the workflow's step graph and the run panel are code that
+	// would otherwise load on the first click of such a node). Hover: the experiment's rows and the queue its answer
+	// table asks for on mount (2026-12-17, operator: "try the hover warm-up and idle pre-compute").
+	useEffect(() => {
+		if (!ready) return;
+		const w = window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (h: number) => void };
+		const load = () => { void import("@/components/research/WorkflowDagCanvas"); void import("@/components/research/RunPanel"); };
+		if (w.requestIdleCallback && w.cancelIdleCallback) {
+			const h = w.requestIdleCallback(load, { timeout: 4000 });
+			return () => w.cancelIdleCallback?.(h);
+		}
+		const h = window.setTimeout(load, 1500);
+		return () => window.clearTimeout(h);
+	}, [ready]);
+	const warm = useCallback((id: string) => {
+		const n = drawn.nodes.find((x) => x.id === id);
+		if (!n) return;
+		if (n.kind === "experiment") warmExperiment(app, n.ref);
+		else if (n.kind === "workflow") void import("@/components/research/WorkflowDagCanvas");
+	}, [app, drawn.nodes]);
 	// Draw once. The spec answers first (a handful of workflow nodes) and the
 	// experiments seconds later (tens of setups); drawing the first and then
 	// the second re-divided the whole circle mid-turn, so everything on screen
@@ -554,6 +575,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 				selected={shown} lit={lit} grow={grow} order={order} height={height} insetRight={insetRight}
 				reselect={shown !== selected ? shown : null}
 				legend={<TaxonomyHelp />}
+				onWarm={warm}
 				onSelect={pick} />
 		</div>
 	);
