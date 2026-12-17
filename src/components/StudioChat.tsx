@@ -2467,6 +2467,24 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 						/>
 							</Fragment>
 						))}
+						{/* Which model answered. Identity can move a turn off the model the
+						    user picked (an image, a Search toggle, a platform-control
+						    request) and says so in the `route` event, which arrives
+						    before any text. Without this line a re-routed turn that
+						    queues for minutes looks like a hang on the model you chose
+						    (2026-12-17: Sonnet picked, DeepSeek answered after 7m49s). */}
+						{lastRoute?.autoRouted && lastRoute.modelUsed && messages[messages.length - 1]?.role === 'assistant' && (() => {
+							const label = (id: string) => models.find((m) => m.id === id)?.display_name || id;
+							const used = label(lastRoute.modelUsed);
+							const picked = model ? label(model) : '';
+							return (
+								<div className="pl-[38px] text-micro text-ink-600" data-testid="route-note">
+									Answered by <span className="font-medium text-ink-900">{used}</span>
+									{picked && picked !== used ? <> — switched from {picked} automatically</> : <> — chosen automatically</>}
+									{streaming ? '; waiting for it to start' : ''}
+								</div>
+							);
+						})()}
 						{/* Turn telemetry from the Claude Code `result` event —
 						    cost, wall/API duration, time-to-first-token, steps and
 						    the cache hit split. Attached to the finished reply. */}
