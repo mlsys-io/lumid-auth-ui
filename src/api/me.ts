@@ -1111,10 +1111,13 @@ export const me = {
   // adds to each cycle's cycle.json (parent_run_id / branch_label / key_metric).
   // When those fields are absent (older cycles) the tree degrades to a linear
   // by-time chain — the consumer handles that.
-  cyclesList: (app: string, loop: string, limit = 50) =>
+  // `study` asks identity for ONE experiment's runs before it applies the limit (an experiment's runs can sit behind
+  // a thousand newer ones of the same workflow); an identity that predates it ignores it, and callers filter anyway.
+  cyclesList: (app: string, loop: string, limit = 50, study?: { id: string; branches: string[] }) =>
     call<{ cycles: MeCycleListItem[]; count: number }>(
       "GET",
-      `/cycles?app=${encodeURIComponent(app)}&loop=${encodeURIComponent(loop)}&limit=${limit}`,
+      `/cycles?app=${encodeURIComponent(app)}&loop=${encodeURIComponent(loop)}&limit=${limit}` +
+        (study ? `&study=${encodeURIComponent(study.id)}&branches=${encodeURIComponent(study.branches.join(","))}` : ""),
     ),
 
   // ── Dataset / casebook explorer ─────────────────────────────────
