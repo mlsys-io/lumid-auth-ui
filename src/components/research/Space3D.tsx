@@ -142,6 +142,7 @@ function setS(el: HTMLElement | SVGElement, prop: "opacity" | "transform" | "zIn
 
 // Sink and float: the period range (the bob's height is BOB_UNITS, in lib/space3d —
 // labels reserve the band a dot drifts through).
+const CANVAS_MAX_PIXELS = 2.5e6;
 const BOB_MS = 5200, BOB_SPREAD_MS = 1800;
 // A mouse left still this long over empty space counts as idle (the space turns).
 const POINTER_REST_MS = 3000;
@@ -605,7 +606,10 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			const g = cv?.getContext("2d");
 			if (!cv || !g) return;
 			const C = stageColors(colorProbe.current);
-			const dpr = Math.min(2, window.devicePixelRatio || 1);
+			// The floor is soft light and faint lines: past ~2.5 megapixels of backing store a retina window's canvas costs
+			// more to hand to the compositor each frame (~29 ms at 6 MP, software raster) than the extra sharpness is worth
+			// (2026-12-17, operator: "camera transition is lagging"). Never below 1 device pixel per CSS pixel.
+			const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1, Math.sqrt(CANVAS_MAX_PIXELS / Math.max(1, W * H))));
 			const pw = Math.round(W * dpr), ph = Math.round(H * dpr);
 			if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
 			g.setTransform(dpr, 0, 0, dpr, 0, 0);
