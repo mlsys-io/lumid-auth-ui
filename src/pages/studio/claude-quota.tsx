@@ -42,6 +42,8 @@ import {
 	adminSetClaudePoolManager,
 	fetchClaudeFieldBoxes,
 	fetchOpenRouterBalance,
+	fetchPublicClaudeQuota,
+	type PublicQuotaAccount,
 	fetchVastBalance,
 	fetchSocKeys,
 	adminAddSocKey,
@@ -917,7 +919,7 @@ const THROUGHPUT_WINDOWS = [
 	[1440, '24h'],
 ] as const;
 
-function ThroughputPanel({ show }: { show: 'main' | 'onprem' }) {
+function ThroughputPanel({ show, pub = false }: { show: 'main' | 'onprem'; pub?: boolean }) {
 	const [minutes, setMinutes] = useState<number>(() => {
 		try {
 			const v = Number(localStorage.getItem('code.throughputMinutes'));
@@ -940,8 +942,9 @@ function ThroughputPanel({ show }: { show: 'main' | 'onprem' }) {
 	const load = useCallback(() => {
 		// 'main' (Overview) = Claude pool + SoC gateway; 'onprem' (Users / Keys) = the on-prem GPU backends.
 		if (show === 'main') {
-			fetchModelUsage('claude', minutes).then(setClaude).catch(() => setClaude(null));
-			fetchSocUsage(minutes).then(setSoc).catch(() => setSoc(null));
+			fetchModelUsage('claude', minutes, pub).then(setClaude).catch(() => setClaude(null));
+			// The SoC gateway view is keyed by API key id: admins only.
+			if (!pub) fetchSocUsage(minutes).then(setSoc).catch(() => setSoc(null));
 			return;
 		}
 		fetchModelUsage('onprem', minutes)
@@ -960,7 +963,7 @@ function ThroughputPanel({ show }: { show: 'main' | 'onprem' }) {
 				});
 			})
 			.catch(() => setOnprem(null));
-	}, [minutes, show]);
+	}, [minutes, show, pub]);
 	useEffect(() => {
 		load();
 		const t = setInterval(load, 30000);
@@ -2866,12 +2869,12 @@ function fmtDay(iso: string): string {
 // TokenTotalsBar: every token served so far, all models and all sources, at the
 // top of the page (both tabs). Its own poll; renders nothing until the endpoint
 // answers, so an older identity just leaves it out.
-function TokenTotalsBar() {
+function TokenTotalsBar({ pub = false }: { pub?: boolean }) {
 	const [data, setData] = useState<TokenTotalsResp | null>(null);
 
 	useEffect(() => {
 		let alive = true;
-		const load = () => fetchTokenTotals()
+		const load = () => fetchTokenTotals(pub)
 			.then((d) => { if (alive) setData(d); })
 			.catch(() => { /* degrade silently */ });
 		load();
@@ -3134,6 +3137,10 @@ export default function StudioClaudeQuota() {
 	// RequireSuperAdmin. Gate the reset controls on the stricter of the two.
 	const { user } = useAuth();
 	const isSuper = user?.role === 'super_admin';
+	// /code is open to every signed-in user; a normal user gets the redacted read-only
+	// view (identity /me/code/*): no balances, API keys, account names or Users / Keys tab.
+	const isAdmin = user?.role === 'admin' || isSuper;
+	const [publicAccounts, setPublicAccounts] = useState<PublicQuotaAccount[] | null>(null);
 	const [accounts, setAccounts] = useState<ClaudeQuotaAccount[] | null>(null);
 	const [userUsage, setUserUsage] = useState<ClaudeUserUsageResp | null>(null);
 	const [pools, setPools] = useState<ClaudePool[]>([]);
@@ -3149,14 +3156,16 @@ export default function StudioClaudeQuota() {
 	// the query hit the server's 10 s DB timeout). Keep the last table and SAY what happened.
 	const [userUsageErr, setUserUsageErr] = useState<string | null>(null);
 	const loadUserUsage = useCallback((fresh = false) => {
+		if (!isAdmin) return;
 		fetchClaudeUserUsage(fresh)
 			.then((d) => { setUserUsage(d); setUserUsageErr(null); })
 			.catch((e: any) => setUserUsageErr(plainCause(e?.response?.status ? `HTTP ${e.response.status}` : e?.message)));
-	}, []);
+	}, [isAdmin]);
 
 	const loadPools = useCallback(() => {
+		if (!isAdmin) return;
 		fetchClaudePools().then(setPools).catch(() => {});
-	}, []);
+	}, [isAdmin]);
 
 	// Deliberately does NOT call loadPools() — most callers (pause/resume,
 	// delete) never touch pool membership or an account's pool_id, so
@@ -3165,6 +3174,13 @@ export default function StudioClaudeQuota() {
 	// account, pool move) call loadPools() explicitly alongside this.
 	const load = useCallback((silent = false) => {
 		if (!silent) setLoading(true);
+		if (!isAdmin) {
+			fetchPublicClaudeQuota()
+				.then((d) => { setPublicAccounts(d.accounts ?? []); setError(null); setLastFetch(new Date()); })
+				.catch((e) => setError(String(e?.message || e)))
+				.finally(() => setLoading(false));
+			return;
+		}
 		fetchClaudeQuota()
 			.then((d) => {
 				setAccounts(d.accounts ?? []);
@@ -3174,7 +3190,7 @@ export default function StudioClaudeQuota() {
 			.catch((e) => setError(String(e?.message || e)))
 			.finally(() => setLoading(false));
 		loadUserUsage();
-	}, [loadUserUsage]);
+	}, [loadUserUsage, isAdmin]);
 
 	// Auto-refresh user usage every 2 min with a live countdown.
 	useEffect(() => {
@@ -3218,7 +3234,7 @@ export default function StudioClaudeQuota() {
 			<PageHeader
 				className="pb-0"
 				title="Token dashboard"
-				subtitle="Claude pool quota, model throughput, credit and GPUs — live."
+				subtitle={isAdmin ? 'Claude pool quota, model throughput, credit and GPUs — live.' : 'Claude pool quota and model throughput — live.'}
 				actions={
 					<>
 						{lastFetch && (
@@ -3230,23 +3246,25 @@ export default function StudioClaudeQuota() {
 							<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
 							Refresh
 						</Button>
-						<Button variant="accent" size="sm" onClick={() => { setReAddEmail(undefined); setShowAdd(true); }}>
-							<UserPlus className="w-3.5 h-3.5" />
-							Add account
-						</Button>
+						{isAdmin && (
+							<Button variant="accent" size="sm" onClick={() => { setReAddEmail(undefined); setShowAdd(true); }}>
+								<UserPlus className="w-3.5 h-3.5" />
+								Add account
+							</Button>
+						)}
 					</>
 				}
 			/>
 
 			<div className="mt-3 mb-1 grid grid-cols-1 gap-3 lg:grid-cols-2 lg:[&>*:only-child]:col-span-2">
-				<TokenTotalsBar />
-				<ClaudeApiKeysPanel />
+				<TokenTotalsBar pub={!isAdmin} />
+				{isAdmin && <ClaudeApiKeysPanel />}
 			</div>
 
 			{/* Two tabs: what the serving paths are doing (Overview) vs who/what is
 			    in the pool (Users / Keys). The choice is remembered per browser.
 			    Lumen: the same underline tabs PageHeader draws for routed views. */}
-			<div className="-mt-1 mb-2 flex gap-6 border-b border-border" role="tablist">
+			{isAdmin && <div className="-mt-1 mb-2 flex gap-6 border-b border-border" role="tablist">
 				{([['overview', 'Overview'], ['users', 'Users / Keys']] as const).map(([id, label]) => (
 					<button
 						key={id}
@@ -3260,7 +3278,7 @@ export default function StudioClaudeQuota() {
 						{label}
 					</button>
 				))}
-			</div>
+			</div>}
 
 			{error ? (
 				<div className="text-sm rounded border border-brick-200 bg-brick-50 text-brick-800 px-3 py-2">
@@ -3268,7 +3286,50 @@ export default function StudioClaudeQuota() {
 				</div>
 			) : null}
 
-			{tab === 'overview' && (
+			{!isAdmin && (
+				<>
+					<section className="space-y-2">
+						<h2 className="text-sm font-medium text-ink-800">
+							Claude pool accounts
+							{publicAccounts && (
+								<span className="ml-2 text-micro font-normal text-ink-600">
+									{publicAccounts.length} account{publicAccounts.length === 1 ? '' : 's'}
+								</span>
+							)}
+						</h2>
+						{publicAccounts === null && !error ? (
+							<div className="text-sm text-ink-600 italic flex items-center gap-2">
+								<Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…
+							</div>
+						) : (
+							<div className="rounded-lg border border-ink-200 bg-card divide-y divide-ink-100">
+								{(publicAccounts ?? []).map((a) => (
+									<div key={a.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2.5 py-1.5 min-w-0">
+										<SeverityDot severity={a.severity} />
+										<span className="w-44 shrink-0 truncate text-xs font-medium text-ink-800">{a.name}</span>
+										<div className="flex items-center gap-1.5 shrink-0">
+											<span className="text-nano text-ink-600 w-4">5h</span>
+											<MiniBar pct={a.five_hour_pct ?? 0} severity={a.severity} window="short" />
+											<span className={`text-nano font-mono w-8 text-right ${severityText(a.five_hour_pct ?? 0, a.severity, 'short')}`}>{Math.round(a.five_hour_pct ?? 0)}%</span>
+											<span className={`text-nano w-12 ${severityText(a.five_hour_pct ?? 0, a.severity, 'short')}`}>↺{fmtTime(a.five_hour_reset)}</span>
+										</div>
+										<div className="flex items-center gap-1.5 shrink-0">
+											<span className="text-nano text-ink-600 w-4">7d</span>
+											<MiniBar pct={a.seven_day_pct ?? 0} severity={a.severity} window="week" />
+											<span className={`text-nano font-mono w-8 text-right ${severityText(a.seven_day_pct ?? 0, a.severity, 'week')}`}>{Math.round(a.seven_day_pct ?? 0)}%</span>
+											<span className={`text-nano w-14 ${severityText(a.seven_day_pct ?? 0, a.severity, 'week')}`}>↺{fmtTime(a.seven_day_reset)}</span>
+										</div>
+										{a.stale && <span className="text-nano text-ink-600">stale</span>}
+									</div>
+								))}
+							</div>
+						)}
+					</section>
+					<ThroughputPanel show="main" pub />
+				</>
+			)}
+
+			{isAdmin && tab === 'overview' && (
 				<>
 					{/* One-glance status: the two metered balances side by side -- OpenRouter (pay per use) and Vast (prepaid GPUs). */}
 					<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3325,7 +3386,7 @@ export default function StudioClaudeQuota() {
 				</>
 			)}
 
-			{tab === 'users' && (
+			{isAdmin && tab === 'users' && (
 				<>
 
 					{/* Pooled NUS SoC LLM gateway keys (management; throughput is on Overview). */}

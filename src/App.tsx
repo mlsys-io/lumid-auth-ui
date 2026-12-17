@@ -638,13 +638,16 @@ export default function App() {
               </AdminGuard>
             }
           />
-          {/* Claude Code quota dashboard — admin + super_admin, top-level /code */}
+          {/* Token dashboard — any signed-in user, top-level /code. Normal users get
+              a redacted read-only view (no balances / API keys / account names /
+              Users-Keys tab); admins keep everything. The real gates are nginx
+              (/code: auth only) and the API (/me/code/* redacted, /admin/* admin). */}
           <Route
             path="/code"
             element={
-              <AdminGuard>
+              <AuthGuard requireAuth={true}>
                 <StudioClaudeQuota />
-              </AdminGuard>
+              </AuthGuard>
             }
           />
           {/* Claude pool session transcripts — any authed pool user sees their
