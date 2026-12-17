@@ -617,7 +617,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 						</div>}
 				</section>
 			)}
-			<StepStrip app={app} wf={wf} detail={latestDetail} onEdit={onEditSteps} />
+			<StepStrip app={app} wf={wf} detail={latestDetail} onEdit={onEditSteps} waitForGlide={!glided} />
 			{/* Its experiments are not listed here (2026-12-13, operator: "workflow panel, its experiments section not
 			    needed"): they hang under it on the map, and Run ▾ lists their versions. */}
 			{variants.length > 0 && (
@@ -649,7 +649,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
  *  until then only for one a service measured or whose steps were services). */
 const DAG_STATUS: Record<StepFacts["status"], WfStatus | undefined> = { done: "succeeded", reused: "succeeded", failed: "failed", held: "skipped", filtered: "skipped", skipped: "skipped", waiting: undefined };
 
-export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWorkflow; detail: MeCycleDetail | null; onEdit?: () => void }) {
+export function StepStrip({ app, wf, detail, onEdit, waitForGlide }: { app: string; wf: SpecWorkflow; detail: MeCycleDetail | null; onEdit?: () => void; waitForGlide?: boolean }) {
 	const stages = chainStages(wf.steps);
 	const measures = wf.feedback.filter((f) => f.module?.trim()).map((f) => ({ use: f.step, inputs: f.inputs ?? {}, module: f.module }));
 	// Drawn node by node: any service / op / Python / graph step, or branches. A plain
@@ -723,14 +723,17 @@ export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWo
 			</div>
 			{/* The same DAG as Edit, small and read-only (2026-12-08, operator picked it), as
 			    the workflow is now — not painted with the latest run (2026-12-09). */}
-			<Suspense fallback={<p className="text-caption text-ink-600">Drawing it…</p>}>
+			{waitForGlide
+				// The graph's canvas is the panel's heaviest mount; it waits for the camera glide to end and holds its place.
+				? <div className="min-h-[8rem] rounded-lg lumen-skeleton" style={{ height: builtHeight }} aria-hidden data-built-dag-waiting />
+				: <Suspense fallback={<p className="text-caption text-ink-600">Drawing it…</p>}>
 				{/* Movable and resizable (operator: "not moveable or resizable"): an onSelect makes it the view
 				    canvas — drag to pan, the zoom buttons, double-click to zoom — and the box drags taller or
 				    shorter by its bottom-right corner. It starts at the height that fits the whole graph. */}
 				<div className="min-h-[8rem] resize-y overflow-hidden rounded-lg border border-ink-200" style={{ height: builtHeight }} data-built-dag>
 					<WorkflowDagCanvas compact height="100%" graph={builtGraph} onSelect={() => {}} focusDim={false} />
 				</div>
-			</Suspense>
+			</Suspense>}
 		</section>
 	);
 }
