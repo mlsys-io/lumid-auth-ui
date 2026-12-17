@@ -962,18 +962,28 @@ function ExperimentDetail({ app, e, initialPicked, panel = false, onClose, onBac
  *  panel only shows its parent"): where it stands, its numbers, and its verbs. */
 /** An experiment's runs, as the workflow panel's boxes: a box opens its run's panel, shift-click picks for Compare
  *  (2026-12-13, operator: "workflow panel don't show runs, but move them to the experiment panel"). */
+/** How many of a workflow's runs the experiment panel reads while looking for this experiment's first. */
+const EXPERIMENT_RUNS_SEARCH_MAX = 1000;
 function ExperimentRuns({ app, e, spec }: { app: string; e: MeExperiment; spec: import("@/lib/app-spec").AppSpec }) {
 	const loop = experimentLoop(e);
 	const wf = spec.workflows.find((w) => w.id === loop);
 	const [limit, setLimit] = useState(100);
 	const { cycles, reload } = useCycles(app, wf ? loop : null, limit);
 	const runs = useMemo(() => cycles && runsOfExperiment(cycles, e), [cycles, e]);
+	const canMore = (cycles?.length ?? 0) >= limit;
+	// The workflow's runs come newest first, 100 a page, and this experiment's are filtered out of them: a sibling
+	// experiment that ran more recently fills the first page and this one read "No runs of this experiment yet" with
+	// its runs one page down (2026-12-17, operator: Serving Lab "Concurrency × model", 44 results, none shown). So
+	// while the filtered list is empty and older runs exist, read the next page, up to EXPERIMENT_RUNS_SEARCH_MAX.
+	const searching = !!runs && runs.length === 0 && canMore && limit < EXPERIMENT_RUNS_SEARCH_MAX;
+	useEffect(() => { if (searching) setLimit((l) => l + 100); }, [searching, limit]);
 	if (!wf) return null;
 	return (
 		<section aria-label="Its runs" className="space-y-1.5" data-exp-runs>
 			<h3 className="eyebrow">Its runs{runs?.length ? ` · ${runs.length}` : ""}</h3>
-			<RunsView app={app} wf={wf} cycles={runs} canMore={(cycles?.length ?? 0) >= limit} onMore={() => setLimit((l) => l + 100)}
-				onChanged={() => void reload()} empty="No runs of this experiment yet." />
+			<RunsView app={app} wf={wf} cycles={searching ? null : runs} canMore={canMore} onMore={() => setLimit((l) => l + 100)}
+				onChanged={() => void reload()}
+				empty={canMore ? `None of the workflow's latest ${cycles?.length ?? limit} runs are of this experiment.` : "No runs of this experiment yet."} />
 		</section>
 	);
 }
