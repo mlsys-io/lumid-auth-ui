@@ -37,9 +37,9 @@ export default function AppGitBadge({ app, version, className }: { app: string; 
 	return (
 		<div className={cn("flex min-w-0 items-center gap-1", className)} data-app-git>
 			{head && (href
-				? <a href={href} target="_blank" rel="noreferrer" className={cn(pill, "hover:border-ink-300 hover:text-ink-900")} data-git-badge
+				? <a href={href} target="_blank" rel="noreferrer" className={cn(pill, "hover:border-ink-300 hover:text-ink-900")} data-git-badge data-testid="app-git-badge" data-sha={head?.sha}
 					title={`${words}${drafts.length ? `\nDrafts: ${drafts.join(", ")}` : ""}\nOpen the commit on xp.io`}>{body}</a>
-				: <span className={pill} data-git-badge title={words}>{body}</span>)}
+				: <span className={pill} data-git-badge data-testid="app-git-badge" data-sha={head?.sha} title={words}>{body}</span>)}
 			{head && drafts.length > 0 && <span className="hidden flex-shrink-0 rounded-md bg-plum-50 px-1.5 py-1 text-micro font-medium text-plum-700 lg:inline" title={drafts.join(", ")}>{drafts.length} draft{drafts.length === 1 ? "" : "s"}</span>}
 			{sync && (
 				<span data-git-sync={state.sync} role="status" title={syncDetail(state.sync) ?? undefined}
