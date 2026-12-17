@@ -717,8 +717,11 @@ export function StepStrip({ app, wf, detail, onEdit }: { app: string; wf: SpecWo
 			{/* The same DAG as Edit, small and read-only (2026-12-08, operator picked it), as
 			    the workflow is now — not painted with the latest run (2026-12-09). */}
 			<Suspense fallback={<p className="text-caption text-ink-600">Drawing it…</p>}>
-				<div className="overflow-hidden rounded-lg border border-ink-200" data-built-dag>
-					<WorkflowDagCanvas compact height={builtHeight} graph={builtGraph} />
+				{/* Movable and resizable (operator: "not moveable or resizable"): an onSelect makes it the view
+				    canvas — drag to pan, the zoom buttons, double-click to zoom — and the box drags taller or
+				    shorter by its bottom-right corner. It starts at the height that fits the whole graph. */}
+				<div className="min-h-[8rem] resize-y overflow-hidden rounded-lg border border-ink-200" style={{ height: builtHeight }} data-built-dag>
+					<WorkflowDagCanvas compact height="100%" graph={builtGraph} onSelect={() => {}} focusDim={false} />
 				</div>
 			</Suspense>
 		</section>
