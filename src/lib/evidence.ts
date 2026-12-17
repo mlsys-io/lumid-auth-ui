@@ -590,7 +590,9 @@ export function bestWords(ev: Evidence): string {
 
 export interface AnswerRow { id: string; label: string; value: string; mark: "best" | "tied" | "over limit" | "failed" | "run failed" | "running" | "not run" | ""; why?: string;
 	/** The value is from an earlier step than the answer's ("Simulate"): not ranked with the rest. */
-	earlier?: string }
+	earlier?: string;
+	/** The number at the answering step (not an earlier step's): what a long list is ranked by. */
+	n?: number }
 export interface Answer {
 	/** The column of names: the shared setting ("Max concurrency"), else "Version". */
 	header: string;
@@ -647,7 +649,7 @@ export function answerOf(ev: Evidence, decided = false, runFailed?: ReadonlyMap<
 		const overWhy = ev.over.get(v.id);
 		const stillTied = !!ev.best && !ev.best.decidedBy && (ev.best.tied?.length ?? 0) > 1 && ev.best.tied!.includes(v.id);
 		const mark: AnswerRow["mark"] = failed ? "failed" : running ? "running" : broke != null ? "run failed" : overWhy ? "over limit" : stillTied ? "tied" : ev.best?.version === v.id ? "best" : value === "—" ? "not run" : "";
-		return { id: v.id, label: short.get(v.id) ?? v.label, value, mark, ...(prev ? { earlier: prev.s.label } : {}),
+		return { id: v.id, label: short.get(v.id) ?? v.label, value, mark, ...(!prev && at?.value != null ? { n: at.value } : {}), ...(prev ? { earlier: prev.s.label } : {}),
 			...(failed ? { why: `didn't pass ${failed.s.label}${failed.c?.reason ? ` — ${failed.c.reason}` : ""}` } : {}),
 			...(broke != null ? { why: `its run failed ${runFailureWords(broke)}`.trim() } : {}),
 			...(!failed && broke == null && overWhy ? { why: overWhy } : {}) };

@@ -25,6 +25,13 @@ export interface AppGraph {
 
 const cache = new Map<string, AppGraph>();
 
+/** The workflow rows are the same read twice (JSON equal): a refetch that found nothing new. */
+function sameRows(a: Map<string, MeWorkflowRow>, b: Map<string, MeWorkflowRow>): boolean {
+	if (a.size !== b.size) return false;
+	for (const [k, v] of b) { const w = a.get(k); if (!w || (w !== v && JSON.stringify(w) !== JSON.stringify(v))) return false; }
+	return true;
+}
+
 export function useAppGraph(app: string) {
 	const [graph, setGraph] = useState<AppGraph | null>(() => cache.get(app) ?? null);
 	const [error, setError] = useState<string | null>(null);
@@ -50,7 +57,15 @@ export function useAppGraph(app: string) {
 		} else if (prev) {
 			for (const [k, v] of prev.rows) rows.set(k, v);
 		}
-		const g: AppGraph = { text, sha, spec: readAppSpec(text), rows, editable: cfg.status === "fulfilled" };
+		// The same text is the same spec: re-reading it (a 480 KB spec is ~200 ms of YAML) and handing every memo a new
+		// spec object on each runs / workflows refetch made every node click recompute the ranking of every experiment
+		// (2026-12-17, My Serving Lab). Nothing changed at all: the same graph, so nothing downstream re-renders.
+		const editable = cfg.status === "fulfilled";
+		if (prev && prev.text === text && prev.sha === sha && prev.editable === editable && sameRows(prev.rows, rows)) {
+			if (live.current && onScreen.current === app) { setGraph(prev); setError(cfg.status === "rejected" ? "Couldn't read this app's spec" : null); }
+			return prev;
+		}
+		const g: AppGraph = { text, sha, spec: prev && prev.text === text ? prev.spec : readAppSpec(text), rows, editable };
 		cache.set(app, g);
 		if (live.current && onScreen.current === app) {
 			setGraph(g);
