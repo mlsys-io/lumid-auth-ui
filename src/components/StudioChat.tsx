@@ -328,7 +328,7 @@ function prewarmChat(model: string): void {
 	if (now - lastPrewarmAt < PREWARM_EVERY_MS) return;
 	lastPrewarmAt = now;
 	try {
-		void fetch('/api/v1/me/agent/chat/prewarm', { method: 'POST', credentials: 'include', keepalive: true }).catch(() => {});
+		void fetch('/api/v1/me/agent/chat/prewarm', { method: 'POST', credentials: 'include', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }) }).catch(() => {});
 	} catch { /* best-effort */ }
 }
 // Mutually-exclusive tool-forcing modes. '' = let the agent decide.
