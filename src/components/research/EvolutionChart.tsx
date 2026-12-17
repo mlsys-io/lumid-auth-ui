@@ -17,6 +17,7 @@ import { fmtMetricValue } from "@/lib/run-answer";
 import { lastStepPoints } from "@/lib/evolution";
 import { cn } from "@/lib/utils";
 import { useMeasuredWidth } from "@/hooks/useMeasuredWidth";
+import { useTipLeft } from "@/hooks/useTipLeft";
 
 const STROKE = ["stroke-chart-1", "stroke-chart-2", "stroke-chart-3", "stroke-chart-4", "stroke-chart-5", "stroke-chart-6", "stroke-chart-7", "stroke-chart-8"];
 const TEXT = ["text-chart-1", "text-chart-2", "text-chart-3", "text-chart-4", "text-chart-5", "text-chart-6", "text-chart-7", "text-chart-8"];
@@ -131,6 +132,10 @@ function OneChart({ series, metricKey, unit, higherIsBetter = true, comparable =
 	const [hoverT, setHoverT] = useState<number | null>(null);
 	const clipId = `evo-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
 	const svgRef = useRef<SVGSVGElement>(null);
+	// Above the early return below (hooks keep their order): the crosshair's place is set while rendering, read after.
+	const tipRef = useRef<HTMLDivElement>(null);
+	const tipFrac = useRef(0);
+	const tipLeft = useTipLeft(hoverT != null, tipFrac, wrapRef, svgRef, tipRef);
 
 	const dom = useMemo(() => {
 		const ts = lines.flatMap((l) => l.pts.map((p) => p.t));
@@ -163,6 +168,7 @@ function OneChart({ series, metricKey, unit, higherIsBetter = true, comparable =
 		for (const p of l.pts) { if (p.t <= hoverT) last = p; else break; }
 		return { l, p: last };
 	});
+	tipFrac.current = hoverT == null ? 0 : x(hoverT) / W;
 	const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
 		const r = svgRef.current?.getBoundingClientRect();
 		if (!r) return;
@@ -241,8 +247,8 @@ function OneChart({ series, metricKey, unit, higherIsBetter = true, comparable =
 					))}
 				</svg>
 				{at && hoverT != null && (
-					<div className="pointer-events-none absolute top-1 rounded-lg border border-ink-200 bg-card px-2 py-1.5 shadow-e2 text-micro space-y-0.5"
-						style={x(hoverT) / W > 0.5 ? { right: `${100 - (x(hoverT) / W) * 100 + 1}%` } : { left: `${(x(hoverT) / W) * 100 + 1}%` }}>
+					<div ref={tipRef} className="pointer-events-none absolute top-1 max-w-full rounded-lg border border-ink-200 bg-card px-2 py-1.5 shadow-e2 text-micro space-y-0.5"
+						style={{ left: tipLeft ?? 0, visibility: tipLeft == null ? "hidden" : undefined }}>
 						<div className="font-medium text-ink-800">{day(hoverT)}</div>
 						{at.map(({ l, p }) => (
 							<div key={l.id} className="flex items-center gap-1.5 whitespace-nowrap">
