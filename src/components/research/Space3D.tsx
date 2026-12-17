@@ -50,6 +50,8 @@ export interface Space3DProps {
 	selected: string | null;
 	/** `shift`: the click held ⇧ (the graph's "compare with" gesture). */
 	onSelect: (id: string | null, shift?: boolean) => void;
+	/** The pointer has settled on a node (before any click): warm what its panel will ask for. */
+	onWarm?: (id: string) => void;
 	/** A node drawn as selected on behalf of something inside it (a family,
 	 *  while one of its versions is open): clicking it opens it rather than
 	 *  clearing the selection. */
@@ -190,7 +192,7 @@ const BOB_MS = 5200, BOB_SPREAD_MS = 1800;
 // A mouse left still this long over empty space counts as idle (the space turns).
 const POINTER_REST_MS = 3000;
 
-export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard, legend }: Space3DProps) {
+export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, onWarm, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard, legend }: Space3DProps) {
 	const insetRef = useRef(insetBottom);
 	insetRef.current = insetBottom;
 	const rightRef = useRef(insetRight);
@@ -439,7 +441,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			return;
 		}
 		window.clearTimeout(hoverLeaveTimer.current);
-		if (hoveredRef.current !== id) { hoverLockUntil.current = now + 300; setHovered(id); }
+		if (hoveredRef.current !== id) { hoverLockUntil.current = now + 300; setHovered(id); onWarm?.(id); }
 	};
 	const leaveNode = (id: string) => {
 		if (hoverPending.current === id) hoverPending.current = null;
