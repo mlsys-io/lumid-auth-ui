@@ -34,9 +34,18 @@ export function useRankedExperiments(app: string, exps: MeExperiment[], spec: Ap
 	return useMemo(() => exps.map((e) => {
 		const r = keptRows(app, e.id);
 		if (!r || !r.length || !spec) return e;
+		// The same experiment, rows, spec and text give the same answer, and the SAME object: a new object per recompute
+		// threw away every per-experiment cache downstream (versionsOf, experimentSettings), which on Serving Lab's
+		// 300- and 550-version experiments cost ~1 s at 4x CPU on each node click (2026-12-17).
+		const hit = rankedKept.get(e);
+		if (hit && hit.r === r && hit.spec === spec && hit.specText === specText) return hit.out;
 		let ranked: Ranked | null = null;
 		try { ranked = rankingOf(evidenceForExperiment(e, r, spec, specText)); } catch { ranked = null; }
-		return withRanking(e, ranked);
+		const out = withRanking(e, ranked);
+		rankedKept.set(e, { r, spec, specText, out });
+		return out;
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	}), [exps, app, spec, specText, rows]);
 }
+
+const rankedKept = new WeakMap<MeExperiment, { r: unknown; spec: AppSpec; specText: string | undefined; out: MeExperiment }>();
