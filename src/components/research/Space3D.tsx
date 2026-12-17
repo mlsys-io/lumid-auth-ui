@@ -426,7 +426,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		zoomGoal: null as null | { zoom: number; x: number; y: number },
 		// The camera the node springs were last placed for (see draw()).
 		springCam: null as null | Camera,
-		lastInput: 0, hover: false, lastPointerMove: 0, rampT: 0, lastT: 0, lastDrawAt: 0, lastDeclutterAt: 0, dt: 16,
+		lastInput: 0, hover: false, lastPointerMove: 0, rampT: 0, lastT: 0, lastDrawAt: 0, lastDeclutterAt: 0, leafTick: 0, dt: 16,
 		// Parked: the reader zoomed in or moved the space to look at something, so
 		// it holds still (no idle turning) until Show everything or a zoom back out
 		// to the overview (2026-11-26: "when zoom can show more, not rotate").
@@ -930,7 +930,12 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				// The route's midpoint (by length) carries the label.
 				if (lb) { setA(lb, "x", mx.toFixed(1)); setA(lb, "y", (my - 6).toFixed(1)); }
 			}
-			particles.forEach((pt, i) => {
+			// While the camera glides or zooms, the small run leaves (about 180 transform writes a frame, each a style
+			// recalculation) follow every other frame: they drift slowly, and the nodes and links keep full rate.
+			const moving = !!(st.camTarget || st.zoomGoal);
+			st.leafTick = (st.leafTick || 0) + 1;
+			const leafSkip = moving && (st.leafTick & 1) === 1;
+			if (!leafSkip) particles.forEach((pt, i) => {
 				const c = particleEls.current[i];
 				const w = world.get(pt.node);
 				if (!c || !w) return;
