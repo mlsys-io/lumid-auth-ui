@@ -2803,6 +2803,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 					<div className="order-first w-full relative group">
 						<textarea
 							aria-label="Message the assistant"
+							data-testid="chat-composer"
 							value={input}
 							onFocus={() => prewarmChat(model)}
 							onChange={(e) => {
@@ -3774,6 +3775,7 @@ function ModelChip({
 					streaming ? 'opacity-50 cursor-not-allowed' : '',
 				].join(' ')}
 				title="Choose the AI model"
+				data-testid="chat-model-picker"
 			>
 				<Cpu className="w-3 h-3 flex-shrink-0 opacity-70" />
 				<span className="truncate max-w-[160px]">{current ? modelShortLabel(current) : (model || 'Model')}</span>
@@ -3796,6 +3798,7 @@ function ModelChip({
 									key={m.id}
 									type="button"
 									onClick={() => { setModel(m.id); setOpen(false); }}
+									data-testid="chat-model-option" data-model-id={m.id}
 									className={[
 										'w-full text-left flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-caption transition-colors',
 										m.id === model ? 'bg-gold-50 text-gold-800' : 'text-foreground hover:bg-muted/60',
