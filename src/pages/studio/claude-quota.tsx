@@ -943,8 +943,8 @@ function ThroughputPanel({ show, pub = false }: { show: 'main' | 'onprem'; pub?:
 		// 'main' (Overview) = Claude pool + SoC gateway; 'onprem' (Users / Keys) = the on-prem GPU backends.
 		if (show === 'main') {
 			fetchModelUsage('claude', minutes, pub).then(setClaude).catch(() => setClaude(null));
-			// The SoC gateway view is keyed by API key id: admins only.
-			if (!pub) fetchSocUsage(minutes).then(setSoc).catch(() => setSoc(null));
+			// pub = redacted: no per-key ids, exits or error reasons (identity /me/code/soc-usage).
+			fetchSocUsage(minutes, pub).then(setSoc).catch(() => setSoc(null));
 			return;
 		}
 		fetchModelUsage('onprem', minutes)
@@ -3326,6 +3326,8 @@ export default function StudioClaudeQuota() {
 						)}
 					</section>
 					<ThroughputPanel show="main" pub />
+					{/* Machines only: how every site's GPUs are split and what is free. No renters (that half is admin). */}
+					<GpusTab show="machines" compact />
 				</>
 			)}
 

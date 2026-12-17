@@ -1153,8 +1153,8 @@ export interface SocUsageResp {
 	minutes: number;
 }
 
-export async function fetchSocUsage(minutes = 60): Promise<SocUsageResp> {
-	const r = await apiClient.get<DataResponse<SocUsageResp>>(`/api/v1/admin/soc-keys/usage?minutes=${minutes}`);
+export async function fetchSocUsage(minutes = 60, pub = false): Promise<SocUsageResp> {
+	const r = await apiClient.get<DataResponse<SocUsageResp>>(`/api/v1/${pub ? 'me/code/soc-usage' : 'admin/soc-keys/usage'}?minutes=${minutes}`);
 	return r.data.data;
 }
 
