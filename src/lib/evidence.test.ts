@@ -181,6 +181,9 @@ check("gates from the spec (read defensively) and from its text", () => {
 - id: full_run
 `;
 	eq(gatesFromText(text), { screen: { quick_check: "coverage_ok >= 1" } });
+	// The same text is parsed once: every experiment of a spec asks for it.
+	eq(gatesFromText(text) === gatesFromText(text), true, "kept per text");
+	eq(gatesFromText("workflows: []\n"), {});
 	const e = { id: "search", loops: ["screen"], dispatch: { loop: "screen" } } as unknown as MeExperiment;
 	eq(experimentSteps(readAppSpec(text), e, text).map((s) => [s.step, s.gate ?? null]), [["quick_check", "coverage_ok >= 1"], ["full_run", null]]);
 	eq(experimentSteps(readAppSpec(text), { ...e, loops: ["quick_check"], dispatch: {} } as MeExperiment), []);

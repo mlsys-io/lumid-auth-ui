@@ -35,7 +35,18 @@ const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 /** `{workflow id → {step → gate}}` straight from the spec's text — for a
  *  spec reader that drops the `gate` key. Never throws. */
 export function gatesFromText(text: string): Record<string, Record<string, string>> {
+	// One experiment after another asked for the same text (23 of them on Serving Lab's 520 KB spec: one 9 s blocking
+	// task at 4x CPU, 2026-12-17): the last answer is kept per text. Callers only read it.
+	if (gatesKept && gatesKept.text === text) return gatesKept.gates;
+	const gates = gatesFromTextUncached(text);
+	gatesKept = { text, gates };
+	return gates;
+}
+let gatesKept: { text: string; gates: Record<string, Record<string, string>> } | null = null;
+
+function gatesFromTextUncached(text: string): Record<string, Record<string, string>> {
 	const out: Record<string, Record<string, string>> = {};
+	if (!text || !text.includes("gate")) return out; // no `gate` key anywhere: nothing to read
 	let d: unknown;
 	try { d = parseDocument(text || "").toJS(); } catch { return out; }
 	const o = (d && typeof d === "object" ? d : {}) as Record<string, unknown>;
