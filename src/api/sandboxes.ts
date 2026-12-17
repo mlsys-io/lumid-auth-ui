@@ -35,10 +35,11 @@ export const PUBLIC_SANDBOX_SITE = "home";
 
 /** Sites that run a sandbox-control. `vast` is deliberately absent — see ComputeShell.
  *  `amd` (2026-12-15): the AMD lab's Radeon 8060S boxes, each rented whole, reached through the amd-tunnel. */
-export const SANDBOX_SITES = ["home", "office", "nus"];
-// `amd` is left out on purpose (2026-12-16, operator: "AMD cluster is flowmesh only for now"): the AMD lab runs FlowMesh
-// work only, so a sandbox there never schedules. Add "amd" back to BOTH lists when its sandboxes return; its gateway,
-// control API and front-door hop (31231) are still in place.
+export const SANDBOX_SITES = ["home", "office", "nus", "amd"];
+
+/** Sites with GPU boxes only: sandbox-control keeps CPU sandboxes off the AMD APUs (their RAM is the GPU's), so a CPU
+ *  request there would sit Queued with "didn't match node affinity". The form offers Whole GPU only. */
+export const GPU_ONLY_SANDBOX_SITES = ["amd"];
 
 /**
  * Sites a NON-ADMIN may use.
@@ -57,7 +58,7 @@ export const SANDBOX_SITES = ["home", "office", "nus"];
  * and it has no public SSH entry point, so listing it for a user would offer a
  * site they cannot actually use.
  */
-export const USER_SANDBOX_SITES = ["home", "office"];
+export const USER_SANDBOX_SITES = ["home", "office", "amd"];
 
 /**
  * Request path for a site.

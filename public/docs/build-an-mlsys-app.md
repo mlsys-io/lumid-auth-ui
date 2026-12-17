@@ -231,7 +231,7 @@ Lumid also has three **AMD Ryzen AI Max+ 395** machines (`amd-205`, `amd-206`, `
 |---|---|---|---|
 | A prediction in seconds, to rank designs | **Simulate a design** (sections 3–11) | The simulator. Profile `protocol-v1.21` is an **RTX 5080**, `protocol-v1.20` an RX 9070 XT, and **`protocol-v1.22` a Ryzen AI Max+ 395** (24 TFLOPS, 210 GB/s, 117 GiB shared). It is uncalibrated and reports no energy for the 395. | Free |
 | The winner measured for real, with latency, memory and energy | **Run a design on a real GPU** (section 12) | NVIDIA cards (office RTX 5080 / RTX 5090, home RTX PRO 4000, office GB10 at a memory share of 0.5 or less) **or a 395** (`amd-205`, `amd-206`) | Waits in line, a few minutes |
-| Your own code or serving stack on the 395 | A **sandbox on the `amd` site** (below) — **not offered for now**: the AMD lab runs FlowMesh work only | One whole 395 machine | Free, up to 24 hours per sandbox |
+| Your own code or serving stack on the 395 | A **sandbox on the `amd` site** (below) | One whole 395 machine | Free, up to 24 hours per sandbox |
 
 ### Run your design on a 395
 
@@ -240,8 +240,6 @@ A 395 is one more GPU type in section 12, like the GB10: type **Radeon 8060S** i
 One run, to show the order of magnitude: the template baseline with `serving.max_concurrency` 8 (`llm-1.7b`), task 9.2, development workload, profile `protocol-v1.22`: goodput 6.4 tok/s, TTFT p99 6.8 s (over the exercise's 2 s limit), decode 16 tok/s, all 12 requests completed, 77 W average (17 W idle), about 1.0 J per output token. It is a different design from section 12's winner, so don't set it against the RTX 5080 and GB10 rows; serve the same design on each card to compare.
 
 ### Rent a 395 as a sandbox
-
-> **Not available for now.** The AMD lab runs FlowMesh work only at the moment (the guided GPU run above still works), so a sandbox there would never start and the site is not offered. The steps below are for when sandboxes return.
 
 1. Open **Research Fleet → Sandboxes**, press **New sandbox**, and choose site **amd** and card **AMD Radeon 8060S Graphics**. Any signed-in account can. Add an SSH key first ([Sandboxes guide, step 1](/studio/docs/sandboxes)).
 2. You get the **whole machine**: a 96 GB GPU pool, about 20 GiB of CPU memory, 30 cores, and a 50 GiB home that stays when you delete the box. It is ready in about 10 seconds.
