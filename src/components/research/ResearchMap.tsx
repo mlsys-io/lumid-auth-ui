@@ -968,7 +968,8 @@ function ExperimentRuns({ app, e, spec }: { app: string; e: MeExperiment; spec: 
 	const loop = experimentLoop(e);
 	const wf = spec.workflows.find((w) => w.id === loop);
 	const [limit, setLimit] = useState(100);
-	const { cycles, reload } = useCycles(app, wf ? loop : null, limit);
+	const study = useMemo(() => ({ id: e.id, branches: versionsOf(e).map((v) => v.id) }), [e]);
+	const { cycles, reload } = useCycles(app, wf ? loop : null, limit, study);
 	// Rows recorded under a workflow since retired (Serving Lab: "gpu_run_home", folded into "gpu_run" on 12-14) name
 	// that workflow in dims.chain and their run in cycle_ts: read that workflow's runs too and match by the row's run.
 	const rows = useExperimentRows(app, e.id);

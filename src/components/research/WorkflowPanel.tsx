@@ -91,8 +91,8 @@ const ask = (prompt: string, context: Record<string, unknown>) =>
 
 const cyclesCache = new Map<string, { at: number; cycles: MeCycleListItem[] }>();
 /** A workflow's recent runs (newest first); polls every 5 s while one is running. */
-export function useCycles(app: string, loop: string | null, limit = 40) {
-	const key = `${app}:${loop}:${limit}`;
+export function useCycles(app: string, loop: string | null, limit = 40, study?: { id: string; branches: string[] }) {
+	const key = `${app}:${loop}:${limit}:${study ? `${study.id}|${study.branches.join(",")}` : ""}`;
 	const [cycles, setCycles] = useState<MeCycleListItem[] | null>(() => (loop ? cyclesCache.get(key)?.cycles ?? null : null));
 	// The workflow on screen now: a late answer for another one is cached, not shown.
 	const onScreen = useRef(key);
@@ -100,12 +100,12 @@ export function useCycles(app: string, loop: string | null, limit = 40) {
 	const load = useCallback(async () => {
 		if (!loop) return;
 		try {
-			const r = await me.cyclesList(app, loop, limit);
+			const r = await me.cyclesList(app, loop, limit, study);
 			const c = (r.cycles || []).slice().sort((a, b) => (dirIdToSec(b.ts) ?? 0) - (dirIdToSec(a.ts) ?? 0));
 			cyclesCache.set(key, { at: Date.now(), cycles: c });
 			if (onScreen.current === key) setCycles(c);
 		} catch { if (onScreen.current === key) setCycles((cur) => cur ?? []); }
-	}, [app, loop, key, limit]);
+	}, [app, loop, key, limit]); // eslint-disable-line react-hooks/exhaustive-deps -- `study` is part of key
 	useEffect(() => { setCycles(loop ? cyclesCache.get(key)?.cycles ?? null : null); void load(); }, [key, loop, load]);
 	// A run started, moved or ended (the runs feed fires this): read the list again (R15 bug 6: "No runs of this
 	// experiment yet" beside "All 4 runs finished" until a reload).
