@@ -425,7 +425,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		zoomGoal: null as null | { zoom: number; x: number; y: number },
 		// The camera the node springs were last placed for (see draw()).
 		springCam: null as null | Camera,
-		lastInput: 0, hover: false, lastPointerMove: 0, rampT: 0, lastT: 0, dt: 16,
+		lastInput: 0, hover: false, lastPointerMove: 0, rampT: 0, lastT: 0, lastDrawAt: 0, lastDeclutterAt: 0, dt: 16,
 		// Parked: the reader zoomed in or moved the space to look at something, so
 		// it holds still (no idle turning) until Show everything or a zoom back out
 		// to the overview (2026-11-26: "when zoom can show more, not rotate").
@@ -544,6 +544,13 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		dotLabels.current.clear();
 		const frame = (t: number) => {
 			st.raf = 0;
+			// Only the ambient drift is moving (nothing touched for 1.2 s, no pointer over the map, no zoom or growth in
+			// flight): a 5 s bob looks the same at 20 fps, and the frame (~900 attribute writes and the label pass) costs
+			// half as much. The frame work competes with React's on every node click (2026-12-17, My Serving Lab: 1.1 s of
+			// a 5 s window at 4x CPU).
+			if (t - st.lastDrawAt < 44 && t - st.lastInput > 1200 && !st.hover && !st.drag && !st.pinch && !st.zoomGoal && !st.camTarget && !st.rampT
+				&& !(grow && !reduced && t - st.bornAt < 2600) && !document.hidden) { st.raf = requestAnimationFrame(frame); return; }
+			st.lastDrawAt = t;
 			const dt = Math.min(50, t - (st.lastT || t));
 			st.lastT = t;
 			st.dt = dt || 16;
@@ -846,7 +853,10 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				setS(el, "filter", "none");
 				setS(el, "visibility", p.visible && out > 0.01 ? "visible" : "hidden");
 			}
-			declutter(proj, t);
+			// Labels are placed from each node's REST point (the bob is taken back out), so while only the ambient drift
+			// moves them the placement can't change: redo it every ~130 ms, and every frame in the 1.2 s after any input,
+			// selection or data change (2026-12-17: ~25% of the frame at idle).
+			if (t - st.lastInput < 1200 || st.hover || st.drag || st.pinch || st.zoomGoal || st.camTarget || t - st.lastDeclutterAt > 130) { st.lastDeclutterAt = t; declutter(proj, t); }
 			for (const e of edges) {
 				const ln = edgeEls.current.get(e.id);
 				const a = proj.get(e.source), b = proj.get(e.target);
