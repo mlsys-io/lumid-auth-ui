@@ -15,7 +15,7 @@
 import { useAfterGlide } from "@/hooks/useAfterGlide";
 import { skipKind } from "@/lib/run-skip";
 import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ChevronDown, ChevronRight, FlaskConical, Loader2, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -611,6 +611,16 @@ function useFailedVersionRuns(app: string, loop: string): ReadonlyMap<string, st
 	useEffect(() => load(), [load]);
 	useStudioRefetch(["runs"], () => { load(); });
 	return m;
+}
+
+/** The panel's content renders at a lower priority than the map around it: a click picks the node, the camera starts
+ *  to glide and the map redraws first, and the panel (hundreds of rows of words behind it) follows in interruptible
+ *  slices instead of one long task in front of the glide (2026-12-17, operator: "when clicking a node, camera
+ *  transition is lagging"; the camera began 30-50 ms after the click at full speed, 100-230 ms at 4x CPU). Closing
+ *  is immediate: nothing is kept once there is no panel. */
+function DeferredPanel({ node }: { node: React.ReactNode }) {
+	const deferred = useDeferredValue(node);
+	return <>{node ? deferred : null}</>;
 }
 
 /** One folded section of the experiment panel (2026-12-07, operator: "the
@@ -1585,7 +1595,7 @@ export default function ResearchMap({ app }: { app: string }) {
 					<button type="button" className="underline" onClick={() => setPicking(false)}>cancel</button>
 				</div>
 			)}
-			{panel}
+			<DeferredPanel node={panel} />
 			{panel && stage.width > 640 && (
 				<div role="separator" aria-orientation="vertical" aria-label="Resize the panel" tabIndex={0}
 					aria-valuemin={PANEL_PX} aria-valuemax={maxPanelPx} aria-valuenow={Math.round(sidePx)}
