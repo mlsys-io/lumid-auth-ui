@@ -314,6 +314,23 @@ const modelHasAppTools = (m?: ModelOption) => m?.app_tools !== false;
 // tools) and an older server omits it entirely, so keying the menu on it would
 // silently collapse both groups into one.
 const isCodeModel = (id: string) => id.startsWith('claude-code');
+
+// Resume-on-focus: a paused chat sandbox costs the first message 0.7–1.4 s to
+// wake. Focusing the composer tells the server to wake it while the person
+// types. Fire-and-forget, claude-code lane only, once per PREWARM_EVERY_MS per
+// tab; the server throttles again and always answers 204, so a failure here is
+// invisible by design.
+const PREWARM_EVERY_MS = 120_000;
+let lastPrewarmAt = 0;
+function prewarmChat(model: string): void {
+	if (!isCodeModel(model)) return;
+	const now = Date.now();
+	if (now - lastPrewarmAt < PREWARM_EVERY_MS) return;
+	lastPrewarmAt = now;
+	try {
+		void fetch('/api/v1/me/agent/chat/prewarm', { method: 'POST', credentials: 'include', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }) }).catch(() => {});
+	} catch { /* best-effort */ }
+}
 // Mutually-exclusive tool-forcing modes. '' = let the agent decide.
 type ChatMode = '' | 'search' | 'deep_research';
 
@@ -2780,8 +2797,10 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 						<textarea
 							aria-label="Message the assistant"
 							value={input}
+							onFocus={() => prewarmChat(model)}
 							onChange={(e) => {
 								const v = e.target.value;
+								prewarmChat(model);
 								setInput(v);
 								if (v.startsWith('/')) {
 									const q = v.toLowerCase();
