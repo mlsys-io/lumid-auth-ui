@@ -55,6 +55,10 @@ export type AnswerCompare = { ids: ReadonlySet<string>; picked: readonly string[
 	/** The most versions Compare takes: past it, the other boxes are off and the foot says why. */
 	max?: number };
 
+/** Past this many versions the answer table shows its best and a find box. */
+const ANSWER_ROWS_SHOWN = 12;
+const ANSWER_ROWS_FOUND = 40;
+
 export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFailed, lines, compare }: {
 	ev: Evidence; decided?: boolean;
 	compare?: AnswerCompare;
@@ -69,6 +73,22 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 }) {
 	const a = answerOf(ev, decided, runFailed);
 	const broke = a.rows.filter((r) => r.mark === "run failed");
+	// A long list (My Serving Lab's "any two settings": 309 and 548 versions) is its best few, with Show all and a
+	// find box: drawing every row took ~0.6 s at 4x CPU on each click, and nobody reads 300 rows.
+	const [showAll, setShowAll] = useState(false);
+	const [find, setFind] = useState("");
+	const long = a.rows.length > ANSWER_ROWS_SHOWN;
+	const q = find.trim().toLowerCase();
+	const rows = useMemo(() => {
+		if (!long) return a.rows;
+		if (q) { const qWords = q.split(/[\s·,×]+/).filter(Boolean); return a.rows.filter((r) => { const t = `${r.label} ${r.id.replace(/_/g, " ")}`.toLowerCase(); return qWords.every((w) => t.includes(w)); }).slice(0, ANSWER_ROWS_FOUND); }
+		// Best first: the star and ties, then by the number (better first), then what has none.
+		const rank = (r: (typeof a.rows)[number]) => (r.mark === "best" ? 0 : r.mark === "tied" ? 1 : r.n != null && !r.mark.includes("limit") && r.mark !== "failed" ? 2 : 3);
+		const ordered = [...a.rows].sort((x, y) => rank(x) - rank(y) || (rank(x) === 2 ? (a.higherIsBetter ? (y.n ?? 0) - (x.n ?? 0) : (x.n ?? 0) - (y.n ?? 0)) : 0));
+		if (showAll) return ordered;
+		const keep = new Set([picked, ...(compare?.picked ?? [])]);
+		return ordered.filter((r, i) => i < ANSWER_ROWS_SHOWN || r.mark === "running" || keep.has(r.id));
+	}, [a.rows, a.higherIsBetter, long, q, showAll, picked, compare?.picked]);
 	// Ticks only once two versions have something to compare.
 	const ticks = compare && a.rows.filter((r) => compare.ids.has(r.id)).length >= 2 ? compare : null;
 	return (
@@ -88,7 +108,7 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 					</tr>
 				</thead>
 				<tbody>
-					{a.rows.map((r) => (
+					{rows.map((r) => (
 						<tr key={r.id} title={r.why} className={cn(onPick && "cursor-pointer hover:[&>*]:bg-ink-50", picked === r.id && "[&>*]:bg-plum-50")}
 							onClick={onPick ? () => onPick(r.id) : undefined} data-version={r.id} data-mark={r.mark}>
 							{ticks && (
@@ -124,6 +144,17 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 					))}
 				</tbody>
 			</table>
+			{long && (
+				<div className="flex flex-wrap items-center gap-2 text-micro text-ink-600" data-answer-long>
+					<input type="search" value={find} onChange={(ev) => setFind(ev.target.value)} placeholder="Find, e.g. 16 0.9" aria-label="Find a version"
+						className="h-7 min-w-0 flex-1 rounded-md border border-ink-200 bg-card px-2 text-caption text-ink-900 placeholder:text-ink-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50" />
+					{q
+						? <span>{rows.length ? `${rows.length}${rows.length === ANSWER_ROWS_FOUND ? "+" : ""} match` : "No version matches"}</span>
+						: <button type="button" className="font-medium text-plum-700 hover:underline" onClick={() => setShowAll((v) => !v)} data-show-all aria-expanded={showAll}>
+							{showAll ? `Show the best ${ANSWER_ROWS_SHOWN}` : `Showing the best ${rows.length} of ${a.rows.length} · Show all`}
+						</button>}
+				</div>
+			)}
 			{/* Why a run failed, in the open: a tooltip was the only place it was said. */}
 			{broke.map((r) => (
 				<p key={r.id} className="text-micro leading-relaxed text-brick-700" data-run-failed={r.id}>
