@@ -142,25 +142,45 @@ function setS(el: HTMLElement | SVGElement, prop: "opacity" | "transform" | "zIn
 
 // `?mapperf=1` shows a small frame meter bottom-left: how often the map draws, what our own draw costs, and the gaps
 // between frames. Draw ms small but gaps long = the browser's compositing / GPU, not this code. Off unless asked for.
-const MAP_PERF = typeof location !== "undefined" && /[?&]mapperf=1/.test(location.search);
 let perfBox: HTMLDivElement | null = null;
+// The address is rewritten after load (selection, redirects), so `?mapperf=1` is remembered in this browser
+// (localStorage "map-perf"); `?mapperf=0` clears it.
+function mapPerfOn(): boolean {
+	try {
+		if (typeof location === "undefined") return false;
+		const m = /[?&]mapperf=([01])/.exec(location.search);
+		if (m) { if (m[1] === "1") localStorage.setItem("map-perf", "1"); else localStorage.removeItem("map-perf"); return m[1] === "1"; }
+		return localStorage.getItem("map-perf") === "1";
+	} catch { return false; }
+}
+let mapPerfCache = false, mapPerfAt = -1e9;
+function mapPerf(t: number): boolean {
+	if (t - mapPerfAt > 1000) { mapPerfAt = t; mapPerfCache = mapPerfOn(); if (!mapPerfCache && perfBox) { perfBox.remove(); perfBox = null; } }
+	return mapPerfCache;
+}
 const perfRing: Array<{ t: number; gap: number; draw: number }> = [];
-let perfLast = 0, perfShown = 0;
+let perfLast = 0, perfShown = 0, perfFrozen = false;
 function perfSample(t: number, drawMs: number) {
 	perfRing.push({ t, gap: perfLast ? t - perfLast : 0, draw: drawMs });
 	perfLast = t;
-	while (perfRing.length && t - perfRing[0].t > 1000) perfRing.shift();
+	// Ten seconds kept: the last second gives the live line, all ten the peak line (one reading catches a stutter).
+	while (perfRing.length && t - perfRing[0].t > 10000) perfRing.shift();
 	if (t - perfShown < 500) return;
 	perfShown = t;
 	if (!perfBox) {
 		perfBox = document.createElement("div");
-		perfBox.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:99999;padding:6px 8px;border-radius:6px;background:rgba(20,20,20,.82);color:white;font:11px/1.4 ui-monospace,monospace;pointer-events:none;white-space:pre";
+		perfBox.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:99999;padding:6px 8px;border-radius:6px;background:rgba(20,20,20,.88);color:white;font:11px/1.4 ui-monospace,monospace;cursor:pointer;user-select:text;white-space:pre";
+		perfBox.title = "Click to freeze the numbers (so you can select and copy them); click again to resume";
+		perfBox.addEventListener("click", () => { perfFrozen = !perfFrozen; if (perfBox) perfBox.style.outline = perfFrozen ? "2px solid gold" : ""; });
 		document.body.appendChild(perfBox);
 	}
-	const gaps = perfRing.map((r) => r.gap).filter((g) => g > 0).sort((a, b) => a - b);
-	const draws = perfRing.map((r) => r.draw).sort((a, b) => a - b);
+	if (perfFrozen) return;
+	const last = perfRing.filter((r) => t - r.t <= 1000);
+	const gaps = last.map((r) => r.gap).filter((g) => g > 0).sort((a, b) => a - b);
+	const draws = last.map((r) => r.draw).sort((a, b) => a - b);
 	const q = (a: number[], f: number) => (a.length ? a[Math.min(a.length - 1, Math.floor(a.length * f))] : 0);
-	perfBox.textContent = `map ${perfRing.length} fps · draw p50 ${q(draws, 0.5).toFixed(1)} max ${q(draws, 1).toFixed(1)} ms\ngap p50 ${q(gaps, 0.5).toFixed(0)} max ${q(gaps, 1).toFixed(0)} ms · dpr ${window.devicePixelRatio} · ${window.innerWidth}x${window.innerHeight}`;
+	const peakGap = Math.max(0, ...perfRing.map((r) => r.gap)), peakDraw = Math.max(0, ...perfRing.map((r) => r.draw));
+	perfBox.textContent = `map ${last.length} fps · draw p50 ${q(draws, 0.5).toFixed(1)} max ${q(draws, 1).toFixed(1)} ms\ngap p50 ${q(gaps, 0.5).toFixed(0)} max ${q(gaps, 1).toFixed(0)} ms\nlast 10 s: gap max ${peakGap.toFixed(0)} ms · draw max ${peakDraw.toFixed(1)} ms\ndpr ${window.devicePixelRatio} · ${window.innerWidth}x${window.innerHeight} · click = freeze`;
 }
 
 // Sink and float: the period range (the bob's height is BOB_UNITS, in lib/space3d —
@@ -613,9 +633,10 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			if (st.rampT > 0) { st.cam = { ...st.cam, yaw: st.cam.yaw + AUTO_ROTATE_RAD_PER_MS * dt * easeInOutCubic(st.rampT) }; moving = true; }
 			if (wantTurn && st.rampT < 1) moving = true;
 			const growing = grow && !reduced && t - st.bornAt < 2600;
-			const d0 = MAP_PERF ? performance.now() : 0;
+			const perfOnNow = mapPerf(t);
+			const d0 = perfOnNow ? performance.now() : 0;
 			draw(t);
-			if (MAP_PERF) perfSample(t, performance.now() - d0);
+			if (perfOnNow) perfSample(t, performance.now() - d0);
 			// The drift keeps the loop alive whenever motion is allowed.
 			if ((moving || growing || wantTurn || !reduced) && !document.hidden) st.raf = requestAnimationFrame(frame);
 		};
