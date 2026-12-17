@@ -398,8 +398,10 @@ export const ZERO_VEL: CameraVel = { yaw: 0, pitch: 0, zoom: 0, focusX: 0, focus
 
 /** The camera's spring (2026-11-26, "large motion needs spring"): stiffness
  *  (1/s²) and damping ratio. Slightly underdamped — a large move overshoots a
- *  hair and settles, like the node springs — and settles in ~0.8 s. */
-export const CAM_SPRING = { k: 60, zeta: 0.82 };
+ *  hair and settles, like the node springs. 2026-12-17: k 60 -> 220, zeta 0.82 -> 0.9 (half way in 100 ms,
+ *  was 192; settled in ~0.43 s, was ~0.66; operator: "clicking a node, camera transition is lagging" — measured at 58 fps with 2-6 ms draws, so the
+ *  slow, soft start was the lag). */
+export const CAM_SPRING = { k: 220, zeta: 0.9 };
 
 /** The target yaw as the equivalent angle nearest the current one, so a fly
  *  takes the short way round however many turns the space has made. */
