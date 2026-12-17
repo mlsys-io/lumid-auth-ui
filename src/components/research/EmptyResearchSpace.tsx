@@ -13,7 +13,13 @@
 // workflow for approval; nothing is saved without a press) or build it step by
 // step (the New workflow sheet, opened by the map around this — openNewWorkflow).
 
-import { Sparkles, Workflow as WorkflowIcon } from "lucide-react";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
+import { Sparkles, Trash2, Workflow as WorkflowIcon } from "lucide-react";
+import { me } from "@/api/me";
+import { APP_NAV_INVALIDATE } from "@/components/useAppNav";
+import { forgetApp } from "@/lib/deleted-apps";
 import { appTitle } from "@/components/workflow/AppCard";
 import { useStageHeight } from "@/components/research/stage-height";
 import { openNewWorkflow } from "@/components/research/new-workflow";
@@ -51,6 +57,24 @@ export default function EmptyResearchSpace({ app }: { app: string }) {
 	// The goal comes first on a new app: what it is trying to find out (asked,
 	// optionally, on New app; here it can be added or made measurable in place).
 	const graph = useAppGraph(app);
+	// A new app that was never used must be removable from where it opens (it has no workflow, so no
+	// other menu is offered): same uninstall as every other remove — archived, recoverable.
+	const navigate = useNavigate();
+	const [removing, setRemoving] = useState(false);
+	const remove = async () => {
+		if (removing || !window.confirm(`Remove "${title}"? It will be archived (recoverable).`)) return;
+		setRemoving(true);
+		try {
+			await me.uninstallApp(app);
+			forgetApp(app);
+			toast.success(`Removing ${title}…`);
+			window.dispatchEvent(new Event(APP_NAV_INVALIDATE));
+			navigate("/studio/apps", { replace: true });
+		} catch (e) {
+			toast.error(`Remove failed: ${e instanceof Error ? e.message : String(e)}`);
+			setRemoving(false);
+		}
+	};
 
 	return (
 		<section aria-label="Research" className="space-y-2">
@@ -85,6 +109,10 @@ export default function EmptyResearchSpace({ app }: { app: string }) {
 				<Sparkles className="h-3.5 w-3.5 text-plum-500" aria-hidden />
 				<h2 className="whitespace-nowrap text-meta font-medium text-ink-800">Research space</h2>
 				<span className="ml-auto whitespace-nowrap font-mono text-nano uppercase tracking-wider text-ink-600">Nothing here yet</span>
+				<button type="button" onClick={remove} disabled={removing} data-empty-action="remove"
+					className="inline-flex items-center gap-1 rounded border border-ink-200 bg-card px-1.5 py-0.5 text-micro text-brick-600 hover:bg-brick-50 disabled:opacity-60">
+					<Trash2 className="h-3 w-3" aria-hidden />{removing ? "Removing…" : "Remove app"}
+				</button>
 			</div>
 			<div ref={stageRef} data-empty-space style={{ height }}
 				className="space3d research-tree relative overflow-hidden rounded-xl border border-ink-200">

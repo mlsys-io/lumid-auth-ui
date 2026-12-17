@@ -256,8 +256,8 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 	// While its runs are read, hold the plot's place (the picker row and the 3:2 plot) so nothing below jumps.
 	if (waiting) return (
 		<div className="space-y-1.5" role="status" data-landscape-waiting>
-			<div className="mx-auto h-7 max-w-[26rem] lumen-skeleton" aria-hidden />
-			<div className="relative mx-auto aspect-[3/2] max-w-[26rem] lumen-skeleton">
+			<div className="mx-auto h-7 lumen-skeleton" aria-hidden />
+			<div className="relative mx-auto aspect-[3/2] lumen-skeleton">
 				<p className="absolute inset-0 flex items-center justify-center text-caption text-ink-600">Reading its experiments&apos; runs…</p>
 			</div>
 		</div>
@@ -364,7 +364,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 	const runsWord = (n: number) => `${n} run${n === 1 ? "" : "s"}`;
 	const allTitle = `Every value of ${held ? dimName(held) : ""} together, averaged per cell · ${runsWord(heldRuns.length)}`;
 	const thirdRow = meshMode && HA && HA.ticks.length > 1 && (
-		<div className="mx-auto max-w-[26rem] text-micro text-ink-700" data-landscape-third>
+		<div className="mx-auto text-micro text-ink-700" data-landscape-third>
 			<div className="flex min-w-0 flex-nowrap items-center gap-1.5" title={`Runs also differ in ${dimName(HA.key)}: the plot shows them at one of its values, or at All of them averaged per cell`}>
 				<span className="flex-shrink-0">At</span>
 				{offFloor.length > 1 ? (
@@ -466,7 +466,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 
 	return (
 		<div className={cn("space-y-1.5", riseClass)} onAnimationEnd={(e) => { if (e.target === e.currentTarget) risen(); }} data-goal-landscape>
-			<div className="mx-auto flex max-w-[26rem] items-center gap-2">
+			<div className="mx-auto flex items-center gap-2">
 				{dims.length > 0 && (
 					<div className="flex min-w-0 flex-nowrap items-center gap-x-1.5 whitespace-nowrap text-micro text-ink-700" data-landscape-pick>
 						<span className="flex-shrink-0">Across</span>
@@ -501,7 +501,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 					</div>
 			</div>
 			{thirdRow}
-			<div ref={boxRef} className="relative mx-auto max-w-[26rem]">
+			<div ref={boxRef} className="relative mx-auto">
 				{viewToggle && <div ref={setToggleEl} className="absolute left-0 top-0 z-10">{viewToggle}</div>}
 				<svg viewBox={`0 0 ${W} ${H}`} className={cn("block w-full touch-none select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/40", "cursor-grab active:cursor-grabbing")} role="img"
 					aria-label={meshMode
@@ -632,7 +632,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 				)}
 			</div>
 			{meshMode && (
-				<div className="mx-auto max-w-[26rem] space-y-0.5 text-micro text-ink-700" data-landscape-legend>
+				<div className="mx-auto space-y-0.5 text-micro text-ink-700" data-landscape-legend>
 					{M!.meshes.map((m, li) => (
 						<p key={li} className="flex items-start gap-1.5" data-landscape-legend-by={m.by ?? undefined}>
 							<svg viewBox="0 0 12 8" className="mt-0.5 h-2 w-3 flex-shrink-0" aria-hidden><line x1="0" y1="4" x2="12" y2="4" className={meshShapes[li].shade.line} strokeWidth={2.5} /></svg>
@@ -643,12 +643,6 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 							); })()}
 						</p>
 					))}
-					{M!.dropped.length > 0 && <p className="text-ink-600" title="The plot draws two numbers at most">Not drawn: {[...new Set(M!.dropped.map((d) => humanMetric(d.metric).label))].join(", ")}.</p>}
-					{M!.notShown.length > 0 && (
-						<p className="text-ink-600" title={[...new Set(M!.notShown.map(expName))].join("\n")} data-landscape-not-shown>
-							{M!.notShown.length} more experiment{M!.notShown.length === 1 ? " varies" : "s vary"} other settings: pick {M!.notShown.length === 1 ? "its" : "theirs"} in Across.
-						</p>
-					)}
 				</div>
 			)}
 			{missedLine}
