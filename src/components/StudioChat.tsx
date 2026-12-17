@@ -2478,8 +2478,8 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 							const used = label(lastRoute.modelUsed);
 							const picked = model ? label(model) : '';
 							return (
-								<div className="pl-[38px] text-[11px] text-slate-500" data-testid="route-note">
-									Answered by <span className="font-medium text-slate-700">{used}</span>
+								<div className="pl-[38px] text-micro text-ink-600" data-testid="route-note">
+									Answered by <span className="font-medium text-ink-900">{used}</span>
 									{picked && picked !== used ? <> — switched from {picked} automatically</> : <> — chosen automatically</>}
 									{streaming ? '; waiting for it to start' : ''}
 								</div>
