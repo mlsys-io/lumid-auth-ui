@@ -64,7 +64,7 @@ import type { SpecNode, SpecWorkflow } from "@/lib/app-spec";
 import { chainStages, removeExperiment } from "@/lib/app-spec";
 import type { MeWorkflowRow } from "@/api/me";
 import { experimentsAtWork, experimentWorkWords, type QueueRow } from "@/lib/compute";
-import { fmtAgo } from "@/lib/activity";
+import { dirIdToSec, fmtAgo } from "@/lib/activity";
 import {
 	buildResearchTree, comparabilityNote, experimentStatus, humanId, mapSummary, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
 	type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
@@ -969,7 +969,23 @@ function ExperimentRuns({ app, e, spec }: { app: string; e: MeExperiment; spec: 
 	const wf = spec.workflows.find((w) => w.id === loop);
 	const [limit, setLimit] = useState(100);
 	const { cycles, reload } = useCycles(app, wf ? loop : null, limit);
-	const runs = useMemo(() => cycles && runsOfExperiment(cycles, e), [cycles, e]);
+	// Rows recorded under a workflow since retired (Serving Lab: "gpu_run_home", folded into "gpu_run" on 12-14) name
+	// that workflow in dims.chain and their run in cycle_ts: read that workflow's runs too and match by the row's run.
+	const rows = useExperimentRows(app, e.id);
+	const oldLoop = useMemo(() => {
+		for (const r of rows || []) { const c = r.dims?.chain; if (c && c !== loop && !spec.workflows.some((w) => w.id === c)) return c; }
+		return "";
+	}, [rows, loop, spec]);
+	const { cycles: oldCycles } = useCycles(app, oldLoop || null, 200);
+	const rowTs = useMemo(() => new Set((rows || []).map((r) => r.cycle_ts).filter(Boolean) as string[]), [rows]);
+	const runs = useMemo(() => {
+		if (!cycles) return null;
+		const mine = runsOfExperiment(cycles, e);
+		if (!oldCycles) return mine;
+		const seen = new Set(mine.map((c) => c.ts));
+		const older = oldCycles.filter((c) => !seen.has(c.ts) && (rowTs.has(c.ts) || runsOfExperiment([c], e).length));
+		return [...mine, ...older].sort((a, b) => (dirIdToSec(b.ts) ?? 0) - (dirIdToSec(a.ts) ?? 0));
+	}, [cycles, oldCycles, e, rowTs]);
 	const canMore = (cycles?.length ?? 0) >= limit;
 	// The workflow's runs come newest first, 100 a page, and this experiment's are filtered out of them: a sibling
 	// experiment that ran more recently fills the first page and this one read "No runs of this experiment yet" with
