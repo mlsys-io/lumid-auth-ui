@@ -471,7 +471,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		zoomGoal: null as null | { zoom: number; x: number; y: number },
 		// The camera the node springs were last placed for (see draw()).
 		springCam: null as null | Camera,
-		lastInput: 0, hover: false, lastPointerMove: 0, rampT: 0, lastT: 0, lastDrawAt: 0, lastDeclutterAt: 0, leafTick: 0, dt: 16,
+		lastInput: 0, hover: false, lastPointerMove: 0, rampT: 0, lastT: 0, lastDrawAt: 0, lastDeclutterAt: 0, leafFade: 1, dt: 16,
 		// Parked: the reader zoomed in or moved the space to look at something, so
 		// it holds still (no idle turning) until Show everything or a zoom back out
 		// to the overview (2026-11-26: "when zoom can show more, not rotate").
@@ -768,6 +768,15 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			const { W, H, cam } = st;
 			const ui = uiScale(W, H);
 			if (!W) return;
+			// While the camera moves (a glide, a zoom, a drag, a pinch) the frame does less (2026-12-17, operator: "any
+			// simplification during motion?" → "1, 2, 3"): what is off screen is not written, a link's flowing light waits,
+			// and the run leaves fade out and back in once it settles. Everything is drawn in full the frame it stops.
+			const motion = !!(st.camTarget || st.zoomGoal || st.drag || st.pinch);
+			{
+				const want = motion ? 0 : 1, diff = want - st.leafFade;
+				st.leafFade = Math.abs(diff) < 0.01 ? want : st.leafFade + diff * Math.min(1, st.dt / (motion ? 110 : 260));
+			}
+			const offScreen = (x: number, y: number, mx: number, my: number) => x < -mx || x > W + mx || y < -my || y > H + my;
 			const proj = new Map<string, ReturnType<typeof project>>();
 			const world = new Map<string, { x: number; y: number; z: number }>();
 			for (const [id, p] of pos) {
@@ -870,6 +879,8 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const el = cardEls.current.get(n.id);
 				const p = proj.get(n.id);
 				if (!el || !p) continue;
+				// Off screen by more than a panel's reach: nothing to see, so nothing is written until it comes back.
+				if (motion && offScreen(p.x, p.y, 420, 320)) continue;
 				const cue = depthCue(p.scale, cam.zoom);
 				const dim = !!lit && !lit.has(n.id);
 				const born = fadeByOrder && grow && !reduced ? Math.max(0, Math.min(1, (t - st.bornAt - (order?.get(n.id) ?? 0) * 70) / 380)) : 1;
@@ -916,6 +927,8 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const ln = edgeEls.current.get(e.id);
 				const a = proj.get(e.source), b = proj.get(e.target);
 				if (!ln || !a || !b) continue;
+				// Both ends off the same side of the window: the link can't cross it.
+				if (motion && ((a.x < -120 && b.x < -120) || (a.x > W + 120 && b.x > W + 120) || (a.y < -120 && b.y < -120) || (a.y > H + 120 && b.y > H + 120))) continue;
 				// A tree branch at right angles, flat on the table (2026-12-07, operator:
 				// "90 degree angles" → "need some perspective" → "just do flat"): each run
 				// follows the table's columns or rows at the parent's height, projected,
@@ -970,7 +983,8 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				setS(ln, "opacity", String(((lit ? (onPath ? 1 : 0.3) : 0.55 + 0.4 * cue.near) * born * out).toFixed(3)));
 				const sm = streamEls.current.get(e.id);
 				// The flow runs down the branch's centre (on the selected path too).
-				if (sm) { setA(sm, "d", d); setS(sm, "opacity", String(((lit ? (onPath ? 0.95 : 0.12) : 0.55 + 0.4 * cue.near) * born * out).toFixed(3))); sm.style.strokeWidth = ((1.4 + 0.7 * cue.near) * ui).toFixed(2); }
+				if (sm && motion && !onPath) setS(sm, "opacity", "0");
+				else if (sm) { setA(sm, "d", d); setS(sm, "opacity", String(((lit ? (onPath ? 0.95 : 0.12) : 0.55 + 0.4 * cue.near) * born * out).toFixed(3))); sm.style.strokeWidth = ((1.4 + 0.7 * cue.near) * ui).toFixed(2); }
 				if (e.dashed) ln.style.strokeWidth = ((onPath ? 2 : 1.1 + 0.6 * cue.near) * ui).toFixed(2);
 				const halo = haloEls.current.get(e.id);
 				if (halo) { setA(halo, "d", d); setS(halo, "opacity", String((0.55 * born).toFixed(3))); }
@@ -978,12 +992,9 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				// The route's midpoint (by length) carries the label.
 				if (lb) { setA(lb, "x", mx.toFixed(1)); setA(lb, "y", (my - 6).toFixed(1)); }
 			}
-			// While the camera glides or zooms, the small run leaves (about 180 transform writes a frame, each a style
-			// recalculation) follow every other frame: they drift slowly, and the nodes and links keep full rate.
-			const moving = !!(st.camTarget || st.zoomGoal);
-			st.leafTick = (st.leafTick || 0) + 1;
-			const leafSkip = moving && (st.leafTick & 1) === 1;
-			if (!leafSkip) particles.forEach((pt, i) => {
+			// The run leaves (about 180 transform writes a frame) fade out while the camera moves and back in when it settles;
+			// fully faded, they are not touched at all.
+			if (!(motion && st.leafFade === 0)) particles.forEach((pt, i) => {
 				const c = particleEls.current[i];
 				const w = world.get(pt.node);
 				if (!c || !w) return;
@@ -1009,7 +1020,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 					const s = base * (pt.live ? 1 + 0.3 * (0.5 + 0.5 * Math.sin(t / 380 + cl.phase)) : 1);
 					const a = (cl.tilt + (reduced ? 0 : cl.sway * Math.sin(t / (cl.period * 0.6) + cl.phase))) * 180 / Math.PI;
 					setA(c, "transform", `translate(${q.x.toFixed(1)} ${q.y.toFixed(1)}) rotate(${a.toFixed(1)}) scale(${s.toFixed(2)})`);
-					setS(c, "opacity", String((q.visible ? (dimP ? 0.06 : 0.35 + 0.55 * cue.near) * bornP : 0).toFixed(3)));
+					setS(c, "opacity", String((q.visible ? (dimP ? 0.06 : 0.35 + 0.55 * cue.near) * bornP * st.leafFade : 0).toFixed(3)));
 					return;
 				}
 				setA(c, "cx", q.x.toFixed(1)); setA(c, "cy", q.y.toFixed(1));
