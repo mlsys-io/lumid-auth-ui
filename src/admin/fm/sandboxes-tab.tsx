@@ -36,6 +36,7 @@ import { sandboxSitesWords } from "../../lib/fleet-view";
 import {
 	PUBLIC_SANDBOX_SITE,
 	SANDBOX_SITES,
+	GPU_ONLY_SANDBOX_SITES,
 	USER_SANDBOX_SITES,
 	createDataset,
 	createSandbox,
@@ -708,6 +709,11 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	const evictPolicy = gpuEvictForSite(target);
 	// ONE choice instead of three scattered controls (count, Dedicated, Docker): what the box runs on.
 	const runMode: "cpu" | "whole" | "shared" = gpu === 0 ? "cpu" : dedicated ? "whole" : "shared";
+	// A GPU-only site (amd) never shows CPU: a form that arrives with CPU chosen (the default, or the previous site)
+	// moves to a whole GPU.
+	useEffect(() => {
+		if (GPU_ONLY_SANDBOX_SITES.includes(target) && gpu === 0) { setDedicated(true); setGpu(1); }
+	}, [target, gpu]);
 	const setRunMode = (m: "cpu" | "whole" | "shared") => {
 		if (m === "cpu") { setGpu(0); setDedicated(true); return; }
 		setDocker(false);
@@ -980,7 +986,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 					<Section title="Runs on">
 						<Segmented aria-label="runs on" value={runMode} onChange={setRunMode}
 							options={[
-								{ value: "cpu", label: "CPU" },
+								...(GPU_ONLY_SANDBOX_SITES.includes(target) ? [] : [{ value: "cpu" as const, label: "CPU" }]),
 								...(gpuCeiling > 0 ? [{ value: "whole" as const, label: "Whole GPU", title: "Dedicated card(s), yours alone" }] : []),
 								...(gpuSizes.length ? [{ value: "shared" as const, label: "Shared GPU", title: "A piece of a card" }] : []),
 							]} />
