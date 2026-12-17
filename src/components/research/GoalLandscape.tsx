@@ -90,6 +90,8 @@ function proj(x: number, y: number, z: number, cam: Cam, fit: Fit) {
 const STEPPED_MAX = 8;
 type PlotKind = "3d" | "all";
 const VIEW_KEY = "goal-landscape:view";
+/** How many experiments' rows the plot reads at once. */
+const READ_AT_ONCE = 6;
 
 /** `branch` = the top workflow of the map branch this one hangs from: the dots wear that branch's hue, as on the map.
  *  `stages` = the workflow's steps the spec knows as the simulator or a GPU (`measured-by stageSources`): simulated and
@@ -116,8 +118,14 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 		setRuns(kept.every(Boolean) ? exps.flatMap((e, i) => runsFromRows(e, kept[i]!, stages)) : null);
 		const once = (id: string) => readRows(app, id);
 		const read = (id: string) => once(id).catch(() => new Promise<void>((r) => setTimeout(r, 1500)).then(() => once(id)));
-		Promise.all(exps.map((e, i) => read(e.id).then((rows) => ({ ok: true, runs: runsFromRows(e, rows, stages) }))
-			.catch(() => ({ ok: false, runs: kept[i] ? runsFromRows(e, kept[i]!, stages) : [] as LandscapeRun[] }))))
+		// At most READ_AT_ONCE reads in flight (2026-12-17, "serving lab app load slow": a workflow with 48 experiments
+		// sent 48 reads at once, each a 3 s identity request on a loaded node); results keep the experiments' order.
+		const one = (e: MeExperiment, i: number) => read(e.id).then((rows) => ({ ok: true, runs: runsFromRows(e, rows, stages) }))
+			.catch(() => ({ ok: false, runs: kept[i] ? runsFromRows(e, kept[i]!, stages) : [] as LandscapeRun[] }));
+		const done: Array<{ ok: boolean; runs: LandscapeRun[] }> = new Array(exps.length);
+		let next = 0;
+		const worker = async () => { while (live && next < exps.length) { const i = next++; done[i] = await one(exps[i], i); } };
+		Promise.all(Array.from({ length: Math.min(READ_AT_ONCE, exps.length) }, worker)).then(() => done)
 			.then((all) => { if (!live) return; setRuns(all.flatMap((x) => x.runs)); setMissed(all.filter((x) => !x.ok).length); });
 		return () => { live = false; };
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- `ids` stands for `exps`, `stagesKey` for `stages`
@@ -125,7 +133,6 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 	// A goal said only in words stands on the metric its sentence names among the runs' numbers.
 	const keys = useMemo(() => [...new Set((runs ?? []).flatMap((r) => Object.keys(r.metrics)))], [runs]);
 	const g = useMemo(() => landscapeGoal(goal, exps, keys), [goal, exps, keys]);
-	const L = useMemo(() => (g && runs ? layoutLandscape(runs, g) : null), [g, runs]);
 	// The settings on the floor: picked by the user (kept per browser), else the most-run experiment's.
 	const dims = useMemo(() => (runs ? landscapeDims(exps, runs) : []), [exps, runs]);
 	const pickKey = `goal-landscape:pick:${app}:${loop}`;
@@ -153,6 +160,9 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 	const [plotKind, setPlotKindState] = useState<PlotKind>(() => { try { return localStorage.getItem(VIEW_KEY) === "all" ? "all" : "3d"; } catch { return "3d"; } });
 	const setPlotKind = (k: PlotKind) => { setPlotKindState(k); try { localStorage.setItem(VIEW_KEY, k); } catch { /* a convenience only */ } };
 	const meshMode = !!M && M.meshes.length > 0;
+	// The flat layout (a PCA over every run's settings: ~1 s for Serving Lab's 6000 runs) is only drawn when there is no
+	// mesh, so a mesh view never pays for it (2026-12-17, "serving lab app load slow").
+	const L = useMemo(() => (!meshMode && g && runs ? layoutLandscape(runs, g) : null), [meshMode, g, runs]);
 	// The toggle's corner in viewBox units, measured: a unit shrinks below a pixel on a phone.
 	const [svgEl, setSvgEl] = useState<SVGSVGElement | null>(null);
 	const [toggleEl, setToggleEl] = useState<HTMLDivElement | null>(null);
