@@ -856,7 +856,10 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			// Labels are placed from each node's REST point (the bob is taken back out), so while only the ambient drift
 			// moves them the placement can't change: redo it every ~130 ms, and every frame in the 1.2 s after any input,
 			// selection or data change (2026-12-17: ~25% of the frame at idle).
-			if (t - st.lastInput < 1200 || st.hover || st.drag || st.pinch || st.zoomGoal || st.camTarget || t - st.lastDeclutterAt > 130) { st.lastDeclutterAt = t; declutter(proj, t); }
+			// Moving (a glide, a drag, hover): at most every 30 ms, so every other frame at 60 fps and every frame when frames
+			// are slow already; resting: every ~130 ms.
+			const busy = t - st.lastInput < 1200 || st.hover || st.drag || st.pinch || st.zoomGoal || st.camTarget;
+			if (t - st.lastDeclutterAt > (busy ? 30 : 130)) { st.lastDeclutterAt = t; declutter(proj, t); }
 			for (const e of edges) {
 				const ln = edgeEls.current.get(e.id);
 				const a = proj.get(e.source), b = proj.get(e.target);
