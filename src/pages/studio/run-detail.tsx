@@ -95,7 +95,7 @@ function LegacyRunDetail() {
 		<div className="space-y-4">
 			<BackLink detail={detail} />
 
-			<header className="flex items-baseline justify-between">
+			<header className="flex flex-wrap items-baseline justify-between gap-y-2">
 				<div>
 					<h1 className="text-title font-medium flex items-center gap-2">
 						<Activity className="w-5 h-5 text-gold-600" />
@@ -105,7 +105,7 @@ function LegacyRunDetail() {
 						run · {run_id}
 					</p>
 				</div>
-				<div className="flex items-center gap-2">
+				<div className="flex flex-wrap items-center gap-2">
 					<AskAbout
 						prompt={detail.summary && (detail.summary as any).ok === false
 							? "Why did this run fail, and how do I fix it?"
