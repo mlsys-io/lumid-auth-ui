@@ -39,6 +39,8 @@ export type ToolCall = {
 	approvalRequired?: boolean;
 	approvalId?: string;  // the approval_id to send to /tool-approve
 	link?: { to: string; label: string };
+	/** How many identical calls in a row this one stands for (lib/collapse-tools); absent = 1. */
+	repeat?: number;
 };
 
 // ── Block model ─────────────────────────────────────────────────────────────

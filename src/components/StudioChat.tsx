@@ -34,6 +34,7 @@ import { readChatStream, withLastAssistant } from './chat/protocol';
 import { claudeToolView, PlanPanel, isPlanFileWrite } from './chat/toolViews';
 import { blocksOf, failPendingTools, clearApproval, markApproval, pushNotice, stripForPersist } from './chat/blocks';
 import { BlockView, EntityCardBlock } from './chat/blockViews';
+import { collapseRepeatedTools } from '@/lib/collapse-tools';
 import { Appear, Collapse, StreamCaret, JumpToLatest, ThinkingDots, Working, useMotionOK, AnimatePresence } from './chat/motion';
 import { TurnStatsFooter, type TurnStats } from './claude/TurnStats';
 import { SessionStrip } from './claude/SessionStrip';
@@ -2988,6 +2989,12 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 	);
 }
 
+// Which tool calls may be drawn as one row when the same call repeats (lib/collapse-tools): the generic chip only. A
+// Claude Code view (Bash, Edit, …) and an entity card have content of their own, so each stays.
+function canMergeTool(t: ToolCall): boolean {
+	return !claudeToolView(t.name) && !entityCardFor(t);
+}
+
 // A finished, successful, card-less tool step is "quiet" — in Simple mode a
 // run of these collapses into one QuietGroup line instead of a wall of pills.
 // Pending / failed / approval-needed / card-bearing tools are NEVER absorbed
@@ -3082,7 +3089,7 @@ const MessageBubble = memo(function MessageBubble({
 	// studio:notify note, app-opener turns, xpio cycle rows) have no `blocks`,
 	// so blocksOf() synthesizes them in the exact order this component used to
 	// hardcode — those render byte-identically to before.
-	const blocks = useMemo(() => blocksOf(m), [
+	const blocks = useMemo(() => collapseRepeatedTools(blocksOf(m), canMergeTool), [
 		m.blocks, m.content, m.thinking, m.thinkingDone, m.tools,
 		m.composed, m.appSurface, m.chips, m.role,
 	]);
@@ -3594,6 +3601,7 @@ function ToolChip({ t, onApprove, onPlanAction }: {
 								? <Icon className="w-3 h-3" />
 								: t.ok ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />}
 					<span className="font-mono font-medium">{t.name}</span>
+					{t.repeat && t.repeat > 1 && <span className="font-normal" title={`Called ${t.repeat} times in a row`} data-tool-repeat>×{t.repeat}</span>}
 					{/* Full-strength colour, lighter weight: opacity-70 here was 3.6:1. */}
 					{t.summary && <span className="font-normal truncate max-w-[180px]">· {t.summary}</span>}
 					{hasArgs && !t.approvalRequired && !t.pending && (
