@@ -363,6 +363,17 @@ export interface ClaudeQuotaResp {
 	count: number;
 }
 
+// pub = the redacted read-only view every signed-in user gets (identity me_code_public.go):
+// accounts named "Account N", no email/label/pool/error. Admins keep the full /admin route.
+export interface PublicQuotaAccount {
+	name: string; five_hour_pct: number; seven_day_pct: number;
+	five_hour_reset: string; seven_day_reset: string; severity: string; stale: boolean;
+}
+export async function fetchPublicClaudeQuota(): Promise<{ accounts: PublicQuotaAccount[] }> {
+	const r = await apiClient.get<DataResponse<{ accounts: PublicQuotaAccount[] }>>('/api/v1/me/code/quota');
+	return r.data.data;
+}
+
 export async function fetchClaudeQuota(): Promise<ClaudeQuotaResp> {
 	const r = await apiClient.get<DataResponse<ClaudeQuotaResp>>('/api/v1/admin/claude-quota');
 	return r.data.data;
@@ -1149,8 +1160,8 @@ export async function fetchSocUsage(minutes = 60): Promise<SocUsageResp> {
 
 // Anthropic-pool throughput (claude-proxy per-minute metering), same series/summary
 // shape as fetchSocUsage so the panel renders both with one component.
-export async function fetchModelUsage(source: 'claude' | 'onprem', minutes = 60): Promise<SocUsageResp> {
-	const r = await apiClient.get<DataResponse<SocUsageResp>>(`/api/v1/admin/model-usage?source=${source}&minutes=${minutes}`);
+export async function fetchModelUsage(source: 'claude' | 'onprem', minutes = 60, pub = false): Promise<SocUsageResp> {
+	const r = await apiClient.get<DataResponse<SocUsageResp>>(`/api/v1/${pub ? 'me/code' : 'admin'}/model-usage?source=${source}&minutes=${minutes}`);
 	return r.data.data;
 }
 
@@ -1186,8 +1197,8 @@ export interface TokenTotalsResp {
 	last_30d?: TokenTotalsWindow | null;
 }
 
-export async function fetchTokenTotals(): Promise<TokenTotalsResp> {
-	const r = await apiClient.get<DataResponse<TokenTotalsResp>>('/api/v1/admin/token-totals');
+export async function fetchTokenTotals(pub = false): Promise<TokenTotalsResp> {
+	const r = await apiClient.get<DataResponse<TokenTotalsResp>>(`/api/v1/${pub ? 'me/code' : 'admin'}/token-totals`);
 	return r.data.data;
 }
 
