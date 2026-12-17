@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, GitCommitHorizontal, Loader2 } from "lucide-react";
 import { useAppGit } from "@/hooks/useAppGit";
-import { badgeHead, badgeWords, commitUrl, draftBranches, refForApp, syncWords } from "@/lib/claude-code";
+import { badgeHead, badgeWords, commitUrl, draftBranches, refForApp, syncDetail, syncWords } from "@/lib/claude-code";
 import ClaudeCodeButton from "./ClaudeCodeButton";
 import { cn } from "@/lib/utils";
 
@@ -27,7 +27,7 @@ export default function AppGitBadge({ app, version, className }: { app: string; 
 	const sync = head?.branch === "main" ? syncWords(state.sync) : null;
 	const drafts = draftBranches(state);
 	const href = head ? commitUrl(cloneUrl, head.sha) : null;
-	const pill = cn("inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md border border-ink-200 bg-card px-2 py-1 text-micro text-ink-700");
+	const pill = cn("inline-flex min-w-[6rem] max-w-full items-center gap-1.5 rounded-md border border-ink-200 bg-card px-2 py-1 text-micro text-ink-700");
 	const body = (
 		<>
 			<GitCommitHorizontal className="h-3.5 w-3.5 flex-shrink-0 text-ink-600" aria-hidden />
@@ -42,7 +42,7 @@ export default function AppGitBadge({ app, version, className }: { app: string; 
 				: <span className={pill} data-git-badge title={words}>{body}</span>)}
 			{head && drafts.length > 0 && <span className="hidden flex-shrink-0 rounded-md bg-plum-50 px-1.5 py-1 text-micro font-medium text-plum-700 lg:inline" title={drafts.join(", ")}>{drafts.length} draft{drafts.length === 1 ? "" : "s"}</span>}
 			{sync && (
-				<span data-git-sync={state.sync} role="status"
+				<span data-git-sync={state.sync} role="status" title={syncDetail(state.sync) ?? undefined}
 					className={cn("inline-flex flex-shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-micro font-medium",
 						state.sync === "conflict" ? "bg-brick-50 text-brick-700" : "bg-lagoon-50 text-lagoon-700")}>
 					{state.sync === "conflict" ? <AlertTriangle className="h-3 w-3" aria-hidden /> : <Loader2 className="h-3 w-3 animate-spin" aria-hidden />}

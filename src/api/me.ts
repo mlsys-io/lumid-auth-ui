@@ -1874,6 +1874,11 @@ function openRunsStream() {
     } catch (e) {
       if (!ctl.signal.aborted) streamSubs.forEach((h) => h.error?.(e));
     }
+    // The server closed it (a deploy, a proxy timeout): reconnect while anyone still listens.
+    if (!ctl.signal.aborted && streamCtl === ctl) {
+      streamCtl = null;
+      if (streamSubs.size > 0) window.setTimeout(() => { if (!streamCtl && streamSubs.size > 0) openRunsStream(); }, 5000);
+    }
   })();
 }
 

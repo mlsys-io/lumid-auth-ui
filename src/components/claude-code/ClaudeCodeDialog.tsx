@@ -37,7 +37,7 @@ function CodeBlock({ text, label }: { text: string; label: string }) {
 			<pre aria-label={label} data-cc-block={label} tabIndex={0}
 				className="overflow-x-auto px-3 py-2.5 pr-10 font-mono text-caption leading-relaxed text-ink-900">{text}</pre>
 			<button type="button" onClick={copy} aria-label={`Copy: ${label}`} title="Copy"
-				className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-600 hover:bg-ink-100 hover:text-ink-900">
+				className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-md bg-ink-50 text-ink-600 hover:bg-ink-100 hover:text-ink-900">
 				{done ? <Check className="h-3.5 w-3.5 text-gold-700" /> : <Copy className="h-3.5 w-3.5" />}
 			</button>
 		</div>

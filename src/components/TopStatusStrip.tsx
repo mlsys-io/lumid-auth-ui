@@ -266,7 +266,7 @@ export default function TopStatusStrip() {
 				</div>
 				<AppUpdateLink app={appSlug} />
 				{/* The app's git head, live, and its Claude Code button. The words hide on a phone; the button stays. */}
-				<AppGitBadge app={appSlug} className="max-w-[40%] flex-shrink [&_[data-git-badge]]:hidden md:[&_[data-git-badge]]:inline-flex [&_[data-git-sync]>span]:hidden md:[&_[data-git-sync]>span]:inline" />
+				<AppGitBadge app={appSlug} className="max-w-[60%] flex-shrink [&_[data-git-badge]]:hidden md:[&_[data-git-badge]]:inline-flex [&_[data-git-sync]>span]:hidden md:[&_[data-git-sync]>span]:inline" />
 				</>
 			) : meta?.ownHeader ? (
 			// The page carries its own title; keep only the trail (if any).

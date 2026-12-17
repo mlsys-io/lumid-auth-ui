@@ -271,9 +271,16 @@ export function badgeWords(s: AppGitState, nowMs: number, version?: string | nul
 	return parts.join(" · ");
 }
 
+/** The full sentence for a tooltip. */
+export function syncDetail(sync: SyncState | null): string | null {
+	if (sync === "pending") return "Studio is pulling the new version from git.";
+	if (sync === "conflict") return "Studio's copy and git have both changed, so Studio did not overwrite either. Pull and push from your terminal to settle it.";
+	return null;
+}
+
 export function syncWords(sync: SyncState | null): string | null {
 	if (sync === "pending") return "syncing…";
-	if (sync === "conflict") return "conflict: this copy and git have both changed";
+	if (sync === "conflict") return "conflict";
 	return null;
 }
 
