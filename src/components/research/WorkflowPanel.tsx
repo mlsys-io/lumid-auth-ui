@@ -16,6 +16,7 @@
 // empty rows are hidden, never "—"; the five-button footer became the header.
 // Every run starts from a button press here (manual dispatch, for this stage).
 
+import { useAfterGlide } from "@/hooks/useAfterGlide";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
 import { usePanelEnter } from "@/hooks/usePanelEnter";
@@ -538,6 +539,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 	/** Open Edit on its steps (absent when it can't be changed here). */
 	onEditSteps?: () => void;
 }) {
+	const glided = useAfterGlide(`${app}:${wf.id}`);
 	const latestDetail = useLatestDetail(app, wf.id, cycles);
 	const latest = (latestDetail?.summary?.metrics as Record<string, unknown> | undefined) ?? null;
 	// A finished run whose detail is still loading is not "no results".
@@ -606,8 +608,13 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 			{ownExpsHere.length > 0 && (
 				<section aria-label="Its experiments, by version and goal" className="space-y-1.5">
 					<h3 className="eyebrow">Its experiments, against the goal</h3>
-					<GoalLandscape app={app} loop={wf.id} branch={branchRoot(spec.workflows, wf)} goal={wf.goal} exps={ownExpsHere} stages={stageSources({ feedback: wf.feedback, stages: chainStages(wf.steps) })}
-						settings={workflowSettings({ inputs: wf.inputs, steps: chainStages(wf.steps), feedback: wf.feedback })} />
+					{glided
+						? <GoalLandscape app={app} loop={wf.id} branch={branchRoot(spec.workflows, wf)} goal={wf.goal} exps={ownExpsHere} stages={stageSources({ feedback: wf.feedback, stages: chainStages(wf.steps) })}
+							settings={workflowSettings({ inputs: wf.inputs, steps: chainStages(wf.steps), feedback: wf.feedback })} />
+						: <div className="space-y-1.5" aria-hidden data-landscape-waiting>
+							<div className="mx-auto h-7 lumen-skeleton" />
+							<div className="mx-auto aspect-[3/2] lumen-skeleton" />
+						</div>}
 				</section>
 			)}
 			<StepStrip app={app} wf={wf} detail={latestDetail} onEdit={onEditSteps} />

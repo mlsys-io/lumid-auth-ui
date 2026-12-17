@@ -12,6 +12,7 @@
 // Lumid's clarity: readable cards with a status in words, no modes, no
 // counters. Wording lives in lib/research-map.ts. Phones get a list.
 
+import { useAfterGlide } from "@/hooks/useAfterGlide";
 import { skipKind } from "@/lib/run-skip";
 import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -650,6 +651,7 @@ function ExperimentDetail({ app, e, initialPicked, panel = false, onClose, onBac
 	onBack?: () => void; backLabel?: string;
 }) {
 	const enter = usePanelEnter();
+	const glided = useAfterGlide(`${app}:${e.id}`);
 	const st = experimentStatus(e);
 	const seriesData = useSeries(app, e.id);
 	// "Add versions" opens a sheet; a shared experiment is the operator's, not the reader's to edit.
@@ -929,7 +931,7 @@ function ExperimentDetail({ app, e, initialPicked, panel = false, onClose, onBac
 						{/* The step-by-step grid only says more than the answer when there are steps to tell apart. */}
 						{steps.length > 1 && <Fold id="steps" title="Each step" hint={`${steps.length} steps`}>{evidence}</Fold>}
 					</div>
-					{spec && <ExperimentRuns app={app} e={e} spec={spec} />}
+					{spec && glided && <ExperimentRuns app={app} e={e} spec={spec} />}
 				</div>
 				<div className="space-y-1 border-t border-ink-100 bg-muted/30 px-3 py-2">
 					<RunVersions app={app} e={e} tried={seriesData?.tried} selected={picked} compact />
