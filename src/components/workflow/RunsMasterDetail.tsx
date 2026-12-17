@@ -21,6 +21,8 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, GitCompare, Loade
 import { toast } from "sonner";
 import { me, type MeCycleDetail, type MeCycleListItem, type MeCycleStep } from "@/api/me";
 import AskAbout from "@/components/AskAbout";
+import ClaudeCodeButton from "@/components/claude-code/ClaudeCodeButton";
+import { refForRun } from "@/lib/claude-code";
 import RunAnswerCard from "@/components/workflow/RunAnswerCard";
 import RunTimeline from "@/components/workflow/RunTimeline";
 import { timelineWorthShowing } from "@/lib/run-timeline";
@@ -472,6 +474,7 @@ export function RunDetail({
 					))}
 					{/* A failed run's answer card already offers "Diagnose in chat"; two
 					    chat buttons for one question read as two different actions. */}
+					<ClaudeCodeButton claudeRef={refForRun(app, loop, runId)} label="Open this run in Claude Code" className="h-7 w-7" />
 					{!chatCtaInCard && <AskAbout
 						label="Ask about this run"
 						prompt={failed

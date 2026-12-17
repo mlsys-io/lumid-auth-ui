@@ -11,6 +11,7 @@
 //   { ret_code: number, message: string, data: any }
 // We unwrap `.data` on success and throw on non-2xx or non-zero ret_code.
 
+import { unwrapResolve, type RefResolve } from "@/lib/claude-code";
 import { toCycleId } from "@/lib/cycle-id";
 import { notStartedReason } from "@/lib/run-skip";
 
@@ -366,6 +367,18 @@ function runPressed<T>(app: string, loop: string, versions: string[] = []): (r: 
 }
 
 export const me = {
+  // The one call the "Claude Code" button needs (CLAUDE-CODE.md section 7): where the
+  // object lives in git. Never cached: a run's sha and a chat's session are exact.
+  // Identity answers this one with the bare JSON of the contract (no ret_code envelope), so it
+  // is fetched directly; unwrapResolve also accepts the envelope in case that changes.
+  resolveRef: async (ref: string): Promise<RefResolve> => {
+    const r = await fetch(`${ME_BASE}/api/v1/me/refs/resolve?ref=${encodeURIComponent(ref)}`, { credentials: "include" });
+    const body = await r.json().catch(() => null) as { error?: string; message?: string } | null;
+    if (!r.ok) throw new MeApiError(r.status, r.status, body?.error || body?.message || r.statusText);
+    const out = unwrapResolve(body);
+    if (!out) throw new MeApiError(502, 502, "unexpected answer from refs/resolve");
+    return out;
+  },
   // Apps
   listApps: () => call<{ apps: MeAppCard[] }>("GET", "/apps"),
   gpuRentals: () => call<{ rentals: Array<Record<string, unknown>>; count: number }>("GET", "/gpu-rentals"),
@@ -1614,6 +1627,10 @@ export interface MeCycleListItem {
   reused?: boolean;
   /** Where the run's number came from, in the run's own words. */
   measured_on?: string;
+  /** The app's git state this run executed (CLAUDE-CODE.md section 6): a ref other than main or a tag is a draft run. */
+  git?: { sha?: string; ref?: string; dirty?: boolean };
+  /** Who started it: "studio" | "claude-code-mcp" | "scheduler" | "chat". */
+  client?: string;
 }
 
 // One addressable dot in a workflow's run sparkline.
@@ -1783,6 +1800,10 @@ export interface MeRunRow {
   cycle_dir?: string;
   /** Where the row opens in Studio, when run_id alone doesn't say (jobs). */
   link?: string;
+  /** The app's git state this run executed (CLAUDE-CODE.md section 6). A ref other than main or a tag is a draft run. */
+  git?: { sha?: string; ref?: string; dirty?: boolean };
+  /** Who started it: "studio" | "claude-code-mcp" | "scheduler" | "chat". */
+  client?: string;
 }
 
 export interface MeRunDetail {
@@ -1803,11 +1824,26 @@ export interface MeRunDetail {
 //
 // Auth is via the lm_session cookie (same-origin EventSource);
 // React StrictMode double-mount safety is the caller's problem.
-export function streamRuns(
-  onEvent: (evt: { type: "started" | "state_changed" | "completed"; run: MeRunRow }) => void,
-  onError?: (err: unknown) => void,
-): () => void {
+//
+// ONE connection serves every subscriber (the runs feed and the app git badge):
+// identity multiplexes `app_git` events on the same stream (CLAUDE-CODE.md
+// section 8), so the browser must not open a second socket. The connection
+// opens with the first subscriber and closes with the last.
+type StreamHandler = { run?: (evt: any) => void; git?: (ev: MeAppGitEvent) => void; error?: (e: unknown) => void };
+const streamSubs = new Set<StreamHandler>();
+let streamCtl: AbortController | null = null;
+
+function dispatchStreamData(payload: any) {
+  if (payload && payload.type === "app_git" && payload.app_git) {
+    streamSubs.forEach((h) => h.git?.(payload.app_git as MeAppGitEvent));
+  } else {
+    streamSubs.forEach((h) => h.run?.(payload));
+  }
+}
+
+function openRunsStream() {
   const ctl = new AbortController();
+  streamCtl = ctl;
   (async () => {
     try {
       const r = await fetch(`${ME_BASE}/api/v1/me/runs/stream`, {
@@ -1830,16 +1866,53 @@ export function streamRuns(
           for (const line of raw.split("\n")) {
             if (!line.startsWith("data: ")) continue;
             try {
-              onEvent(JSON.parse(line.slice(6)));
+              dispatchStreamData(JSON.parse(line.slice(6)));
             } catch { /* malformed line */ }
           }
         }
       }
     } catch (e) {
-      onError?.(e);
+      if (!ctl.signal.aborted) streamSubs.forEach((h) => h.error?.(e));
+    }
+    // The server closed it (a deploy, a proxy timeout): reconnect while anyone still listens.
+    if (!ctl.signal.aborted && streamCtl === ctl) {
+      streamCtl = null;
+      if (streamSubs.size > 0) window.setTimeout(() => { if (!streamCtl && streamSubs.size > 0) openRunsStream(); }, 5000);
     }
   })();
-  return () => ctl.abort();
+}
+
+function subscribeStream(h: StreamHandler): () => void {
+  streamSubs.add(h);
+  if (!streamCtl) openRunsStream();
+  return () => {
+    streamSubs.delete(h);
+    if (streamSubs.size === 0 && streamCtl) { streamCtl.abort(); streamCtl = null; }
+  };
+}
+
+export function streamRuns(
+  onEvent: (evt: { type: "started" | "state_changed" | "completed"; run: MeRunRow }) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  return subscribeStream({ run: onEvent, error: onError });
+}
+
+/** An `app_git` event on the runs stream: a push, tag or PR merge on an app's xp.io repo. */
+export interface MeAppGitEvent {
+  app: string;
+  ref: string;
+  sha: string;
+  tag?: string | null;
+  published?: boolean;
+  pushed_at: string;
+  client?: string;
+  sync?: "pending" | "synced" | "conflict";
+}
+
+/** Same connection as streamRuns, git events only. */
+export function streamAppGit(onEvent: (ev: MeAppGitEvent) => void): () => void {
+  return subscribeStream({ git: onEvent });
 }
 
 // An owner write (prompt / config / surface, and the actions that touch the

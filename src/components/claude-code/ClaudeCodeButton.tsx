@@ -1,0 +1,34 @@
+// ClaudeCodeButton — the terminal icon that sits beside the Ask buttons.
+// It only holds a ref; the dialog (lazy) resolves it. A ref the grammar refuses draws nothing.
+
+import { lazy, Suspense, useState } from "react";
+import { SquareTerminal } from "lucide-react";
+import { isCanonicalRef } from "@/lib/claude-code";
+import { cn } from "@/lib/utils";
+
+const Dialog = lazy(() => import("./ClaudeCodeDialog"));
+
+export default function ClaudeCodeButton({ claudeRef, className, label, labeled = false }: {
+	claudeRef: string | null | undefined;
+	className?: string;
+	/** Accessible name; defaults to "Open in Claude Code". */
+	label?: string;
+	/** Draw the words beside the icon (the app header). */
+	labeled?: boolean;
+}) {
+	const [open, setOpen] = useState(false);
+	if (!claudeRef || !isCanonicalRef(claudeRef)) return null;
+	const name = label || "Open in Claude Code";
+	return (
+		<>
+			<button type="button" data-testid="claude-code-button" data-claude-code={claudeRef} aria-label={name} title={`${name}: the commands to continue in your terminal`}
+				onClick={(e) => { e.stopPropagation(); setOpen(true); }}
+				className={cn("inline-flex h-8 items-center justify-center gap-1.5 rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900",
+					labeled ? "px-2 text-caption font-medium" : "w-8", className)}>
+				<SquareTerminal className="h-4 w-4" aria-hidden />
+				{labeled && <span>Claude Code</span>}
+			</button>
+			{open && <Suspense fallback={null}><Dialog claudeRef={claudeRef} onClose={() => setOpen(false)} /></Suspense>}
+		</>
+	);
+}

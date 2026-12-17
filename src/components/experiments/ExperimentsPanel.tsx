@@ -9,6 +9,8 @@
 // logs"), and a per-case drill of per-question latest scores.
 // Honest empty states; no synthetic data, ever.
 
+import ClaudeCodeButton from "@/components/claude-code/ClaudeCodeButton";
+import { refForExperiment } from "@/lib/claude-code";
 import { comparabilityNote } from "@/lib/research-map";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SpiralOverlay } from "@/components/BrandLoader";
@@ -605,7 +607,11 @@ function ArmsBlock({ app, e }: { app: string; e: MeExperiment }) {
 	if (arms.length === 0) return null;
 	return (
 		<div>
-			<div className="text-micro uppercase tracking-wide font-semibold text-ink-600 mb-1.5">Versions</div>
+			<div className="mb-1.5 flex items-center gap-2">
+				<div className="text-micro uppercase tracking-wide font-semibold text-ink-600">Versions</div>
+				<span className="ml-auto" />
+				<ClaudeCodeButton claudeRef={refForExperiment(app, e.id)} label="Open this experiment in Claude Code" className="h-6 w-6" />
+			</div>
 			<div className="rounded-lg border border-ink-200 bg-card divide-y divide-ink-50">
 				{arms.map((a) => {
 					const id = String(a.id);
@@ -649,6 +655,7 @@ function ArmsBlock({ app, e }: { app: string; e: MeExperiment }) {
 									</div>
 								)}
 							</div>
+							<ClaudeCodeButton claudeRef={refForExperiment(app, e.id, id)} label={`Open version ${id} in Claude Code`} className="h-6 w-6" />
 							{!runnable ? (
 								<span className="text-micro text-ink-600 whitespace-nowrap"
 									title="This version declares no configuration to apply, so there is nothing to run — it is measured from the runs you already make.">
@@ -670,7 +677,7 @@ function ArmsBlock({ app, e }: { app: string; e: MeExperiment }) {
 									disabled={!loop || busy === id}
 									onClick={() => run(id, a)}
 									title={!loop
-										? "This study is attached to no workflow, so there is nowhere to run it"
+										? "This experiment is attached to no workflow, so there is nowhere to run it"
 										: needsSubject
 											? "This run needs a subject the button cannot know — the chat asks for it, then runs it"
 											: seen

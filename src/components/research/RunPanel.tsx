@@ -17,6 +17,8 @@
 // working. An address may be the time Run now was pressed: `resolveRun` opens the run that press became.
 
 import { useEffect, useMemo, useState } from "react";
+import ClaudeCodeButton from "@/components/claude-code/ClaudeCodeButton";
+import { refForRun } from "@/lib/claude-code";
 import { Check, ChevronRight, Loader2, MessagesSquare, Play, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { me, type MeCycleDetail } from "@/api/me";
@@ -110,13 +112,14 @@ export default function RunPanel({ app, loop, runId, title, onClose, onBack, bac
 			{what && <span className="basis-full truncate text-ink-700" title={row?.args ? inputsWords(row.args, 12) : what} data-run-what>{what}</span>}
 		</div>
 	);
-	const actions = (
+	const actions = (<>
 		<button type="button" aria-label="Ask about this run" title="Ask the chat about this run"
 			onClick={() => ask(info.status === "failed"
 				? `Why did the ${title} run of ${fmtWhen(shownTs)} fail, and how do I fix it?`
 				: `Explain what the ${title} run of ${fmtWhen(shownTs)} did and what it found.`, { app, loop, cycle: { app, loop, ts: shownTs } })}
 			className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900"><MessagesSquare className="h-3.5 w-3.5" /></button>
-	);
+		<ClaudeCodeButton claudeRef={refForRun(app, loop, shownTs)} label="Open this run in Claude Code" className="h-6 w-6" />
+	</>);
 
 	return (
 		<PanelShell kicker="Run" title={title} sub={sub} label={`Run of ${title}`} onClose={onClose} onBack={onBack} backLabel={backLabel} actions={actions} style={style}>

@@ -7,6 +7,8 @@
 // EventSource can't POST). Conversation history persists in
 // sessionStorage so navigating between Studio pages keeps context.
 
+import ClaudeCodeButton from '@/components/claude-code/ClaudeCodeButton';
+import { refForChat } from '@/lib/claude-code';
 import { modelShortLabel } from "@/lib/model-label";
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { markChatMounted, drainAsk } from "@/components/chat/askBus";
@@ -2191,6 +2193,11 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 					<MessageSquarePlus className="w-4 h-4" />
 				</button>
 			)}
+			{/* Claude Code lane: this conversation's branch and session, as commands for a terminal. */}
+			{isCodeModel(model) && chatId && messages.length > 0 && (
+				<ClaudeCodeButton claudeRef={/^[A-Za-z0-9_-]{1,64}$/.test(chatId) ? refForChat(chatId) : null}
+					label="Continue this conversation in Claude Code" className="h-7 w-7" />
+			)}
 			{messages.length > 0 && (
 				<button onClick={clear} title="Delete this conversation" aria-label="Delete this conversation"
 					className="p-1.5 rounded-md text-muted-foreground hover:text-brick-600 hover:bg-brick-50 transition-colors">
@@ -2796,6 +2803,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 					<div className="order-first w-full relative group">
 						<textarea
 							aria-label="Message the assistant"
+							data-testid="chat-composer"
 							value={input}
 							onFocus={() => prewarmChat(model)}
 							onChange={(e) => {
@@ -3767,6 +3775,7 @@ function ModelChip({
 					streaming ? 'opacity-50 cursor-not-allowed' : '',
 				].join(' ')}
 				title="Choose the AI model"
+				data-testid="chat-model-picker"
 			>
 				<Cpu className="w-3 h-3 flex-shrink-0 opacity-70" />
 				<span className="truncate max-w-[160px]">{current ? modelShortLabel(current) : (model || 'Model')}</span>
@@ -3789,6 +3798,7 @@ function ModelChip({
 									key={m.id}
 									type="button"
 									onClick={() => { setModel(m.id); setOpen(false); }}
+									data-testid="chat-model-option" data-model-id={m.id}
 									className={[
 										'w-full text-left flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-caption transition-colors',
 										m.id === model ? 'bg-gold-50 text-gold-800' : 'text-foreground hover:bg-muted/60',

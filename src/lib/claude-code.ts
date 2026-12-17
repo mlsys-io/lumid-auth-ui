@@ -1,0 +1,333 @@
+// "Claude Code" button — the command blocks, the refs they point at, the token
+// words, and the git-head words for the app header.
+//
+// Pure on purpose (no React, no alias imports): e2e/claude-code-replay.mjs runs it
+// under plain node (`npm run test:claude-code`). Shapes are the contract page
+// LumidOS docs/architecture/CLAUDE-CODE.md: refs (section 3), refs/resolve
+// (section 7), the app_git event (section 8), the command templates (section 11).
+//
+// Rule the dialog teaches: files go through git, actions go through MCP.
+
+export const MCP_URL = "https://lum.id/mcp/";
+/** Placeholder shown in the machine block until a token is minted or pasted. */
+export const TOKEN_PLACEHOLDER = "paste-your-token-here";
+/** Days before expiry at which the dialog warns and offers Rotate. */
+export const EXPIRY_WARN_DAYS = 14;
+
+// ── refs (section 3) ──────────────────────────────────────────────────────────
+
+const SLUG = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+const TS = /^\d{8}T\d{6}Z$/;
+const THREAD = /^[A-Za-z0-9_-]{1,64}$/;
+
+export const refForApp = (app: string) => `app:${app}`;
+export const refForWorkflow = (app: string, wf: string) => `workflow:${app}/${wf}`;
+export const refForRun = (app: string, wf: string, ts: string) => `run:${app}/${wf}@${ts}`;
+export const refForExperiment = (app: string, id: string, version?: string) =>
+	`experiment:${app}/${id}${version ? `#${version}` : ""}`;
+export const refForChat = (thread: string) => `chat:${thread}`;
+
+/** Is this a ref the grammar accepts? Guards what goes into a shell line. */
+export function isCanonicalRef(ref: string): boolean {
+	let m: RegExpMatchArray | null;
+	if ((m = ref.match(/^app:(.+)$/))) return SLUG.test(m[1]);
+	if ((m = ref.match(/^workflow:([^/]+)\/(.+)$/))) return SLUG.test(m[1]) && SLUG.test(m[2]);
+	if ((m = ref.match(/^run:([^/]+)\/([^@]+)@(.+)$/))) return SLUG.test(m[1]) && SLUG.test(m[2]) && (TS.test(m[3]) || m[3] === "latest");
+	if ((m = ref.match(/^experiment:([^/]+)\/([^#]+)(?:#(.+))?$/))) return SLUG.test(m[1]) && SLUG.test(m[2]) && (m[3] === undefined || /^[A-Za-z0-9._-]{1,64}$/.test(m[3]));
+	if ((m = ref.match(/^chat:(.+)$/))) return THREAD.test(m[1]);
+	return false;
+}
+
+/** The ref of a run row id "scheduled:<app>:<workflow>:<ts>" (identity's run_id), or null. */
+export function refFromRunId(runId: string): string | null {
+	const m = runId.match(/^scheduled:([^:]+):([^:]+):(\d{8}T\d{6}Z)$/);
+	return m ? refForRun(m[1], m[2], m[3]) : null;
+}
+
+// ── refs/resolve (section 7) ──────────────────────────────────────────────────
+
+export interface RefResolve {
+	ref: string;
+	app: string;
+	owner: string;
+	is_owner: boolean;
+	clone_url: string;
+	checkout: { kind: "sha" | "branch"; value: string };
+	path?: string;
+	studio_url?: string;
+	session_id?: string | null;
+}
+
+/** Tolerate the identity envelope ({data: …}) as well as the bare shape. */
+export function unwrapResolve(raw: unknown): RefResolve | null {
+	const r = (raw && typeof raw === "object" && "data" in (raw as object) && !("clone_url" in (raw as object))
+		? (raw as { data: unknown }).data : raw) as Partial<RefResolve> | null;
+	if (!r || typeof r.clone_url !== "string" || !r.checkout || typeof r.checkout.value !== "string") return null;
+	if (r.checkout.kind !== "sha" && r.checkout.kind !== "branch") return null;
+	return r as RefResolve;
+}
+
+// ── shell quoting ─────────────────────────────────────────────────────────────
+
+const SAFE = /^[A-Za-z0-9_@%+=:,./#~-]+$/;
+/** Single-quote an argument unless it is plainly safe. */
+export function sh(arg: string): string {
+	return SAFE.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+/** A double-quoted prompt for `claude "…"`. */
+export function dq(text: string): string {
+	return `"${text.replace(/[\\"$`]/g, (c) => `\\${c}`)}"`;
+}
+
+// ── the blocks (section 11) ───────────────────────────────────────────────────
+
+/** Once per machine. `pat` is the cleartext token just minted, if any. */
+export function machineBlock(pat?: string | null): string {
+	const tok = pat && /^[A-Za-z0-9_.-]+$/.test(pat) ? pat : TOKEN_PLACEHOLDER;
+	return [
+		`export LUMID_PAT=${sh(tok)}`,
+		`git config --global credential.helper >/dev/null || git config --global credential.https://xp.io.helper store`,
+		`printf 'protocol=https\\nhost=xp.io\\nusername=lumid\\npassword=%s\\n\\n' "$LUMID_PAT" | git credential approve`,
+		`claude mcp add --scope user --transport http lumid ${MCP_URL} --header "Authorization: Bearer $LUMID_PAT"`,
+	].join("\n");
+}
+
+/** The folder `git clone` makes: the repo name, without ".git". */
+export function repoDir(cloneUrl: string): string {
+	const last = cloneUrl.replace(/\/+$/, "").split("/").pop() || "";
+	return last.replace(/\.git$/, "");
+}
+
+/** Once per app. */
+export function appBlock(r: Pick<RefResolve, "clone_url" | "app">): string {
+	return `git clone ${sh(r.clone_url)} && cd ${sh(repoDir(r.clone_url) || r.app)}`;
+}
+
+/** Per object: move the checkout to the object's state, then open it in Claude Code. */
+export function objectBlock(r: Pick<RefResolve, "ref" | "checkout" | "session_id">): string {
+	const v = sh(r.checkout.value);
+	const move = r.checkout.kind === "branch"
+		? `git fetch origin && git switch ${v} && git pull --ff-only`
+		: `git fetch origin && git switch --detach ${v}`;
+	const open = r.ref.startsWith("chat:")
+		? (r.session_id ? `claude --resume ${sh(r.session_id)}` : `claude ${dq(`/mcp__lumid__open ${r.ref}`)}`)
+		: `claude ${dq(`/mcp__lumid__open ${r.ref}`)}`;
+	return `${move}\n${open}`;
+}
+
+export interface Blocks {
+	machine: string;
+	app: string;
+	object: string;
+	/** One-line notes shown under the blocks, in words. */
+	notes: string[];
+}
+
+export function buildBlocks(r: RefResolve, pat?: string | null): Blocks {
+	const notes: string[] = [];
+	if (r.checkout.kind === "sha") {
+		notes.push("This puts git on that exact commit (detached). To keep working from it, run git switch -c fix/<name>.");
+	}
+	notes.push("If git switch refuses because you have local changes, run git stash first.");
+	if (!r.is_owner) notes.push("You are not the owner, so this is the published version; push your changes to a branch of your own.");
+	return { machine: machineBlock(pat), app: appBlock(r), object: objectBlock(r), notes };
+}
+
+/** What the object is called in the dialog's title, in words. */
+export function refWords(ref: string): string {
+	let m: RegExpMatchArray | null;
+	if ((m = ref.match(/^app:(.+)$/))) return `the app ${m[1]}`;
+	if ((m = ref.match(/^workflow:[^/]+\/(.+)$/))) return `the workflow ${m[1]}`;
+	if ((m = ref.match(/^run:[^/]+\/([^@]+)@(.+)$/))) return `this run of ${m[1]}`;
+	if ((m = ref.match(/^experiment:[^/]+\/([^#]+)#(.+)$/))) return `version ${m[2]} of the experiment ${m[1]}`;
+	if ((m = ref.match(/^experiment:[^/]+\/(.+)$/))) return `the experiment ${m[1]}`;
+	if (ref.startsWith("chat:")) return "this conversation";
+	return ref;
+}
+
+// ── connected tokens: list, expiry, rotate ────────────────────────────────────
+
+export interface TokenLike { id: number | string; name: string; status: string; expires_at: number; create_time?: number; last_used_at?: number; source?: string }
+
+/** Tokens minted by the Claude Code preset (identity tags them source=claude_code). */
+export function connectedTokens<T extends TokenLike>(list: readonly T[]): T[] {
+	return list.filter((t) => t.source === "claude_code" && t.status !== "revoked");
+}
+
+export type Expiry = { kind: "none" } | { kind: "ok" | "soon"; days: number } | { kind: "expired"; days: number };
+
+export function expiryState(expiresAt: number, nowSec: number): Expiry {
+	if (!expiresAt || expiresAt <= 0) return { kind: "none" };
+	const left = expiresAt - nowSec;
+	if (left <= 0) return { kind: "expired", days: Math.ceil(-left / 86400) };
+	const days = Math.ceil(left / 86400);
+	return { kind: days <= EXPIRY_WARN_DAYS ? "soon" : "ok", days };
+}
+
+export function expiryWords(e: Expiry): string {
+	switch (e.kind) {
+		case "none": return "no expiry";
+		case "expired": return e.days <= 1 ? "expired today" : `expired ${e.days} days ago`;
+		default: return e.days <= 1 ? "expires tomorrow" : `expires in ${e.days} days`;
+	}
+}
+
+/** The one token the dialog should warn about, if any: expired or expiring soon, soonest first. */
+export function tokenNeedingRotation<T extends TokenLike>(list: readonly T[], nowSec: number): T | null {
+	const due = connectedTokens(list)
+		.map((t) => ({ t, e: expiryState(t.expires_at, nowSec) }))
+		.filter((x) => x.e.kind === "soon" || x.e.kind === "expired");
+	// If a healthy token also exists, nothing is due.
+	const healthy = connectedTokens(list).some((t) => { const k = expiryState(t.expires_at, nowSec).kind; return k === "ok" || k === "none"; });
+	if (healthy || due.length === 0) return null;
+	due.sort((a, b) => a.t.expires_at - b.t.expires_at);
+	return due[0].t;
+}
+
+// ── git head (section 8) and the badge ────────────────────────────────────────
+
+export type SyncState = "pending" | "synced" | "conflict";
+
+export interface AppGitEvent {
+	app: string; ref: string; sha: string; tag?: string | null; published?: boolean;
+	pushed_at: string; client?: string; sync?: SyncState;
+}
+
+export interface GitHead extends AppGitEvent { branch: string }
+
+/** "refs/heads/main" -> "main"; "refs/tags/v1" -> "v1". */
+export function shortRef(ref: string): string {
+	return ref.replace(/^refs\/(heads|tags)\//, "");
+}
+export const isTagRef = (ref: string) => ref.startsWith("refs/tags/");
+/** Any branch but main is a draft (contract section 1). */
+export const isDraftBranch = (branch: string) => branch !== "main" && branch !== "master";
+
+export interface AppGitState {
+	/** Newest head per branch. */
+	heads: Record<string, GitHead>;
+	/** Latest published tag, if one was pushed. */
+	tag: string | null;
+	/** Sync result of the owner's tenant, from the newest main event. */
+	sync: SyncState | null;
+}
+export const emptyGit = (): AppGitState => ({ heads: {}, tag: null, sync: null });
+
+/** Fold one event in. A tag push records the tag; a branch push moves that branch's head. Zero shas (deleted ref) remove a branch. */
+export function reduceGit(s: AppGitState, ev: AppGitEvent): AppGitState {
+	const name = shortRef(ev.ref);
+	if (isTagRef(ev.ref) || ev.tag) {
+		return { ...s, tag: ev.tag || name };
+	}
+	const heads = { ...s.heads };
+	if (/^0+$/.test(ev.sha)) { delete heads[name]; return { ...s, heads }; }
+	heads[name] = { ...ev, branch: name };
+	return { ...s, heads, sync: name === "main" ? (ev.sync ?? s.sync) : s.sync };
+}
+
+/** The head the badge shows: main when known, else the newest push. */
+export function badgeHead(s: AppGitState): GitHead | null {
+	if (s.heads.main) return s.heads.main;
+	const all = Object.values(s.heads).sort((a, b) => Date.parse(b.pushed_at) - Date.parse(a.pushed_at));
+	return all[0] ?? null;
+}
+
+export function draftBranches(s: AppGitState): string[] {
+	return Object.keys(s.heads).filter(isDraftBranch).sort();
+}
+
+export function clientWords(client?: string): string {
+	switch (client) {
+		case "git": return "git";
+		case "rest": return "the API";
+		case "pr_merge": return "a merged pull request";
+		case "studio": return "Studio";
+		case "claude-code-mcp": return "Claude Code";
+		case "chat": return "the chat";
+		default: return client || "";
+	}
+}
+
+export function agoWords(iso: string, nowMs: number): string {
+	const t = Date.parse(iso);
+	if (!isFinite(t)) return "";
+	const s = Math.max(0, Math.round((nowMs - t) / 1000));
+	if (s < 5) return "just now";
+	if (s < 60) return `${s} s ago`;
+	if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+	if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+	return `${Math.floor(s / 86400)} d ago`;
+}
+
+/** "main@abc1234 · v0.8.3 · pushed 12 s ago via git". */
+export function badgeWords(s: AppGitState, nowMs: number, version?: string | null): string {
+	const h = badgeHead(s);
+	if (!h) return "";
+	const parts = [`${h.branch}@${h.sha.slice(0, 7)}`];
+	const v = s.tag || version;
+	if (v) parts.push(v.startsWith("v") ? v : `v${v}`);
+	const via = clientWords(h.client);
+	parts.push(`pushed ${agoWords(h.pushed_at, nowMs)}${via ? ` via ${via}` : ""}`.replace("pushed just now", "pushed just now"));
+	return parts.join(" · ");
+}
+
+/** The full sentence for a tooltip. */
+export function syncDetail(sync: SyncState | null): string | null {
+	if (sync === "pending") return "Studio is pulling the new version from git.";
+	if (sync === "conflict") return "Studio's copy and git have both changed, so Studio did not overwrite either. Pull and push from your terminal to settle it.";
+	return null;
+}
+
+export function syncWords(sync: SyncState | null): string | null {
+	if (sync === "pending") return "syncing…";
+	if (sync === "conflict") return "conflict";
+	return null;
+}
+
+/** Link to the commit on xp.io, from the clone url (".git" stripped). */
+export function commitUrl(cloneUrl: string | null | undefined, sha: string): string | null {
+	if (!cloneUrl) return null;
+	return `${cloneUrl.replace(/\.git$/, "").replace(/\/+$/, "")}/commit/${sha}`;
+}
+
+/** What to do with a push event when the page is open. A form with unsaved edits is never overwritten. */
+export function refreshAction(ev: AppGitEvent, formDirty: boolean): "ignore" | "refresh" | "warn" {
+	if (isTagRef(ev.ref) || ev.tag) return "ignore";
+	if (isDraftBranch(shortRef(ev.ref))) return "ignore"; // a draft is not live: the page does not change
+	return formDirty ? "warn" : "refresh";
+}
+
+export function refreshToast(ev: AppGitEvent, action: "refresh" | "warn"): string {
+	return action === "warn"
+		? "newer version on git — reload"
+		: `Updated from git (${ev.sha.slice(0, 7)})`;
+}
+
+// ── draft runs (section 6) ────────────────────────────────────────────────────
+
+export interface RunGit { sha?: string; ref?: string; dirty?: boolean }
+
+/** "draft · cc/topic" for a run of a branch that is not main or a tag; null for a live run. */
+export function draftRunLabel(git?: RunGit | null): string | null {
+	const ref = git?.ref ? shortRef(git.ref) : "";
+	if (!ref || ref === "main" || ref === "master" || /^v\d+\.\d+\.\d+/.test(ref)) return null;
+	return `draft · ${ref}`;
+}
+
+/** Branch picker filter: "" = every run, "live" = main and tags, else that branch. */
+export function matchesBranch(git: RunGit | null | undefined, pick: string): boolean {
+	if (!pick) return true;
+	const label = draftRunLabel(git);
+	if (pick === "live") return label === null;
+	return label === `draft · ${pick}`;
+}
+
+/** The branches to offer: those seen on pushes plus those seen on runs. */
+export function branchChoices(s: AppGitState, runs: ReadonlyArray<{ git?: RunGit | null }>): string[] {
+	const set = new Set(draftBranches(s));
+	for (const r of runs) {
+		const l = draftRunLabel(r.git);
+		if (l) set.add(l.slice("draft · ".length));
+	}
+	return [...set].sort();
+}

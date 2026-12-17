@@ -12,6 +12,7 @@
 // me.listWorkflows(); per-cycle observability from me.cycleDetail (inside
 // the panel).
 
+import AppGitBadge from "@/components/claude-code/AppGitBadge";
 import AppPageTabs from "@/components/AppPageTabs";
 import { newWorkflowChatPrompt } from "@/lib/variant-form";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
@@ -532,12 +533,13 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 							{app}{identity?.version ? ` · v${identity.version}` : ""}{identity?.published ? " · published" : ""}
 						</div>
 					</div>
+					<AppGitBadge app={app} version={identity?.version} className="ml-auto" />
 					<button
 						type="button"
 						onClick={del}
 						disabled={deleting}
 						title="Delete this app — archives it (recoverable) and removes it from Your Apps"
-						className="ml-auto flex-shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-ink-200 px-2.5 py-1.5 text-xs font-medium text-ink-600 hover:text-brick-600 hover:border-brick-200 hover:bg-brick-50 transition-colors disabled:opacity-50"
+						className="flex-shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-ink-200 px-2.5 py-1.5 text-xs font-medium text-ink-600 hover:text-brick-600 hover:border-brick-200 hover:bg-brick-50 transition-colors disabled:opacity-50"
 					>
 						<Trash2 className="w-3.5 h-3.5" />
 						{deleting ? "Deleting…" : "Delete"}

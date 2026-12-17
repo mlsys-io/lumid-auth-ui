@@ -12,6 +12,8 @@
 // Lumid's clarity: readable cards with a status in words, no modes, no
 // counters. Wording lives in lib/research-map.ts. Phones get a list.
 
+import ClaudeCodeButton from "@/components/claude-code/ClaudeCodeButton";
+import { refForExperiment } from "@/lib/claude-code";
 import { useAfterGlide } from "@/hooks/useAfterGlide";
 import { skipKind } from "@/lib/run-skip";
 import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
@@ -838,6 +840,7 @@ function ExperimentDetail({ app, e, initialPicked, panel = false, onClose, onBac
 					<button type="button" aria-label="Ask about it" title="Ask the chat where it stands and what to do next"
 						onClick={() => window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt: `Where does the ${experimentLabel(e)} experiment stand, and what should I do next?`, context: { app, loop } } }))}
 						className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900"><MessagesSquare className="h-3.5 w-3.5" /></button>
+					<ClaudeCodeButton claudeRef={refForExperiment(app, e.id, pickedVersion || undefined)} label={pickedVersion ? `Open version ${pickedVersion} in Claude Code` : "Open this experiment in Claude Code"} className="h-6 w-6" />
 					{onDelete && <button type="button" onClick={onDelete} aria-label="Delete this experiment" title="Delete this experiment (asks first)" data-delete-experiment
 						className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-brick-50 hover:text-brick-700"><Trash2 className="h-3.5 w-3.5" /></button>}
 					<button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)"
@@ -913,6 +916,7 @@ function ExperimentDetail({ app, e, initialPicked, panel = false, onClose, onBac
 				onClick={() => window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt: `Where does the ${experimentLabel(e)} experiment stand, and what should I do next?`, context: { app, loop } } }))}>
 				<MessagesSquare className="w-3.5 h-3.5" /> Ask about it
 			</Button>
+			<ClaudeCodeButton claudeRef={refForExperiment(app, e.id, pickedVersion || undefined)} label="Open in Claude Code" labeled />
 		</>
 	);
 
@@ -1094,7 +1098,9 @@ function VersionPanel({ app, e, version, style, onClose, onBack, onCompare }: {
 						<ArrowLeft className="h-3.5 w-3.5" />
 					</button>
 					<span className="eyebrow text-plum-700">Version</span>
-					<button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)" className="ml-auto inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-600 hover:bg-ink-100"><X className="h-3.5 w-3.5" /></button>
+					<span className="ml-auto" />
+					<ClaudeCodeButton claudeRef={refForExperiment(app, e.id, version)} label={`Open version ${v?.label ?? humanId(version)} in Claude Code`} className="h-6 w-6" />
+					<button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)" className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-600 hover:bg-ink-100"><X className="h-3.5 w-3.5" /></button>
 				</div>
 				<div className="text-title font-semibold leading-snug text-ink-900">{v?.label ?? humanId(version)}</div>
 				<div className="text-caption text-ink-700">of {experimentLabel(e)}</div>
