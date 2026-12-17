@@ -154,7 +154,7 @@ function perfSample(t: number, drawMs: number) {
 	perfShown = t;
 	if (!perfBox) {
 		perfBox = document.createElement("div");
-		perfBox.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:99999;padding:6px 8px;border-radius:6px;background:rgba(20,20,20,.82);color:#fff;font:11px/1.4 ui-monospace,monospace;pointer-events:none;white-space:pre";
+		perfBox.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:99999;padding:6px 8px;border-radius:6px;background:rgba(20,20,20,.82);color:white;font:11px/1.4 ui-monospace,monospace;pointer-events:none;white-space:pre";
 		document.body.appendChild(perfBox);
 	}
 	const gaps = perfRing.map((r) => r.gap).filter((g) => g > 0).sort((a, b) => a - b);
