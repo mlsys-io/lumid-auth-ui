@@ -19,6 +19,8 @@ import { me, MeApiError, type MeRunDetail } from "@/api/me";
 import { setStudioSelection } from "@/components/StudioContext";
 import { appTitle } from "@/components/workflow/AppCard";
 import AskAbout from "@/components/AskAbout";
+import ClaudeCodeButton from "@/components/claude-code/ClaudeCodeButton";
+import { refForRun } from "@/lib/claude-code";
 import RunDagCanvas from "@/components/workflow/RunDagCanvas";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -112,6 +114,9 @@ function LegacyRunDetail() {
 							? { app: detail.app, loop: detail.loop, run_id, cycle: { app: detail.app, loop: detail.loop, ts: run_id.split(":").pop() || run_id } }
 							: { run_id }}
 					/>
+					<ClaudeCodeButton
+						claudeRef={detail.app && detail.loop ? refForRun(detail.app, detail.loop, detail.ts || run_id.split(":").pop() || run_id) : null}
+						label="Open this run in Claude Code" />
 					<RunActions detail={detail} onChanged={load} />
 				</div>
 			</header>

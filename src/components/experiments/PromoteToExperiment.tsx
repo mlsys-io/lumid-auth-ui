@@ -59,7 +59,7 @@ export default function PromoteToExperiment(
 			// RUNNER did rather than claiming success on the queue accepting it.
 			const res = await waitForIntent(r.intent_id, { timeoutMs: 90_000 });
 			const out = (res.result || {}) as Record<string, unknown>;
-			if (out.ok === false) { setErr(String(out.error || "could not define the study")); return; }
+			if (out.ok === false) { setErr(String(out.error || "could not define the experiment")); return; }
 			const warns = (out.warnings as string[]) || [];
 			setDone(warns.length ? warns.join(" · ") : "defined");
 			onCreated?.();

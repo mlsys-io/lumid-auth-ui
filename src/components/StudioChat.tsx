@@ -7,6 +7,8 @@
 // EventSource can't POST). Conversation history persists in
 // sessionStorage so navigating between Studio pages keeps context.
 
+import ClaudeCodeButton from '@/components/claude-code/ClaudeCodeButton';
+import { refForChat } from '@/lib/claude-code';
 import { modelShortLabel } from "@/lib/model-label";
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { markChatMounted, drainAsk } from "@/components/chat/askBus";
@@ -2190,6 +2192,11 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 				>
 					<MessageSquarePlus className="w-4 h-4" />
 				</button>
+			)}
+			{/* Claude Code lane: this conversation's branch and session, as commands for a terminal. */}
+			{isCodeModel(model) && chatId && messages.length > 0 && (
+				<ClaudeCodeButton claudeRef={/^[A-Za-z0-9_-]{1,64}$/.test(chatId) ? refForChat(chatId) : null}
+					label="Continue this conversation in Claude Code" className="h-7 w-7" />
 			)}
 			{messages.length > 0 && (
 				<button onClick={clear} title="Delete this conversation" aria-label="Delete this conversation"

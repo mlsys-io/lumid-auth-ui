@@ -35,6 +35,8 @@ export interface PATInfo {
 	expires_at: number;
 	revoked_at: number;
 	create_time: number;
+	/** "native" | "claude_code" | … — how the token was minted (identity 2026-12). */
+	source?: string;
 }
 
 export interface MintPATResponse extends PATInfo {
@@ -54,8 +56,10 @@ export interface PATAccessLogEntry {
 
 export async function mintPAT(payload: {
 	name: string;
-	scopes: Scope[];
+	scopes?: Scope[];
 	ttl_days?: number;
+	/** Server-side recipe; "claude_code" mints mcp + xp:git for 90 days (scopes and ttl are then ignored). */
+	preset?: 'claude_code';
 }): Promise<MintPATResponse> {
 	const r = await apiClient.post<DataResponse<MintPATResponse>>(
 		'/api/v1/identity/personal-access-tokens',

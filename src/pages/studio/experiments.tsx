@@ -93,12 +93,12 @@ export default function StudioExperiments() {
 			title="Experiments"
 			rows={indexRows}
 			search={indexRows.length > 6}
-			searchPlaceholder="Search studies…"
+			searchPlaceholder="Search experiments…"
 			toolbar={toolbar}
 			loading={rows === null}
 			emptyArt={<EmptyStudies />}
-			emptyTitle="No studies yet"
-			empty="Apps declare experiments (a question, the versions that answer it, one metric); results accumulate as workflows run. Ask what studies could help your agents."
+			emptyTitle="No experiments yet"
+			empty="Apps declare experiments (a question, the versions that answer it, one metric); results accumulate as workflows run. Ask what experiments could help your agents."
 		/>
 	);
 }

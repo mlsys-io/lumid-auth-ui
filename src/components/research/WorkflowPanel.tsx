@@ -19,6 +19,9 @@
 import { useAfterGlide } from "@/hooks/useAfterGlide";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
+import { useAppGit } from "@/hooks/useAppGit";
+import { branchChoices, draftRunLabel, matchesBranch, refForWorkflow } from "@/lib/claude-code";
+import ClaudeCodeButton from "@/components/claude-code/ClaudeCodeButton";
 import { usePanelEnter } from "@/hooks/usePanelEnter";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ChevronDown, FlaskConical, GitBranch, MessagesSquare, Pencil, Play, Plus, Scale, Target, Trash2, X } from "lucide-react";
@@ -466,6 +469,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 					className={iconBtn}>
 					<MessagesSquare className="h-4 w-4" />
 				</button>
+				<ClaudeCodeButton claudeRef={refForWorkflow(app, wf.id)} label={`Open ${wfLabel(wf)} in Claude Code`} />
 			</>}>
 			{/* Underline tabs, not a segmented pill: this is navigation between
 			    views of one workflow, and the pill row cost a third line of chrome
@@ -815,9 +819,15 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 	const lineWords = runLineWords(lineItems);
 	const [picked, setPicked] = useState<string[]>([]);
 	const [busy, setBusy] = useState<string | null>(null);
+	// Draft runs (a branch pushed from Claude Code, run with git_ref): labelled, and a branch picker
+	// filters them. Choices are the branches the runs name plus the drafts pushed this session.
+	const [branch, setBranch] = useState("");
+	const { state: gitState } = useAppGit(app);
+	const branches = useMemo(() => branchChoices(gitState, cycles ?? []), [gitState, cycles]);
 	if (cycles === null) return <p className="text-caption text-ink-600" role="status">Reading its runs…</p>;
 	if (!cycles.length) return <p className="text-caption text-ink-600">{empty ?? "No runs yet. Press Run to start one."}</p>;
-	const ordered = [...cycles.filter((c) => c.running), ...cycles.filter((c) => !c.running)];
+	const shown = branch ? cycles.filter((c) => matchesBranch(c.git, branch)) : cycles;
+	const ordered = [...shown.filter((c) => c.running), ...shown.filter((c) => !c.running)];
 	const inFlight = ordered.filter((c) => c.in_flight);
 	const done = ordered.filter((c) => !c.in_flight);
 	const pick = (ts: string) => {
@@ -832,6 +842,19 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 	};
 	return (
 		<div className="space-y-2">
+			{branches.length > 0 && (
+				<label className="flex items-center gap-2 text-caption text-ink-700" data-branch-picker>
+					<GitBranch className="h-3.5 w-3.5 flex-shrink-0 text-ink-600" aria-hidden />
+					<span className="flex-shrink-0">Runs of</span>
+					<select value={branch} onChange={(e) => setBranch(e.target.value)} aria-label="Show runs of which branch"
+						className="min-w-0 flex-1 rounded-md border border-ink-200 bg-card px-2 py-1 text-caption text-ink-900 focus:outline-none focus:ring-2 focus:ring-gold-400/30">
+						<option value="">every branch</option>
+						<option value="live">main and published (live)</option>
+						{branches.map((b) => <option key={b} value={b}>{b} (draft)</option>)}
+					</select>
+				</label>
+			)}
+			{branch && ordered.length === 0 && <p className="text-caption text-ink-600">No runs on this branch yet.</p>}
 			{inFlight.length > 0 && <ul className="space-y-1" aria-label="Pressed, not finished">
 				{inFlight.map((c, i) => <InFlightRun key={`live-${c.ts}`} app={app} workflow={wf.id} row={c} onCancel={cancel} cancelling={busy === "cancel"} lineWords={i === 0 ? lineWords : null} href={runPath(app, wf.id, c.ts, { live: "1" })} />)}
 			</ul>}
@@ -855,6 +878,7 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 								title={[`${label}${what ? ` · ${c.args && !c.branch_label ? inputsWords(c.args, 12) : what}` : ""}`,
 									`${when}${c.duration_s ? ` · took ${fmtDuration(c.duration_s)}` : ""}`,
 									c.reused ? "Reused an identical earlier measurement" : "",
+									draftRunLabel(c.git) ? `A draft run: it executed the branch ${draftRunLabel(c.git)!.slice(8)}, not the live version${c.client === "claude-code-mcp" ? ", started from Claude Code" : ""}` : "",
 									"Click to open it", c.running ? "" : "Shift-click to pick it for Compare"].filter(Boolean).join("\n")}
 								className={cn("flex h-full w-full min-w-0 flex-col gap-px rounded-md border px-1.5 py-1 text-left transition-colors",
 									isPicked ? "border-plum-300" : c.running ? "border-lagoon-300 bg-lagoon-50" : "border-ink-100 hover:border-ink-300 hover:bg-ink-50", "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum-300")}
@@ -867,6 +891,7 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 									{v != null && <span className="flex-shrink-0 font-mono tabular-nums text-ink-800">{mVal(typeof c.key_metric === "object" ? c.key_metric?.name ?? "" : "", v)}</span>}
 									<span className="min-w-0 truncate">{c.running ? "running" : c.ok === false ? `failed ${when}` : when}{c.reused ? " · reused" : ""}</span>
 								</span>
+								{draftRunLabel(c.git) && <span className="truncate text-micro font-medium text-plum-700" data-draft-run>{draftRunLabel(c.git)}</span>}
 							</Link>
 							{!c.running && (
 								<input type="checkbox" checked={isPicked} onChange={() => pick(c.ts)} aria-label={`Compare the run from ${when}`}

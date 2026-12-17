@@ -22,6 +22,7 @@ import {
 	Store, Brain, Settings, Shield, Activity as ActivityIcon, Boxes, ListChecks, LayoutDashboard,
 } from "lucide-react";
 import { appTitle } from "@/components/workflow/AppCard";
+import AppGitBadge from "@/components/claude-code/AppGitBadge";
 import AppSwitcher, { AppUpdateLink } from "@/components/studio/AppSwitcher";
 
 // Per-route page identity. Subtitle is short — top-bar height is bounded.
@@ -95,7 +96,7 @@ const PAGE_META: Array<{
 		pattern: /^\/studio\/library\/experiments/,
 		ownHeader: true,
 		icon: Store,
-		title: "Studies",
+		title: "Experiments",
 		subtitle: "Questions your apps are answering, across every app.",
 		iconTone: "text-gold-600",
 	},
@@ -104,7 +105,7 @@ const PAGE_META: Array<{
 		ownHeader: true,
 		icon: Store,
 		title: "Marketplace",
-		subtitle: "Apps, skills, and studies — pull in, refine, publish back.",
+		subtitle: "Apps, skills, and experiments — pull in, refine, publish back.",
 		iconTone: "text-gold-600",
 	},
 	{
@@ -264,6 +265,8 @@ export default function TopStatusStrip() {
 					<span id="topstrip-app-menu" className="flex items-center flex-shrink-0" />
 				</div>
 				<AppUpdateLink app={appSlug} />
+				{/* The app's git head, live, and its Claude Code button. The words hide on a phone; the button stays. */}
+				<AppGitBadge app={appSlug} className="max-w-[40%] flex-shrink [&_[data-git-badge]]:hidden md:[&_[data-git-badge]]:inline-flex [&_[data-git-sync]>span]:hidden md:[&_[data-git-sync]>span]:inline" />
 				</>
 			) : meta?.ownHeader ? (
 			// The page carries its own title; keep only the trail (if any).
