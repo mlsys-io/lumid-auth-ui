@@ -116,7 +116,7 @@ function parentStepsHint(parent: SpecWorkflow | null | undefined): string {
 
 export function VariantSheet(props: VariantSheetProps) {
 	const { parent } = props;
-	const label = parent ? "New version" : "New workflow";
+	const label = parent ? "New workflow from this one" : "New workflow";
 	const [busy, setBusy] = useState(false);
 	return (
 		<Dialog open onOpenChange={(o) => { if (!o && !busy) props.onClose(); }}>
@@ -236,7 +236,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		for (const [i, r] of rows.entries()) {
 			if (edit) break;
 			const why = idProblem(r.id.trim(), taken, rows.slice(0, i).map((x) => x.id.trim()));
-			if (why) return `${r.id || `Version ${i + 1}`}: ${why}`;
+			if (why) return `${r.id || `Workflow ${i + 1}`}: ${why}`;
 		}
 		if (placementMode === "new" && !nodeTitle.trim()) return "Give the new node a name.";
 		if (placementMode === "into" && !intoNode) return "Pick a node to put it in.";
@@ -1497,7 +1497,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				next={!describing && !dagMode && at < tabs.length - 1 && (
 					<Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => pick(tabs[at + 1].k)}>Next: {tabs[at + 1].title}</Button>
 				)}
-				action={describing ? "Send to the chat" : edit ? "Save changes" : parent ? (rows.length > 1 ? `Create ${rows.length} versions` : "Create version") : "Create workflow"}
+				action={describing ? "Send to the chat" : edit ? "Save changes" : parent ? (rows.length > 1 ? `Create ${rows.length} workflows` : "Create workflow") : "Create workflow"}
 				actionIcon={describing ? <MessagesSquare className="h-3.5 w-3.5" /> : edit ? <Check className="h-3.5 w-3.5" /> : <GitBranch className="h-3.5 w-3.5" />}
 				actionDisabled={!describing && !!blockedAll}
 				onAction={describing ? askChat : edit ? saveEdit : create}
