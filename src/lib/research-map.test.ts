@@ -132,7 +132,11 @@ check("versions: tags and lines", () => {
 });
 check("a version New experiment set up reads as its setting, not its id (2026-12-07)", () => {
 	const gpu = { ...fresh, arms: [{ id: "profile_protocol_v1_21", description: "GPU = protocol-v1.21" }, { id: "plain", description: "a longer sentence about what this version changes, not a setting" }] } as MeExperiment;
-	eq(versionsOf(gpu).map((x) => x.label), ["GPU = protocol-v1.21", "Plain"]);
+	eq(versionsOf(gpu).map((x) => x.label), ["protocol-v1.21 \u00b7 GPU", "Plain"]);
+	// versions of one experiment differ in their first words, so a cut cell still tells them apart (R16 Tao UI/UX 5)
+	const shares = { ...fresh, arms: ["0.5", "0.7", "0.8", "0.9"].map((v) => ({ id: `g_${v}`, description: `GPU memory share = ${v}` })) } as MeExperiment;
+	eq(versionsOf(shares).map((x) => x.label), ["0.5 \u00b7 GPU memory share", "0.7 \u00b7 GPU memory share", "0.8 \u00b7 GPU memory share", "0.9 \u00b7 GPU memory share"]);
+	eq(new Set(versionsOf(shares).map((x) => x.label.slice(0, 8))).size, 4, "the first 8 characters differ");
 });
 check("a big grid's versions are read once per experiment, and stay right (2026-12-14, phone list froze)", () => {
 	const arms = Array.from({ length: 600 }, (_, i) => ({ id: `g${i}`, description: `Max concurrency = ${i} \u00b7 Model = llm-0.6b`, ...(i === 7 ? { title: "Seven" } : {}) }));
