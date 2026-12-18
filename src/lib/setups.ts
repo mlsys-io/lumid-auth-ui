@@ -12,6 +12,7 @@ import type { FeedbackStep } from "./app-spec";
 import type { MeasureService } from "./measure-service";
 import { inputLabel } from "./modules";
 import { humanMetric } from "./run-answer";
+import { knobRule, type ValueRule } from "./form-checks";
 import { gridDescription, inSentenceName } from "./setup-grid";
 
 export interface SetupChoice {
@@ -24,6 +25,8 @@ export interface SetupChoice {
 	path?: string;
 	/** Suggested values, as text. */
 	values: string[];
+	/** What the knob declares about its values (range, whole number, only-the-listed). */
+	rule?: ValueRule;
 	/** The measurement's own value of the object input, kept under the knob. */
 	base?: Record<string, unknown>;
 }
@@ -49,7 +52,7 @@ export function setupChoices(feedback: FeedbackStep[], services: MeasureService[
 			if (out.some((c) => c.key === key)) continue;
 			const base = k.in && isObj(f.inputs?.[k.in]) ? { ...(f.inputs![k.in] as Record<string, unknown>) } : k.in ? {} : undefined;
 			out.push({ key, title: k.title, ...(k.about ? { about: k.about } : {}), input: k.in ?? k.name, ...(k.in ? { path: k.name } : {}),
-				values: k.values.map(String), ...(base ? { base } : {}) });
+				values: k.values.map(String), ...(knobRule(k) ? { rule: knobRule(k) } : {}), ...(base ? { base } : {}) });
 			covered.add(k.in ?? k.name);
 		}
 	}
