@@ -331,6 +331,39 @@ check("batchProgress reads a queued batch back in words", () => {
 	eq(batchProgress([{ req_id: "a:0", state: "done" }], ["a"], ["x"]).text, "All 1 run finished — results added.");
 });
 
+check("batchProgress: cancelled is not failed, failed is not finished, and a state never goes back", () => {
+	const c = batchProgress([{ req_id: "a:0", state: "done" }, { req_id: "b:0", state: "cancelled" }], ["a", "b"], ["x", "y"]);
+	eq([c.done, c.failed, c.cancelled, c.finished], [1, 0, 1, true]);
+	eq(c.text, "1 finished, 1 cancelled.");
+	eq(c.runs.map((r) => r.state), ["done", "cancelled"]);
+	eq(batchProgress([{ req_id: "a:0", state: "canceled" }], ["a"], ["x"]).text, "The run was cancelled.");
+	// A run that finished but carries an error is a failure, not "All 2 runs finished".
+	const f = batchProgress([{ req_id: "a:0", state: "done" }, { req_id: "b:0", state: "done", last_error: "no GPU" }], ["a", "b"], ["x", "y"]);
+	eq(f.text, "1 finished, 1 failed: no GPU");
+	eq(batchProgress([{ req_id: "a:0", state: "done" }, { req_id: "b:0", state: "failed" }, { req_id: "c:0", state: "cancelled" }], ["a", "b", "c"], ["x", "y", "z"]).text, "1 finished, 1 failed, 1 cancelled.");
+	// A row dropping out of the queue between polls must not move a finished run back to waiting.
+	const first = batchProgress([{ req_id: "a:0", state: "done" }, { req_id: "b:0", state: "running" }], ["a", "b", "c"], ["x", "y", "z"]);
+	const prev = first.runs.map((r) => r.state);
+	const next = batchProgress([{ req_id: "b:0", state: "done" }], ["a", "b", "c"], ["x", "y", "z"], undefined, prev);
+	eq(next.runs.map((r) => r.state), ["done", "done", "waiting"]);
+	eq(next.done, 2);
+});
+
+check("batchProgress: a second press never matches the first press's finished rows", () => {
+	const old = [
+		{ req_id: "eq_1", state: "done", experiment_id: "e", branch_label: "a", submitted_at: 1000 },
+		{ req_id: "eq_2", state: "done", experiment_id: "e", branch_label: "b", submitted_at: 1001 },
+	];
+	// Pressed again 20 s after they finished: the old window (120 s) matched them and said "All 2 runs finished".
+	const by = { experiment: "e", versions: ["a", "b"], sentAt: 1020, before: old.map((r) => r.req_id) };
+	const p = batchProgress(old, ["u1", "u2"], ["a", "b"], by);
+	eq([p.finished, p.runs.map((r) => r.state)], [false, ["waiting", "waiting"]]);
+	// Without the snapshot the tighter window alone still refuses rows from before the press.
+	eq(batchProgress(old, ["u1", "u2"], ["a", "b"], { ...by, before: undefined }).finished, false);
+	const now = [...old, { req_id: "eq_3", state: "running", experiment_id: "e", branch_label: "a", submitted_at: 1021 }];
+	eq(batchProgress(now, ["u1", "u2"], ["a", "b"], by).runs.map((r) => r.state), ["running", "waiting"]);
+});
+
 check("shortStatus keeps the first clause", () => {
 	const e = { id: "kol_alpha", n_results: 10, comparable: false, instruments: 18 } as unknown as MeExperiment;
 	eq(shortStatus(e).text, "Can't compare yet");

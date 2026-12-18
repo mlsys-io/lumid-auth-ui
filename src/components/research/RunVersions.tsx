@@ -15,7 +15,7 @@ import { Play } from "lucide-react";
 import { me, waitForIntent, type MeExperiment } from "@/api/me";
 import { askOrStash } from "@/components/chat/askBus";
 import { Button } from "@/components/ui/button";
-import { batchProgress, experimentLoop, humanId, roundOver, versionLabel, versionsToPress, type BatchProgress, experimentLabel} from "@/lib/research-map";
+import { batchProgress, experimentLoop, humanId, roundOver, versionLabel, versionsToPress, type BatchProgress, type BatchRunState, experimentLabel} from "@/lib/research-map";
 import type { QueueRow } from "@/lib/compute";
 import { cn } from "@/lib/utils";
 import { loopLabel } from "@/lib/workflow-names";
@@ -27,7 +27,7 @@ import { useGpuToday } from "@/components/research/PressCost";
 import { useAppUsage } from "@/components/research/SpendLine";
 import { useExperimentRows } from "@/components/research/ExperimentSpend";
 
-type Sent = { n: number; loop: string; intents: string[]; labels: string[]; exp: string; ids: string[]; sentAt: number } | { chat: true };
+type Sent = { n: number; loop: string; intents: string[]; labels: string[]; exp: string; ids: string[]; sentAt: number; before?: string[] } | { chat: true };
 
 // A batch outlives its panel: closing and reopening the experiment (or the
 // panel re-rendering after the results refresh) used to drop the progress.
@@ -44,6 +44,8 @@ function useBatch(app: string, sent: Sent | null, onFinished: () => void): Batch
 		if (!sent || !("intents" in sent)) { setProg(null); return; }
 		let stop = false, timer = 0;
 		const t0 = Date.now();
+		// What each run showed at the last read: a state never goes back (progress read 10 done, then 9).
+		let last: BatchRunState[] | undefined;
 		setProg(batchProgress([], sent.intents, sent.labels));
 		const tick = async () => {
 			try {
@@ -97,6 +99,8 @@ const DOT: Record<string, string> = {
 	running: "bg-plum-500 animate-lumen-breathe",
 	done: "bg-gold-500",
 	failed: "bg-brick-500",
+	// Not a failure: stopped on purpose (hollow, struck through by its ink ring — never the failed colour).
+	cancelled: "border border-ink-400 bg-ink-200",
 };
 
 export default function RunVersions({ app, e, onQueued, only, selected, tried, compact = false }: { app: string; e: MeExperiment; onQueued?: () => void;
@@ -177,6 +181,9 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 		try {
 			const arms = new Map((e.arms || []).map((a) => [String(a.id), a]));
 			const intents: string[] = [];
+			// The queue as it stands before this press: its rows are earlier batches', never this one's.
+			let before: string[] = [];
+			try { before = (((await me.appQueue(app)).rows || []) as QueueRow[]).map((r) => String(r.req_id)); } catch { /* the time window still guards */ }
 			for (const id of ids) {
 				const { id: _id, description: _d, ...overrides } = (arms.get(id) || { id }) as Record<string, unknown>;
 				const r = await me.enqueueRuns(app, loop, {
@@ -191,7 +198,7 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 				});
 				intents.push(r.intent_id);
 			}
-			setSent({ n: ids.length, loop, intents, labels: ids.map(humanId), exp: e.id, ids, sentAt: Date.now() / 1000 });
+			setSent({ n: ids.length, loop, intents, labels: ids.map(humanId), exp: e.id, ids, sentAt: Date.now() / 1000, before });
 			onQueued?.();
 			// Report what the scheduler did, not what we asked for.
 			Promise.all(intents.map((i) => waitForIntent(i, { timeoutMs: 90_000 }).catch(() => null)))
@@ -228,10 +235,10 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 					className="min-w-0 max-w-full" title={label}>
 					<Play className="h-3.5 w-3.5 flex-shrink-0" /> <span className="min-w-0 truncate">{busy ? "Queuing…" : running ? "Running…" : over ? "Run again" : label}</span>
 				</Button>
-				{/* One dot per queued run: hollow waiting, breathing running, gold done, brick failed. */}
+				{/* One dot per queued run: hollow waiting, breathing running, gold finished, brick failed, grey cancelled. */}
 				{prog && (
 					<span className="flex items-center gap-1" aria-hidden>
-						{prog.runs.map((r, i) => <span key={i} title={`${r.label}: ${r.state}`} className={cn("h-2 w-2 rounded-full", DOT[r.state])} />)}
+						{prog.runs.map((r, i) => <span key={i} title={`${r.label}: ${r.state === "done" ? "finished" : r.state}`} className={cn("h-2 w-2 rounded-full", DOT[r.state])} />)}
 					</span>
 				)}
 				{compact && choice && !running && howFar}

@@ -367,50 +367,67 @@ export function versionsToPress(e: MeExperiment, tried: Iterable<string> | undef
 /** One batch of runs the Run button queued, read back from the app's queue:
  *  each run's state, and the batch in words. Rows are matched by the intent
  *  ids the enqueue returned (a queue row's req_id is "<intent>:<n>"). */
-export type BatchRunState = "waiting" | "running" | "done" | "failed";
+export type BatchRunState = "waiting" | "running" | "done" | "failed" | "cancelled";
 export interface BatchProgress {
 	runs: Array<{ label: string; state: BatchRunState }>;
-	waiting: number; running: number; done: number; failed: number;
+	waiting: number; running: number; done: number; failed: number; cancelled: number;
 	finished: boolean; lastError: string | null; text: string;
 }
+/** How far a run has got: a state never goes back to an earlier rank (a row that drops out of the queue
+ *  between polls read as "waiting" again and the count slid from 10 done back to 9). */
+const RANK: Record<BatchRunState, number> = { waiting: 0, running: 1, done: 2, failed: 2, cancelled: 2 };
 export function batchProgress(
 	rows: Array<{ req_id: string; state: string; branch_label?: string | null; last_error?: string | null; experiment_id?: string | null; variant_id?: string | null; submitted_at?: number | string }>,
 	intents: string[], labels: string[],
 	/** How to find a run when the queue's own id (eq_…) isn't the intent id it
 	 *  was asked under: by experiment, version and time sent (2026-11-27: the
-	 *  batch never matched, so progress sat at "queued" until a reload). */
-	by?: { experiment: string; versions: string[]; sentAt: number },
+	 *  batch never matched, so progress sat at "queued" until a reload).
+	 *  `before` = the queue's req_ids already there when the batch was sent: those are earlier batches' rows and
+	 *  never this one's (Run again right after a finish matched the LAST batch's finished rows and said
+	 *  "All 12 runs finished" in 3 s). */
+	by?: { experiment: string; versions: string[]; sentAt: number; before?: ReadonlySet<string> | readonly string[] },
+	/** The states this batch showed at the last read; none goes back. */
+	prev?: readonly BatchRunState[],
 ): BatchProgress {
 	const taken = new Set<string>();
+	const before = new Set(by?.before ?? []);
 	const sec = (v: number | string | undefined) => (typeof v === "number" ? v : v ? Date.parse(v) / 1000 : NaN);
 	const runs = intents.map((id, i) => {
 		let row = rows.find((r) => r.req_id === id || r.req_id.startsWith(`${id}:`));
 		if (!row && by) {
 			const v = by.versions[i];
-			row = rows.find((r) => !taken.has(r.req_id) && r.experiment_id === by.experiment && (r.branch_label === v || r.variant_id === v)
-				&& !(sec(r.submitted_at) < by.sentAt - 120));
+			row = rows.find((r) => !taken.has(r.req_id) && !before.has(r.req_id) && r.experiment_id === by.experiment && (r.branch_label === v || r.variant_id === v)
+				// Clock slack only: a row older than this was asked for before the press.
+				&& !(sec(r.submitted_at) < by.sentAt - 15));
 		}
 		if (row) taken.add(row.req_id);
 		const st = (row?.state || "").toLowerCase();
-		const state: BatchRunState = /^(done|succeeded|success|completed)$/.test(st) ? "done"
-			: /^(failed|error|cancelled|canceled|dead)$/.test(st) ? "failed"
+		let state: BatchRunState = /^(done|succeeded|success|completed)$/.test(st) ? "done"
+			: /^(cancelled|canceled)$/.test(st) ? "cancelled"
+			: /^(failed|error|dead)$/.test(st) ? "failed"
 			: /^(running|claimed|dispatched|started|in_progress)$/.test(st) ? "running" : "waiting";
+		// A queue row that finished but carries an error is a failed run, not a finished one.
+		if (state === "done" && row?.last_error) state = "failed";
+		const was = prev?.[i];
+		if (was && RANK[was] > RANK[state]) state = was;
 		return { label: labels[i] ?? row?.branch_label ?? id, state, err: row?.last_error || null };
 	});
 	const n = (s: BatchRunState) => runs.filter((r) => r.state === s).length;
-	const waiting = n("waiting"), running = n("running"), done = n("done"), failed = n("failed");
+	const waiting = n("waiting"), running = n("running"), done = n("done"), failed = n("failed"), cancelled = n("cancelled");
 	const total = runs.length;
 	const finished = total > 0 && waiting + running === 0;
 	const lastError = runs.find((r) => r.state === "failed" && r.err)?.err ?? null;
 	const runsWord = (k: number) => `${k} run${k === 1 ? "" : "s"}`;
+	const err = lastError ? `: ${lastError}` : ".";
 	const text = finished
-		? failed === 0 ? `All ${runsWord(total)} finished — results added.`
-			: done === 0 ? `${failed === 1 ? "The run" : `All ${runsWord(failed)}`} failed${lastError ? `: ${lastError}` : "."}`
-			: `${done} finished, ${failed} failed${lastError ? `: ${lastError}` : "."}`
-		: running > 0 ? `Running ${running} of ${total}${waiting ? ` · ${waiting} waiting` : ""}${done ? ` · ${done} done` : ""}`
-		: done > 0 ? `${done} of ${total} done · ${waiting} waiting for a free machine`
+		? failed === 0 && cancelled === 0 ? `All ${runsWord(total)} finished — results added.`
+			: done === 0 && cancelled === 0 ? `${failed === 1 ? "The run" : `All ${runsWord(failed)}`} failed${err}`
+			: done === 0 && failed === 0 ? `${cancelled === 1 ? "The run was" : `All ${runsWord(cancelled)} were`} cancelled.`
+			: `${[done ? `${done} finished` : "", failed ? `${failed} failed` : "", cancelled ? `${cancelled} cancelled` : ""].filter(Boolean).join(", ")}${failed ? err : "."}`
+		: running > 0 ? `Running ${running} of ${total}${waiting ? ` · ${waiting} waiting` : ""}${done ? ` · ${done} done` : ""}${failed ? ` · ${failed} failed` : ""}${cancelled ? ` · ${cancelled} cancelled` : ""}`
+		: done + failed + cancelled > 0 ? `${done + failed + cancelled} of ${total} done · ${waiting} waiting for a free machine`
 		: `${runsWord(total)} queued — waiting for a free machine`;
-	return { runs: runs.map(({ label, state }) => ({ label, state })), waiting, running, done, failed, finished, lastError, text };
+	return { runs: runs.map(({ label, state }) => ({ label, state })), waiting, running, done, failed, cancelled, finished, lastError, text };
 }
 
 // ── a version (arm), in words ───────────────────────────────────────────

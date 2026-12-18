@@ -1487,10 +1487,10 @@ export default function ResearchMap({ app }: { app: string }) {
 	const panel = selRun ? (
 		<Suspense fallback={null}>
 			{/* Keyed by workflow: a press resolving to its run swaps the id, not the panel. */}
-			<RunPanel key={selRun.loop} app={app} loop={selRun.loop} runId={selRun.ts} style={panelStyle}
+			<RunPanel key={selRun.loop} app={app} loop={selRun.loop} runId={selRun.ts} version={sheetParams.get("version")} style={panelStyle}
 				title={runWf ? wfLabel(runWf) : loopLabel("", selRun.loop)} onClose={close}
 				{...(runWf ? { onBack: () => onSelect(`wf:${runWf.id}`), backLabel: `Back to ${wfLabel(runWf)}` } : {})}
-				onResolved={(ts, live) => navigate(runPath(app, selRun.loop, ts, live ? { live: "1" } : undefined), { replace: true })} />
+				onResolved={(ts, live) => navigate(runPath(app, selRun.loop, ts, { ...(live ? { live: "1" } : {}), version: sheetParams.get("version") || undefined }), { replace: true })} />
 		</Suspense>
 	) : selWf && graph ? (
 		<WorkflowPanel key={selWf.id} app={app} wf={selWf} spec={graph.spec} row={rows.get(selWf.id)} exps={exps}
