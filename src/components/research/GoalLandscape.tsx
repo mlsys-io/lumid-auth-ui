@@ -96,6 +96,13 @@ const READ_AT_ONCE = 6;
 /** `branch` = the top workflow of the map branch this one hangs from: the dots wear that branch's hue, as on the map.
  *  `stages` = the workflow's steps the spec knows as the simulator or a GPU (`measured-by stageSources`): simulated and
  *  GPU numbers never share a surface (2026-12-14). */
+/** What a point's hover says about the goal, by what judged it (never "meets its constraints" for a run over the goal's limits). */
+function meetsHover(by: "line" | "limits" | "constraints" | null, meets: boolean): string {
+	if (by === "limits") return meets ? "within the goal's limits" : "over the goal's limits";
+	if (by === "constraints") return meets ? "passes the app's own check" : "fails the app's own check";
+	return meets ? "meets the goal" : "misses the goal";
+}
+
 export default function GoalLandscape({ app, loop, branch, goal, exps, stages, settings }: { app: string; loop: string; branch?: string; goal: LandscapeGoalIn | null | undefined; exps: MeExperiment[]; stages?: Record<string, MeasuredBy>;
 	/** What the workflow itself sets (`workflowSettings`): a version that left a setting alone ran with it. */
 	settings?: Record<string, string | number> }) {
@@ -353,7 +360,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 	const allPoints = layers.flatMap((ly) => ly.points);
 	const counts = exps.map((e) => ({ e, n: allPoints.filter((p) => p.exp === e.id).length })).filter((c) => c.n);
 	const met = layers[0].points.filter((p) => p.meets).length;
-	const meetWords = layers[0].meetsBy === "line" ? `meet the goal (${planeWords})` : layers[0].meetsBy === "constraints" ? "meet their constraints" : "";
+	const meetWords = layers[0].meetsBy === "line" ? `meet the goal (${planeWords})` : layers[0].meetsBy === "limits" ? "stay within the goal's limits" : layers[0].meetsBy === "constraints" ? "pass the app's own check" : "";
 	const expName = (id: string) => (expOf.get(id) ? experimentLabel(expOf.get(id)!) : humanId(id));
 	const dimOption = (d: DimOption) => `${dimName(d.key)} (${d.exps.map(expName).join(", ")})`;
 	// The held setting: its name (a pick when the drawn experiments vary more than one more), then All and one button
@@ -634,7 +641,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 						style={{ left: tipAt?.left ?? 0, top: tipAt?.top ?? 0, visibility: tipAt ? "visible" : "hidden" }}>
 						<p className="font-medium text-ink-900">{versionLabel(expOf.get(hov.p.exp)!, hov.p.version)}</p>
 						<p className="flex items-center gap-1 text-ink-600"><svg viewBox="0 0 8 8" className="h-2 w-2 flex-shrink-0" aria-hidden><circle cx="4" cy="4" r="4" className={runShade(hov.p.exp, hov.li).fill} /></svg>{experimentLabel(expOf.get(hov.p.exp)!)}</p>
-						<p>{words[hov.li].label} <span className="font-mono tabular-nums text-ink-900">{words[hov.li].fmt(hov.p.value)}</span>{hov.p.meets === true ? (layers[hov.li].meetsBy === "constraints" ? " · meets its constraints" : " · meets the goal") : hov.p.meets === false ? (layers[hov.li].meetsBy === "constraints" ? " · misses its constraints" : " · misses the goal") : ""}</p>
+						<p>{words[hov.li].label} <span className="font-mono tabular-nums text-ink-900">{words[hov.li].fmt(hov.p.value)}</span>{hov.p.meets != null ? ` · ${meetsHover(layers[hov.li].meetsBy, hov.p.meets)}` : ""}</p>
 						{mixed && <p className="text-ink-600" data-landscape-tip-by>{measuredByWords(hov.p.by)}</p>}
 						{meshMode && <p className="text-ink-600">{[M!.x.key, M!.y?.key, held].filter(Boolean).map((k) => `${dimName(k!)} ${tickWords(hov.p.settings[k!] ?? BASE_TICK)}`).join(" · ")}</p>}
 						<p className="text-ink-600">{(() => { const s = dirIdToSec(hov.p.id); return s ? fmtAgo(s) : hov.p.id; })()} · click to open the run</p>

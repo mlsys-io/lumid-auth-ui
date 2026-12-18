@@ -4,7 +4,9 @@ import type { MeExperiment, MeExperimentRow } from "@/api/me";
 import { evidenceOf, type EvidenceStepSpec } from "./evidence";
 import { rankingOf, withRanking } from "./rankings";
 import { bestOf, tiedOf, experimentStatus, versionsOf } from "./research-map";
-import { bestResult } from "./research-dashboard";
+import { bestResult, goalStanding, workflowTagLines } from "./research-dashboard";
+import { limitBreach } from "./goal-limits";
+import { progressPerSpend } from "./progress-per-spend";
 import { buildEvolution } from "./evolution";
 import { bestCellWords, experimentMatches, failedWords, runFacts, versionListStatus, workflowMatches } from "./research-list";
 
@@ -66,6 +68,35 @@ check("how it evolved: the ranking replaces the server's best and the tie rule",
 	const one = buildEvolution(series, { ranking: { best: "c8", tied: [], over: ["c4"] } })!;
 	eq(one.hero?.arm, "c8");
 	eq(one.chain.find((c) => c.arm === "c4")?.state, "over limit");
+});
+check("a limit is judged on the AVERAGE of a version's runs, and says so", () => {
+	// TTFT 666, 667, 711, 711 → 688.75: within 700, though two single runs are over.
+	const four = [666, 667, 711, 711].map((x) => row("c8", x, 10));
+	const ev = evidenceOf({ steps: SIM, versions: [{ id: "c8", label: "c8" }], rows: four, metric: "goodput_tok_s", limits: LIMIT });
+	eq([...ev.over.keys()], [], "average under the limit is not over");
+	const hot = [900, 800, 700, 1000].map((x) => row("c8", x, 10));
+	const evHot = evidenceOf({ steps: SIM, versions: [{ id: "c8", label: "c8" }], rows: hot, metric: "goodput_tok_s", limits: LIMIT });
+	eq(evHot.over.get("c8")?.includes("averaged"), true, String(evHot.over.get("c8")));
+	eq(evHot.over.get("c8")?.includes("over 4 runs"), true);
+});
+check("the goal bar and the map tag never name an over-limit version Best", () => {
+	// c4 has the highest goodput (51.2) but is over the limit; the valid leader reads 22.4.
+	const e = { ...exp, variants: { c4: { n: 1, mean: 51.2, stdev: 0, last: 51.2 }, c8: { n: 1, mean: 22.4, stdev: 0, last: 22.4 }, c16: { n: 1, mean: 20, stdev: 0, last: 20 }, c32: { n: 1, mean: 18, stdev: 0, last: 18 } } } as unknown as MeExperiment;
+	const ranked = withRanking(e, rankingOf(evidenceOf({ steps: SIM, versions, rows: [row("c4", 1398.5, 10), row("c8", 560.1, 12), row("c16", 560.1, 15), row("c32", 560.1, 15)], metric: "goodput_tok_s", limits: LIMIT })));
+	const goal = { metric: "goodput_tok_s", better: "higher" as const, limits: LIMIT };
+	eq(goalStanding(goal, [ranked])?.value, 22.4);
+	eq(workflowTagLines(goal, [ranked]).best?.startsWith("Best 22.4"), true, String(workflowTagLines(goal, [ranked]).best));
+	// Before the rows are read the server's answer stands — the bug this rule closes once they land.
+	eq(goalStanding(goal, [e])?.value, 51.2);
+});
+check("compare and the spend chart: a number over a goal limit is flagged and never best so far", () => {
+	eq(limitBreach(LIMIT, "ttft_ms_p99", 1158.4)?.value, 700);
+	eq(limitBreach(LIMIT, "ttft_ms_p99", 689), null);
+	eq(limitBreach(LIMIT, "goodput_tok_s", 1e9), null, "a limit on another metric says nothing");
+	const rs = [row("c4", 1398.5, 10), row("c8", 560.1, 12)].map((r, i) => ({ ...r, metrics: { ...r.metrics, goodput_tok_s: i ? 22.4 : 51.2 } }));
+	const free = progressPerSpend({ steps: SIM, rows: rs, metric: "goodput_tok_s", higherIsBetter: true });
+	const held = progressPerSpend({ steps: SIM, rows: rs, metric: "goodput_tok_s", higherIsBetter: true, exclude: new Set(["c4"]) });
+	eq([free?.best?.value, held?.best?.value, held?.best?.version], [51.2, 22.4, "c8"]);
 });
 check("runs feed: running now and failed per version", () => {
 	const runs = [

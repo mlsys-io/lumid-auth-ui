@@ -28,6 +28,8 @@ import {
 	deltaWords, deltaIsBetter, meanWords, chartScale, mVal, distinctNames, type CompareSide, type SideRef,
 } from "@/lib/compare-sides";
 import { runPath } from "@/lib/run-routes";
+import type { GoalLimit } from "@/lib/app-spec";
+import { goalLimitRows, limitBreach } from "@/lib/goal-limits";
 import { humanId } from "@/lib/research-map";
 import { TONES } from "@/lib/tones";
 import { appTitle } from "@/components/workflow/AppCard";
@@ -97,6 +99,11 @@ export default function CompareRuns({ app }: { app: string }) {
 		}
 		return out;
 	}, [sides, graph]);
+	// Each side's goal limits (its workflow's, else the app's): a number over one is said so, and never marked best.
+	const limitsBySide = useMemo(() => sides.map((s) => {
+		const wf = graph?.spec.workflows.find((w) => w.id === s.loop);
+		return (wf?.goal?.limits?.length ? wf.goal.limits : graph?.spec.goal?.limits) ?? [];
+	}), [sides, graph]);
 	const view = useMemo(() => {
 		const calm = calmRows(sides, cmp.rows);
 		const { first, rest } = splitRows(calm, focus);
@@ -139,7 +146,7 @@ export default function CompareRuns({ app }: { app: string }) {
 								{differently}
 							</p>
 						)}
-						<MetricsTable sides={sides} rows={view.rows} nFirst={view.nFirst} base={base} onPin={pin} app={app} />
+						<MetricsTable sides={sides} rows={view.rows} nFirst={view.nFirst} base={base} onPin={pin} app={app} limits={limitsBySide} />
 						{simReal && <SimRealTable sr={simReal} />}
 						<Differences sides={sides} diffs={diffs} base={base} />
 						{view.rows.some((r, i) => i === 0 || !rowIsSame(r)) && <Charts sides={sides} rows={view.rows.filter((r, i) => i === 0 || !rowIsSame(r))} />}
@@ -189,7 +196,7 @@ function SideHead({ s, i, isBase, onPin, app }: { s: CompareSide; i: number; isB
 /** The baseline first, then the others in their own order. */
 const columnOrder = (n: number, base: number) => [base, ...Array.from({ length: n }, (_, i) => i).filter((i) => i !== base)];
 
-function MetricsTable({ sides, rows: allRows, nFirst, base, onPin, app }: { sides: CompareSide[]; rows: CalmRow[]; nFirst: number; base: number; onPin: (i: number) => void; app: string }) {
+function MetricsTable({ sides, rows: allRows, nFirst, base, onPin, app, limits }: { sides: CompareSide[]; rows: CalmRow[]; nFirst: number; base: number; onPin: (i: number) => void; app: string; limits: GoalLimit[][] }) {
 	const order = columnOrder(sides.length, base);
 	// Differences first: rows that read the same on every side fold away
 	// (the first, judged-on metric always shows).
@@ -226,12 +233,16 @@ function MetricsTable({ sides, rows: allRows, nFirst, base, onPin, app }: { side
 								{order.map((i) => {
 									const c = r.cells[i];
 									const better = r.unranked ? null : deltaIsBetter(c, r.better);
+									// Over one of the goal's limits (judged on the mean of its runs): said so, and never the best.
+									const breach = c.stats ? limitBreach(limits[i], r.metric, c.stats.mean) : null;
+									const isBest = c.best && !breach;
 									return (
-										<td key={sides[i].key} title={c.verdict?.text} className={cn("align-top px-3 py-2 tabular-nums", c.best && "bg-gold-50")}>
+										<td key={sides[i].key} title={c.verdict?.text} className={cn("align-top px-3 py-2 tabular-nums", isBest && "bg-gold-50", breach && "bg-brick-50/60")}>
 											{c.stats ? (
 												<>
-													<span className={cn("text-ink-900", c.best && "font-semibold")}>{meanWords(r.metric, c.stats)}</span>
-													{c.best && <span className="ml-1 inline-flex items-center gap-0.5 text-nano text-gold-700"><Star className="w-2.5 h-2.5" aria-hidden />best</span>}
+													<span className={cn("text-ink-900", isBest && "font-semibold")}>{meanWords(r.metric, c.stats)}</span>
+													{breach && <span className="block text-micro text-brick-700">over the goal's limit ({goalLimitRows([breach], {})[0].rule})</span>}
+													{isBest && <span className="ml-1 inline-flex items-center gap-0.5 text-nano text-gold-700"><Star className="w-2.5 h-2.5" aria-hidden />best</span>}
 													{c.delta != null && (
 														<span className={cn("block text-micro", better === true ? "text-gold-700" : better === false ? "text-brick-700" : "text-ink-600")}>
 															{deltaWords(r.metric, c)}{better === true ? " better" : better === false ? " worse" : ""}
