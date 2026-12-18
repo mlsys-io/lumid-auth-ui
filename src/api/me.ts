@@ -12,6 +12,7 @@
 // We unwrap `.data` on success and throw on non-2xx or non-zero ret_code.
 
 import type { CommitDetail, RepoCommit, RepoEntry } from "@/lib/app-folder";
+import type { SyncConflict } from "@/lib/git-conflict";
 import { unwrapResolve, type RefResolve } from "@/lib/claude-code";
 import { toCycleId } from "@/lib/cycle-id";
 import { notStartedReason } from "@/lib/run-skip";
@@ -382,6 +383,14 @@ export const me = {
     if (!out) throw new MeApiError(502, 502, "unexpected answer from refs/resolve");
     return out;
   },
+  // The git state of an app's install, with the conflict report when there is one; and the request
+  // to sync it again (drop_local: true = match git, a backup of Studio's changes is kept).
+  appGitConflict: async (app: string): Promise<SyncConflict | null> => {
+    const r = await call<{ conflict?: SyncConflict | null }>("GET", `/apps/${encodeURIComponent(app)}/git`);
+    return r?.conflict ?? null;
+  },
+  appGitSync: (app: string, dropLocal: boolean) =>
+    call<{ queued?: boolean; intent_id?: string }>("POST", `/apps/${encodeURIComponent(app)}/git/sync`, { drop_local: dropLocal }),
   // An app's repo, read-only (the folder pop-up). Identity asks xp.io as the caller.
   repoTree: (app: string, ref: string, path: string) =>
     call<{ ref: string; path: string; entries: RepoEntry[] }>("GET", `/apps/${encodeURIComponent(app)}/repo/tree?ref=${encodeURIComponent(ref)}&path=${encodeURIComponent(path)}`),

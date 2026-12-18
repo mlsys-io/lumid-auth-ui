@@ -4,16 +4,18 @@
 // Claude Code button for the whole app. Nothing is drawn until a push has been seen
 // (the head arrives on the runs stream), except the button.
 
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { AlertTriangle, GitCommitHorizontal, Loader2 } from "lucide-react";
 import { useAppGit } from "@/hooks/useAppGit";
 import { badgeHead, badgeWords, commitUrl, draftBranches, refForApp, syncDetail, syncWords } from "@/lib/claude-code";
 import ClaudeCodeButton from "./ClaudeCodeButton";
+const GitConflictDialog = lazy(() => import("./GitConflictDialog"));
 import { cn } from "@/lib/utils";
 
 export default function AppGitBadge({ app, version, className }: { app: string; version?: string | null; className?: string }) {
 	const { state, cloneUrl } = useAppGit(app);
 	const [now, setNow] = useState(() => Date.now());
+	const [resolving, setResolving] = useState(false);
 	const head = badgeHead(state);
 	useEffect(() => {
 		if (!head) return;
@@ -41,14 +43,20 @@ export default function AppGitBadge({ app, version, className }: { app: string; 
 					title={`${words}${drafts.length ? `\nDrafts: ${drafts.join(", ")}` : ""}\nOpen the commit on xp.io`}>{body}</a>
 				: <span className={pill} data-git-badge data-testid="app-git-badge" data-sha={head?.sha} title={words}>{body}</span>)}
 			{head && drafts.length > 0 && <span className="hidden flex-shrink-0 rounded-md bg-plum-50 px-1.5 py-1 text-micro font-medium text-plum-700 lg:inline" title={drafts.join(", ")}>{drafts.length} draft{drafts.length === 1 ? "" : "s"}</span>}
-			{sync && (
-				<span data-git-sync={state.sync} role="status" title={syncDetail(state.sync) ?? undefined}
-					className={cn("inline-flex flex-shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-micro font-medium",
-						state.sync === "conflict" ? "bg-brick-50 text-brick-700" : "bg-lagoon-50 text-lagoon-700")}>
-					{state.sync === "conflict" ? <AlertTriangle className="h-3 w-3" aria-hidden /> : <Loader2 className="h-3 w-3 animate-spin" aria-hidden />}
-					<span className="truncate">{sync}</span>
-				</span>
-			)}
+			{sync && (() => {
+				const chip = cn("inline-flex flex-shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-micro font-medium",
+					state.sync === "conflict" ? "bg-brick-50 text-brick-700" : "bg-lagoon-50 text-lagoon-700");
+				const inner = (
+					<>
+						{state.sync === "conflict" ? <AlertTriangle className="h-3 w-3" aria-hidden /> : <Loader2 className="h-3 w-3 animate-spin" aria-hidden />}
+						<span className="truncate">{sync}</span>
+					</>
+				);
+				return state.sync === "conflict"
+					? <button type="button" onClick={() => setResolving(true)} data-git-sync={state.sync} data-testid="git-conflict-chip" title={`${syncDetail(state.sync) ?? ""}\nClick to resolve`} className={cn(chip, "hover:bg-brick-100")}>{inner}</button>
+					: <span data-git-sync={state.sync} role="status" title={syncDetail(state.sync) ?? undefined} className={chip}>{inner}</span>;
+			})()}
+			{resolving && <Suspense fallback={null}><GitConflictDialog app={app} onClose={() => setResolving(false)} /></Suspense>}
 			<ClaudeCodeButton claudeRef={refForApp(app)} label="Open this app in Claude Code" />
 		</div>
 	);
