@@ -450,7 +450,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	const tabs = [{ value: "overview", label: "Summary" }, { value: "compare", label: "Compare" }];
 	const shown: PanelView = view === "compare" && comparing ? "compare" : "overview";
 	return (
-		<PanelShell kicker={wf.parent ? "Version" : "Workflow"} title={wfLabel(wf)} sub={sub} onClose={onClose} label={`Workflow: ${wfLabel(wf)}`} style={style} page={page}
+		<PanelShell kicker="Workflow" title={wfLabel(wf)} sub={sub} onClose={onClose} label={`Workflow: ${wfLabel(wf)}`} style={style} page={page}
 			actions={<>
 				{runInputs.dialog}
 				{/* Edit · Delete · Ask, icon-only beside the title (2026-12-03, operator:
