@@ -301,6 +301,13 @@ check("a derived workflow says what it changes against its parent", () => {
 	eq(inputChanges({ n: 1 }, { n: 2 }, (p) => (p === "n" ? "Max concurrency" : undefined))[0].label, "Max concurrency");
 });
 
+check("Add a column: metrics that read alike are told apart by unit, then by name", () => {
+	const n = [{ capacity_tok_s: 1, capacity_req_s: 2, energy_j_per_tok: 3, energy_j_per_req: 4, goodput_tok_s: 5 }];
+	const labels = columnChoices(n).map((c) => c.label);
+	eq(new Set(labels).size, labels.length, "no label twice");
+	eq(labels.includes("Goodput"), true, "a unique label is left alone");
+});
+
 export function run(): number {
 	let failed = 0;
 	for (const c of checks) {

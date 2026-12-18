@@ -40,7 +40,7 @@ import type { Proposal } from "@/lib/research-map";
 import { humanId } from "@/lib/research-map";
 import { agoWords } from "@/lib/progress-dots";
 import { runRowHref } from "@/lib/run-routes";
-import { bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, goalStanding, goalTermsWords, phoneSummary, researchHeadline, weekSummary, weekDotShade, type BestResult } from "@/lib/research-dashboard";
+import { bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, goalMissingWords, goalStanding, goalTermsWords, phoneSummary, researchHeadline, weekSummary, weekDotShade, type BestResult } from "@/lib/research-dashboard";
 import { useRunsFeed } from "@/components/activity/hooks";
 import { groupActivity } from "@/lib/activity";
 import { cn } from "@/lib/utils";
@@ -500,7 +500,8 @@ function WorkflowGoalsTile({ workflows, exps, onSelect, compact }: { workflows: 
 			<ul className="-mx-1.5" data-goals-compact>
 				{withGoal.slice(0, 4).map((w) => {
 					const st = goalStanding(w.goal, exps.filter((e) => (e.loops ?? []).includes(w.id)));
-					const standing = st ? `${st.valueText} ${st.reached ? "· target reached" : "best so far"}` : w.goal!.metric ? `no ${w.goal!.metric} yet` : "";
+					const wExps = exps.filter((e) => (e.loops ?? []).includes(w.id));
+					const standing = st ? `${st.valueText} ${st.reached ? "· target reached" : "best so far"}` : goalMissingWords(w.goal, wExps);
 					return (
 						<li key={w.id}>
 							<button type="button" onClick={() => onSelect(`wf:${w.id}`)} title={`${w.goal!.statement} — ${w.title || w.id}${standing ? ` · ${standing}` : ""}`}
@@ -528,7 +529,7 @@ function WorkflowGoalsTile({ workflows, exps, onSelect, compact }: { workflows: 
 									<Target className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ember-700" aria-hidden />
 									<span className="min-w-0">
 										<span className="block text-caption font-medium leading-snug text-ink-900">{w.goal!.statement}</span>
-										<span className="block truncate text-micro text-ink-600">{w.title || w.id}{st ? ` · ${st.valueText} ${st.reached ? "· target reached" : "best so far"}` : w.goal!.metric ? ` · no ${w.goal!.metric} yet` : ""}</span>
+										<span className="block truncate text-micro text-ink-600">{w.title || w.id}{st ? ` · ${st.valueText} ${st.reached ? "· target reached" : "best so far"}` : w.goal!.metric ? ` · ${goalMissingWords(w.goal, exps.filter((e) => (e.loops ?? []).includes(w.id)))}` : ""}</span>
 									</span>
 								</span>
 							</button>

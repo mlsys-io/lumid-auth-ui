@@ -353,6 +353,14 @@ check("the day's GPU measurements: identity's limits when sent, else the 24 h co
 	eq(gpuToday(null), null);
 });
 
+check("'every result was reused' is not said while a run is unmetered or a device run is on the books", () => {
+	const reused = { usage: { metered: "reused" } as never };
+	eq(weekSpendWords(sumUsage([reused, reused])), "Free this week — every result was reused");
+	eq(weekSpendWords(sumUsage([reused, { usage: null }])), null, "a fresh run with no usage yet");
+	eq(spendWords(sumUsage([reused, { usage: null }])), "1 result reused · 1 run not metered");
+	eq(spendWords(sumUsage([reused, reused])), "Free — every result was reused");
+});
+
 export function run(): number {
 	let failed = 0;
 	for (const c of checks) {

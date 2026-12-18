@@ -19,6 +19,11 @@ export interface SetupChoice {
 	key: string;
 	title: string;
 	about?: string;
+	/** What the picker shows when two settings share a title ("GPU" from the service and "GPU" from a step): the
+	 *  title plus where it comes from. Absent when the title is already unique; descriptions keep `title`. */
+	label?: string;
+	/** Where the setting comes from: the service or step that declares it, else "workflow input". */
+	source?: string;
 	/** The input a version sets. */
 	input: string;
 	/** A key inside that (object) input, when the knob lives there. */
@@ -51,16 +56,24 @@ export function setupChoices(feedback: FeedbackStep[], services: MeasureService[
 			const key = k.in ? `${k.in}.${k.name}` : k.name;
 			if (out.some((c) => c.key === key)) continue;
 			const base = k.in && isObj(f.inputs?.[k.in]) ? { ...(f.inputs![k.in] as Record<string, unknown>) } : k.in ? {} : undefined;
-			out.push({ key, title: k.title, ...(k.about ? { about: k.about } : {}), input: k.in ?? k.name, ...(k.in ? { path: k.name } : {}),
+			out.push({ key, title: k.title, source: s?.title ?? mod, ...(k.about ? { about: k.about } : {}), input: k.in ?? k.name, ...(k.in ? { path: k.name } : {}),
 				values: k.values.map(String), ...(knobRule(k) ? { rule: knobRule(k) } : {}), ...(base ? { base } : {}) });
 			covered.add(k.in ?? k.name);
 		}
 	}
 	for (const name of inputs) {
 		if (covered.has(name) || out.some((c) => c.key === name)) continue;
-		out.push({ key: name, title: inputLabel(name), input: name, values: [] });
+		out.push({ key: name, title: inputLabel(name), source: "workflow input", input: name, values: [] });
 	}
-	return out;
+	return withLabels(out);
+}
+
+/** Give two settings with the same title a `label` that says where each comes from — "GPU (Run a design on a real GPU)"
+ *  and "GPU (Compose a design)" — so a picker never lists the same words twice. Unique titles get no label. */
+export function withLabels(choices: SetupChoice[]): SetupChoice[] {
+	const n = new Map<string, number>();
+	for (const c of choices) n.set(c.title, (n.get(c.title) ?? 0) + 1);
+	return choices.map((c) => ((n.get(c.title) ?? 0) > 1 && c.source ? { ...c, label: `${c.title} (${c.source})` } : c));
 }
 
 /** A value as typed into the form, as the service should get it. */

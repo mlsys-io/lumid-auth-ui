@@ -199,6 +199,10 @@ export function deviceWords(s: Pick<Spend, "gpu_s" | "cpu_s" | "gpu_by_type">): 
 	return parts.join(" · ");
 }
 
+/** "Every result was reused" is a claim about ALL the runs: a run nobody metered (a fresh device run whose usage has
+ *  not landed) may not hide behind it, or the line says "free, all reused" beside that run's own "4 GPU-min" (round 15). */
+const allReused = (s: Pick<Spend, "runs" | "metered" | "reused">): boolean => s.metered > 0 && s.reused === s.metered && s.runs === s.metered;
+
 /** One line for a total: device-minutes, then notional dollars, then what
  *  reuse saved. Honest about runs nobody metered. */
 export function spendWords(s: Spend): string {
@@ -207,7 +211,8 @@ export function spendWords(s: Spend): string {
 	const dev = deviceWords(s);
 	const parts: string[] = [];
 	if (dev) parts.push(dev);
-	else if (s.reused === s.metered) parts.push("Free — every result was reused");
+	else if (allReused(s)) parts.push("Free — every result was reused");
+	else if (s.reused > 0 && s.reused === s.metered) parts.push(`${s.reused} ${s.reused === 1 ? "result" : "results"} reused`);
 	if (s.cost_usd > 0) parts.push(dollarWords(s.cost_usd, s.notional_usd));
 	const saved = s.saved_gpu_s > 0 ? deviceTime(s.saved_gpu_s).replace(/ (min|s|h)$/, " GPU-$1") : s.saved_cpu_s > 0 ? deviceTime(s.saved_cpu_s).replace(/ (min|s|h)$/, " CPU-$1") : "";
 	if (s.reused && saved) parts.push(`reuse saved ${saved}`);
@@ -485,7 +490,7 @@ export function weekSpendWords(s: Spend): string | null {
 	const dev = deviceWords(s);
 	if (dev) parts.push(dev);
 	if (s.cost_usd >= 0.005) parts.push(dollarWords(s.cost_usd, s.notional_usd));
-	if (!parts.length) return s.reused === s.metered ? "Free this week — every result was reused" : null;
+	if (!parts.length) return allReused(s) ? "Free this week — every result was reused" : null;
 	return `${parts.join(" · ")} this week`;
 }
 
