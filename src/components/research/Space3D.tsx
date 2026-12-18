@@ -29,10 +29,10 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import type { MapEdge, MapNode } from "@/lib/research-map";
 import {
-	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, branchWidth, branchRoute3D, elbowRoute3D, midpointAlong, planRoutes, polylinePath, roundCorners, taperedRoute, TREE_X, HOME, PITCH_LIMIT, depthCue, dustField, homeLabelRoom, keepRightRoom, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
+	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, branchWidth, branchRoute3D, elbowRoute3D, midpointAlong, planRoutes, polylinePath, roundCorners, taperedRoute, TREE_X, TREE_Z, HOME, HOME_FLAT, PITCH_LIMIT, depthCue, dustField, homeLabelRoom, keepRightRoom, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
 	type Camera, BOB_UNITS, SWAY_UNITS, BoxGrid, declutterLabels, placeFallbacks, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem, type LabelMemory, type LabelMetrics,
 } from "@/lib/space3d";
-import { ancestorsOf, childrenOf, defaultCollapsed, TREE_COL } from "@/lib/research-tree";
+import { ancestorsOf, childrenOf, defaultCollapsed, TREE_COL, rowHeight } from "@/lib/research-tree";
 import { cn } from "@/lib/utils";
 import { RUN_LEAF_PATH, runDotCloud, type DotPlace } from "@/lib/run-dots";
 import { MouseHelp } from "@/components/research/MapHelp";
@@ -78,6 +78,8 @@ export interface Space3DProps {
 	hoverCard?: (n: MapNode) => boolean;
 	/** A help control beside the mouse one (the research map's "what's on the
 	 *  graph" key). */
+	/** Flat, left-to-right view (the Tree option); remount (key) to switch. */
+	flat?: boolean;
 	legend?: ReactNode;
 }
 
@@ -192,7 +194,8 @@ const BOB_MS = 5200, BOB_SPREAD_MS = 1800;
 // A mouse left still this long over empty space counts as idle (the space turns).
 const POINTER_REST_MS = 3000;
 
-export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, onWarm, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard, legend }: Space3DProps) {
+export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, onWarm, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard, legend, flat = false }: Space3DProps) {
+	const HOME_CAM = flat ? HOME_FLAT : HOME;
 	const insetRef = useRef(insetBottom);
 	insetRef.current = insetBottom;
 	const rightRef = useRef(insetRight);
@@ -399,7 +402,12 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	const hullPts = useMemo(() => {
 		const ids = new Set(nodes.filter((n) => n.depth <= 2).map((n) => n.id));
 		const pts = [...ids].map((id) => finalPos.get(id)).filter(Boolean) as NonNullable<ReturnType<typeof finalPos.get>>[];
-		return pts.length ? pts : [...finalPos.values()];
+		const all = pts.length ? pts : [...finalPos.values()];
+		// The dots are framed, their cards hang below them: leave room under the lowest row (a workflow's card is
+		// three lines) or the last card opens cut off with blank space beneath (round 2, "Override check").
+		if (!all.length) return all;
+		const low = all.reduce((a, b) => (b.z > a.z ? b : a));
+		return [...all, { ...low, z: low.z + rowHeight("workflow") * TREE_Z * 0.6 }];
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [finalPos]);
 	const stageEl = useRef<HTMLCanvasElement>(null);
@@ -459,7 +467,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	// Mutable scene state, read by the frame loop.
 	const s = useRef({
 		W: 0, H: 0,
-		cam: { ...HOME } as Camera,
+		cam: { ...HOME_CAM } as Camera,
 		// Large camera moves (fly-to, fly back, Show everything, zoom buttons,
 		// arrow keys) settle on a SPRING toward camTarget (2026-11-26, "large
 		// motion needs spring"); direct manipulation clears it and moves 1:1.
@@ -506,7 +514,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			// shrinking the window left the space at the old zoom, off-centre and
 			// at the wrong ratio (user, 2026-11-25). Instant — no fly on resize.
 			if (s.current.W) {
-				s.current.cam = aim.current(s.current.framed ? s.current.cam : HOME, s.current.W, s.current.H);
+				s.current.cam = aim.current(s.current.framed ? s.current.cam : HOME_CAM, s.current.W, s.current.H);
 				s.current.camTarget = null; s.current.camVel = { ...ZERO_VEL };
 				s.current.parked = false; // a re-frame is a fresh view
 				s.current.framed = true;
@@ -520,7 +528,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	// Where the camera should be for what is selected (or the whole space) at
 	// size W×H — used by the fly-to and by every resize. Rebuilt each render, so
 	// it always sees the current selection.
-	const aim = useRef<(cam: Camera, W: number, H: number) => Camera>(() => HOME);
+	const aim = useRef<(cam: Camera, W: number, H: number) => Camera>(() => HOME_CAM);
 	aim.current = (cam, W, H) => {
 		// Beside the panel the camera follows the END of the path — the picked
 		// node and what hangs off it; the app may sit off the left edge, its edge
@@ -1258,7 +1266,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	};
 	const reset = () => {
 		const st = s.current;
-		const to = openOnApp(frameCamera(hullPts, HOME, st.W, st.H, boxAbove(HOME_BOX, st.H, insetRef.current, rightRef.current + homeLabelRoom(st.W))), st.W, st.H);
+		const to = openOnApp(frameCamera(hullPts, HOME_CAM, st.W, st.H, boxAbove(HOME_BOX, st.H, insetRef.current, rightRef.current + homeLabelRoom(st.W))), st.W, st.H);
 		st.homeZoom = to.zoom;
 		st.parked = false;
 		if (reduced) st.cam = to; else springTo(to);
@@ -1266,6 +1274,19 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		onSelect(null);
 		kick.current();
 	};
+	// A node that appears while the detail panel is open (a version just made, a suggestion) must not land under the
+	// panel: pan just far enough left to keep it inside the visible box. Only for nodes new since the last render, so
+	// a camera the user placed is never fought.
+	const seenIds = useRef<Set<string> | null>(null);
+	useEffect(() => {
+		const prev = seenIds.current;
+		seenIds.current = new Set(nodes.map((n) => n.id));
+		const st = s.current;
+		if (!prev || !st.framed || !st.W || rightRef.current <= 0) return;
+		const fresh = nodes.filter((n) => !prev.has(n.id)).map((n) => pos.get(n.id)).filter(Boolean) as NonNullable<ReturnType<typeof pos.get>>[];
+		if (fresh.length) stepTo((c) => keepRightRoom(c, fresh, st.W, st.H, st.W - rightRef.current - homeLabelRoom(st.W)));
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [nodes, pos]);
 	// Drag turns the space; shift-drag, the right or middle button, or two
 	// fingers move it (two fingers also pinch to zoom).
 	const startPinch = () => {

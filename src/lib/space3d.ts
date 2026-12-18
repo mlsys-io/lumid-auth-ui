@@ -61,6 +61,9 @@ export function keepRightRoom(cam: Camera, pts: Vec3[], W: number, H: number, li
 }
 
 export const HOME: Camera = { yaw: 0.45, pitch: -0.85, zoom: 1, focusX: 0, focusY: 0 };
+/** The flat view (the "Tree" option): straight on, looking almost straight down, so columns run left to right, rows
+ *  top to bottom and links are plain elbows. Same layout and cards as HOME, no diagonal. */
+export const HOME_FLAT: Camera = { yaw: 0, pitch: -1.1, zoom: 1, focusX: 0, focusY: 0 };
 
 const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const norm = (a: Vec3): Vec3 => { const l = Math.hypot(a.x, a.y, a.z) || 1; return v(a.x / l, a.y / l, a.z / l); };

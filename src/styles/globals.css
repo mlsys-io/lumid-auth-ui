@@ -421,17 +421,16 @@ html {
  * width, so the width/re-fit loop above can't start. Opt in with .scrollbar-x-visible on the scrolling box.
  * Quiet by design (operator: "must be non-abruptive in visual"): 6 px, no track, no arrows, the hairline colour at
  * 60% so it reads as a faint line under the table; it deepens only while the pointer or focus is in the box. */
-/* Chrome and Safari take the ::-webkit-scrollbar rules below (no arrows). They ignore those rules when the standard
- * properties are set, so the standard ones are only for engines without the pseudo-element (Firefox). */
-@supports not selector(::-webkit-scrollbar) {
-	.scrollbar-x-visible {
-		scrollbar-width: thin !important;
-		scrollbar-color: color-mix(in srgb, var(--border) 60%, transparent) transparent;
-	}
-	.scrollbar-x-visible:hover,
-	.scrollbar-x-visible:focus-within {
-		scrollbar-color: color-mix(in srgb, var(--muted-foreground) 45%, transparent) transparent;
-	}
+/* Chrome 121+ ignores ::-webkit-scrollbar whenever the standard scrollbar-width is set, and the global `*` rule above
+ * sets it to none, so the webkit-only rules never showed a bar (round-2 tester: still no scrollbar). The standard
+ * properties therefore apply in every engine; the webkit rules remain for old Safari. */
+.scrollbar-x-visible {
+	scrollbar-width: thin !important;
+	scrollbar-color: color-mix(in srgb, var(--border) 60%, transparent) transparent;
+}
+.scrollbar-x-visible:hover,
+.scrollbar-x-visible:focus-within {
+	scrollbar-color: color-mix(in srgb, var(--muted-foreground) 45%, transparent) transparent;
 }
 .scrollbar-x-visible::-webkit-scrollbar {
 	display: block !important;
