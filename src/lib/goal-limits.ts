@@ -34,6 +34,22 @@ export function goalLimitRows(limits: readonly GoalLimit[] | null | undefined, m
 	});
 }
 
+/** The goal's limits on one metric that a value breaks: the first limit on `metric` that `value` fails, else null.
+ *  Generic: the metric and the limits come from the app's goal, never from a name known here. */
+export function limitBreach(limits: readonly GoalLimit[] | null | undefined, metric: string, value: number | null | undefined): GoalLimit | null {
+	if (value == null || !Number.isFinite(value)) return null;
+	const key = metric.replace(/\./g, "_");
+	return (limits ?? []).find((l) => (l.metric === metric || l.metric.replace(/\./g, "_") === key) && !holds(value, l)) ?? null;
+}
+
+/** One run's numbers against ALL the goal's limits: false when any measured limit is broken, true when at least one is
+ *  measured and none is broken, null when the run measured none of them (nothing can be said). */
+export function limitsMeet(limits: readonly GoalLimit[] | null | undefined, metrics: Record<string, unknown>): boolean | null {
+	const rows = goalLimitRows(limits, metrics);
+	if (rows.some((r) => r.met === false)) return false;
+	return rows.some((r) => r.met === true) ? true : null;
+}
+
 /** One sentence for the top of the run panel: "Over your goal's limit: TTFT p99 1,158.4 ms (needs ≤ 700 ms)". */
 export function goalLimitsHeadline(rows: readonly GoalLimitRow[]): { tone: "ok" | "over" | "unknown"; text: string } | null {
 	if (!rows.length) return null;

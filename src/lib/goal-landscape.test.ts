@@ -19,9 +19,21 @@ const row = (cycle: string, v: string, stage: number, metrics: Record<string, nu
 
 check("the goal's metric, direction and line", () => {
 	eq(landscapeGoal({ statement: "s", metric: "goodput", better: "higher", target: 25 }, [conc]), { metric: "goodput", better: "higher", line: 25 });
-	eq(landscapeGoal({ statement: "s", limits: [{ metric: "ttft_ms_p99", op: "<=", value: 700 }] }, [conc]), { metric: "ttft_ms_p99", better: "lower", line: 700 }, "a limit gives metric, way and line");
+	eq(landscapeGoal({ statement: "s", limits: [{ metric: "ttft_ms_p99", op: "<=", value: 700 }] }, [conc]), { metric: "ttft_ms_p99", better: "lower", line: 700, limits: [{ metric: "ttft_ms_p99", op: "<=", value: 700 }] }, "a limit gives metric, way and line (and is kept)");
 	eq(landscapeGoal(null, [conc]), { metric: "ttft_ms_p99", better: "lower", line: null }, "no goal: the experiments' metric");
 	eq(landscapeGoal(null, []), null);
+});
+
+check("the goal's limits decide who meets it, whatever the run's own flag says (3D hover)", () => {
+	// Goal metric goodput, limit on ANOTHER metric; r1 is the highest but breaks the limit while its own flag says yes.
+	const goal = { metric: "goodput", better: "higher" as const, line: null, limits: [{ metric: "latency", op: "<=" as const, value: 700 }] };
+	const runs = runsFromRows(conc, [row("r1", "c8", 2, { goodput: 22, latency: 900, meets_constraints: 1 }), row("r2", "c32", 2, { goodput: 20, latency: 600, meets_constraints: 0 }), row("r3", "c8", 2, { goodput: 5 })]);
+	const L = layoutLandscape(runs, goal);
+	eq(L.meetsBy, "limits");
+	eq(L.points.map((p) => [p.id, p.meets]), [["r1", false], ["r2", true], ["r3", null]]);
+	eq(L.best, "r2", "the best is the highest within the limits");
+	// Without a limit the run measured, the run's own flag still speaks (and is called that).
+	eq(layoutLandscape(runs.slice(2), { ...goal, limits: [{ metric: "other", op: "<=", value: 1 }] }).meetsBy, null);
 });
 
 check("a goal said in words stands on the metric it names", () => {

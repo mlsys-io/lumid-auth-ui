@@ -274,10 +274,16 @@ export function goalStanding(goal: { metric?: string; better?: "higher" | "lower
 		const m = e.metric?.name || e.metric_name;
 		if (m !== goal.metric) continue;
 		const higher = goal.better ? goal.better === "higher" : (e.metric?.higher_is_better ?? e.higher_is_better ?? true);
+		// A version over the goal's limits is tried but never the best (the evidence's ranking, `e.ranked.over`, says which);
+		// among equal numbers the experiment's own ranked pick (its tie-break) stands, as on the panel.
+		const over = new Set(e.ranked?.over ?? []);
+		const pick = bestOf(e);
 		for (const [vid, agg] of Object.entries(e.variants ?? {})) {
 			if (!agg || !agg.n || !Number.isFinite(agg.mean)) continue;
 			tried++;
-			if (!best || (higher ? agg.mean > best.v : agg.mean < best.v)) best = { v: agg.mean, e, vid };
+			if (over.has(vid)) continue;
+			const better = !best || (higher ? agg.mean > best.v : agg.mean < best.v) || (agg.mean === best.v && vid === pick);
+			if (better) best = { v: agg.mean, e, vid };
 		}
 	}
 	if (!best) return null;

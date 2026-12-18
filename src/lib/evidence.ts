@@ -188,6 +188,9 @@ export interface EvidenceCell {
 	state: CellState;
 	/** The newest result's numbers. */
 	metrics: Record<string, number>;
+	/** The mean and count of every metric over this version's results at the step (reruns averaged): a goal limit is
+	 *  judged on these, so a version is not "over" because ONE of four runs was. */
+	means: Record<string, { mean: number; n: number }>;
 	/** The step's key number for this version: the mean over its results. */
 	value: number | null;
 	/** Why it failed the gate, in words. */
@@ -414,8 +417,15 @@ export function evidenceOf(input: {
 			if (st.gated && state === "passed") st.n_passed! += 1;
 			if (st.gated && state === "failed") st.n_failed! += 1;
 			if (state !== "passed" && state !== "measured") open = false;
+			const sums: Record<string, { sum: number; n: number }> = {};
+			for (const r of rs) for (const [key, x] of Object.entries(r.metrics ?? {})) {
+				if (typeof x !== "number" || !Number.isFinite(x)) continue;
+				const t = (sums[key] ??= { sum: 0, n: 0 });
+				t.sum += x; t.n += 1;
+			}
+			const means = Object.fromEntries(Object.entries(sums).map(([key, t]) => [key, { mean: t.sum / t.n, n: t.n }]));
 			row.set(s.step, {
-				state, metrics: { ...(last?.metrics ?? {}) }, value: vals.length ? vals.reduce((a, x) => a + x, 0) / vals.length : null,
+				state, metrics: { ...(last?.metrics ?? {}) }, means, value: vals.length ? vals.reduce((a, x) => a + x, 0) / vals.length : null,
 				...(reason ? { reason } : {}), cost_usd: cost, n: rs.length,
 			});
 		});
@@ -437,14 +447,17 @@ export function evidenceOf(input: {
 	const over = new Map<string, string>();
 	for (const v of versions) {
 		for (const l of limits) {
-			let seen: number | null = null;
+			let seen: number | null = null, runs = 1;
 			for (let k = steps.length - 1; k >= 0 && seen == null; k--) {
-				const x = Number(cells.get(v.id)!.get(steps[k].step)!.metrics?.[l.metric]);
-				if (Number.isFinite(x)) seen = x;
+				const cell = cells.get(v.id)!.get(steps[k].step)!;
+				// The AVERAGE over the version's runs at the newest step that reports it (a single run: that run).
+				const avg = cell.means?.[l.metric];
+				const x = avg ? avg.mean : Number(cell.metrics?.[l.metric]);
+				if (Number.isFinite(x)) { seen = x; runs = avg?.n ?? 1; }
 			}
 			if (seen == null || holds(seen, l)) continue;
 			const m = humanMetric(l.metric);
-			over.set(v.id, `${m.label} ${fmtMetricValue(seen, m.unit, l.metric)}; the limit is ${limitWords(l)}`);
+			over.set(v.id, `${m.label} ${runs > 1 ? `averaged ${fmtMetricValue(seen, m.unit, l.metric)} over ${runs} runs` : fmtMetricValue(seen, m.unit, l.metric)}; the limit is ${limitWords(l)}`);
 			break;
 		}
 	}
