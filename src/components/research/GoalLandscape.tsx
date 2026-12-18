@@ -520,7 +520,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 			{thirdRow}
 			<div ref={boxRef} className="relative mx-auto">
 				{viewToggle && <div ref={setToggleEl} className="absolute left-0 top-0 z-10">{viewToggle}</div>}
-				<svg viewBox={`0 0 ${W} ${H}`} className={cn("block w-full touch-none select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/40", "cursor-grab active:cursor-grabbing")} role="img"
+				<svg viewBox={`0 0 ${W} ${H}`} className={cn("block w-full touch-none select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/40", "cursor-default active:cursor-move")} role="img"
 					aria-label={meshMode
 						? `${allPoints.length} runs of ${counts.length} experiment${counts.length === 1 ? "" : "s"} across ${dimName(M!.x.key)}${M!.y ? ` and ${dimName(M!.y.key)}` : ""}; height ${words.map((w) => w.label).join(" and ")}${meetWords ? `; ${met} ${meetWords}` : ""}`
 						: `${allPoints.length} runs of ${counts.length} experiment${counts.length === 1 ? "" : "s"}, by version and ${mLabel}${meetWords ? `; ${met} ${meetWords}` : ""}`}
