@@ -1409,7 +1409,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			onPointerEnter={() => { s.current.hover = true; s.current.lastPointerMove = performance.now(); }}
 			onPointerLeave={() => { s.current.hover = false; s.current.lastInput = performance.now(); kick.current(); }}
 			onClick={(e) => { if (e.target === e.currentTarget && !suppressClick.current) onSelect(null); }}
-			className={`space3d relative overflow-hidden rounded-xl border border-ink-200 select-none touch-none ${panning ? "cursor-move" : "cursor-grab active:cursor-grabbing"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50`}
+			className={`space3d relative overflow-hidden rounded-xl border border-ink-200 select-none touch-none ${panning ? "cursor-move" : "cursor-default active:cursor-move"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50`}
 			style={{ height }}
 		>
 			<canvas ref={stageEl} className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden />
