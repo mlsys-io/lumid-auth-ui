@@ -94,7 +94,7 @@ const USER_USAGE_REFRESH_MS = 2 * 60 * 1000; // 2 min auto-refresh for per-user 
 // EGRESS NETWORK; Pool decides WHO MAY DRAW on it. An account has exactly
 // one of each, and the two are independent — a pool can freely mix labelled
 // and unlabelled accounts.
-const KNOWN_FIELD_BOXES = ['denmark', 'chicago', 'nyc', 'nightly-dk', 'sjo', 'home', 'office', 'central'];
+const KNOWN_FIELD_BOXES = ['denmark', 'chicago', 'nyc', 'nightly-dk', 'sjo', 'tsrelay', 'home', 'office', 'central'];
 
 function fmtTime(iso: string): string {
 	if (!iso || iso.startsWith('0001')) return '—';
