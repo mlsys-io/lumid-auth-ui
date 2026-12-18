@@ -5,6 +5,7 @@ import { chainStages, type SpecWorkflow } from "@/lib/app-spec";
 import type { ComputeCapacity } from "@/lib/compute";
 import { withFleetValues } from "@/lib/gpu-check";
 import { measureServices, type MeasureService } from "@/lib/measure-service";
+import { retryRead } from "@/lib/retry-read";
 import { setupChoices, type SetupChoice } from "@/lib/setups";
 
 /** What a workflow's settings are called and which values they offer, as New experiment shows them — for Add versions,
@@ -24,12 +25,12 @@ export function useSetupChoices(app: string, wf: SpecWorkflow | null | undefined
 	useEffect(() => {
 		if (!measured) { setServices([]); return; }
 		let live = true;
-		me.moduleInstruments(app, { public: true }).then((r) => { if (live) setServices(measureServices(app, r.instruments)); }).catch(() => { if (live) setServices([]); });
+		retryRead(() => me.moduleInstruments(app, { public: true }), () => live).then((r) => { if (live) setServices(measureServices(app, r.instruments)); }).catch(() => { if (live) setServices([]); });
 		return () => { live = false; };
 	}, [app, measured]);
 	useEffect(() => {
 		let live = true;
-		me.computeSummary().then((r) => { if (live) setCap(r.capacity ?? null); }).catch(() => {});
+		retryRead(() => me.computeSummary(), () => live).then((r) => { if (live) setCap(r.capacity ?? null); }).catch(() => {});
 		return () => { live = false; };
 	}, []);
 	return useMemo(() => (wf && inputs && services ? withFleetValues(setupChoices(wf.feedback, services, inputs, chainStages(wf.steps)), cap) : null), [wf, inputs, services, cap]);
