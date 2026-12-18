@@ -12,6 +12,7 @@
 // Lumid's clarity: readable cards with a status in words, no modes, no
 // counters. Wording lives in lib/research-map.ts. Phones get a list.
 
+import { startView, saveView, addressOf, type MapView, type MapShow, type KV } from "@/lib/map-view";
 import ClaudeCodeButton from "@/components/claude-code/ClaudeCodeButton";
 import { refForExperiment } from "@/lib/claude-code";
 import { useAfterGlide } from "@/hooks/useAfterGlide";
@@ -259,10 +260,12 @@ function useExperimentsAtWork(app: string) {
 	return useMemo(() => experimentsAtWork(rows), [rows]);
 }
 
-function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks, selected, onSelect, grow, insetRight = 0, ready = true, stageHeight, editable = false, flat = false, onAdd }: {
+function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks, selected, onSelect, grow, insetRight = 0, ready = true, stageHeight, editable = false, flat = false, onFlat, onAdd }: {
 	stageHeight: number;
-	/** Draw the graph flat, left to right (the Tree view). */
+	/** Draw the graph flat, left to right (the Flat view of the Tilted | Flat chip). */
 	flat?: boolean;
+	/** Switches Tilted | Flat (the chip in the map's corner controls). */
+	onFlat?: (flat: boolean) => void;
 	/** The app can be changed (the "+" leaf is offered only then). */
 	editable?: boolean;
 	/** The "+" leaf under the selected node was clicked: make something there.
@@ -579,7 +582,10 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	}
 	return (
 		<div>
-			<Space3D key={flat ? "flat" : "3d"} flat={flat} nodes={drawn.nodes} edges={drawn.edges} renderDot={renderDot} describe={describe} edgeClass={edgeClass} evidence={evidence}
+			<Space3D key={flat ? "flat" : "3d"} flat={flat}
+				extraControls={onFlat && <Segmented size="sm" aria-label="Draw the graph" value={flat ? "flat" : "tilted"} onChange={(v) => onFlat(v === "flat")}
+					options={[{ value: "tilted", label: "Tilted" }, { value: "flat", label: "Flat" }]} />}
+				nodes={drawn.nodes} edges={drawn.edges} renderDot={renderDot} describe={describe} edgeClass={edgeClass} evidence={evidence}
 				hoverCard={() => false}
 				selected={shown} lit={lit} grow={grow} order={order} height={height} insetRight={insetRight}
 				reselect={shown !== selected ? shown : null}
@@ -1289,21 +1295,22 @@ export default function ResearchMap({ app }: { app: string }) {
 	const stage = useStageHeight();
 	// Graph | List — one toggle, remembered in this browser and in the address
 	// (?view=list), so a list can be linked. Too little room for the graph
-	// shows the list on its own (round 9, 2026-11-27).
+	// shows the list on its own (round 9, 2026-11-27). Inside the graph a chip,
+	// Tilted | Flat, picks the angled 3D look or the flat left-to-right one
+	// (?view=tree opens the flat one; lib/map-view.ts).
 	const [params, setParams] = useSearchParams();
-	// "tree" is the graph drawn flat, left to right (the angled 3D view is "graph"): same nodes, cards and panel.
-	type ViewKind = "graph" | "list" | "tree";
-	const asView = (x: string | null): ViewKind | null => (x === "list" || x === "graph" || x === "tree" ? x : null);
-	const [layout, setLayoutState] = useState<ViewKind>(() => {
-		const asked = asView(params.get("view"));
-		if (asked) return asked;
-		try { return asView(localStorage.getItem("research-view")) === "list" ? "list" : asView(localStorage.getItem("research-view")) === "tree" ? "tree" : "graph"; } catch { return "graph"; }
+	const [mapView, setMapViewState] = useState<MapView>(() => {
+		let store: KV | null = null;
+		try { store = localStorage; } catch { /* no storage */ }
+		return startView(params.get("view"), store);
 	});
-	const setLayout = (v: ViewKind) => {
-		setLayoutState(v);
-		try { localStorage.setItem("research-view", v); } catch { /* private mode */ }
+	const layout = mapView.show;
+	const setMapView = (v: MapView) => {
+		setMapViewState(v);
+		try { saveView(localStorage, v); } catch { /* private mode */ }
 		const next = new URLSearchParams(params);
-		if (v !== "graph") next.set("view", v); else next.delete("view");
+		const a = addressOf(v);
+		if (a) next.set("view", a); else next.delete("view");
 		setParams(next, { replace: true });
 	};
 	// A/B: A is what the panel shows; B is picked on the graph (⇧-click, or
@@ -1632,7 +1639,7 @@ export default function ResearchMap({ app }: { app: string }) {
 				</div>
 			) : (
 				<MapCanvas fresh={fresh} app={app} exps={exps} proposals={pending} workflows={workflows} groups={groups} rows={rows} marks={marks}
-					selected={selected} onSelect={onSelect} grow={grow} ready={mapReady} stageHeight={stage.height} flat={layout === "tree"}
+					selected={selected} onSelect={onSelect} grow={grow} ready={mapReady} stageHeight={stage.height} flat={mapView.flat} onFlat={(f) => setMapView({ ...mapView, flat: f })}
 					insetRight={panelOpen ? sidePx + 12 : 0} editable={editable}
 					onAdd={(at) => {
 						// Under a workflow: a workflow made from it (Make a variant).
@@ -1705,8 +1712,8 @@ export default function ResearchMap({ app }: { app: string }) {
 				<Sparkles className="h-3.5 w-3.5 text-plum-500" aria-hidden />
 				<h2 className="whitespace-nowrap text-meta font-medium text-ink-800">Research space</h2>
 				{live && <span className="inline-flex items-center gap-1 rounded-md bg-plum-50 px-1.5 py-px text-nano font-medium text-plum-700"><span className="h-1.5 w-1.5 rounded-full bg-plum-500 animate-lumen-breathe" aria-hidden />Live</span>}
-				{wide && <Segmented size="sm" aria-label="Show the research space as" value={listShown ? "list" : layout === "tree" ? "tree" : "graph"} onChange={(v) => setLayout(v as ViewKind)}
-					options={[{ value: "graph", label: "Graph" }, { value: "tree", label: "Tree" }, { value: "list", label: "List" }]} />}
+				{wide && <Segmented size="sm" aria-label="Show the research space as" value={listShown ? "list" : "graph"} onChange={(v) => setMapView({ ...mapView, show: v as MapShow })}
+					options={[{ value: "graph", label: "Graph" }, { value: "list", label: "List" }]} />}
 				{/* Making something is a verb you can see (2026-11-27: "there is no way to
 				    spawn a new workflow/experiment"; "I still don't see how to set up a
 				    workflow"). Nothing made here runs until you press Run. */}

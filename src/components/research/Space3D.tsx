@@ -81,6 +81,8 @@ export interface Space3DProps {
 	/** Flat, left-to-right view (the Tree option); remount (key) to switch. */
 	flat?: boolean;
 	legend?: ReactNode;
+	/** A control that sits first in the corner controls (the map's Tilted | Flat chip). */
+	extraControls?: ReactNode;
 }
 
 const HINT_KEY = "space3d_hint_seen_v1";
@@ -194,7 +196,7 @@ const BOB_MS = 5200, BOB_SPREAD_MS = 1800;
 // A mouse left still this long over empty space counts as idle (the space turns).
 const POINTER_REST_MS = 3000;
 
-export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, onWarm, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard, legend, flat = false }: Space3DProps) {
+export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, onWarm, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard, legend, extraControls, flat = false }: Space3DProps) {
 	const HOME_CAM = flat ? HOME_FLAT : HOME;
 	const insetRef = useRef(insetBottom);
 	insetRef.current = insetBottom;
@@ -1524,6 +1526,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				);
 			})}
 			<div ref={controlsEl} className="absolute right-2 top-2 flex items-center gap-1 z-[6000]" onPointerDown={(e) => e.stopPropagation()}>
+				{extraControls}
 				<CtlButton label="Zoom in" onClick={() => zoomStep(1.2)}><Plus className="w-3.5 h-3.5" /></CtlButton>
 				<CtlButton label="Zoom out" onClick={() => zoomStep(1 / 1.2)}><Minus className="w-3.5 h-3.5" /></CtlButton>
 				<CtlButton label="Back to the start" onClick={reset}><RotateCcw className="w-3.5 h-3.5" /></CtlButton>
