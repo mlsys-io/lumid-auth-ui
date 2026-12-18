@@ -105,6 +105,15 @@ export function appBlock(r: Pick<RefResolve, "clone_url" | "app">): string {
 	return `git clone ${sh(r.clone_url)} && cd ${sh(repoDir(r.clone_url) || r.app)}`;
 }
 
+/** Bring a chat's Claude session onto this machine: `claude --resume` reads ~/.claude/projects/<cwd, every
+ *  non-alphanumeric as "-">/<id>.jsonl, and the chat's transcript is only on lum.id (checked against the CLI:
+ *  with the file there --resume finds the session, without it "No conversation found"). The token is the one
+ *  exported by the once-per-machine block. */
+export function sessionImport(sessionId: string): string {
+	const dir = '~/.claude/projects/"$(pwd | sed \'s#[^A-Za-z0-9]#-#g\')"';
+	return `mkdir -p ${dir} && curl -fsS -H "Authorization: Bearer $LUMID_PAT" https://lum.id/api/v1/me/claude-sessions/${sh(sessionId)}/export > ${dir}/${sh(sessionId)}.jsonl`;
+}
+
 /** Per object: move the checkout to the object's state, then open it in Claude Code. */
 export function objectBlock(r: Pick<RefResolve, "ref" | "checkout" | "session_id">): string {
 	const v = sh(r.checkout.value);
@@ -112,7 +121,7 @@ export function objectBlock(r: Pick<RefResolve, "ref" | "checkout" | "session_id
 		? `git fetch origin && git switch ${v} && git pull --ff-only`
 		: `git fetch origin && git switch --detach ${v}`;
 	const open = r.ref.startsWith("chat:")
-		? (r.session_id ? `claude --resume ${sh(r.session_id)}` : `claude ${dq(`/mcp__lumid__open ${r.ref}`)}`)
+		? (r.session_id ? `${sessionImport(r.session_id)}\nclaude --resume ${sh(r.session_id)}` : `claude ${dq(`/mcp__lumid__open ${r.ref}`)}`)
 		: `claude ${dq(`/mcp__lumid__open ${r.ref}`)}`;
 	return `${move}\n${open}`;
 }

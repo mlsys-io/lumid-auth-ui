@@ -56,7 +56,7 @@ test('version ref carries the #version into the open prompt', () => {
 
 test('chat resumes the session, else opens the chat ref', () => {
 	const r = { ref: 'chat:t1', checkout: { kind: 'branch', value: 'cc/t1' }, session_id: '0000-1' };
-	assert.equal(C.objectBlock(r), 'git fetch origin && git switch cc/t1 && git pull --ff-only\nclaude --resume 0000-1');
+	assert.equal(C.objectBlock(r), 'git fetch origin && git switch cc/t1 && git pull --ff-only\n' + `mkdir -p ~/.claude/projects/"$(pwd | sed 's#[^A-Za-z0-9]#-#g')" && curl -fsS -H "Authorization: Bearer $LUMID_PAT" https://lum.id/api/v1/me/claude-sessions/0000-1/export > ~/.claude/projects/"$(pwd | sed 's#[^A-Za-z0-9]#-#g')"/0000-1.jsonl` + '\nclaude --resume 0000-1');
 	assert.match(C.objectBlock({ ...r, session_id: null }), /claude "\/mcp__lumid__open chat:t1"$/);
 });
 
@@ -226,7 +226,7 @@ test('continue: grounded only when the resolve names a valid app; chat thread pa
 test('continue: the chat block switches to the pushed branch, then resumes the session', () => {
 	const r = { ...base, ref: 'chat:t1', checkout: { kind: 'branch', value: 'cc/old' }, session_id: 'sess-1' };
 	const b = C.buildChatBlocks(r, { branch: 'cc/t1' });
-	assert.equal(b.object, 'git fetch origin && git switch cc/t1 && git pull --ff-only\nclaude --resume sess-1');
+	assert.equal(b.object, 'git fetch origin && git switch cc/t1 && git pull --ff-only\n' + `mkdir -p ~/.claude/projects/"$(pwd | sed 's#[^A-Za-z0-9]#-#g')" && curl -fsS -H "Authorization: Bearer $LUMID_PAT" https://lum.id/api/v1/me/claude-sessions/sess-1/export > ~/.claude/projects/"$(pwd | sed 's#[^A-Za-z0-9]#-#g')"/sess-1.jsonl` + '\nclaude --resume sess-1');
 	assert.match(C.buildChatBlocks(r, null).object, /cc\/old/);
 });
 
