@@ -11,6 +11,7 @@
 //   { ret_code: number, message: string, data: any }
 // We unwrap `.data` on success and throw on non-2xx or non-zero ret_code.
 
+import type { CommitDetail, RepoCommit, RepoEntry } from "@/lib/app-folder";
 import { unwrapResolve, type RefResolve } from "@/lib/claude-code";
 import { toCycleId } from "@/lib/cycle-id";
 import { notStartedReason } from "@/lib/run-skip";
@@ -381,6 +382,13 @@ export const me = {
     if (!out) throw new MeApiError(502, 502, "unexpected answer from refs/resolve");
     return out;
   },
+  // An app's repo, read-only (the folder pop-up). Identity asks xp.io as the caller.
+  repoTree: (app: string, ref: string, path: string) =>
+    call<{ ref: string; path: string; entries: RepoEntry[] }>("GET", `/apps/${encodeURIComponent(app)}/repo/tree?ref=${encodeURIComponent(ref)}&path=${encodeURIComponent(path)}`),
+  repoCommits: (app: string, ref: string, path: string, limit = 30) =>
+    call<{ commits: RepoCommit[] }>("GET", `/apps/${encodeURIComponent(app)}/repo/commits?ref=${encodeURIComponent(ref)}&path=${encodeURIComponent(path)}&limit=${limit}`),
+  repoCommit: (app: string, sha: string, path = "") =>
+    call<CommitDetail>("GET", `/apps/${encodeURIComponent(app)}/repo/commits/${encodeURIComponent(sha)}?path=${encodeURIComponent(path)}`),
   // Apps
   listApps: () => call<{ apps: MeAppCard[] }>("GET", "/apps"),
   gpuRentals: () => call<{ rentals: Array<Record<string, unknown>>; count: number }>("GET", "/gpu-rentals"),
