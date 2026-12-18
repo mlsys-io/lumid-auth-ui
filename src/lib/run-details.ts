@@ -392,10 +392,19 @@ export const PRESS_STARTING_S = 30 * 60;
 
 export function resolveRun(
 	ts: string,
-	cycles: Array<{ ts: string; in_flight?: boolean; running?: boolean; queued?: boolean }> | null,
+	allCycles: Array<{ ts: string; in_flight?: boolean; running?: boolean; queued?: boolean; branch_label?: string | null }> | null,
 	nowSec: number,
+	/** The version the address is about. A batch of runs is pressed in one second, so a time alone names all of
+	 *  them (12 cards opened whichever run was listed first); with a version, only that version's runs are
+	 *  candidates, and until one is listed the press is "starting", never another version's run. */
+	version?: string | null,
 ): RunResolution {
-	if (cycles === null) return { kind: "reading" };
+	if (allCycles === null) return { kind: "reading" };
+	const cycles = version ? allCycles.filter((c) => c.branch_label === version) : allCycles;
+	if (version && !cycles.length) {
+		const p0 = cycleSeconds(ts);
+		return p0 != null && nowSec - p0 >= 0 && nowSec - p0 < PRESS_STARTING_S ? { kind: "starting" } : { kind: "lookup", ts };
+	}
 	const exact = cycles.find((c) => c.ts === ts);
 	if (exact) return exact.in_flight || exact.queued ? { kind: "live", ts } : { kind: "run", ts };
 	const p = cycleSeconds(ts);

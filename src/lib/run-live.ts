@@ -52,7 +52,7 @@ export function liveRunLine(row: { queued?: boolean; job?: { site?: string; stat
 /** The pressed runs (identity /me/runs/in-flight) the rail's Running box shows as their own tile: those of
  *  this app whose workflow isn't drawn already by a feed or queue tile, newest first (2026-12-12, operator:
  *  "the running job box not appearing" — a pressed run reached the feed only at its end). */
-export function pressedRunsToShow<T extends { app: string; loop: string; ts: string }>(
+export function pressedRunsToShow<T extends { app: string; loop: string; ts: string; branch_label?: string | null }>(
 	runs: readonly T[] | null | undefined, app: string, shownLoops: Iterable<string>,
 ): T[] {
 	const shown = new Set(shownLoops);
@@ -60,13 +60,13 @@ export function pressedRunsToShow<T extends { app: string; loop: string; ts: str
 	return [...(runs ?? [])]
 		.filter((r) => r.app === app && !shown.has(r.loop))
 		.sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0))
-		.filter((r) => { const k = `${r.loop}|${r.ts}`; if (seen.has(k)) return false; seen.add(k); return true; });
+		.filter((r) => { const k = `${r.loop}|${r.ts}|${r.branch_label ?? ""}`; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
 /** A Run press this page saw (`studio:run-pressed`), before lum.id lists anything for it. */
 export interface LocalPress { app: string; loop: string; versions: string[]; at: number }
 /** Something lum.id lists for a workflow (a queue row, a pressed run, a feed run), and when it was asked for. */
-export interface SeenWork { loop: string; at: number }
+export interface SeenWork { loop: string; at: number; /** The version it runs, when the listing says (a queue row's branch_label). */ version?: string | null }
 
 /** How long a press stays drawn on its own word, with nothing on lum.id listing it yet. */
 export const PRESS_HOLD_S = 90;
@@ -76,8 +76,18 @@ export const PRESS_HOLD_S = 90;
  *  (2026-12-12, operator: "after hit run, the running job boxes don't appear until I refresh the page" — the
  *  scheduler takes a queued press ~8 s later, and the box waited for the queue's next poll). */
 /** Whether lum.id lists something for this press: a row of its workflow asked for since it (10 s of clock slack). */
+export function unseenVersions(p: LocalPress, seen: readonly SeenWork[]): Array<string | null> {
+	const rows = seen.filter((s) => s.loop === p.loop && Number.isFinite(s.at) && s.at >= p.at - 10);
+	const vs: Array<string | null> = p.versions.length ? p.versions : [null];
+	// A listing that names its version covers exactly that version; one that doesn't covers one more, in order.
+	// Before this a single listed row hid the tile of EVERY version of the press, so a 12-version batch lost
+	// its Running boxes for the seconds the scheduler took to list the rest (and Cancel clicks missed).
+	const named = new Set(rows.map((s) => s.version).filter((v): v is string => !!v));
+	const anon = rows.filter((s) => !s.version).length;
+	return vs.filter((v) => !(v && named.has(v))).slice(anon);
+}
 export function pressSeen(p: LocalPress, seen: readonly SeenWork[]): boolean {
-	return seen.some((s) => s.loop === p.loop && Number.isFinite(s.at) && s.at >= p.at - 10);
+	return unseenVersions(p, seen).length === 0;
 }
 
 export function pressesToShow(
@@ -86,9 +96,7 @@ export function pressesToShow(
 	const out: Array<{ loop: string; version: string | null; at: number }> = [];
 	for (const p of presses) {
 		if (p.app !== app || now - p.at > PRESS_HOLD_S) continue;
-		if (pressSeen(p, seen)) continue;
-		const vs = p.versions.length ? p.versions : [null];
-		for (const v of vs) out.push({ loop: p.loop, version: v, at: p.at });
+		for (const v of unseenVersions(p, seen)) out.push({ loop: p.loop, version: v, at: p.at });
 	}
 	return out.sort((a, b) => b.at - a.at);
 }

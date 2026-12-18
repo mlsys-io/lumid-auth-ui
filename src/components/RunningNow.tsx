@@ -154,7 +154,7 @@ function QueueRunTile({ app, row, now }: { app: string; row: QueueRow; now: numb
 	const waiting = row.state === "queued";
 	const live = useLiveRun(waiting ? null : { app, workflow: row.loop, ts: toCycleId(Math.floor(pressedAt)) });
 	return (
-		<Tile to={runPath(app, row.loop, toCycleId(Math.floor(pressedAt)), { live: "1" })} startedAt={waiting ? pressedAt : startedAt} now={now} live={!waiting} where={live.where}
+		<Tile to={runPath(app, row.loop, toCycleId(Math.floor(pressedAt)), { live: "1", version: row.branch_label || row.variant_id || undefined })} startedAt={waiting ? pressedAt : startedAt} now={now} live={!waiting} where={live.where}
 			label={`${wfName}${version ? `, ${version}` : ""} — ${waiting ? "waiting its turn" : `running for ${fmtDuration(elapsed)}`}`}
 			title={<>{wfName}{version && <span className="font-normal text-ink-600"> · {version}</span>}</>}
 			action={waiting ? <span className="text-ink-700">Waiting its turn</span> : <><span className="lumen-shine">{live.step || "Running"}</span><WorkingDots /></>}
@@ -201,7 +201,7 @@ function PressedRunTile({ run, now }: { run: InFlightRun; now: number }) {
 	const live = useLiveRun(run.queued ? null : { app: run.app, workflow: run.loop, ts: run.ts });
 	const words = run.queued ? "Queued" : live.step || liveRunLine(run);
 	return (
-		<Tile to={runPath(run.app, run.loop, run.ts, { live: "1" })} startedAt={startedAt} now={now} live={!run.queued} where={live.where}
+		<Tile to={runPath(run.app, run.loop, run.ts, { live: "1", version: run.branch_label || undefined })} startedAt={startedAt} now={now} live={!run.queued} where={live.where}
 			label={`${wfName} — ${run.queued ? "queued" : "running"} for ${fmtDuration(elapsed)}`}
 			title={<>{wfName}</>}
 			action={run.queued ? <span>{words}</span> : <><span className="lumen-shine">{words}</span><WorkingDots /></>}
@@ -470,7 +470,7 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 	const seenWork = useMemo(() => {
 		if (!(app && onlyApp) || !presses.length) return [];
 		return [
-			...((queue?.rows as QueueRow[] | undefined) ?? []).map((r) => ({ loop: r.loop, at: typeof r.submitted_at === "number" ? r.submitted_at : Date.parse(String(r.submitted_at ?? "")) / 1000 })),
+			...((queue?.rows as QueueRow[] | undefined) ?? []).map((r) => ({ loop: r.loop, version: r.branch_label || r.variant_id || null, at: typeof r.submitted_at === "number" ? r.submitted_at : Date.parse(String(r.submitted_at ?? "")) / 1000 })),
 			...inFlight.map((r) => ({ loop: r.loop, at: fromCycleId(r.ts) })),
 			...running.map((it) => ({ loop: it.wf.loop, at: Number(it.run.started_at) })),
 		];

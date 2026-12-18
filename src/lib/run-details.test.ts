@@ -30,10 +30,30 @@ check("a press shows at once, one tile per version, until lum.id lists it", () =
 	eq(pressesToShow([p], "lab", 1002, []).map((x) => x.version), ["v1", "v2"], "both versions at once");
 	eq(pressesToShow([p], "other", 1002, []), [], "another app's press");
 	eq(pressesToShow([p], "lab", 1000 + PRESS_HOLD_S + 1, []), [], "too old");
-	eq(pressesToShow([p], "lab", 1010, [{ loop: "gpu_check", at: 995 }]), [], "the queue lists it (clock slack)");
+	eq(pressesToShow([p], "lab", 1010, [{ loop: "gpu_check", at: 995 }]).map((x) => x.version), ["v2"], "one unnamed row covers one version, not the batch (clock slack)");
+	eq(pressesToShow([p], "lab", 1010, [{ loop: "gpu_check", at: 995, version: "v1" }, { loop: "gpu_check", at: 996, version: "v2" }]), [], "every version listed");
+	eq(pressesToShow([p], "lab", 1010, [{ loop: "gpu_check", at: 995, version: "v2" }]).map((x) => x.version), ["v1"], "a named row covers exactly its version");
 	eq(pressesToShow([p], "lab", 1010, [{ loop: "gpu_check", at: 900 }]).length, 2, "an older row is not this press");
 	eq(pressesToShow([{ ...p, versions: [] }], "lab", 1001, []).map((x) => x.version), [null], "a plain Run: one tile");
-	ok(pressSeen(p, [{ loop: "gpu_check", at: 1008 }]) && !pressSeen(p, [{ loop: "other", at: 1008 }]), "seen by its own workflow only");
+	ok(pressSeen({ ...p, versions: [] }, [{ loop: "gpu_check", at: 1008 }]) && !pressSeen(p, [{ loop: "other", at: 1008 }]), "seen by its own workflow only");
+	ok(!pressSeen(p, [{ loop: "gpu_check", at: 1008 }]), "a batch is seen only when all of it is listed");
+	// 12 presses, the scheduler has listed 3 so far: the other 9 keep their boxes (they all vanished at the first row).
+	const big = { app: "lab", loop: "gpu_check", versions: Array.from({ length: 12 }, (_, i) => `v${i}`), at: 1000 };
+	eq(pressesToShow([big], "lab", 1005, [0, 1, 2].map((i) => ({ loop: "gpu_check", at: 1001, version: `v${i}` }))).length, 9, "no flicker while the queue fills");
+});
+
+check("a batch's runs share a press second: a version in the address picks its own run", () => {
+	const cycles = [
+		{ ts: "20261217T073249Z", in_flight: true, queued: true, branch_label: "a" },
+		{ ts: "20261217T073249Z", in_flight: true, queued: true, branch_label: "b" },
+		{ ts: "20261217T073251Z", branch_label: "c" },
+	];
+	const now = cycleSeconds("20261217T073300Z")!;
+	eq(resolveRun("20261217T073249Z", cycles, now, "b"), { kind: "live", ts: "20261217T073249Z" });
+	eq(resolveRun("20261217T073249Z", cycles, now, "c"), { kind: "run", ts: "20261217T073251Z" }, "its own finished run, not the first listed");
+	eq(resolveRun("20261217T073249Z", cycles, now, "d"), { kind: "starting" }, "not listed yet: never another version's run");
+	eq(resolveRun("20261217T073249Z", cycles, now, "d").kind === "live", false);
+	eq(resolveRun("20261217T073249Z", cycles, now).kind, "live", "no version: as before");
 });
 
 check("queued versions get a box too, after the running ones", () => {

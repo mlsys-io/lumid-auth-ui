@@ -352,6 +352,8 @@ export interface InFlightRun {
   /** The press time as a cycle id (20261212T135339Z). */
   ts: string;
   queued?: boolean;
+  /** The version this run is, when identity says (a batch's runs share one press second, so the time can't tell them apart). */
+  branch_label?: string | null;
   job?: { id?: string; site?: string; status?: string } | null;
 }
 

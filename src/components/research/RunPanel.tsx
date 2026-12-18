@@ -44,8 +44,10 @@ import { cn } from "@/lib/utils";
 const ask = (prompt: string, context: Record<string, unknown>) =>
 	window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt, context } }));
 
-export default function RunPanel({ app, loop, runId, title, onClose, onBack, backLabel, onResolved, style }: {
+export default function RunPanel({ app, loop, runId, version, title, onClose, onBack, backLabel, onResolved, style }: {
 	app: string; loop: string; runId: string;
+	/** The version a press was for (?version=): runs pressed in one second share a time. */
+	version?: string | null;
 	/** The workflow's name. */
 	title: string;
 	onClose: () => void;
@@ -57,7 +59,7 @@ export default function RunPanel({ app, loop, runId, title, onClose, onBack, bac
 }) {
 	const { cycles, reload, watch } = useCycles(app, loop);
 	const [now, setNow] = useState(() => Date.now() / 1000);
-	const res = resolveRun(runId, cycles, now);
+	const res = resolveRun(runId, cycles, now, version);
 	const ts = res.kind === "run" || res.kind === "live" || res.kind === "lookup" ? res.ts : null;
 	const row = ts ? cycles?.find((c) => c.ts === ts) ?? null : null;
 
