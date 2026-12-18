@@ -369,7 +369,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				)}
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild>
-						<Button size="sm" variant="secondary" disabled={!editable} title={editable ? "A new experiment or a new version of this workflow" : "Install your own copy to change it"} data-new-menu>
+						<Button size="sm" variant="secondary" disabled={!editable} title={editable ? "A new experiment, or a new workflow made from this one" : "Install your own copy to change it"} data-new-menu>
 							<Plus className="h-3.5 w-3.5" />New<ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden />
 						</Button>
 					</DropdownMenuTrigger>
@@ -380,7 +380,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 						</DropdownMenuItem>
 						<DropdownMenuItem onSelect={onMakeVariant} className="flex items-start gap-2">
 							<GitBranch className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-plum-600" aria-hidden />
-							<span className="flex flex-col"><span className="text-caption text-ink-900">Version of this workflow</span><span className="text-micro text-ink-600">A copy with its steps, data, compute or measurement changed</span></span>
+							<span className="flex flex-col"><span className="text-caption text-ink-900">Workflow made from this one</span><span className="text-micro text-ink-600">A copy with its steps, data, compute or measurement changed</span></span>
 						</DropdownMenuItem>
 					</DropdownMenuContent>
 				</DropdownMenu>
@@ -428,10 +428,10 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 		const wider = !page && style ? { ...style, width: Math.max(Number(style.width) || 0, 600) } : style;
 		const isVariant = form === "variant";
 		return (
-			<PanelShell kicker={isVariant ? "New version" : "New experiment"} title={wfLabel(wf)} onClose={onClose} onBack={back} backLabel={`Back to ${wfLabel(wf)}`}
-				label={`${isVariant ? "New version of" : "New experiment on"} ${wfLabel(wf)}`} style={wider} page={page}
+			<PanelShell kicker={isVariant ? "New workflow" : "New experiment"} title={wfLabel(wf)} onClose={onClose} onBack={back} backLabel={`Back to ${wfLabel(wf)}`}
+				label={`${isVariant ? "New workflow from" : "New experiment on"} ${wfLabel(wf)}`} style={wider} page={page}
 				sub={<p className="text-caption text-ink-600">{isVariant
-					? "A new version of this workflow — change its steps, data, compute or feedback. It runs only when you start it."
+					? "A new workflow made from this one — change its steps, data, compute or feedback. It runs only when you start it."
 					: "Change one setting, or two as a grid: each value (or combination) you pick becomes a version, compared on one number. Nothing runs until you press Run."}</p>}>
 				<Suspense fallback={<div className="m-3 h-40 rounded-lg lumen-skeleton" role="status" aria-label="Opening the form" />}>
 					{isVariant

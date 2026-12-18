@@ -71,7 +71,9 @@ Leave **Go on only if** empty: a design that misses the limit should still be me
 
 [![Simulate a design as the measurement, judged on goodput with TTFT p99 at most 700 ms](/docs/img/build-an-mlsys-app/06-measure.webp)](/docs/img/build-an-mlsys-app/06-measure.webp)
 
-## 4. Add the steps it runs after
+## 4. Add the steps it runs after (do not skip this)
+
+The simulator measures a *composed design*, so the workflow needs the steps that make one. Create stays clickable without them, but a workflow made that way has nothing to measure and its first run fails. Do this step before you create anything.
 
 Click **Add a step**. Because the simulator needs a composed design, the panel offers the chain MLSys Research runs before it: **Add Workload → Hardware → Compose a design**. Press it. The three steps are added and wired in one go: each step reads the workflow's inputs and the numbers of the steps before it (Compose reads Workload's token percentiles, for example).
 
@@ -95,7 +97,7 @@ Click **Inputs**. Every run starts from these values, and each version of an exp
 
 ## 6. Create it
 
-Click **Workflow settings** (or empty canvas) to see the whole graph, then press **Create workflow**. It lands on the research map with its panel open. **How it's built** draws the same graph, and nothing runs until you press **Run**.
+Before you press anything, check the graph from step 4 is there: **Workload → Hardware → Compose a design**, then the measurement. If any of the three steps is missing, go back to step 4. Then click **Workflow settings** (or empty canvas) to see the whole graph, and press **Create workflow**. It lands on the research map with its panel open. **How it's built** draws the same graph, and nothing runs until you press **Run**.
 
 [![The finished draft](/docs/img/build-an-mlsys-app/10-whole-graph.webp)](/docs/img/build-an-mlsys-app/10-whole-graph.webp)
 

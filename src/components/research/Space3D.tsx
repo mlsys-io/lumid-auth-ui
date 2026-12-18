@@ -1433,7 +1433,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 							)}
 							<path
 								ref={(el) => { if (el) edgeEls.current.set(e.id, el); else edgeEls.current.delete(e.id); }}
-								className={cn(leaf ? "stroke-ink-300 space3d-edge-dashed opacity-60" : onPath ? "stroke-plum-600 space3d-edge-flow" : e.dashed ? "stroke-ink-400 space3d-edge-dashed" : (edgeClass?.(e) ?? "stroke-plum-300"))}
+								className={cn(leaf ? "stroke-ink-300 space3d-edge-dashed opacity-60" : onPath ? "stroke-plum-600 space3d-edge-flow" : e.dashed ? "stroke-ink-500 space3d-edge-dashed" : (edgeClass?.(e) ?? "stroke-plum-400"))}
 								fill="none"
 								strokeWidth={onPath ? 1.75 : 1}
 								strokeLinecap="round"

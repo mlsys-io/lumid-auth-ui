@@ -283,7 +283,8 @@ export function StudioWorkflowPanel() {
 									title={job.terminal ? "final" : "polling every 5s"}>
 									<span className={`inline-block w-1.5 h-1.5 rounded-full ${
 										job.status === "completed" ? "bg-gold-500"
-										: job.status === "failed" || job.status === "cancelled" ? "bg-brick-500"
+										: job.status === "failed" ? "bg-brick-500"
+										: job.status === "cancelled" ? "bg-ink-400"
 										: "bg-ember-500 animate-pulse"}`} />
 									{job.status}
 								</span>

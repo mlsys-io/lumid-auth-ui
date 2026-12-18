@@ -426,6 +426,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			const nv = under.filter((x) => x.kind === "workflow" || x.kind === "node").length;
 			const fb = w?.feedback.map((f) => humanId(f.step)).join(" → ");
 			const tag = tagOf.get(n.ref);
+			const madeFrom = w?.parent ? (wfById.get(w.parent) ? wfLabel(wfById.get(w.parent)!) : humanId(w.parent)) : "";
 			const tagged = !!(tag?.goal || tag?.best);
 			// Every workflow carries a small overview panel: name, how it's doing,
 			// how it is measured, and what's under it — the graph reads as an
@@ -433,6 +434,8 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			const panel = (
 				<>
 					<span className="max-w-[12rem] truncate whitespace-nowrap text-caption font-medium text-ink-900">{w ? wfLabel(w) : n.ref}</span>
+					{/* A workflow made from another says so (shape and words, not colour): "made from X", under a dashed edge. */}
+					{madeFrom && <span className="max-w-[12rem] truncate whitespace-nowrap text-nano text-ink-700" data-wf-madefrom>made from {madeFrom}</span>}
 					{/* With a goal or best line, a healthy workflow's tag is three lines — name, goal, best: a taller tag
 					    lost its place to its own experiments' dots. Running, failing or idle still says so. */}
 					{(!tagged || st.tone !== "ok") && <span className={cn("max-w-[12rem] truncate whitespace-nowrap text-nano", st.tone === "running" ? "text-lagoon-700" : st.tone === "failing" ? "text-brick-700" : st.tone === "attention" ? "text-ember-700" : st.tone === "ok" ? "text-gold-700" : "text-ink-600")} data-wf-status>{st.text}</span>}
@@ -448,8 +451,8 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			const sw = branchOf.get(n.id);
 			// The branch's hue always; status is a brick ring (failing) or a breath
 			// (running) on top of it, and said in words in the panel.
-			return <Dot size={w?.parent ? DOT_SIZE.variant : DOT_SIZE.workflow} className={cn(sw?.bar ?? "bg-plum-500", st.tone === "failing" && "!ring-brick-500")} label={w ? wfLabel(w) : n.ref} labelClass="text-caption font-medium text-ink-900" panel={panel}
-				ringClass={sw?.ring} panelClass={sw ? cn("border-l-[3px]", sw.border, st.tone === "running" && "!border-lagoon-400") : undefined} mark={mark} ping={st.tone === "running" ? "running" : undefined} />;
+			return <Dot size={w?.parent ? DOT_SIZE.variant : DOT_SIZE.workflow} className={cn(sw?.dot ?? "bg-plum-600", st.tone === "failing" && "!ring-brick-500")} label={w ? wfLabel(w) : n.ref} labelClass="text-caption font-medium text-ink-900" panel={panel}
+				ringClass={sw?.ring} panelClass={sw ? cn("border-l-[3px]", sw.border, w?.parent && "border-dashed", st.tone === "running" && "!border-lagoon-400") : w?.parent ? "border-dashed" : undefined} mark={mark} ping={st.tone === "running" ? "running" : undefined} />;
 		}
 		if (n.kind === "node") {
 			const k = childCount(n.id);
@@ -475,6 +478,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 					{/* The name line is what a crowded map keeps (a compact label), so the running mark rides on it. */}
 					<span className={cn("max-w-[14rem] truncate whitespace-nowrap text-caption font-medium", busy ? "text-lagoon-800" : "text-ink-900")}>
 						{busy && <span aria-hidden className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-lagoon-500 align-middle animate-lumen-breathe" data-exp-running-mark />}
+						<FlaskConical aria-hidden className="mr-1 inline-block h-3 w-3 align-[-1px] text-ink-600" data-exp-icon />
 						{e ? experimentLabel(e) : n.ref}
 					</span>
 					{work && <span className="max-w-[14rem] truncate whitespace-nowrap text-nano font-medium text-lagoon-700" data-exp-at-work>{work}</span>}
@@ -1581,7 +1585,7 @@ export default function ResearchMap({ app }: { app: string }) {
 							<div key={w.id} className="flex items-center gap-2 rounded-md px-1 py-1 text-caption hover:bg-ink-50">
 								<span className="h-2 w-2 flex-shrink-0 rounded-full bg-plum-500" />
 								<span className="min-w-0 flex-1 truncate text-ink-900">{wfLabel(w)}</span>
-								<button type="button" onClick={() => setVariantFor(w)} disabled={!graph.editable} className="flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-plum-300 disabled:opacity-50">New version</button>
+								<button type="button" onClick={() => setVariantFor(w)} disabled={!graph.editable} className="flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-plum-300 disabled:opacity-50">Make from this</button>
 								<button type="button" onClick={() => setSetupsFor(w)} className="flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-plum-300">New experiment</button>
 							</div>
 						))}
