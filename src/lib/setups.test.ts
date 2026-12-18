@@ -1,4 +1,4 @@
-import { withLabels, setupChoices, setupArms, setupGridArms, setupQuestion, typedValue, defaultJudgedOn } from "./setups";
+import { serviceKnobAdditions, withLabels, setupChoices, setupArms, setupGridArms, setupQuestion, typedValue, defaultJudgedOn } from "./setups";
 import { gridAsksWords, gridDescription, gridLabel, gridPairs, gridWarning, GRID_CAP } from "./setup-grid";
 import type { MeasureService } from "./measure-service";
 import type { FeedbackStep } from "./app-spec";
@@ -121,6 +121,14 @@ check("two settings with one title are told apart by where each comes from", () 
 	eq(out.map((c) => c.label), ["GPU (Run on a real GPU)", "GPU (Compose a design)"]);
 	eq(out.map((c) => c.title), ["GPU", "GPU"], "descriptions keep the plain title");
 	eq(setupChoices(fb.slice(0, 1), [svc("a.real", "Run on a real GPU", "gpu")], []).map((c) => c.label), [undefined], "a unique title gets no label");
+});
+
+check("Add versions offers a service's knobs (not workflow inputs) the first version doesn't set", () => {
+	const c = setupChoices(fb, [svc], ["base", "task"]);
+	const add = serviceKnobAdditions(c, ["task"]);
+	eq(add.map((a) => [a.key, a.path]), [["overrides.serving.max_concurrency", ["overrides", "serving.max_concurrency"]]]);
+	eq(serviceKnobAdditions(c, ["task", "overrides.serving.max_concurrency"]), [], "already set");
+	eq(serviceKnobAdditions(setupChoices([], [], ["base"]), []), [], "plain workflow inputs stay with the inputs list");
 });
 
 export const caseCount = checks.length;

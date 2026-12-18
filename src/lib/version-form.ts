@@ -96,8 +96,8 @@ export function settingFields(settings: Obj): SettingField[] {
 
 /** A field for an input the first version doesn't set, starting from the
  *  workflow's default for it. */
-export function addedField(name: string, fallback: unknown): SettingField {
-	return { ...field([name], fallback), original: undefined };
+export function addedField(name: string, fallback: unknown, path: string[] = [name]): SettingField {
+	return { ...field(path, fallback), original: undefined };
 }
 
 /** The workflow's own value for each input a version can set (a chain: the

@@ -29,7 +29,7 @@ import {
 import type { MeExperiment } from "@/api/me";
 import { useSetupChoices } from "@/hooks/useSetupChoices";
 import { valueProblem } from "@/lib/form-checks";
-import { choiceForPath, versionNameExample, type SetupChoice } from "@/lib/setups";
+import { choiceForPath, serviceKnobAdditions, typedValue, versionNameExample, type SetupChoice } from "@/lib/setups";
 
 const fieldCls = "w-full rounded-md border border-ink-200 bg-card px-2 py-1 text-caption text-ink-900 focus:outline-none focus:ring-2 focus:ring-plum-300";
 
@@ -104,8 +104,17 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 	const [added, setAdded] = useState<string[]>([]);
 	const base = useMemo(() => firstVersionSettings(arms, template, inputs), [arms, template, inputs]);
 	const baseFields = useMemo(() => settingFields(base), [base]);
-	const fields = useMemo(() => [...baseFields, ...added.map((k) => addedField(k, defaults[k] ?? ""))], [baseFields, added, defaults]);
-	const addable = inputs.filter((k) => !(k in base) && !added.includes(k));
+	// Settings the service declares (the GPU of a real-GPU check, a max concurrency) are offered beside the workflow's inputs (R19 Tao H4).
+	const knobs = useMemo(() => serviceKnobAdditions(choices ?? [], [...inputs, ...baseFields.map((f) => f.key)]), [choices, inputs, baseFields]);
+	const allowed = useMemo(() => [...new Set([...inputs, ...knobs.map((k) => k.path[0])])], [inputs, knobs]);
+	const fields = useMemo(() => [...baseFields, ...added.map((k) => {
+		const kn = knobs.find((x) => x.key === k);
+		if (!kn) return addedField(k, defaults[k] ?? "");
+		const c = kn.choice;
+		return addedField(k, defaults[kn.path[0]] !== undefined && !c.path ? defaults[kn.path[0]] : c.values[0] !== undefined ? typedValue(c.values[0]) : "", kn.path);
+	})], [baseFields, added, defaults, knobs]);
+	const addable = [...inputs.filter((k) => !(k in base) && !added.includes(k)), ...knobs.map((k) => k.key).filter((k) => !added.includes(k))];
+	const addableLabel = (k: string) => knobs.find((x) => x.key === k)?.choice.title ?? humanId(k);
 	const built = useMemo(() => {
 		const b = buildSettings(base, fields, edits);
 		// A value the setting can't take is said here, before Add, from what the service declares: 999 or "abc"
@@ -120,12 +129,12 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 	}, [base, fields, edits, choices]);
 	const id = versionIdFrom(name, taken);
 	const formV = useMemo(() => formVersion({ id, name, about, settings: built.settings }), [id, name, about, built.settings]);
-	const formParsed = useMemo(() => parseNewVersions(versionsYaml([formV]), taken, inputs), [formV, taken, inputs]);
+	const formParsed = useMemo(() => parseNewVersions(versionsYaml([formV]), taken, allowed), [formV, taken, allowed]);
 
 	// ── the text box ──
 	const [draft, setDraft] = useState<string | null>(null);
 	const value = draft ?? template;
-	const textParsed = useMemo(() => parseNewVersions(value, taken, inputs), [value, taken, inputs]);
+	const textParsed = useMemo(() => parseNewVersions(value, taken, allowed), [value, taken, allowed]);
 
 	const hint = mode === "form" ? nameHint(name) : null;
 	const parsed = mode === "form"
@@ -206,7 +215,7 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 									{addable.map((k) => (
 										<button key={k} type="button" onClick={() => setAdded((cur) => [...cur, k])}
 											className="inline-flex items-center gap-1 rounded-full border border-ink-200 px-2 py-0.5 text-micro text-ink-700 hover:border-plum-300 hover:text-plum-700">
-											<Plus className="size-3" />{humanId(k)}
+											<Plus className="size-3" />{addableLabel(k)}
 										</button>
 									))}
 								</div>
