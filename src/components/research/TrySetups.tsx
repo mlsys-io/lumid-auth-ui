@@ -20,7 +20,7 @@ import { experimentChatPrompt, experimentMetricChoices, experimentNeedsData } fr
 import { measureServices, type MeasureService } from "@/lib/measure-service";
 import { defaultJudgedOn, experimentId, experimentNameWords, setupArms, setupChoices, setupGridArms, setupQuestion } from "@/lib/setups";
 import { gridAsksWords, gridWarning } from "@/lib/setup-grid";
-import { capsFromApi, GPU_MEMORY_CAP, estimateWords, isGpuChoice, refusedVersions, refusedWords, withFleetValues } from "@/lib/gpu-check";
+import { capsFromApi, defaultPicks, GPU_MEMORY_CAP, estimateWords, isGpuChoice, refusedVersions, refusedWords, withFleetValues } from "@/lib/gpu-check";
 import type { ComputeCapacity } from "@/lib/compute";
 import type { ServiceSummary } from "@/lib/service-line";
 import { plainCause } from "@/lib/activity";
@@ -99,16 +99,17 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 	const choices = useMemo(() => (inputs && services ? withFleetValues(setupChoices(wf.feedback, services, inputs, chainStages(wf.steps)), cap) : null), [wf.feedback, wf.steps, services, inputs, cap]);
 	const [key, setKey] = useState("");
 	const choice = choices?.find((c) => c.key === key);
+	const defaultPicksOf = (k: string) => { const c = choices?.find((x) => x.key === k); return c ? defaultPicks(c, cap) : []; };
 	// A new choice starts with its suggested values picked.
 	const [picked, setPicked] = useState<string[]>([]);
-	const pick = (k: string) => { setKey(k); setPicked((choices?.find((c) => c.key === k)?.values ?? []).slice(0, 6)); setAdding(""); setBad(null); if (k === key2) pick2(""); };
+	const pick = (k: string) => { setKey(k); setPicked(defaultPicksOf(k)); setAdding(""); setBad(null); if (k === key2) pick2(""); };
 	// A second setting makes a grid: one version per combination (2026-12-14, operator: "so as GPU runs, at least
 	// covering 2d parameters" — the goal landscape draws a surface only over a grid of two settings).
 	const [key2, setKey2] = useState("");
 	const choice2 = key2 ? choices?.find((c) => c.key === key2 && c.key !== key) : undefined;
 	const [picked2, setPicked2] = useState<string[]>([]);
 	const [adding2, setAdding2] = useState("");
-	function pick2(k: string) { setKey2(k); setPicked2((choices?.find((c) => c.key === k)?.values ?? []).slice(0, 6)); setAdding2(""); setBad2(null); }
+	function pick2(k: string) { setKey2(k); setPicked2(defaultPicksOf(k)); setAdding2(""); setBad2(null); }
 	const [bad2, setBad2] = useState<string | null>(null);
 	const addValue2 = () => {
 		const parts = adding2.split(",").map((v) => v.trim()).filter(Boolean);
@@ -304,7 +305,7 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 			)}
 			<div className="flex flex-wrap items-center gap-2 border-t border-ink-100 pt-3">
 				{!noInputs && <AskChatLink onClick={askChat}>or describe it in chat</AskChatLink>}
-				<span className="ml-auto text-caption text-ink-600">{gridShort ? "Two values or more on each" : arms.length >= 2 ? `${arms.length} versions${data ? ` on ${data}` : ""}` : noInputs ? "" : "Two values or more"}</span>
+				<span className="ml-auto text-caption text-ink-600">{gridShort ? "Two values or more on each" : arms.length >= 2 ? `${arms.length} versions${data ? ` on ${data}` : ""}${isGpuExperiment ? " · each a real GPU run" : ""}` : noInputs ? "" : "Two values or more"}</span>
 				{!noInputs && <Button variant="accent" size="sm" onClick={create} disabled={!ready || busy}>{busy ? "Setting up…" : "Set up the experiment"}</Button>}
 			</div>
 		</div>

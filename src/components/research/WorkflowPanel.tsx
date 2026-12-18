@@ -43,6 +43,7 @@ import { useRunLine } from "@/hooks/useRunLine";
 import { asLiveSteps, liveGpuOf, liveStepsLine } from "@/lib/run-details";
 import { runLineWords } from "@/lib/service-line";
 import { chainStages } from "@/lib/app-spec";
+import { inputChangeWords, inputChanges } from "@/lib/input-diff";
 import { stageSources } from "@/lib/measured-by";
 
 const mLabel = (name: string) => humanMetric(name).label;
@@ -550,6 +551,8 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 	const loadingLatest = !latestDetail && (cycles ?? []).some((c) => !c.running && !c.in_flight && c.ok !== undefined);
 	const found = feedbackSteps(wf).flatMap((st) => st.metrics.map((m) => ({ m, l: metricLine(m.name, latest?.[m.name], m.target, m.better) }))).filter((x) => x.l.has);
 	const parent = wf.parent ? spec.workflows.find((w) => w.id === wf.parent) : undefined;
+	// What this version changes against the one it was made from, from the two input sets alone (generic: any app).
+	const changedWords = parent ? inputChangeWords(inputChanges(parent.inputs, wf.inputs)) : null;
 	const cost = row?.cost_cents_mtd ? `$${(row.cost_cents_mtd / 100).toFixed(2)} this month` : null;
 	const goal = wf.goal?.statement;
 	// No metrics, but the run said something (2026-12-01: Summary read "recorded
@@ -602,6 +605,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 					{parent && <button type="button" onClick={() => onSelect(`wf:${parent.id}`)} className="hover:text-ink-900 hover:underline">a version of {wfLabel(parent)}</button>}
 				</p>
 			)}
+			{changedWords && <p className="-mt-2 text-micro text-ink-700" data-wf-changes title="Its inputs that differ from the workflow it was made from">Changes: {changedWords}</p>}
 			{/* Latest results only where there is no landscape to show (2026-12-13, operator: "latest results not
 			    needed" beside the goal landscape): a workflow without experiments still says what it found. */}
 			{ownExpsHere.length === 0 && <section aria-label="Latest results" className="space-y-1.5">

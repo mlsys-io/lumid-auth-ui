@@ -31,7 +31,9 @@ export function capsFromApi(gpus: ReadonlyArray<MeasureGpu> | null | undefined):
 	return out;
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+/** A GPU or site name compared without case, spaces or a vendor word: "AMD Radeon 8060S" and "Radeon 8060S" are one
+ *  card (H3: the picker listed it twice, once as the service names it and once as the fleet does). */
+const norm = (s: string) => s.toLowerCase().replace(/\b(nvidia|geforce|amd|graphics)\b/g, "").replace(/[^a-z0-9]+/g, "");
 const GPU_KEY = /^(gpu|gpu_type|gpu_model|gpu_name|device)$/i;
 const SITE_KEY = /^site$/i;
 const MEM_KEY = /(^|_)(gpu_)?mem(ory)?(_(util|utili[sz]ation|share|fraction|frac|ratio))?$|gpu_memory/i;
@@ -50,6 +52,19 @@ export function fleetOptions(cap: readonly ComputeCapacity[] | null | undefined)
 		if (c.site) sites.add(c.site);
 	}
 	return { gpus: [...gpus], sites: [...sites] };
+}
+
+/** The values a setting starts with picked. A GPU setting starts with ONE GPU — the one the fleet has most of among the
+ *  values offered (the service's first when the fleet read is missing): the rest (GB10, the AMD boxes…) are opt-in, so a
+ *  default experiment never fans out across every card (H3: 4 memory shares × 6 GPUs = 24 real tasks). Any other
+ *  setting starts with its first six suggestions. */
+export function defaultPicks(choice: Pick<SetupChoice, "input" | "path" | "values">, cap?: readonly ComputeCapacity[] | null): string[] {
+	if (!isGpuChoice(choice) || choice.values.length < 2) return choice.values.slice(0, 6);
+	const total = new Map<string, number>();
+	for (const c of cap ?? []) if (c.total > 0 && !/^cpu$/i.test(c.kind.trim())) total.set(norm(shortKind(c.kind)), (total.get(norm(shortKind(c.kind))) ?? 0) + c.total);
+	let best = choice.values[0], bestN = total.get(norm(best)) ?? 0;
+	for (const v of choice.values) { const n = total.get(norm(v)) ?? 0; if (n > bestN) { best = v; bestN = n; } }
+	return [best];
 }
 
 /** The service's own values first, then what the fleet lists that they lack (compared without case or spaces). */
