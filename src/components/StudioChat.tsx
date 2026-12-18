@@ -8,7 +8,7 @@
 // sessionStorage so navigating between Studio pages keeps context.
 
 import ClaudeCodeButton from '@/components/claude-code/ClaudeCodeButton';
-import { refForChat } from '@/lib/claude-code';
+import { refForChat, streamThreadField } from '@/lib/claude-code';
 import { modelShortLabel } from "@/lib/model-label";
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { markChatMounted, drainAsk } from "@/components/chat/askBus";
@@ -620,6 +620,8 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 		try { return localStorage.getItem(CHAT_ID_KEY) || null; }
 		catch { return null; }
 	});
+	const chatIdRef = useRef<string | null>(chatId);
+	chatIdRef.current = chatId;
 	// Claude CLI session backing this thread (claude-code providers).
 	// Captured from the stream's claude_session event, echoed back as
 	// claude_session_id on every turn so the backend resumes the same
@@ -1505,6 +1507,8 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 							// erroring, so a default-on version of this flag would be an
 							// invisible regression for every other caller.
 							...(claudeSessionRef.current ? { claude_session_id: claudeSessionRef.current } : {}),
+							// Saved thread on an app: identity sets the sandbox's repo_ref from it (Continue in terminal). Omitted for an unsaved or ungrounded chat.
+							...streamThreadField(chatIdRef.current, (context?.app as string | undefined) || (isRealApp(groundedAskApp) ? groundedAskApp : null)),
 							// "Ask the app" — the user has said this turn is a domain
 							// question for THIS app, so don't leave it to tool selection.
 							// Measured: neither gemma nor Sonnet picks app_answer on its
