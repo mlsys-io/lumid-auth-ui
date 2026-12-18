@@ -374,8 +374,11 @@ function RunReady({ app, e, next, rows, steps }: { app: string; e: MeExperiment;
 			}
 			setSent({ intents, labels: next.labels });
 			Promise.all(intents.map((i) => waitForIntent(i, { timeoutMs: 90_000 }).catch(() => null))).then((rs) => {
-				const failed = rs.map((r) => (r?.result || {}) as Record<string, unknown>).find((o) => o.ok === false);
-				if (failed) setErr(String(failed.error || "The scheduler could not queue every run."));
+				const refused = rs.map((r) => (r?.result || {}) as Record<string, unknown>).filter((o) => o.ok === false);
+				if (!refused.length) return;
+				setErr(String(refused[0].error || "The scheduler could not queue every run."));
+				// Every run refused: nothing is queued, so the "queued" batch goes.
+				if (refused.length === intents.length) setSent(null);
 			});
 		} catch (ex) {
 			setErr(ex instanceof Error ? ex.message : String(ex));
@@ -394,7 +397,7 @@ function RunReady({ app, e, next, rows, steps }: { app: string; e: MeExperiment;
 			)}
 			{prog && <p className={cn("text-micro", prog.finished && prog.failed ? "text-brick-700" : prog.finished ? "text-gold-700" : "text-ink-700")} role="status">{prog.text}</p>}
 			{chat && <p className="text-caption text-ink-700" role="status">Handed to the chat — it needs a detail only you can give.</p>}
-			{err && <p className="text-caption text-brick-700" role="alert">Couldn&apos;t queue every run: {err}</p>}
+			{err && <p className="text-caption text-brick-700" role="alert">{sent ? "Couldn\u2019t queue every run: " : "Couldn\u2019t queue: "}{err}</p>}
 		</div>
 	);
 }
