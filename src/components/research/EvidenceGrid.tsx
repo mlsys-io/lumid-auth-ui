@@ -125,6 +125,7 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 									<span className={cn("truncate", r.mark === "best" ? "font-semibold text-ink-900" : "text-ink-800")}>{r.label}</span>
 									{r.mark === "best" && <Star className="h-3 w-3 flex-shrink-0 fill-gold-500 text-gold-600" aria-label="best" />}
 									{r.mark === "tied" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-gold-700" data-mark-tied>tied</span>}
+									{r.gpu && <span className="inline-flex flex-shrink-0 items-center rounded border border-ink-200 px-1 text-nano text-ink-700" data-measured-on={r.gpu} title={`This number was measured on a real ${r.gpu}, not simulated`}>Measured on {r.gpu}</span>}
 									{r.mark === "over limit" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-brick-700" data-mark-over><X className="h-3 w-3" strokeWidth={3} aria-hidden />over limit</span>}
 									{r.mark === "failed" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-brick-700"><X className="h-3 w-3" strokeWidth={3} aria-hidden />didn&apos;t pass</span>}
 									{r.mark === "run failed" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-brick-700"><X className="h-3 w-3" strokeWidth={3} aria-hidden />run failed</span>}
