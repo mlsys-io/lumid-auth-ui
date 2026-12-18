@@ -147,6 +147,13 @@ export function suggestedSteps(feedback: FeedbackStep[], stages: Stage[], servic
 	return null;
 }
 
+/** What a new workflow still needs when its measurement runs after steps and none of them is there: "its steps
+ *  (Workload → Hardware → Compose a design)". Null when the measurement declares no steps before it, or some are in. */
+export function stepsStillNeeded(feedback: FeedbackStep[], stages: Stage[], services: MeasureService[]): string | null {
+	const sg = suggestedSteps(feedback, stages, services);
+	return sg && sg.missing.length === sg.steps.length ? `its steps (${sg.steps.map((x) => x.title).join(" → ")})` : null;
+}
+
 /** "Hardware and Compose a design" / "Workload, Hardware and Compose". */
 export function andWords(xs: string[]): string {
 	return xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;

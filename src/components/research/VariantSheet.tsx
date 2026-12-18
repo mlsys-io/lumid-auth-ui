@@ -54,7 +54,7 @@ import { parseLumilake } from "@/workflow/adapters/lumilake";
 import type { WfInput } from "@/lib/workflow-inputs";
 import type { Stage } from "@/lib/service-steps";
 const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
-import { addServiceSteps, andWords, dropArg, removeStage, renameArg, serviceOf, suggestedSteps, wireOf, wireValue, type StepPlace } from "@/lib/service-steps";
+import { addServiceSteps, andWords, dropArg, removeStage, renameArg, serviceOf, stepsStillNeeded, suggestedSteps, wireOf, wireValue, type StepPlace } from "@/lib/service-steps";
 import { readParentsIfEmpty, addNode, afterMeasure, ancestors, askIsEmpty, asRunSummary, changeKind, connect, descendants, disconnect, freeFileName, freeId, graphProblems, parentsOf, refsIn, renameNode, setNeeds, settingsWords, stageKind, withNeeds, stepReadsWords } from "@/lib/step-graph";
 import { AskFields, KIND_WORDS, kindIcon, NodeWires, OpFields, opLabel, RunsAfter, StepTypePicker, WhenItRuns, type StepChoice, type Upstream } from "@/components/research/StepNodePanel";
 import { limitProblem } from "@/lib/form-checks";
@@ -467,8 +467,15 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// Create stays grey until a NEW workflow is settled (2026-11-30, operator: "the
 	// 'create workflow' should be gray before everything is settled"): its goal, at
 	// least one step, and a name — said in words in the footer.
+	// A measurement that needs steps before it (Workload, Hardware, Compose a design) has nothing to measure without
+	// them: say so before Create, not as a failed first run (R19 Tao F5). One that declares none stays allowed alone.
+	const needSteps = (() => {
+		if (change !== "steps" || !measured) return null;
+		return stepsStillNeeded(feedback, stages, services);
+	})();
 	const unsettled: string | null = parent || change === "describe" ? null : (() => {
 		const todo = [
+			needSteps,
 			!edit && !goalText.trim() && "a goal",
 			stepCount === 0 && !stages.length && !(measured && change === "steps") && (change === "code" ? "the code" : dagMode ? "a step or a measurement" : "at least one step or measurement"),
 		].filter(Boolean) as string[];

@@ -178,6 +178,19 @@ export function choiceForPath(path: readonly string[], choices: readonly SetupCh
 	return choices.find((c) => c.key === dotted || dotted === (c.path ? `${c.input}.${c.path}` : c.input));
 }
 
+/** Settings a service declares that a version may also set: its knobs (not the workflow's own inputs, which the form
+ *  already lists), minus those `have` already covers. `path` is where the value sits in a version: the knob's `in`
+ *  object holds it under its (dotted) name. */
+export function serviceKnobAdditions(choices: readonly SetupChoice[], have: Iterable<string>): Array<{ key: string; path: string[]; choice: SetupChoice }> {
+	const taken = new Set(have);
+	const out: Array<{ key: string; path: string[]; choice: SetupChoice }> = [];
+	for (const c of choices) {
+		if (!c.source || c.source === "workflow input" || taken.has(c.key) || out.some((o) => o.key === c.key)) continue;
+		out.push({ key: c.key, path: c.path ? [c.input, c.path] : [c.input], choice: c });
+	}
+	return out;
+}
+
 /** An example name for a new version that matches the experiment's own setting ("Max concurrency 64"), never another app's. */
 export function versionNameExample(choices: readonly SetupChoice[]): string {
 	const c = choices.find((x) => x.values.length > 0);
