@@ -203,12 +203,12 @@ await atest('continue: one in-flight call is shared (strict mode, reopen); a set
 	await run('t1', 'demo-app');
 	assert.equal(calls, 3, 'retry after settle fires again');
 });
-test('stream body carries thread_id and xpio_repo only for a saved thread grounded on an app', () => {
+test('stream body carries xpio_repo for any turn grounded on an app, thread_id once the thread is saved', () => {
 	assert.deepEqual(C.streamThreadField('t1', 'demo-app'), { thread_id: 't1', xpio_repo: 'demo-app' });
-	assert.deepEqual(C.streamThreadField(null, 'demo-app'), {});
+	assert.deepEqual(C.streamThreadField(null, 'demo-app'), { xpio_repo: 'demo-app' });
 	assert.deepEqual(C.streamThreadField('t1', null), {});
 	assert.deepEqual(C.streamThreadField('t1', ''), {});
-	assert.deepEqual(C.streamThreadField('bad id', 'demo-app'), {});
+	assert.deepEqual(C.streamThreadField('bad id', 'demo-app'), { xpio_repo: 'demo-app' });
 });
 await atest('continue: 429 means already saving, not an error', async () => {
 	const st = await C.continueInTerminal('', 't1', 'a', async () => jres(429, { error: 'busy' }));

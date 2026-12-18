@@ -222,9 +222,14 @@ export function createContinueRunner(base: string, fetchImpl: FetchLike) {
 
 /** The `thread_id` field of the chat stream body: only for a saved thread grounded on an app. */
 export function streamThreadField(chatId: string | null | undefined, app: string | null | undefined): { thread_id?: string; xpio_repo?: string } {
-	// xpio_repo names the app whose xp.io repo the sandbox keeps a working copy of; without it identity
-	// sends the sandbox no repo to clone, and "Continue in terminal" finds no working copy.
-	return chatId && THREAD.test(chatId) && app && SLUG.test(app) ? { thread_id: chatId, xpio_repo: app } : {};
+	// xpio_repo names the app whose xp.io repo the sandbox keeps a working copy of. It goes with EVERY turn
+	// grounded on an app, including the first, when the chat has no id yet; without it identity sends the
+	// sandbox no repo and "Continue in terminal" finds no working copy. thread_id only once the chat is saved.
+	const ok = !!app && SLUG.test(app);
+	return {
+		...(ok && chatId && THREAD.test(chatId) ? { thread_id: chatId } : {}),
+		...(ok ? { xpio_repo: app as string } : {}),
+	};
 }
 
 /** Blocks for a chat whose branch was just pushed: the object block switches to that branch. */
