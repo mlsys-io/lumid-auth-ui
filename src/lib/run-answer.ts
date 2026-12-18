@@ -585,6 +585,17 @@ function stagesOf(d: MeCycleDetail | null): Array<Record<string, unknown>> {
 	return Array.isArray(st) ? st.map(objOf).filter((x): x is Record<string, unknown> => !!x) : [];
 }
 
+/** The first stage of a finished run that says its design doesn't fit in memory (lib/fit-result), in words, or null.
+ *  The live run panel shows it above the answer (round 17: the banner built for the old step list never reached it). */
+export function runFitWarning(d: MeCycleDetail | null): { stage: string; words: string } | null {
+	for (const st of stagesOf(d)) {
+		const id = typeof st.loop === "string" ? st.loop : "";
+		const words = id ? stageNote([st], id).fit : undefined;
+		if (words) return { stage: stageWords(id), words };
+	}
+	return null;
+}
+
 const stageWords = (id: string) => { const w = id.replace(/[-_]+/g, " ").trim(); return w.charAt(0).toUpperCase() + w.slice(1); };
 
 /** The pass rule the run was held to: a stage's `gate`, the output's `gate`,

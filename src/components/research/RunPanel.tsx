@@ -19,7 +19,7 @@
 import { useEffect, useMemo, useState } from "react";
 import ClaudeCodeButton from "@/components/claude-code/ClaudeCodeButton";
 import { refForRun } from "@/lib/claude-code";
-import { Check, ChevronRight, Loader2, MessagesSquare, Play, XCircle } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, Loader2, MessagesSquare, Play, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { me, type MeCycleDetail } from "@/api/me";
 import { fleet } from "@/api/fleet";
@@ -35,7 +35,7 @@ import { fmtAgo, fmtDuration, dirIdToSec } from "@/lib/activity";
 import { stepsFromCycle } from "@/lib/progress-dots";
 import { asLiveSteps, cycleSeconds, liveGpuOf, liveStepsLine, resolveRun } from "@/lib/run-details";
 import { liveRunLine, siteWords, type LiveJob } from "@/lib/run-live";
-import { runAnswer, runFiles, runMark, runOutputs, runSaid } from "@/lib/run-answer";
+import { runAnswer, runFiles, runFitWarning, runMark, runOutputs, runSaid } from "@/lib/run-answer";
 import { cycleStatus, runStatus } from "@/lib/runStatus";
 import { inputsWords } from "@/lib/workflow-inputs";
 import { DISCARD_HINT, KEEP_HINT, runningOnWords } from "@/lib/run-words";
@@ -222,6 +222,7 @@ function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }
 	const d = detail || null;
 	const steps = useMemo(() => (d ? stepsFromCycle(d, { app }) : []), [d, app]);
 	const said = runSaid(d);
+	const fit = useMemo(() => runFitWarning(d), [d]);
 	const mark = marked ?? runMark(d);
 	const act = async (what: "again" | "keep" | "discard") => {
 		setActing(what);
@@ -247,6 +248,12 @@ function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }
 	return (
 		<div className="space-y-3" data-run-done data-run-record={detail === null ? "reading" : detail === false ? "none" : "read"}>
 			{steps.length > 1 && <StepProgress steps={steps} />}
+			{fit && (
+				<p className="flex items-start gap-1.5 rounded-lg border border-ember-300 bg-ember-50 px-2 py-1.5 text-caption text-ember-700" role="alert" data-fit-warning>
+					<AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" aria-hidden />
+					<span><span className="font-medium">{fit.stage}:</span> {fit.words}</span>
+				</p>
+			)}
 			{detail === false
 				? <p className="text-caption text-ink-600">This run&apos;s details aren&apos;t kept here — only its outcome{row?.duration_s ? ` and time (${fmtDuration(row.duration_s)})` : ""}.</p>
 				: <RunAnswerCard app={app} loop={loop} runId={ts} detail={d} listRow={row} cycles={cycles} durationS={row?.duration_s} />}

@@ -8,7 +8,7 @@ import { choiceForPath, cutAtWord, experimentId, experimentNameWords, versionNam
 import { inputChangeWords, inputChanges } from "./input-diff";
 import { fitOf } from "./fit-result";
 import { gpuOfRow } from "./measured-by";
-import { stageNote, stepLine } from "./run-answer";
+import { runFitWarning, stageNote, stepLine } from "./run-answer";
 import { capsFromApi, defaultPicks, estimateWords, fleetOptions, gpuOfArm, refusedVersions, refusedWords, unionValues, withFleetValues } from "./gpu-check";
 import { columnChoices, meetsLimits, sortSiblings, versionNumbers, cellWords } from "./version-columns";
 import { groupByOffer, searchServices } from "./app-services";
@@ -331,6 +331,13 @@ check("a step row carries its fit words from the run's own stage row, and the st
 	const ok = { output_summary: "done" } as never;
 	eq(stepLine(ok, stageNote(stages, "compose")), "Doesn't fit in GPU memory: 12 requests fill the memory, but max concurrency is 32");
 	eq(stepLine(ok, stageNote(stages, "hardware")), "");
+});
+check("the live run panel's warning comes from the run's stages, and a run that fits has none", () => {
+	const bad = { summary: { stages: [{ loop: "hardware", outputs: {} }, { loop: "compose", outputs: { fits_memory: 0, requests_that_fit: 12, max_concurrency: 32 } }] } } as never;
+	eq(runFitWarning(bad)?.stage, "Compose");
+	eq(runFitWarning(bad)?.words, "Doesn't fit in GPU memory: 12 requests fill the memory, but max concurrency is 32");
+	eq(runFitWarning({ summary: { stages: [{ loop: "compose", outputs: { fits_memory: 1 } }] } } as never), null);
+	eq(runFitWarning(null), null);
 });
 check("'Measured on' names the card only for a row measured on a GPU, never for a simulated one or by a step's name", () => {
 	eq(gpuOfRow({ metrics: {}, dims: { measured_on: "NVIDIA GeForce RTX 5080 at office" } } as never), "RTX 5080");
