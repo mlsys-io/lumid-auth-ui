@@ -203,8 +203,8 @@ await atest('continue: one in-flight call is shared (strict mode, reopen); a set
 	await run('t1', 'demo-app');
 	assert.equal(calls, 3, 'retry after settle fires again');
 });
-test('stream body carries thread_id only for a saved thread grounded on an app', () => {
-	assert.deepEqual(C.streamThreadField('t1', 'demo-app'), { thread_id: 't1' });
+test('stream body carries thread_id and xpio_repo only for a saved thread grounded on an app', () => {
+	assert.deepEqual(C.streamThreadField('t1', 'demo-app'), { thread_id: 't1', xpio_repo: 'demo-app' });
 	assert.deepEqual(C.streamThreadField(null, 'demo-app'), {});
 	assert.deepEqual(C.streamThreadField('t1', null), {});
 	assert.deepEqual(C.streamThreadField('t1', ''), {});

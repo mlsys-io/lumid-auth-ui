@@ -221,8 +221,10 @@ export function createContinueRunner(base: string, fetchImpl: FetchLike) {
 }
 
 /** The `thread_id` field of the chat stream body: only for a saved thread grounded on an app. */
-export function streamThreadField(chatId: string | null | undefined, app: string | null | undefined): { thread_id?: string } {
-	return chatId && THREAD.test(chatId) && app && SLUG.test(app) ? { thread_id: chatId } : {};
+export function streamThreadField(chatId: string | null | undefined, app: string | null | undefined): { thread_id?: string; xpio_repo?: string } {
+	// xpio_repo names the app whose xp.io repo the sandbox keeps a working copy of; without it identity
+	// sends the sandbox no repo to clone, and "Continue in terminal" finds no working copy.
+	return chatId && THREAD.test(chatId) && app && SLUG.test(app) ? { thread_id: chatId, xpio_repo: app } : {};
 }
 
 /** Blocks for a chat whose branch was just pushed: the object block switches to that branch. */
