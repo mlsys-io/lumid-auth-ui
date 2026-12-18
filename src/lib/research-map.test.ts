@@ -67,6 +67,17 @@ check("an experiment's runs: its own, and unnamed runs of its versions", () => {
 	];
 	eq(runsOfExperiment(runs, e).map((r) => r.ts), ["1", "3"], "named here, or unnamed and one of its versions");
 });
+check("a version name two experiments share does not claim an unnamed run", () => {
+	const mk = (id: string, arms: string[]) => ({ id, arms: arms.map((a) => ({ id: a })), dispatch: { loop: "gpu" } }) as unknown as MeExperiment;
+	const old = mk("old", ["c8", "c16"]), fresh = mk("fresh", ["c8", "c64"]);
+	const runs = [
+		{ ts: "1", branch_label: "c8", args: {} },
+		{ ts: "2", branch_label: "c64", args: {} },
+		{ ts: "3", branch_label: "c8", args: { study: "fresh" } },
+	];
+	eq(runsOfExperiment(runs, fresh, [old, fresh]).map((r) => r.ts), ["2", "3"], "c8 is shared: only the run that names it, plus its own c64");
+	eq(runsOfExperiment(runs, fresh).map((r) => r.ts), ["1", "2", "3"], "no siblings: as before");
+});
 
 check("a failed experiments read is said, never counted as 0", () => {
 	const wf = [{ id: "screen" }] as unknown as Parameters<typeof mapSummary>[2];

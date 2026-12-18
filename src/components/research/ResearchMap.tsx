@@ -667,9 +667,11 @@ function Fold({ id, title, hint, children }: { id: string; title: string; hint?:
 	);
 }
 
-function ExperimentDetail({ app, e, initialPicked, panel = false, onClose, onBack, backLabel, style, onCompare, onPickVersion, pickedVersion, spec, specText, onForm, onDelete }: {
+function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onClose, onBack, backLabel, style, onCompare, onPickVersion, pickedVersion, spec, specText, onForm, onDelete }: {
 	/** Delete it from the app (asks first); absent when the app can't be changed here. */
 	onDelete?: () => void;
+	/** The app's other experiments: a version name two of them share is not told apart by an unnamed run. */
+	siblings?: MeExperiment[];
 	/** The app's spec (and its text): the feedback steps of the experiment's workflow. */
 	spec?: import("@/lib/app-spec").AppSpec; specText?: string;
 	/** A version card was clicked: select it (graph + panel). */
@@ -969,7 +971,7 @@ function ExperimentDetail({ app, e, initialPicked, panel = false, onClose, onBac
 						{/* The step-by-step grid only says more than the answer when there are steps to tell apart. */}
 						{steps.length > 1 && <Fold id="steps" title="Each step" hint={`${steps.length} steps`}>{evidence}</Fold>}
 					</div>
-					{spec && glided && <ExperimentRuns app={app} e={e} spec={spec} />}
+					{spec && glided && <ExperimentRuns app={app} e={e} spec={spec} siblings={siblings} />}
 				</div>
 				<div className="space-y-1 border-t border-ink-100 bg-muted/30 px-3 py-2">
 					<RunVersions app={app} e={e} tried={seriesData?.tried} selected={picked} compact />
@@ -1004,7 +1006,7 @@ function ExperimentDetail({ app, e, initialPicked, panel = false, onClose, onBac
  *  (2026-12-13, operator: "workflow panel don't show runs, but move them to the experiment panel"). */
 /** How many of a workflow's runs the experiment panel reads while looking for this experiment's first. */
 const EXPERIMENT_RUNS_SEARCH_MAX = 1000;
-function ExperimentRuns({ app, e, spec }: { app: string; e: MeExperiment; spec: import("@/lib/app-spec").AppSpec }) {
+function ExperimentRuns({ app, e, spec, siblings }: { app: string; e: MeExperiment; spec: import("@/lib/app-spec").AppSpec; siblings?: MeExperiment[] }) {
 	const loop = experimentLoop(e);
 	const wf = spec.workflows.find((w) => w.id === loop);
 	const [limit, setLimit] = useState(100);
@@ -1021,12 +1023,12 @@ function ExperimentRuns({ app, e, spec }: { app: string; e: MeExperiment; spec: 
 	const rowTs = useMemo(() => new Set((rows || []).map((r) => r.cycle_ts).filter(Boolean) as string[]), [rows]);
 	const runs = useMemo(() => {
 		if (!cycles) return null;
-		const mine = runsOfExperiment(cycles, e);
+		const mine = runsOfExperiment(cycles, e, siblings);
 		if (!oldCycles) return mine;
 		const seen = new Set(mine.map((c) => c.ts));
-		const older = oldCycles.filter((c) => !seen.has(c.ts) && (rowTs.has(c.ts) || runsOfExperiment([c], e).length));
+		const older = oldCycles.filter((c) => !seen.has(c.ts) && (rowTs.has(c.ts) || runsOfExperiment([c], e, siblings).length));
 		return [...mine, ...older].sort((a, b) => (dirIdToSec(b.ts) ?? 0) - (dirIdToSec(a.ts) ?? 0));
-	}, [cycles, oldCycles, e, rowTs]);
+	}, [cycles, oldCycles, e, rowTs, siblings]);
 	const canMore = (cycles?.length ?? 0) >= limit;
 	// The workflow's runs come newest first, 100 a page, and this experiment's are filtered out of them: a sibling
 	// experiment that ran more recently fills the first page and this one read "No runs of this experiment yet" with
@@ -1538,7 +1540,7 @@ export default function ResearchMap({ app }: { app: string }) {
 		<VersionPanel key={selected!} app={app} e={selExp} version={selected!.split(":")[2]} style={panelStyle} onClose={close}
 			onBack={() => onSelect(`exp:${selExp.id}`)} onCompare={() => setPicking(true)} />
 	) : selExp && selKind !== "fam" ? (
-		<ExperimentDetail key={selExp.id} app={app} e={selExp} initialPicked={picksAsked.current.filter((x) => x.exp === selExp.id).map((x) => x.version)} panel onClose={close} style={panelStyle} spec={graph?.spec} specText={graph?.text} onForm={setFormOpen}
+		<ExperimentDetail key={selExp.id} app={app} e={selExp} siblings={exps} initialPicked={picksAsked.current.filter((x) => x.exp === selExp.id).map((x) => x.version)} panel onClose={close} style={panelStyle} spec={graph?.spec} specText={graph?.text} onForm={setFormOpen}
 			{...(() => {
 				// Back to the workflow it belongs to, when the map draws it (an experiment of a
 				// workflow hangs under that workflow; a shared or orphan one has no parent panel).

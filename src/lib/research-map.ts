@@ -523,11 +523,20 @@ export function settingRows(arm: Record<string, unknown> | undefined): Array<[st
  *  run that names none belongs here when it ran one of its versions (`branch_label`). The same rule as a version's
  *  runs. Runs of the workflow outside any experiment are left out (2026-12-13, operator: "workflow panel don't show
  *  runs, but move them to the experiment panel"). */
-export function runsOfExperiment<T extends { branch_label?: string | null; args?: Record<string, unknown> | null }>(runs: T[], e: MeExperiment): T[] {
+export function runsOfExperiment<T extends { branch_label?: string | null; args?: Record<string, unknown> | null }>(runs: T[], e: MeExperiment, siblings: MeExperiment[] = []): T[] {
 	const ids = new Set(versionsOf(e).map((v) => v.id));
+	// Version names are only unique inside an experiment: a run that names no experiment is this one's only when no
+	// other experiment of the workflow has a version of that name (round 16: a new experiment that copied "c4 · llm-0.6b"
+	// listed every older run of it).
+	const loop = experimentLoop(e);
+	const shared = new Set<string>();
+	for (const o of siblings) {
+		if (o.id === e.id || experimentLoop(o) !== loop) continue;
+		for (const v of versionsOf(o)) if (ids.has(v.id)) shared.add(v.id);
+	}
 	return runs.filter((r) => {
 		const study = typeof r.args?.study === "string" ? r.args.study : "";
-		return study ? study === e.id : !!r.branch_label && ids.has(r.branch_label);
+		return study ? study === e.id : !!r.branch_label && ids.has(r.branch_label) && !shared.has(r.branch_label);
 	});
 }
 
