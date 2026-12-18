@@ -108,8 +108,10 @@ check("runs feed: running now and failed per version", () => {
 	const f = runFacts(runs, "app");
 	eq([...f.versions], ["sim\u0000c8"]);
 	eq([...f.failed.keys()], ["sim\u0000c4"]);
-	eq(failedWords("Stage 2 (hardware) failed: nope"), "failed at Hardware");
-	eq(versionListStatus("passed hardware", "running", "sim", "c4", f), { text: "failed at Hardware", tone: "failing", match: ["failing"] });
+	eq(failedWords("Stage 2 (hardware) failed: nope"), "failed at Hardware — Nope");
+	eq(failedWords("Stage 2 (hardware) failed"), "failed at Hardware");
+	eq(failedWords(""), "failed");
+	eq(versionListStatus("passed hardware", "running", "sim", "c4", f), { text: "failed at Hardware — Nope", tone: "failing", match: ["failing"] });
 	eq(versionListStatus("done", "idle", "sim", "c8", f).match, ["running"]);
 	eq(versionListStatus("leading", "ok", "sim", "c16", f).match, ["winning"]);
 });
@@ -130,3 +132,13 @@ export function run(): number {
 	return failed;
 }
 export const caseCount = checks.length;
+
+check("which limit: a failed version's reason and an over-limit version's reason ride on the List row", () => {
+	const none = runFacts([], "app");
+	eq(versionListStatus("over limit", "failing", "sim", "c4", none).text, "over the limit");
+	eq(versionListStatus("over limit", "failing", "sim", "c4", none, "latency averaged 689 ms over 4 runs; the limit is at most 700 ms").text,
+		"over the limit — latency averaged 689 ms over 4 runs; the limit is at most 700 ms");
+	// A reason that is not a "Stage N" line still reaches the row, in plain words (no raw dict or code).
+	const t = failedWords("every arm failed: {'outcome': 'the service refused the design'}");
+	eq(/the service refused the design/i.test(t) && !t.includes("{"), true);
+});

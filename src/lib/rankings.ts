@@ -25,6 +25,7 @@ export function rankingOf(ev: Evidence | null | undefined): Ranked | null {
 		best: b && !tied.length ? b.version : null,
 		tied,
 		over: [...ev.over.keys()],
+		...(ev.over.size ? { overWhy: Object.fromEntries(ev.over) } : {}),
 		...(b?.decidedBy ? { decidedBy: { ...b.decidedBy, arm: b.version } } : {}),
 	};
 }
