@@ -97,7 +97,7 @@ Click **Inputs**. Every run starts from these values, and each version of an exp
 
 ## 6. Create it
 
-Before you press anything, check the graph from step 4 is there: **Workload → Hardware → Compose a design**, then the measurement. If any of the three steps is missing, go back to step 4. Then click **Workflow settings** (or empty canvas) to see the whole graph, and press **Create workflow**. It lands on the research map with its panel open. **How it's built** draws the same graph, and nothing runs until you press **Run**.
+Before you press anything, check the graph from step 4 is there: **Workload → Hardware → Compose a design**, then the measurement. If any of the three steps is missing, go back to step 4. Then click **All steps** (or empty canvas) to see the whole graph, and press **Create workflow**. It lands on the research map with its panel open. **How it's built** draws the same graph, and nothing runs until you press **Run**.
 
 [![The finished draft](/docs/img/build-an-mlsys-app/10-whole-graph.webp)](/docs/img/build-an-mlsys-app/10-whole-graph.webp)
 

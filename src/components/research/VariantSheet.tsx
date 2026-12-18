@@ -172,7 +172,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// Opened from a folder's "+" leaf: it goes in that folder unless changed.
 	const presetNode = !parent && initialNode && spec.nodes.some((n) => n.id === initialNode) ? initialNode : undefined;
 	const [placementMode, setPlacementMode] = useState<Placement["mode"]>(parent ? "new" : presetNode ? "into" : "under");
-	const [nodeTitle, setNodeTitle] = useState(parent ? `Versions of ${wfName(parent)}` : "");
+	const [nodeTitle, setNodeTitle] = useState(parent ? `Made from ${wfName(parent)}` : "");
 	const [intoNode, setIntoNode] = useState(presetNode ?? spec.nodes[0]?.id ?? "");
 
 	const [busy, setBusyState] = useState(false);
@@ -1091,7 +1091,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	};
 	const panelHead = (title: string, words?: ReactNode) => (
 		<div className="space-y-1 border-b border-ink-100 pb-3">
-			<button type="button" onClick={() => { setSel(null); setPicking(null); }} className="-ml-0.5 inline-flex items-center gap-1 text-micro text-ink-600 hover:text-ink-900"><ArrowLeft className="h-3 w-3" />Workflow settings</button>
+			<button type="button" onClick={() => { setSel(null); setPicking(null); }} className="-ml-0.5 inline-flex items-center gap-1 text-micro text-ink-600 hover:text-ink-900"><ArrowLeft className="h-3 w-3" />All steps</button>
 			<h3 className="text-title font-medium text-ink-900">{title}</h3>
 			{words && <p className="text-caption leading-relaxed text-ink-600">{words}</p>}
 		</div>
