@@ -132,6 +132,15 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 	};
 
 	const saved = cont.kind === "saved" ? cont : null;
+	// A turn's session id is saved after the dialog's first look-up (the dialog can open the moment the
+	// reply lands), so look again once the branch is pushed; otherwise the block has no `claude --resume`.
+	useEffect(() => {
+		if (!saved) return;
+		let live = true;
+		me.resolveRef(claudeRef).then((r) => { if (live) setRes(r); }).catch(() => {});
+		return () => { live = false; };
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [saved?.branch, claudeRef]);
 	const blocks = res && cont.kind !== "saving" ? buildChatBlocks(res, saved, pat) : null;
 	// After a failed save the commands are only offered on request, and marked as possibly stale.
 	const showBlocks = !!blocks && (cont.kind !== "error" || showStale);
