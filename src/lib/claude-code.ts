@@ -56,6 +56,8 @@ export interface RefResolve {
 	path?: string;
 	studio_url?: string;
 	session_id?: string | null;
+	/** chat refs: has cc/<thread> been pushed yet? */
+	pushed?: boolean;
 }
 
 /** Tolerate the identity envelope ({data: …}) as well as the bare shape. */
@@ -143,6 +145,89 @@ export function refWords(ref: string): string {
 	if ((m = ref.match(/^experiment:[^/]+\/(.+)$/))) return `the experiment ${m[1]}`;
 	if (ref.startsWith("chat:")) return "this conversation";
 	return ref;
+}
+
+// ── continue in terminal (chat lane, section 11 + plan E) ─────────────────────
+// A chat thread grounded on an app keeps a working copy in its sandbox. Before the dialog
+// shows the command block, identity commits and pushes that copy to cc/<thread>:
+//   POST /api/v1/me/agent/chat/:thread/continue-in-terminal  {"app": "<slug>"}
+//   200 {ok, branch, sha, committed, pushed, error}; 404 no thread; 400 bad app; 502 {error} push failed.
+
+export interface ContinueResult { ok: boolean; branch: string; sha: string; committed: boolean; pushed: boolean; error?: string }
+
+export type ContinueState =
+	| { kind: "skip" }                                   // not grounded on an app: session-only guidance
+	| { kind: "saving"; already?: boolean }               // already: another save of this thread is running
+	| { kind: "saved"; branch: string; sha: string; committed: boolean }
+	| { kind: "error"; message: string };
+
+export const SAVING_WORDS = "Saving your session to git…";
+export const ALREADY_WORDS = "Already saving your session to git. This will update when it finishes.";
+
+/** The thread id of a chat ref, or null. */
+export function chatThread(ref: string): string | null {
+	const m = ref.match(/^chat:(.+)$/);
+	return m && THREAD.test(m[1]) ? m[1] : null;
+}
+
+/** The app a chat is grounded on, from refs/resolve; null when it is not grounded (session only). */
+export function groundedApp(r: Pick<RefResolve, "app">): string | null {
+	return r.app && SLUG.test(r.app) ? r.app : null;
+}
+
+export function continueWords(s: ContinueState): string {
+	switch (s.kind) {
+		case "saving": return s.already ? ALREADY_WORDS : SAVING_WORDS;
+		case "saved": return `Saved to git: ${s.branch} at ${s.sha.slice(0, 7)}, pushed.${s.committed ? "" : " Nothing new to save since the last push."}`;
+		case "error": return s.message;
+		default: return "";
+	}
+}
+
+export type FetchLike = (url: string, init: { method: string; credentials: "include"; headers: Record<string, string>; body: string }) =>
+	Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+
+/** One call. Never throws: every failure becomes an error state with words. */
+export async function continueInTerminal(base: string, thread: string, app: string, fetchImpl: FetchLike): Promise<ContinueState> {
+	let r;
+	try {
+		r = await fetchImpl(`${base}/api/v1/me/agent/chat/${encodeURIComponent(thread)}/continue-in-terminal`, {
+			method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ app }),
+		});
+	} catch { return { kind: "error", message: "Couldn't reach Lumid to save your session. Check your connection and retry." }; }
+	const body = (await r.json().catch(() => null)) as Partial<ContinueResult> | null;
+	const said = typeof body?.error === "string" && body.error ? body.error : "";
+	if (r.status === 429) return { kind: "saving", already: true };
+	if (r.status === 404) return { kind: "error", message: said || "This conversation was not found, so there is nothing to save." };
+	if (r.status === 400) return { kind: "error", message: said || "That app name is not valid for this conversation." };
+	if (!r.ok) return { kind: "error", message: said || "Your session could not be pushed to git." };
+	if (!body || body.ok !== true || body.pushed !== true || typeof body.branch !== "string" || !body.branch || typeof body.sha !== "string" || !body.sha)
+		return { kind: "error", message: said || "Your session was not pushed to git." };
+	return { kind: "saved", branch: body.branch, sha: body.sha, committed: body.committed === true };
+}
+
+/** Shares one in-flight call per thread+app: React strict mode and a quick reopen must not push twice. */
+export function createContinueRunner(base: string, fetchImpl: FetchLike) {
+	const inflight = new Map<string, Promise<ContinueState>>();
+	return (thread: string, app: string): Promise<ContinueState> => {
+		const key = `${thread}\u0000${app}`;
+		let p = inflight.get(key);
+		if (!p) {
+			p = continueInTerminal(base, thread, app, fetchImpl).finally(() => { inflight.delete(key); });
+			inflight.set(key, p);
+		}
+		return p;
+	};
+}
+
+/** The `thread_id` field of the chat stream body: only for a saved thread grounded on an app. */
+export function streamThreadField(chatId: string | null | undefined, app: string | null | undefined): { thread_id?: string } {
+	return chatId && THREAD.test(chatId) && app && SLUG.test(app) ? { thread_id: chatId } : {};
+}
+
+/** Blocks for a chat whose branch was just pushed: the object block switches to that branch. */
+export function buildChatBlocks(r: RefResolve, saved: { branch: string } | null, pat?: string | null): Blocks {
+	return buildBlocks(saved ? { ...r, checkout: { kind: "branch", value: saved.branch } } : r, pat);
 }
 
 // ── connected tokens: list, expiry, rotate ────────────────────────────────────

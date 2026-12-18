@@ -157,5 +157,78 @@ test('draft run label and branch picker filter', () => {
 	assert.deepEqual(C.branchChoices(s, [{ git: { ref: 'cc/a' } }, { git: { ref: 'main' } }]), ['cc/a', 'cc/z']);
 });
 
+// ── continue in terminal ──
+const jres = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+const OKBODY = { ok: true, branch: 'cc/t1', sha: 'abcdef1234567890', committed: true, pushed: true };
+const tick = () => new Promise((r) => setTimeout(r, 0));
+async function atest(name, fn) {
+	try { await fn(); pass++; console.log(`  ok   ${name}`); }
+	catch (e) { fail++; console.log(`  FAIL ${name}\n       ${e.message}`); }
+}
+await atest('continue: posts {app} to the thread route, session cookie, and returns the saved state', async () => {
+	let seen;
+	const st = await C.continueInTerminal('', 't1', 'demo-app', async (u, i) => { seen = { u, i }; return jres(200, OKBODY); });
+	assert.equal(seen.u, '/api/v1/me/agent/chat/t1/continue-in-terminal');
+	assert.equal(seen.i.method, 'POST'); assert.equal(seen.i.credentials, 'include');
+	assert.deepEqual(JSON.parse(seen.i.body), { app: 'demo-app' });
+	assert.deepEqual(st, { kind: 'saved', branch: 'cc/t1', sha: 'abcdef1234567890', committed: true });
+	assert.equal(C.continueWords(st), 'Saved to git: cc/t1 at abcdef1, pushed.');
+	assert.match(C.continueWords({ ...st, committed: false }), /Nothing new to save/);
+});
+await atest('continue: 404, 400, 502 and network errors show the returned text', async () => {
+	const run = (f) => C.continueInTerminal('', 't1', 'a', f);
+	assert.deepEqual(await run(async () => jres(502, { error: 'push rejected: no xp:git scope' })), { kind: 'error', message: 'push rejected: no xp:git scope' });
+	assert.match((await run(async () => jres(404, {}))).message, /not found/);
+	assert.equal((await run(async () => jres(400, { error: 'bad app' }))).message, 'bad app');
+	assert.match((await run(async () => { throw new Error('down'); })).message, /Couldn't reach/);
+	assert.match((await run(async () => jres(502, null))).message, /could not be pushed/);
+});
+await atest('continue: 200 with ok false or pushed false is an error, never a success', async () => {
+	const run = (b) => C.continueInTerminal('', 't1', 'a', async () => jres(200, b));
+	assert.deepEqual(await run({ ...OKBODY, ok: false, error: 'dirty index' }), { kind: 'error', message: 'dirty index' });
+	assert.equal((await run({ ...OKBODY, pushed: false })).kind, 'error');
+	assert.equal((await run({ ...OKBODY, sha: '' })).kind, 'error');
+	assert.equal((await run(null)).kind, 'error');
+});
+await atest('continue: one in-flight call is shared (strict mode, reopen); a settled one can be retried', async () => {
+	let calls = 0, release;
+	const gate = new Promise((r) => { release = r; });
+	const run = C.createContinueRunner('', async () => { calls++; await gate; return jres(200, OKBODY); });
+	const a = run('t1', 'demo-app'), b = run('t1', 'demo-app'), other = run('t2', 'demo-app');
+	await tick();
+	assert.equal(calls, 2, 'same thread+app shares, another thread does not');
+	release();
+	assert.equal((await a).kind, 'saved'); assert.equal(await a, await b);
+	await other;
+	await run('t1', 'demo-app');
+	assert.equal(calls, 3, 'retry after settle fires again');
+});
+test('stream body carries thread_id only for a saved thread grounded on an app', () => {
+	assert.deepEqual(C.streamThreadField('t1', 'demo-app'), { thread_id: 't1' });
+	assert.deepEqual(C.streamThreadField(null, 'demo-app'), {});
+	assert.deepEqual(C.streamThreadField('t1', null), {});
+	assert.deepEqual(C.streamThreadField('t1', ''), {});
+	assert.deepEqual(C.streamThreadField('bad id', 'demo-app'), {});
+});
+await atest('continue: 429 means already saving, not an error', async () => {
+	const st = await C.continueInTerminal('', 't1', 'a', async () => jres(429, { error: 'busy' }));
+	assert.deepEqual(st, { kind: 'saving', already: true });
+	assert.match(C.continueWords(st), /Already saving/);
+});
+test('continue: grounded only when the resolve names a valid app; chat thread parse', () => {
+	assert.equal(C.groundedApp({ app: 'demo-app' }), 'demo-app');
+	assert.equal(C.groundedApp({ app: '' }), null);
+	assert.equal(C.groundedApp({ app: '$(x)' }), null);
+	assert.equal(C.chatThread('chat:t_1'), 't_1');
+	assert.equal(C.chatThread('app:a'), null);
+	assert.equal(C.continueWords({ kind: 'saving' }), 'Saving your session to git…');
+});
+test('continue: the chat block switches to the pushed branch, then resumes the session', () => {
+	const r = { ...base, ref: 'chat:t1', checkout: { kind: 'branch', value: 'cc/old' }, session_id: 'sess-1' };
+	const b = C.buildChatBlocks(r, { branch: 'cc/t1' });
+	assert.equal(b.object, 'git fetch origin && git switch cc/t1 && git pull --ff-only\nclaude --resume sess-1');
+	assert.match(C.buildChatBlocks(r, null).object, /cc\/old/);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
