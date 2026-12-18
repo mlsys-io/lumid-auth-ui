@@ -710,7 +710,7 @@ export const me = {
       ),
     ),
   // With `reqId` (a row of the app's queue) only that ONE queued run is cancelled and the workflow's other runs stay
-  // (identity v0.5.634); a run already running is not stopped this way, so the caller passes it for queued rows only.
+  // (identity v0.5.634); a RUNNING one too since LumidOS #254 (a stop file only that run watches): it stops at its next step.
   stopLoop: (app: string, loop: string, reqId?: string) =>
     call<{ loop: string; stopped_cycle: string }>(
       "POST",
