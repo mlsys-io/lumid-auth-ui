@@ -5,7 +5,8 @@ import { meanWords, metricsToCompare, type CompareSide } from "./compare-sides";
 import { exerciseIn, exerciseOfRun, goalLimitRows, goalLimitsHeadline, limitMetricKeys, meetsLimitsWords, ownLimitsLabel, ownLimitsTitle } from "./goal-limits";
 import { KEEP_HINT, DISCARD_HINT, metricExplain, runningOnWords, placeWords } from "./run-words";
 import { choiceForPath, cutAtWord, experimentId, experimentNameWords, versionNameExample, type SetupChoice } from "./setups";
-import { capsFromApi, estimateWords, fleetOptions, gpuOfArm, refusedVersions, refusedWords, unionValues, withFleetValues } from "./gpu-check";
+import { inputChangeWords, inputChanges } from "./input-diff";
+import { capsFromApi, defaultPicks, estimateWords, fleetOptions, gpuOfArm, refusedVersions, refusedWords, unionValues, withFleetValues } from "./gpu-check";
 import { columnChoices, meetsLimits, sortSiblings, versionNumbers, cellWords } from "./version-columns";
 import { groupByOffer, searchServices } from "./app-services";
 import { homeLabelRoom, keepRightRoom, project } from "./space3d";
@@ -271,6 +272,34 @@ check("the map's first frame keeps room at the right for labels", () => {
 	eq(keepRightRoom(fine, [{ x: 0, y: 0, z: 0 }], 600, 400, 500), fine, "inside: untouched");
 });
 
+// ── H3 defaults, H5 diff (round 16) ──────────────────────────────────────
+check("a GPU setting starts with one GPU, the fleet's biggest; other settings keep their first six", () => {
+	const cap = [
+		{ site: "office", kind: "NVIDIA GeForce RTX 5080", total: 6, busy: 0, idle: 6 }, { site: "office", kind: "NVIDIA GB10", total: 4, busy: 1, idle: 3 },
+		{ site: "amd", kind: "AMD Radeon 8060S", total: 3, busy: 0, idle: 3 },
+	];
+	const gpu = { input: "gpu", values: ["RTX 5080", "RTX 5090", "GB10", "Radeon 8060S"] };
+	eq(defaultPicks(gpu, cap), ["RTX 5080"]);
+	eq(defaultPicks({ input: "gpu", values: ["GB10", "RTX 5080"] }, cap), ["RTX 5080"], "most of, not first");
+	eq(defaultPicks(gpu, null), ["RTX 5080"], "no fleet read: the service's first");
+	eq(defaultPicks({ input: "overrides", path: "serving.max_concurrency", values: ["1", "2", "3", "4", "5", "6", "7"] }, cap), ["1", "2", "3", "4", "5", "6"]);
+	eq(defaultPicks({ input: "gpu", values: ["only"] }, cap), ["only"]);
+});
+check("one card under two names is listed once", () => {
+	eq(unionValues(["Radeon 8060S"], ["AMD Radeon 8060S", "GB10"]), ["Radeon 8060S", "GB10"]);
+	eq(unionValues(["RTX 5080"], ["NVIDIA GeForce RTX 5080"]), ["RTX 5080"]);
+});
+check("a derived workflow says what it changes against its parent", () => {
+	const parent = { task: "9.2", overrides: { "deployments.model": "llm-1.7b", "serving.max_concurrency": 32 } };
+	const own = { task: "9.2", overrides: { "deployments.model": "llm-0.6b", "serving.max_concurrency": 32 }, extra: true };
+	const c = inputChanges(parent, own);
+	eq(c.map((x) => x.path), ["overrides.deployments.model", "extra"]);
+	eq(inputChangeWords(c), "Model llm-1.7b → llm-0.6b · Extra → true");
+	eq(inputChangeWords(inputChanges(parent, parent)), null);
+	eq(inputChangeWords(inputChanges({ a: 1 }, { a: 2, b: 3, c: 4, d: 5 }), 2), "A 1 → 2 · B → 3 · +2 more");
+	eq(inputChanges({ a: 1 }, { a: 1 }, () => "x"), []);
+	eq(inputChanges({ n: 1 }, { n: 2 }, (p) => (p === "n" ? "Max concurrency" : undefined))[0].label, "Max concurrency");
+});
 
 export function run(): number {
 	let failed = 0;

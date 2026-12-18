@@ -19,7 +19,7 @@
 // "Describe it" card and says, before saving, exactly what will be created.
 
 import { historyKeys, useEditHistory } from "@/lib/use-edit-history";
-import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { clearFormMemo, formMemoKey, readFormMemo, writeFormMemo } from "@/lib/form-memo";
 import { InputValueField, OverridesField } from "@/components/research/InputValueField";
 import { ArrowLeft, Check, Code2, Gauge, GitBranch, Loader2, MessagesSquare, Plus, Redo2, Shuffle, Sparkles, Trash2, Undo2, Workflow as WorkflowIcon } from "lucide-react";
@@ -876,6 +876,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 										count={rows.length}
 										problem={idProblem(r.id.trim(), taken, rows.slice(0, i).map((x) => x.id.trim()))}
 										parentInputs={parent?.inputs ?? {}}
+										services={services}
 										withInputs={!!parent}
 										onChange={(next) => setRows(rows.map((x, j) => (j !== i ? x : rowAfterEdit(x, next, autoId, !parent))))}
 										onRemove={() => setRows(rows.filter((_, j) => j !== i))}
@@ -1797,8 +1798,10 @@ function MeasureInputs({ inputs, onChange }: { inputs: Record<string, unknown>; 
 	);
 }
 
-function VariantRowEditor({ index, row, count, problem, parentInputs, withInputs = true, onChange, onRemove }: {
+function VariantRowEditor({ index, row, count, problem, parentInputs, services, withInputs = true, onChange, onRemove }: {
 	index: number; row: VariantRow; count: number; problem: string | null; parentInputs: Record<string, unknown>;
+	/** The services that measure it: their declared knobs and values make the Inputs dropdowns (H5). */
+	services?: MeasureService[];
 	/** A version's own inputs. A NEW workflow sets its inputs on the Inputs tab, so its Name tab is just id + title (2026-12-08). */
 	withInputs?: boolean;
 	onChange: (r: VariantRow) => void; onRemove: () => void;
@@ -1828,6 +1831,7 @@ function VariantRowEditor({ index, row, count, problem, parentInputs, withInputs
 				<InputRowsEditor
 					rows={row.inputs}
 					own={parentInputs}
+					services={services}
 					onChange={(inputs) => onChange({ ...row, inputs })}
 					extra={count > 1 && (
 						<button type="button" onClick={onRemove} className="ml-auto inline-flex items-center gap-1 text-caption text-ink-600 hover:text-brick-700">
@@ -1841,20 +1845,28 @@ function VariantRowEditor({ index, row, count, problem, parentInputs, withInputs
 }
 
 /** key = value rows. `own`: the inputs these start from (removing one falls back to it). */
-export function InputRowsEditor({ rows, own, onChange, extra }: {
+export function InputRowsEditor({ rows, own, onChange, extra, services }: {
 	rows: InputRow[]; own: Record<string, unknown>; onChange: (rows: InputRow[]) => void; extra?: ReactNode;
+	/** When given, a row whose name a service declares gets that service's own dropdowns (one select per knob, or one
+	 *  select of the declared values) — the same fields the Inputs tab shows — instead of a text box for JSON. */
+	services?: MeasureService[];
 }) {
+	const known = (services ?? []).flatMap((x) => x.inputs.map((i) => i.name));
+	const listId = useId();
 	const setInput = (k: number, patch: Partial<InputRow>) => onChange(rows.map((x, j) => (j === k ? { ...x, ...patch } : x)));
 	return (
 		<>
 			{rows.length === 0 && <p className="text-caption text-ink-600">No inputs.</p>}
+			{known.length > 0 && <datalist id={listId}>{[...new Set(known)].map((n) => <option key={n} value={n} />)}</datalist>}
 			<div className="space-y-1.5">
 				{rows.map((inp, k) => {
 					const inherited = inp.key.trim() in own;
 					return (
 						<div key={k} className="flex items-center gap-2">
-							<input value={inp.key} onChange={(e) => setInput(k, { key: e.target.value })} placeholder="name" aria-label="Input name" className={cn(field, "py-1 w-32 sm:w-40 font-mono")} />
-							<input value={inp.value} onChange={(e) => setInput(k, { value: e.target.value })} placeholder="value" aria-label={`Value of ${inp.key || "this input"}`} className={cn(field, "py-1 flex-1 min-w-0 font-mono")} />
+							<input value={inp.key} onChange={(e) => setInput(k, { key: e.target.value })} placeholder="name" aria-label="Input name" list={known.length ? listId : undefined} className={cn(field, "py-1 w-32 sm:w-40 font-mono")} />
+							<div className="min-w-0 flex-1">
+								{inputValueField(inp, k, services, (value) => setInput(k, { value }), `${listId}-v${k}`)}
+							</div>
 							<button type="button" onClick={() => onChange(rows.filter((_, j) => j !== k))} aria-label={`Remove ${inp.key || "this input"}`} title={inherited ? "Leave it out: the steps use their own default" : undefined} className="p-1.5 text-ink-600 hover:text-brick-700 rounded">
 								<Trash2 className="w-3.5 h-3.5" />
 							</button>
@@ -1870,6 +1882,20 @@ export function InputRowsEditor({ rows, own, onChange, extra }: {
 			</div>
 		</>
 	);
+}
+
+/** One row's value cell: the services' dropdowns for an input they declare (an object input's knobs, or a list of
+ *  values), else a plain box. */
+function inputValueField(inp: InputRow, k: number, services: MeasureService[] | undefined, set: (v: string) => void, id: string) {
+	const name = inp.key.trim();
+	const cls = cn(field, "py-1 font-mono");
+	if (services?.length && name) {
+		const inner = innerKnobs(name, services);
+		if (inner.length) return <OverridesField id={id} value={inp.value || "{}"} onChange={set} knobs={inner} className={cls} />;
+		const choices = inputChoices(name, services);
+		if (choices.length) return <InputValueField id={id} value={inp.value} onChange={set} choices={choices} unset="not set — the steps use their own default" className={cls} />;
+	}
+	return <input id={id} value={inp.value} onChange={(e) => set(e.target.value)} placeholder="value" aria-label={`Value of ${inp.key || "this input"}`} className={cn(cls, "w-full")} />;
 }
 
 /** The measurement's own inputs, set on the Inputs tab: what each is (the
