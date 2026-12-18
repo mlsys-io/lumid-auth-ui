@@ -13,6 +13,7 @@
 // being cut to "C…", and the status and best result sit under it.
 
 import { useEffect, useMemo, useState } from "react";
+import { savePicks, startPicks } from "@/lib/compare-picks";
 import { Link } from "react-router-dom";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Lightbulb, Plus, Search, Scale, X } from "lucide-react";
 import type { MeExperiment, MeWorkflowRow } from "@/api/me";
@@ -82,7 +83,9 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 	const [closed, setClosed] = useState<Set<string>>(() => new Set());
 	// A family starts folded (one row for its versions); the rest start open.
 	const [openFams, setOpenFams] = useState<Set<string>>(() => new Set());
-	const [picked, setPicked] = useState<string[]>(() => (initialPicked ?? []).slice(0, MAX_SIDES));
+	// Ticks outlive the List (it unmounts when a node opens): kept per tab, the address's winning on arrival.
+	const [picked, setPicked] = useState<string[]>(() => startPicks(app, "list", initialPicked, (id) => exps.some((e) => id.startsWith(`${e.id}:`)), MAX_SIDES));
+	useEffect(() => { savePicks(app, "list", picked); }, [app, picked]);
 	const [capNote, setCapNote] = useState(false);
 	// Extra columns, sort and "Meets the limits" (round 15): the versions' numbers are read, once, only when asked for.
 	const [cols, setCols] = useState<string[]>([]);

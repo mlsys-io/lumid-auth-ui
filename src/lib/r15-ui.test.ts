@@ -3,12 +3,14 @@
 import { run as runBridge, caseCount as bridgeCount } from "./run-bridge.test";
 import { run as runFormChecks, caseCount as formChecksCount } from "./form-checks.test";
 import { run as runSelection, caseCount as selectionCount } from "./selection-url.test";
+import { run as runPicks, caseCount as picksCount } from "./compare-picks.test";
 import { run as runRankings, caseCount as rankingsCount } from "./rankings.test";
 
 const suites: Array<{ run: () => number; n: number }> = [
 	{ run: runBridge, n: bridgeCount },
 	{ run: runRankings, n: rankingsCount },
 	{ run: runSelection, n: selectionCount },
+	{ run: runPicks, n: picksCount },
 	{ run: runFormChecks, n: formChecksCount },
 ];
 export function run(): number { return suites.reduce((f, s) => f + s.run(), 0); }

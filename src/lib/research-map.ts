@@ -473,8 +473,8 @@ export function versionLabel(e: MeExperiment, id: string): string {
 	return titleOf(e, id) || setupWords(e, id) || (id === base && /^(current|baseline)$/i.test(id) ? "Current version" : humanId(id));
 }
 
-/** The words New experiment wrote for a version, "GPU = protocol-v1.21" — not
- *  "Profile protocol v1 21" from its id (2026-12-07). Only that short form; a grid
+/** The words New experiment wrote for a version, "protocol-v1.21 · GPU" (written "GPU = protocol-v1.21"; value first since
+ *  2026-12-18) — not "Profile protocol v1 21" from its id (2026-12-07). Only that short form; a grid
  *  version ("Max concurrency = 8 · Model = llm-0.6b", 2026-12-14) reads "Max concurrency 8 · model llm-0.6b". */
 function setupWords(e: MeExperiment, id: string): string {
 	const d = armOf(e, id)?.description;
@@ -482,7 +482,10 @@ function setupWords(e: MeExperiment, id: string): string {
 	const grid = gridPairs(d);
 	// Only what changed (round 15, tester: "max_conc… ×3 can't be told apart"): "4 · llm-0.6b"; the setting names are on the experiment (`experimentSettings`).
 	if (grid) return gridValues(grid);
-	return d.length <= 48 && /^[^=\n]{1,32} = [^\n]+$/.test(d.trim()) ? d.trim() : "";
+	// One setting, "GPU memory share = 0.5": the VALUE first ("0.5 · GPU memory share"). Versions of one experiment share the
+	// setting's name, so a cell that cut the label at its width read "GPU memory share…" for every row (R16 Tao UI/UX 5).
+	const one = d.length <= 48 ? /^([^=\n]{1,32}) = ([^\n]+)$/.exec(d.trim()) : null;
+	return one ? `${one[2].trim()} \u00b7 ${one[1].trim()}` : "";
 }
 
 function titleOf(e: MeExperiment, id: string): string {

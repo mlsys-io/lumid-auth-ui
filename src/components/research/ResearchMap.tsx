@@ -64,6 +64,7 @@ import { useAppGraph } from "@/hooks/useAppGraph";
 import { useRankedExperiments } from "@/hooks/useRankings";
 import { MAX_SIDES } from "@/lib/compare-sides";
 import { picksFromQuery, selectionFromQuery, selectionQuery } from "@/lib/selection-url";
+import { savePicks, startPicks } from "@/lib/compare-picks";
 import type { SpecNode, SpecWorkflow } from "@/lib/app-spec";
 import { chainStages, removeExperiment } from "@/lib/app-spec";
 import type { MeWorkflowRow } from "@/api/me";
@@ -808,7 +809,9 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 	const evidence = <EvidenceGrid app={app} e={e} steps={steps} limits={limits} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />;
 	const hasResults = versions.some((v) => v.n > 0) || !!expRows?.length;
 	// Results and compare are one table (2026-12-11): tick the versions with a result, then "Compare N".
-	const [picked, setPicked] = useState<string[]>(() => (initialPicked ?? []).slice(0, MAX_SIDES));
+	// The ticks outlive this panel (it is keyed by its experiment and unmounts when a run or a version opens): kept per tab.
+	const [picked, setPicked] = useState<string[]>(() => startPicks(app, e.id, initialPicked, (id) => versions.some((v) => v.id === id), MAX_SIDES));
+	useEffect(() => { savePicks(app, e.id, picked); }, [app, e.id, picked]);
 	const compare = useMemo(() => ({
 		ids: new Set(versions.filter((v) => v.n > 0).map((v) => v.id)),
 		picked,
