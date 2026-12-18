@@ -167,7 +167,7 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 				const [, expId, vid] = n.id.split(":");
 				const e = expById.get(expId);
 				const v = e ? versionsOf(e).find((x) => x.id === vid) : undefined;
-				const vs = versionListStatus(v?.tag ?? "", v?.tone ?? "idle", e ? e.dispatch?.loop || e.loops?.[0] || "" : "", vid ?? "", facts);
+				const vs = versionListStatus(v?.tag ?? "", v?.tone ?? "idle", e ? e.dispatch?.loop || e.loops?.[0] || "" : "", vid ?? "", facts, vid ? e?.ranked?.overWhy?.[vid] : undefined);
 				const match: Filter[] = vs.match;
 				row = { node: n, depth, name: e && vid ? versionLabel(e, vid) : humanId(vid ?? n.ref), status: { text: vs.text, tone: vs.tone }, best: v && v.n ? v.line : undefined, pick: `${expId}:${vid}`, ver: { exp: expId, id: vid }, match, kids: children };
 			} else if (n.kind === "family") {

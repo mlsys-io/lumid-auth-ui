@@ -73,6 +73,8 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 }) {
 	const a = answerOf(ev, decided, runFailed);
 	const broke = a.rows.filter((r) => r.mark === "run failed");
+	// Over a limit or stopped at a step: the reason in the open too, not only in the row's tooltip.
+	const whyRows = a.rows.filter((r) => r.why && (r.mark === "over limit" || r.mark === "failed"));
 	// A long list (My Serving Lab's "any two settings": 309 and 548 versions) is its best few, with Show all and a
 	// find box: drawing every row took ~0.6 s at 4x CPU on each click, and nobody reads 300 rows.
 	const [showAll, setShowAll] = useState(false);
@@ -156,6 +158,12 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 				</div>
 			)}
 			{/* Why a run failed, in the open: a tooltip was the only place it was said. */}
+			{whyRows.slice(0, 5).map((r) => (
+				<p key={r.id} className="text-micro leading-relaxed text-brick-700" data-row-why={r.id}>
+					<span className="font-medium">{r.label}</span>: {r.why}
+				</p>
+			))}
+			{whyRows.length > 5 && <p className="text-micro text-ink-600" data-row-why-more>{whyRows.length - 5} more — hover a row for its reason</p>}
 			{broke.map((r) => (
 				<p key={r.id} className="text-micro leading-relaxed text-brick-700" data-run-failed={r.id}>
 					<span className="font-medium">{r.label}</span>: {r.why}

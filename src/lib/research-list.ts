@@ -11,6 +11,7 @@
 // the run failed: the row says where, in red, and "Failing" finds it.
 
 import type { MeExperiment, MeRunRow } from "@/api/me";
+import { plainCause } from "@/lib/activity";
 import { bestResult, bestResultValue } from "@/lib/research-dashboard";
 import { bestOf, humanId, tiedOf, versionLabel, type Tone } from "@/lib/research-map";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
@@ -52,20 +53,25 @@ export function runFacts(runs: readonly RunLite[] | null | undefined, app: strin
 	return out;
 }
 
-/** "failed at Simulate" from a run's reason ("Stage 5 (simulate) failed: …"), else "failed". */
+/** "failed at Simulate — <why>" from a run's reason ("Stage 5 (simulate) failed: …"), else "failed — <why>".
+ *  The why is the run's own words through `plainCause` (never a raw code); with no reason recorded it is "failed". */
 export function failedWords(reason: string): string {
-	const m = /^Stage \d+ \(([^)]+)\) failed/.exec((reason || "").trim());
-	return m ? `failed at ${humanId(m[1])}` : "failed";
+	const r = (reason || "").trim();
+	const m = /^Stage \d+ \(([^)]+)\) failed:?\s*([\s\S]*)$/i.exec(r);
+	const rest = (m ? m[2] : r).trim();
+	const why = rest ? plainCause(rest, 80) : "";
+	const head = m ? `failed at ${humanId(m[1])}` : "failed";
+	return why && why !== "No reason recorded" ? `${head} — ${why}` : head;
 }
 
 /** A version's row: its tag and tone, said by what the runs feed knows. */
-export function versionListStatus(tag: string, tone: Tone, loop: string, version: string, facts: RunFacts): { text: string; tone: Tone; match: ListFilter[] } {
+export function versionListStatus(tag: string, tone: Tone, loop: string, version: string, facts: RunFacts, overWhy?: string): { text: string; tone: Tone; match: ListFilter[] } {
 	const k = key(loop, version);
 	if (facts.versions.has(k)) return { text: "running now", tone: "running", match: ["running"] };
 	const bad = facts.failed.get(k);
 	// A run that failed is not "passed <step>": the tag only says how far its results got.
 	if (bad !== undefined && !/^(winning|leading|tied)$/.test(tag)) return { text: failedWords(bad), tone: "failing", match: ["failing"] };
-	if (tag === "over limit") return { text: "over the limit", tone: "failing", match: ["failing"] };
+	if (tag === "over limit") return { text: overWhy ? `over the limit — ${overWhy}` : "over the limit", tone: "failing", match: ["failing"] };
 	return { text: tag, tone, match: tag === "winning" || tag === "leading" ? ["winning"] : tag === "not run yet" ? ["idle"] : ["all"] };
 }
 
