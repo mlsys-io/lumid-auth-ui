@@ -137,8 +137,18 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 	useEffect(() => {
 		if (!saved) return;
 		let live = true;
-		me.resolveRef(claudeRef).then((r) => { if (live) setRes(r); }).catch(() => {});
-		return () => { live = false; };
+		let timer = 0;
+		let tries = 0;
+		const look = () => {
+			me.resolveRef(claudeRef).then((r) => {
+				if (!live) return;
+				setRes(r);
+				// the session id may still be on its way to the saved chat: ask again a few times
+				if (!r.session_id && (tries += 1) < 6) timer = window.setTimeout(look, 2000);
+			}).catch(() => {});
+		};
+		look();
+		return () => { live = false; window.clearTimeout(timer); };
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [saved?.branch, claudeRef]);
 	const blocks = res && cont.kind !== "saving" ? buildChatBlocks(res, saved, pat) : null;
