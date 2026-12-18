@@ -258,8 +258,10 @@ function useExperimentsAtWork(app: string) {
 	return useMemo(() => experimentsAtWork(rows), [rows]);
 }
 
-function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks, selected, onSelect, grow, insetRight = 0, ready = true, stageHeight, editable = false, onAdd }: {
+function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks, selected, onSelect, grow, insetRight = 0, ready = true, stageHeight, editable = false, flat = false, onAdd }: {
 	stageHeight: number;
+	/** Draw the graph flat, left to right (the Tree view). */
+	flat?: boolean;
 	/** The app can be changed (the "+" leaf is offered only then). */
 	editable?: boolean;
 	/** The "+" leaf under the selected node was clicked: make something there.
@@ -572,7 +574,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	}
 	return (
 		<div>
-			<Space3D nodes={drawn.nodes} edges={drawn.edges} renderDot={renderDot} describe={describe} edgeClass={edgeClass} evidence={evidence}
+			<Space3D key={flat ? "flat" : "3d"} flat={flat} nodes={drawn.nodes} edges={drawn.edges} renderDot={renderDot} describe={describe} edgeClass={edgeClass} evidence={evidence}
 				hoverCard={() => false}
 				selected={shown} lit={lit} grow={grow} order={order} height={height} insetRight={insetRight}
 				reselect={shown !== selected ? shown : null}
@@ -1280,15 +1282,19 @@ export default function ResearchMap({ app }: { app: string }) {
 	// (?view=list), so a list can be linked. Too little room for the graph
 	// shows the list on its own (round 9, 2026-11-27).
 	const [params, setParams] = useSearchParams();
-	const [layout, setLayoutState] = useState<"graph" | "list">(() => {
-		if (params.get("view") === "list" || params.get("view") === "graph") return params.get("view") as "graph" | "list";
-		try { return localStorage.getItem("research-view") === "list" ? "list" : "graph"; } catch { return "graph"; }
+	// "tree" is the graph drawn flat, left to right (the angled 3D view is "graph"): same nodes, cards and panel.
+	type ViewKind = "graph" | "list" | "tree";
+	const asView = (x: string | null): ViewKind | null => (x === "list" || x === "graph" || x === "tree" ? x : null);
+	const [layout, setLayoutState] = useState<ViewKind>(() => {
+		const asked = asView(params.get("view"));
+		if (asked) return asked;
+		try { return asView(localStorage.getItem("research-view")) === "list" ? "list" : asView(localStorage.getItem("research-view")) === "tree" ? "tree" : "graph"; } catch { return "graph"; }
 	});
-	const setLayout = (v: "graph" | "list") => {
+	const setLayout = (v: ViewKind) => {
 		setLayoutState(v);
 		try { localStorage.setItem("research-view", v); } catch { /* private mode */ }
 		const next = new URLSearchParams(params);
-		if (v === "list") next.set("view", "list"); else next.delete("view");
+		if (v !== "graph") next.set("view", v); else next.delete("view");
 		setParams(next, { replace: true });
 	};
 	// A/B: A is what the panel shows; B is picked on the graph (⇧-click, or
@@ -1363,7 +1369,11 @@ export default function ResearchMap({ app }: { app: string }) {
 	const groups = graph?.spec.nodes ?? [];
 	const rows = graph?.rows ?? EMPTY_ROWS;
 	// The server's experiments with the evidence's ranking laid over (one best version everywhere).
-	const exps = useRankedExperiments(app, data?.exps ?? EMPTY_EXPS, graph?.spec, graph?.text);
+	// Experiments deleted in this session stay hidden until the server's list agrees (it is read before the save lands).
+	const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
+	useEffect(() => { setGone(new Set()); }, [app]);
+	const served = useMemo(() => (gone.size && data ? data.exps.filter((e) => !gone.has(e.id)) : data?.exps ?? EMPTY_EXPS), [data, gone]);
+	const exps = useRankedExperiments(app, served, graph?.spec, graph?.text);
 	const proposals = data?.proposals ?? [];
 	// A new experiment is written by an intent the scheduler applies a moment
 	// later, so the one refetch on create usually misses it — and the panel
@@ -1458,8 +1468,18 @@ export default function ResearchMap({ app }: { app: string }) {
 		try {
 			await save((t) => removeExperiment(t, x.id));
 			toast.success(`Deleted "${label}".`, { id });
+			setGone((g) => new Set(g).add(x.id));
 			setSelected(null);
+			void reload();
 		} catch (e) {
+			// Already gone from the spec (a second click, or another tab deleted it): the map was stale, not the delete failing.
+			if (/^No experiment ".*" in this app's spec/.test(String((e as Error)?.message ?? e))) {
+				toast.success(`"${label}" was already deleted.`, { id });
+				setGone((g) => new Set(g).add(x.id));
+				setSelected(null);
+				void reload();
+				return;
+			}
 			toast.error(`Couldn't delete "${label}"`, { id, description: String((e as Error)?.message ?? e) });
 		}
 	};
@@ -1603,7 +1623,7 @@ export default function ResearchMap({ app }: { app: string }) {
 				</div>
 			) : (
 				<MapCanvas fresh={fresh} app={app} exps={exps} proposals={pending} workflows={workflows} groups={groups} rows={rows} marks={marks}
-					selected={selected} onSelect={onSelect} grow={grow} ready={mapReady} stageHeight={stage.height}
+					selected={selected} onSelect={onSelect} grow={grow} ready={mapReady} stageHeight={stage.height} flat={layout === "tree"}
 					insetRight={panelOpen ? sidePx + 12 : 0} editable={editable}
 					onAdd={(at) => {
 						// Under a workflow: a workflow made from it (Make a variant).
@@ -1676,8 +1696,8 @@ export default function ResearchMap({ app }: { app: string }) {
 				<Sparkles className="h-3.5 w-3.5 text-plum-500" aria-hidden />
 				<h2 className="whitespace-nowrap text-meta font-medium text-ink-800">Research space</h2>
 				{live && <span className="inline-flex items-center gap-1 rounded-md bg-plum-50 px-1.5 py-px text-nano font-medium text-plum-700"><span className="h-1.5 w-1.5 rounded-full bg-plum-500 animate-lumen-breathe" aria-hidden />Live</span>}
-				{wide && <Segmented size="sm" aria-label="Show the research space as" value={listShown ? "list" : "graph"} onChange={(v) => setLayout(v as "graph" | "list")}
-					options={[{ value: "graph", label: "Graph" }, { value: "list", label: "List" }]} />}
+				{wide && <Segmented size="sm" aria-label="Show the research space as" value={listShown ? "list" : layout === "tree" ? "tree" : "graph"} onChange={(v) => setLayout(v as ViewKind)}
+					options={[{ value: "graph", label: "Graph" }, { value: "tree", label: "Tree" }, { value: "list", label: "List" }]} />}
 				{/* Making something is a verb you can see (2026-11-27: "there is no way to
 				    spawn a new workflow/experiment"; "I still don't see how to set up a
 				    workflow"). Nothing made here runs until you press Run. */}
@@ -1704,7 +1724,7 @@ export default function ResearchMap({ app }: { app: string }) {
 				<span className="hidden whitespace-nowrap font-mono text-nano text-ink-600 md:inline" title="When this was read">· {updated}</span>
 				<Suspense fallback={null}><NeedsFixingMenu app={app} /></Suspense>
 			</div>
-			{wide && layout === "graph" && !stage.fits && (
+			{wide && layout !== "list" && !stage.fits && (
 				<p className="px-0.5 text-micro text-ink-600">{typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches && window.innerWidth > window.innerHeight
 					? "Turn your phone upright to see the graph — the list shows the same things."
 					: "The graph needs a larger window — the list shows the same things."}</p>

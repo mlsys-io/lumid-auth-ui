@@ -1,3 +1,17 @@
+# Previous release image, whose hashed assets we keep serving (see the `keep` stage). CD passes the last
+# tag; the default is a tiny image with no assets, so a local `docker build .` still works.
+ARG PREV_IMAGE=alpine:3.20
+FROM --platform=linux/amd64 ${PREV_IMAGE} AS prev
+
+FROM --platform=linux/amd64 alpine:3.20 AS keep
+# Hashed chunks of the previous build(s), minus anything older than 14 days. A tab opened on the previous release
+# lazy-loads chunks by hash; without them every navigation after a rollout 404s into a white screen until the user
+# reloads (round-2 tester). Each image carries the previous image's kept set, so the chain is self-limiting.
+RUN --mount=from=prev,source=/,target=/prev \
+    mkdir -p /keep && \
+    (cp -a /prev/usr/share/nginx/html/assets/. /keep/ 2>/dev/null || true) && \
+    find /keep -type f -mtime +14 -delete
+
 FROM --platform=linux/amd64 node:22-alpine AS builder
 WORKDIR /app
 # Build args control where the SPA serves from. Defaults match the
@@ -39,5 +53,8 @@ RUN apk add --no-cache brotli && \
 FROM --platform=linux/amd64 fholzer/nginx-brotli:v1.28.3
 ARG BASE_PATH=/auth/
 ENV BASE_PATH=$BASE_PATH
+# Old hashed chunks first, then the new build on top (names are content hashes, so nothing legitimate is shadowed;
+# index.html is never in assets/, so it always points at the new build).
+COPY --from=keep /keep /usr/share/nginx/html/assets
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf

@@ -20,6 +20,9 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-tags: true
+          fetch-depth: 0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -56,6 +59,24 @@ jobs:
             # pointing at the wrong origin -- reintroducing exactly the cross-origin CORS
             # on the auth authority that splitting the jobs exists to avoid.
 
+      # Keep the previous release's hashed chunks in this image (Dockerfile `keep` stage) so tabs opened on the old
+      # build don't 404 mid-rollout. Tag builds use the previous vX.Y.Z; branch builds use :latest. If that image
+      # cannot be found the build proceeds without retention (empty alpine), never fails.
+      - name: Resolve previous image
+        id: prev
+        run: |
+          img="${REGISTRY}/${IMAGE_NAME}"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            cand="$(git tag --list 'v*' --sort=-v:refname | grep -vx "${GITHUB_REF_NAME}" | head -1)"
+          else
+            cand="latest"
+          fi
+          if [ -n "$cand" ] && docker manifest inspect "${img}:${cand}" >/dev/null 2>&1; then
+            echo "image=${img}:${cand}" >> "$GITHUB_OUTPUT"
+          else
+            echo "image=alpine:3.20" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
@@ -67,6 +88,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-args: |
+            PREV_IMAGE=${{ steps.prev.outputs.image }}
             VITE_API_ORIGIN=https://lum.id
             GIT_SHA=${{ github.sha }}
             BUILD_TIME=${{ github.event.head_commit.timestamp }}

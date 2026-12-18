@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { TREE_X, TREE_Z, TURN_LANES, branchRoute3D, branchWidth, elbowRoute3D, planRoutes, roundCorners, midpointAlong, polylinePath, taperedRoute, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, stepCameraSpring, nearestYaw, ZERO_VEL,
+import { TREE_X, TREE_Z, TURN_LANES, branchRoute3D, branchWidth, elbowRoute3D, planRoutes, roundCorners, midpointAlong, polylinePath, taperedRoute, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, HOME_FLAT, stepCameraSpring, nearestYaw, ZERO_VEL,
 	BOB_UNITS, BoxGrid, LABEL_HIDE_MS, LABEL_KEEP, LABEL_SHOW_MS, boxesOverlap, declutterLabels, driftEnvelope, labelBox, labelRank, placeFallbacks, settleLabel, type Box, type LabelItem, type Vec3 } from "./space3d";
 import type { MapNode } from "./research-map";
 import { TREE_COL, rowHeight } from "./research-tree";
@@ -340,6 +340,14 @@ check("projection: origin lands at the centre; nearer is larger", () => {
 	ok(nearP.scale > farP.scale, "near is larger");
 	ok(depthCue(nearP.scale, 1).alpha > depthCue(farP.scale, 1).alpha, "near is more opaque");
 	ok(depthCue(farP.scale, 1).alpha >= 0.32 && depthCue(nearP.scale, 1).alpha <= 1, "alpha bounds");
+});
+
+check("flat view (Tree option): columns run left to right, rows top to bottom, no diagonal", () => {
+	const a = project({ x: 0, y: 0, z: 0 }, HOME_FLAT, 800, 600);
+	const right = project({ x: 300, y: 0, z: 0 }, HOME_FLAT, 800, 600);
+	const down = project({ x: 0, y: 0, z: 200 }, HOME_FLAT, 800, 600);
+	ok(right.x > a.x + 50 && near(right.y, a.y, 1.5), "a deeper column is to the right on the same line");
+	ok(down.y > a.y + 50 && near(down.x, a.x, 1.5), "a lower row is straight below");
 });
 
 check("framing a path puts every point of it inside the box", () => {

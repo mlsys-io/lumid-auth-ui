@@ -7,6 +7,7 @@
 import { Component, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, RotateCcw } from "lucide-react";
+import { reloadOnceForStaleBuild } from "@/lib/lazy-with-reload";
 
 interface Props {
   children: ReactNode;
@@ -30,6 +31,9 @@ export class ErrorBoundary extends Component<Props, State> {
     // Surface for observability — shows up in the browser console + any
     // error-reporting hook listening on window.
     console.error("[studio] route crashed:", err);
+    // A chunk that 404s because the tab outlived its release lands here when lazyWithReload's own
+    // reload was already spent: reload once more (guarded per URL, so no loop) instead of a snag card.
+    reloadOnceForStaleBuild(err);
   }
 
   componentDidUpdate(prev: Props) {
