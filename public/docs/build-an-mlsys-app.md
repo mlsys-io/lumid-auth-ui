@@ -141,13 +141,13 @@ Press **Run the 12 untried versions**. All 12 are queued at once (*"12 runs queu
 
 The experiment's panel opens on **one answer**: which version leads, on the number the goal names, and a row per version.
 
-- **Max concurrency 4 · model llm-0.6b leads with 22.4 tok/s.** It is *tied* with six others at 22.4 tok/s, so the panel says what breaks the tie: TPOT p99 (12.52 ms).
+- **The leader is the best version that stays inside the goal's limit** (here TTFT p99 at or under 700 ms). A version over the limit is still listed, marked over limit, but it never leads and never carries the star, however much goodput it shows. Read the leader's name off your own panel: with these 12 versions several tie on goodput (the development trace caps it), so the panel says what breaks the tie.
 - llm-4b is far behind at every concurrency (6.4–12.8 tok/s). On this 16 GiB card it can't keep the first tokens under 700 ms, so few of its tokens count as goodput.
-- Goodput stops growing past concurrency 8 for the two small models: the development trace has only 12 requests, so more slots sit idle.
+- Goodput stops growing past a modest concurrency for the two small models: the development trace has only 12 requests, so more slots sit idle.
 
-The star marks the leader. Tick versions to **Compare** them or to run them again; **Run each version once more** adds a second sample to every version, so a tie can be told apart.
+The star marks the leader. A version that is over the limit has no star: it is marked over limit, with the limit it broke. Tick versions to **Compare** them or to run them again; **Run each version once more** adds a second sample to every version, so a tie can be told apart.
 
-[![The answer: concurrency 4 with llm-0.6b leads, tied with six others](/docs/img/build-an-mlsys-app/18-answer.webp)](/docs/img/build-an-mlsys-app/18-answer.webp)
+[![The answer panel: the leader, the tie-break, and a row per version](/docs/img/build-an-mlsys-app/18-answer.webp)](/docs/img/build-an-mlsys-app/18-answer.webp)
 
 ## 11. See the whole experiment against the goal
 
@@ -177,9 +177,9 @@ A simulator is a model of the card. Before trusting the answer, serve the winnin
 
 ### Give it the winning design
 
-Every GPU run should serve the simulator's winner, so put it in the workflow's own inputs. On the GPU workflow's panel press **Edit** (the pencil), click **Inputs**, and under **overrides** set **Max concurrency** to `4` and **Model** to `llm-0.6b`. Leave the other settings at *the service's default*. Press **Save changes**.
+Every GPU run should serve your own best compliant version: the leader of the simulator experiment in step 10 (the one inside the limit), not a number copied from this guide. Note its **Max concurrency** and **Model** from that panel. On the GPU workflow's panel press **Edit** (the pencil), click **Inputs**, and under **overrides** set **Max concurrency** and **Model** to those values. Leave the other settings at *the service's default*. Press **Save changes**.
 
-[![overrides: max concurrency 4, model llm-0.6b](/docs/img/build-an-mlsys-app/24-gpu-overrides.webp)](/docs/img/build-an-mlsys-app/24-gpu-overrides.webp)
+[![overrides: your leader's max concurrency and model](/docs/img/build-an-mlsys-app/24-gpu-overrides.webp)](/docs/img/build-an-mlsys-app/24-gpu-overrides.webp)
 
 ### Compare two cards: an RTX 5080 and a GX10
 
@@ -187,7 +187,7 @@ On the GPU workflow's panel, open **New ▾ → Experiment**.
 
 | Field | Value |
 |---|---|
-| Compare | **GPU** (the first *GPU* in the list is the real card; the second is Hardware's simulated profile). Keep **RTX 5080**, untick RTX 5090 and RTX PRO 4000, type **GB10** in *Another value* and press **Add**. |
+| Compare | **GPU**. Two settings are named GPU, so the list tells them apart by where each comes from: pick the one from the GPU service (the real card), not the one from Hardware (a simulated profile). Keep **RTX 5080**, untick RTX 5090 and RTX PRO 4000, and tick **GB10**: it is listed with the other cards. |
 | And across | **GPU memory share**: keep **0.7**, untick 0.8 and 0.9, add **0.5**. |
 
 That makes 4 versions: each card at a 0.5 and a 0.7 memory share. Press **Set up the experiment**, then **Run the 4 untried versions**.
@@ -235,7 +235,7 @@ Lumid also has three **AMD Ryzen AI Max+ 395** machines (`amd-205`, `amd-206`, `
 
 ### Run your design on a 395
 
-A 395 is one more GPU type in section 12, like the GB10: type **Radeon 8060S** in *Another value* of **GPU**. Its machines are in the AMD lab, so set **Site** to `amd` as well (the default, `office`, has no such card), and `profile` to `protocol-v1.22` (the 395's limits and simulated card) on the GPU run and on Hardware. Everything else, the inputs, the answer panel and the numbers, is the same as for the other cards. `amd-205` and `amd-206` take these runs; `amd-201` is rent-only. Renting a 395 as a sandbox pauses its worker, so a run on that machine fails and can be started again.
+A 395 is one more GPU type in section 12, like the GB10: tick **Radeon 8060S** in **GPU**. Its machines are in the AMD lab, so set **Site** to `amd` as well (the default, `office`, has no such card), and `profile` to `protocol-v1.22` (the 395's limits and simulated card) on the GPU run and on Hardware. Everything else, the inputs, the answer panel and the numbers, is the same as for the other cards. `amd-205` and `amd-206` take these runs; `amd-201` is rent-only. Renting a 395 as a sandbox pauses its worker, so a run on that machine fails and can be started again.
 
 One run, to show the order of magnitude: the template baseline with `serving.max_concurrency` 8 (`llm-1.7b`), task 9.2, development workload, profile `protocol-v1.22`: goodput 6.4 tok/s, TTFT p99 6.8 s (over the exercise's 2 s limit), decode 16 tok/s, all 12 requests completed, 77 W average (17 W idle), about 1.0 J per output token. It is a different design from section 12's winner, so don't set it against the RTX 5080 and GB10 rows; serve the same design on each card to compare.
 
@@ -257,7 +257,7 @@ Both are machines where CPU and GPU share one pool of memory, and both are rente
 | CPU | x86-64 (amd64), 32 cores | Arm (arm64), 20 cores |
 | Memory | 124 GB shared; 96 GB GPU pool; about 20 GiB left for the CPU side | 121–128 GB shared |
 | Software | ROCm; the default image has PyTorch 2.13, no vLLM | CUDA; NGC PyTorch (arm64) by default, vLLM works |
-| In this app's guided GPU run | Yes (`gpu` `Radeon 8060S`, `site` `amd`, profile `protocol-v1.22`) | Yes, at a memory share of 0.5 or less (type `GB10`) |
+| In this app's guided GPU run | Yes (`gpu` `Radeon 8060S`, `site` `amd`, profile `protocol-v1.22`) | Yes, at a memory share of 0.5 or less (tick `GB10`) |
 | What this guide measured | Matmul 29–34 TFLOPS in bf16, 85–110 W; and one design served by vLLM (baseline, concurrency 8): TTFT p99 6.8 s, decode 16 tok/s, 77 W, 1.0 J per token | A different design served by vLLM: TTFT p99 978 ms, decode 33 tok/s, 33 W, 0.23 J per token (section 12) |
 | Your own image | amd64, ROCm for gfx1151, already on the lab's boxes | arm64 only |
 | Docker inside | No | No |

@@ -1,4 +1,4 @@
-import { setupChoices, setupArms, setupGridArms, setupQuestion, typedValue, defaultJudgedOn } from "./setups";
+import { withLabels, setupChoices, setupArms, setupGridArms, setupQuestion, typedValue, defaultJudgedOn } from "./setups";
 import { gridAsksWords, gridDescription, gridLabel, gridPairs, gridWarning, GRID_CAP } from "./setup-grid";
 import type { MeasureService } from "./measure-service";
 import type { FeedbackStep } from "./app-spec";
@@ -111,6 +111,16 @@ check("past twelve combinations the form says the count and what a pass costs", 
 	eq(GRID_CAP, 12);
 	eq(gridWarning(12), null);
 	eq(gridWarning(16)?.startsWith("16 combinations is a lot: that's 16 versions, so running each once is 16 runs."), true);
+});
+
+check("two settings with one title are told apart by where each comes from", () => {
+	const svc = (name: string, title: string, k: string): MeasureService => ({ name, ref: name, title, about: "", by: "", inputs: [], metrics: [], reuse: "", stepsBefore: [],
+		knobs: [{ name: k, title: "GPU", values: ["a"], in: "overrides" }] as never });
+	const fb = [{ module: "a.real", inputs: {}, metrics: [] }, { module: "a.sim", inputs: {}, metrics: [] }] as unknown as FeedbackStep[];
+	const out = setupChoices(fb, [svc("a.real", "Run on a real GPU", "gpu"), svc("a.sim", "Compose a design", "profile")], []);
+	eq(out.map((c) => c.label), ["GPU (Run on a real GPU)", "GPU (Compose a design)"]);
+	eq(out.map((c) => c.title), ["GPU", "GPU"], "descriptions keep the plain title");
+	eq(setupChoices(fb.slice(0, 1), [svc("a.real", "Run on a real GPU", "gpu")], []).map((c) => c.label), [undefined], "a unique title gets no label");
 });
 
 export const caseCount = checks.length;

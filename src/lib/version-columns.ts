@@ -52,7 +52,29 @@ export function columnChoices(all: Iterable<Nums>, limits: readonly GoalLimit[] 
 	for (const n of all) for (const k of Object.keys(n)) if (isFindingKey(k)) seen.add(k);
 	const lim = limits.map((l) => l.metric).filter((m) => seen.has(m));
 	const rest = [...seen].filter((m) => !lim.includes(m)).sort((a, b) => humanMetric(a).label.localeCompare(humanMetric(b).label));
-	return [...new Set([...lim, ...rest])].map((name) => ({ name, label: humanMetric(name).label }));
+	return uniqueLabels([...new Set([...lim, ...rest])].map((name) => {
+		const h = humanMetric(name);
+		return { name, label: h.label, unit: h.unit };
+	}));
+}
+
+/** Two metrics that read the same ("Capacity" for capacity_tok_s and capacity_req_s) are told apart in a picker: by
+ *  their unit when that differs, else by the metric's own name. A label that is already unique is left alone, and no
+ *  metric or app is named here (round 15, tester: "2 Capacity, 3 Energy in Add a column"). */
+export function uniqueLabels(items: ReadonlyArray<{ name: string; label: string; unit?: string }>): Array<{ name: string; label: string }> {
+	const count = (key: (i: { name: string; label: string; unit?: string }) => string) => {
+		const m = new Map<string, number>();
+		for (const i of items) m.set(key(i), (m.get(key(i)) ?? 0) + 1);
+		return m;
+	};
+	const byLabel = count((i) => i.label);
+	const withUnit = (i: { label: string; unit?: string }) => (i.unit ? `${i.label} (${i.unit})` : i.label);
+	const byUnit = count(withUnit);
+	return items.map((i) => {
+		if ((byLabel.get(i.label) ?? 0) < 2) return { name: i.name, label: i.label };
+		const u = withUnit(i);
+		return { name: i.name, label: (byUnit.get(u) ?? 0) < 2 ? u : `${i.label} (${i.name})` };
+	});
 }
 
 /** A cell: "560.1 ms", or "—" when not measured. */

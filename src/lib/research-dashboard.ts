@@ -266,6 +266,16 @@ export interface GoalStanding {
 	reached: boolean | null;
 }
 
+/** Why a goal has no standing, in words: "no goodput yet" only when nothing has run; when versions HAVE results but none
+ *  carries the goal's metric (or they are all over a limit), "none of its results report goodput" — never the raw key
+ *  ("goodput_tok_s"), and never "yet" over finished runs (round 15: "no goodput_tok_s yet" beside 136 results). */
+export function goalMissingWords(goal: { metric?: string } | null | undefined, exps: MeExperiment[]): string {
+	if (!goal?.metric) return "";
+	const label = humanMetric(goal.metric).label.toLowerCase();
+	const ran = exps.some((e) => Object.values(e.variants ?? {}).some((agg) => !!agg && !!agg.n));
+	return ran ? `none of its results report ${label}` : `no ${label} yet`;
+}
+
 export function goalStanding(goal: { metric?: string; better?: "higher" | "lower"; target?: number } | null | undefined, exps: MeExperiment[]): GoalStanding | null {
 	if (!goal?.metric) return null;
 	let best: { v: number; e: MeExperiment; vid: string } | null = null;

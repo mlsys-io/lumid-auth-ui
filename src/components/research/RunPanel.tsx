@@ -103,7 +103,7 @@ export default function RunPanel({ app, loop, runId, version, title, onClose, on
 
 	const sub = (
 		<div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-micro text-ink-600" data-run-head>
-			{res.kind === "starting" ? <span className="font-medium text-lagoon-700">Starting</span>
+			{res.kind === "starting" ? <span className="font-medium text-lagoon-700">{sec != null && now - sec >= 30 ? "Running" : "Starting"}</span>
 				: res.kind === "reading" ? <span>Reading…</span>
 				: missing ? <span className="text-ink-700">No such run</span>
 				: <RunStatusChip info={res.kind === "live" && row?.queued ? { status: "queued", raw: "" } : info} />}

@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeExperiment, MeRunRow, MeWorkflowRow } from "@/api/me";
-import { railGoalBest, metricText, bestResult, bestResultValue, bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, isYesNoMetric, phoneSummary, researchHeadline, weekSummary, weekDotShade, yesNoWords, goalStanding, goalTermsWords, workflowTagLines } from "./research-dashboard";
+import { railGoalBest, metricText, bestResult, bestResultValue, bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, isYesNoMetric, phoneSummary, researchHeadline, weekSummary, weekDotShade, yesNoWords, goalMissingWords, goalStanding, goalTermsWords, workflowTagLines } from "./research-dashboard";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -170,6 +170,14 @@ check("rail line: the first workflow with a goal, the rest in the tooltip, nothi
 	if (two.select !== "wf:x" || two.others.length !== 1 || !two.others[0].startsWith("Beta: ")) throw new Error(JSON.stringify(two));
 	if (railGoalBest([{ id: "a" }], []) !== null) throw new Error("hidden when there is no goal and no best");
 	if (railGoalBest([], [lead]) !== null) throw new Error("no workflow, no line");
+});
+
+check("a goal with no standing says why: nothing ran, or results that do not report its metric (never the raw key)", () => {
+	const ran = { id: "x", metric: { name: "ttft_ms_p99" }, variants: { a: { n: 2, mean: 900 } } } as unknown as MeExperiment;
+	const none = { id: "y", metric: { name: "goodput_tok_s" }, variants: {} } as unknown as MeExperiment;
+	eq(goalMissingWords({ metric: "goodput_tok_s" }, [none]), "no goodput yet");
+	eq(goalMissingWords({ metric: "goodput_tok_s" }, [ran]), "none of its results report goodput");
+	eq(goalMissingWords({}, [ran]), "");
 });
 
 export function run(): number {

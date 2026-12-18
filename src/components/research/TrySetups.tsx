@@ -215,7 +215,7 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 				<>
 					<Field label="Compare" htmlFor="ts-vary" hint={choice?.about}>
 						<select id="ts-vary" value={key} onChange={(e) => pick(e.target.value)} className={fieldCls}>
-							{choices.map((c) => <option key={c.key} value={c.key}>{c.title}</option>)}
+							{choices.map((c) => <option key={c.key} value={c.key}>{c.label ?? c.title}</option>)}
 						</select>
 					</Field>
 					<Field label="Values to try" htmlFor="ts-values" hint={choice?.values.length ? "Pick two or more, or add your own." : "Add two or more."}>
@@ -239,7 +239,7 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 					<Field label="And across" htmlFor="ts-vary2" hint={choice2 ? choice2.about ?? "One version per combination of the two settings' values." : "A second setting makes a grid: one version per combination."}>
 						<select id="ts-vary2" value={choice2 ? key2 : ""} onChange={(e) => pick2(e.target.value)} className={fieldCls} data-grid-setting>
 							<option value="">nothing else</option>
-							{choices.filter((c) => c.key !== key).map((c) => <option key={c.key} value={c.key}>{c.title}</option>)}
+							{choices.filter((c) => c.key !== key).map((c) => <option key={c.key} value={c.key}>{c.label ?? c.title}</option>)}
 						</select>
 					</Field>
 					{choice2 && (
