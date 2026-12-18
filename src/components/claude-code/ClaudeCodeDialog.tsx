@@ -11,7 +11,7 @@
 // The one form format (ui/form-dialog): pop-up, labelled fields, Cancel + accent primary.
 // Only tokens (ink / gold / brick) are used, so light and dark follow the theme.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, KeyRound, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { FormDialog, FormFooter, Field, fieldCls } from "@/components/ui/form-dialog";
@@ -71,6 +71,7 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 	const [machineOpen, setMachineOpen] = useState<boolean | null>(null);
 	const [cont, setCont] = useState<ContinueState>({ kind: "skip" });
 	const [attempt, setAttempt] = useState(0);
+	const polls = useRef(0); // automatic "already saving" re-checks; a manual Retry resets it
 	const [showStale, setShowStale] = useState(false);
 
 	// Chat grounded on an app: save the sandbox working copy to cc/<thread> BEFORE showing the commands.
@@ -85,7 +86,11 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 			if (!live) return;
 			setCont(st);
 			// Another save of this thread is running: look again shortly instead of failing.
-			if (st.kind === "saving") timer = window.setTimeout(() => { if (live) setAttempt((n) => n + 1); }, 3000);
+			// Capped: after ~1 minute (20 looks) stop waiting and offer Retry instead of polling forever.
+			if (st.kind === "saving") {
+				if (polls.current >= 20) setCont({ kind: "error", message: "Saving is taking longer than expected." } as ContinueState);
+				else timer = window.setTimeout(() => { if (live) { polls.current += 1; setAttempt((n) => n + 1); } }, 3000);
+			}
 		});
 		return () => { live = false; window.clearTimeout(timer); };
 	}, [thread, app, attempt]);
@@ -157,7 +162,7 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 					{cont.kind === "saving" && res.pushed !== true && <p className="text-micro text-ink-600">The branch has not been pushed yet; the commands appear once it is.</p>}
 					{cont.kind === "error" && (
 						<div className="flex flex-wrap items-center gap-2">
-							<Button type="button" size="sm" variant="secondary" onClick={() => setAttempt((n) => n + 1)}>
+							<Button type="button" size="sm" variant="secondary" onClick={() => { polls.current = 0; setAttempt((n) => n + 1); }}>
 								<RefreshCw className="h-3.5 w-3.5" />Retry
 							</Button>
 							{!showStale && <button type="button" className="font-medium underline-offset-2 hover:underline" onClick={() => setShowStale(true)}>Show the commands anyway</button>}
