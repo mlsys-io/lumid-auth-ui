@@ -17,7 +17,7 @@ import { useRunContext, versionWords } from "@/hooks/useRunContext";
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { AuthContext } from "@/hooks/useAuth";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, GitCompare, Loader2, Play, RefreshCw, ScrollText, FileJson, Layers, XCircle } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, AlertTriangle, GitCompare, Loader2, Play, RefreshCw, ScrollText, FileJson, Layers, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { me, type MeCycleDetail, type MeCycleListItem, type MeCycleStep } from "@/api/me";
 import AskAbout from "@/components/AskAbout";
@@ -591,6 +591,17 @@ export function RunDetail({
 							<span title={detail?.unavailable || undefined}>Step details aren't available for this run.</span> The <button type="button" className="underline" onClick={() => onQuery({ pane: "log", step: "none" })}>run log</button> has what it said.
 						</div>
 					) : (
+						<>
+						{(() => {
+							// A step that reports it doesn't fit in memory (lib/fit-result): said above the steps, not only on its row.
+							const misfit = steps.map((st, i) => ({ st, id: stepIdOf(st, i) })).map((x) => ({ ...x, fit: stageNote(runStages, x.id).fit })).find((x) => x.fit);
+							return misfit ? (
+								<p className="flex items-start gap-1.5 rounded-lg border border-ember-300 bg-ember-50 px-2 py-1.5 text-caption text-ember-700" role="alert" data-fit-warning>
+									<AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" aria-hidden />
+									<span><span className="font-medium">{stepLabel(misfit.st)}:</span> {misfit.fit}</span>
+								</p>
+							) : null;
+						})()}
 						<ol className="space-y-1">
 							{steps.map((st, i) => {
 								const id = stepIdOf(st, i);
@@ -608,7 +619,7 @@ export function RunDetail({
 											<span className="text-caption font-medium text-ink-900 flex-shrink-0" title={id}>{stepLabel(st)}</span>
 											<RunStatusChip info={sInfo} className="flex-shrink-0" />
 											{st.duration_s != null && <span className="text-micro text-ink-600 tabular-nums flex-shrink-0">{fmtDur(st.duration_s)}</span>}
-											<span className={cn("text-micro line-clamp-2 min-w-0 text-left", stepFailed(st) ? "text-brick-700" : stepHeld(st) || stepFiltered(st) ? "text-ember-700" : "text-ink-600")} title={line}>{line}</span>
+											<span className={cn("text-micro line-clamp-2 min-w-0 text-left", stepFailed(st) ? "text-brick-700" : stepHeld(st) || stepFiltered(st) || note.fit ? "text-ember-700" : "text-ink-600")} title={line}>{line}</span>
 										</button>
 										{open && (
 											<div className="px-2 pb-2 space-y-1.5">
@@ -648,6 +659,7 @@ export function RunDetail({
 								);
 							})}
 						</ol>
+						</>
 					)}
 					{/* The fleet jobs this run launched now live in the outputs column. */}
 					{/* The five-stage view (observe → learn) of the same run — what

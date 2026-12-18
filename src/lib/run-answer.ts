@@ -9,6 +9,7 @@
 // name in `summary.assets_used.metric.name`. Everything here turns those into
 // words a reader can use without knowing the app.
 
+import { fitOf } from "./fit-result";
 import { skipKind, skipSentence, SKIP_LABEL, type SkipKind } from "./run-skip";
 import type { MeCycleDetail, MeCycleStep } from "@/api/me";
 import { plainCause, fmtDuration, dirIdToSec } from "@/lib/activity";
@@ -393,14 +394,16 @@ export function rawStepError(st: MeCycleStep): string | undefined {
  *  its `loop` id): a model step's written `result`, and a service's `measured_on`.
  *  The step rows themselves carry only "done" for these (2026-12-10, operator: "I
  *  can't see the output of the Ask step. It's only 'done' now"). */
-export function stageNote(stages: unknown, id: string): { written?: string; measuredOn?: string } {
+export function stageNote(stages: unknown, id: string): { written?: string; measuredOn?: string; fit?: string } {
 	if (!Array.isArray(stages)) return {};
 	const r = stages.find((x) => x && typeof x === "object" && (x as Record<string, unknown>).loop === id) as Record<string, unknown> | undefined;
 	if (!r) return {};
 	const outs = r.outputs && typeof r.outputs === "object" ? (r.outputs as Record<string, unknown>) : {};
 	const written = typeof outs.result === "string" && outs.result.trim() ? outs.result.trim() : undefined;
 	const measuredOn = typeof r.measured_on === "string" && r.measured_on.trim() ? r.measured_on.trim() : undefined;
-	return { ...(written ? { written } : {}), ...(measuredOn ? { measuredOn } : {}) };
+	// A step that reports `fits_memory` = 0 says it in words (lib/fit-result): a warning, shown on its row.
+	const fit = fitOf(outs)?.words || undefined;
+	return { ...(written ? { written } : {}), ...(measuredOn ? { measuredOn } : {}), ...(fit ? { fit } : {}) };
 }
 
 /** Written text's first line, its markdown marks dropped ("*   **Design Check:** …" → "Design Check: …"). */
@@ -411,7 +414,7 @@ export function firstLineOf(text: string, max = 160): string {
 
 /** One line under the step name: the failure in words, or what it said. `note`
  *  (stageNote) speaks for a step whose own row only says "done". */
-export function stepLine(st: MeCycleStep, note: { written?: string; measuredOn?: string } = {}): string {
+export function stepLine(st: MeCycleStep, note: { written?: string; measuredOn?: string; fit?: string } = {}): string {
 	if (stepHeld(st)) return "Held (not run)";
 	if (stepFiltered(st)) {
 		const said = st.output_summary || String(((st.output as Record<string, unknown> | undefined)?.out as Record<string, unknown> | undefined)?.outcome ?? "");
@@ -422,6 +425,7 @@ export function stepLine(st: MeCycleStep, note: { written?: string; measuredOn?:
 	const inner = out?.out as Record<string, unknown> | undefined;
 	const err = st.error || (typeof inner?.error === "string" ? inner.error : undefined);
 	if (stepFailed(st)) return plainCause(err || (typeof inner?.outcome === "string" ? inner.outcome : "") || "");
+	if (note.fit) return note.fit;
 	if (note.written) return firstLineOf(note.written);
 	if (st.output_summary && !/^\s*done\s*$/i.test(st.output_summary)) return st.output_summary.slice(0, 160);
 	const said = inner?.summary ?? (inner?.outcome !== "ran" ? inner?.outcome : undefined);

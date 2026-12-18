@@ -6,6 +6,9 @@ import { exerciseIn, exerciseOfRun, goalLimitRows, goalLimitsHeadline, limitMetr
 import { KEEP_HINT, DISCARD_HINT, metricExplain, runningOnWords, placeWords } from "./run-words";
 import { choiceForPath, cutAtWord, experimentId, experimentNameWords, versionNameExample, type SetupChoice } from "./setups";
 import { inputChangeWords, inputChanges } from "./input-diff";
+import { fitOf } from "./fit-result";
+import { gpuOfRow } from "./measured-by";
+import { stageNote, stepLine } from "./run-answer";
 import { capsFromApi, defaultPicks, estimateWords, fleetOptions, gpuOfArm, refusedVersions, refusedWords, unionValues, withFleetValues } from "./gpu-check";
 import { columnChoices, meetsLimits, sortSiblings, versionNumbers, cellWords } from "./version-columns";
 import { groupByOffer, searchServices } from "./app-services";
@@ -306,6 +309,35 @@ check("Add a column: metrics that read alike are told apart by unit, then by nam
 	const labels = columnChoices(n).map((c) => c.label);
 	eq(new Set(labels).size, labels.length, "no label twice");
 	eq(labels.includes("Goodput"), true, "a unique label is left alone");
+});
+
+// ── H6: "doesn't fit" and "Measured on" ──────────────────────────────
+check("a step that doesn't fit says so, with its numbers; one that fits or says nothing stays quiet", () => {
+	eq(fitOf({ goodput_tok_s: 20 }), null);
+	eq(fitOf({ fits_memory: 1 }), { fits: true, words: "" });
+	eq(fitOf({ fits_memory: false })?.fits, false);
+	eq(fitOf({ fits_memory: 0 })?.words, "Doesn't fit in GPU memory");
+	eq(fitOf({ fits_memory: 0, kv_needed_gib: 31.2, usable_gib: 24, requests_that_fit: 12, max_concurrency: 32 })?.words,
+		"Doesn't fit in GPU memory: it needs 31.2 GiB of cache and 24 GiB is usable; 12 requests fill the memory, but max concurrency is 32");
+	eq(fitOf({ fits_memory: 0, requests_that_fit: 12, max_concurrency: 8 })?.words, "Doesn't fit in GPU memory", "no 'but' when the design asks for no more than fits");
+	eq(fitOf({ fits_memory: 0, requests_that_fit: 1, max_concurrency: 4 })?.words, "Doesn't fit in GPU memory: 1 request fills the memory, but max concurrency is 4");
+	eq(fitOf({ fits_memory: "0" })?.fits, false, "numbers as text");
+});
+check("a step row carries its fit words from the run's own stage row, and the step line shows them", () => {
+	const stages = [{ loop: "compose", outputs: { fits_memory: 0, requests_that_fit: 12, max_concurrency: 32 } }, { loop: "hardware", outputs: { gpu_memory_gib: 24 } }];
+	eq(stageNote(stages, "compose").fit, "Doesn't fit in GPU memory: 12 requests fill the memory, but max concurrency is 32");
+	eq(stageNote(stages, "hardware").fit, undefined);
+	eq(stageNote([{ loop: "compose", outputs: { fits_memory: 1 } }], "compose").fit, undefined, "a fit is no warning");
+	const ok = { output_summary: "done" } as never;
+	eq(stepLine(ok, stageNote(stages, "compose")), "Doesn't fit in GPU memory: 12 requests fill the memory, but max concurrency is 32");
+	eq(stepLine(ok, stageNote(stages, "hardware")), "");
+});
+check("'Measured on' names the card only for a row measured on a GPU, never for a simulated one or by a step's name", () => {
+	eq(gpuOfRow({ metrics: {}, dims: { measured_on: "NVIDIA GeForce RTX 5080 at office" } } as never), "RTX 5080");
+	eq(gpuOfRow({ metrics: { gpu_measured: 1 }, dims: { gpu: "GB10" } } as never), "GB10");
+	eq(gpuOfRow({ metrics: {}, dims: { measured_on: "Simulated RTX 5080 (protocol-v1.21)" } } as never), null, "simulated");
+	eq(gpuOfRow({ metrics: { gpu_measured: 0 }, dims: { gpu: "RTX 5080" } } as never), null, "the GPU step ran and measured nothing");
+	eq(gpuOfRow({ metrics: {}, dims: { stage: "sandbox" } } as never), null, "a step's name says nothing");
 });
 
 export function run(): number {

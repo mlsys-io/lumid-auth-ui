@@ -19,6 +19,7 @@ import type { MeExperiment, MeExperimentRow } from "@/api/me";
 import type { AppSpec, FeedbackMetric, FeedbackStep, GoalLimit } from "@/lib/app-spec";
 import { experimentLoop, humanId } from "@/lib/research-map";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
+import { gpuOfRow } from "@/lib/measured-by";
 
 /** A feedback step as the grid needs it. */
 export interface EvidenceStepSpec { step: string; gate?: string; service?: string; metrics: Array<Pick<FeedbackMetric, "name"> & Partial<Omit<FeedbackMetric, "name">>> }
@@ -195,6 +196,8 @@ export interface EvidenceCell {
 	value: number | null;
 	/** Why it failed the gate, in words. */
 	reason?: string;
+	/** The card the newest result was measured on ("RTX 5080"), only when its own row says a GPU measured it. */
+	gpu?: string;
 	cost_usd: number;
 	/** Results recorded at this step (reruns included). */
 	n: number;
@@ -426,7 +429,7 @@ export function evidenceOf(input: {
 			const means = Object.fromEntries(Object.entries(sums).map(([key, t]) => [key, { mean: t.sum / t.n, n: t.n }]));
 			row.set(s.step, {
 				state, metrics: { ...(last?.metrics ?? {}) }, means, value: vals.length ? vals.reduce((a, x) => a + x, 0) / vals.length : null,
-				...(reason ? { reason } : {}), cost_usd: cost, n: rs.length,
+				...(reason ? { reason } : {}), ...(last && gpuOfRow(last) ? { gpu: gpuOfRow(last)! } : {}), cost_usd: cost, n: rs.length,
 			});
 		});
 		cells.set(v.id, row);
@@ -605,7 +608,9 @@ export interface AnswerRow { id: string; label: string; value: string; mark: "be
 	/** The value is from an earlier step than the answer's ("Simulate"): not ranked with the rest. */
 	earlier?: string;
 	/** The number at the answering step (not an earlier step's): what a long list is ranked by. */
-	n?: number }
+	n?: number;
+	/** The card its number at the answering step was measured on ("RTX 5080"): drawn as a small "Measured on" badge. */
+	gpu?: string }
 export interface Answer {
 	/** The column of names: the shared setting ("Max concurrency"), else "Version". */
 	header: string;
@@ -663,6 +668,7 @@ export function answerOf(ev: Evidence, decided = false, runFailed?: ReadonlyMap<
 		const stillTied = !!ev.best && !ev.best.decidedBy && (ev.best.tied?.length ?? 0) > 1 && ev.best.tied!.includes(v.id);
 		const mark: AnswerRow["mark"] = failed ? "failed" : running ? "running" : broke != null ? "run failed" : overWhy ? "over limit" : stillTied ? "tied" : ev.best?.version === v.id ? "best" : value === "—" ? "not run" : "";
 		return { id: v.id, label: short.get(v.id) ?? v.label, value, mark, ...(!prev && at?.value != null ? { n: at.value } : {}), ...(prev ? { earlier: prev.s.label } : {}),
+			...(!prev && at?.gpu ? { gpu: at.gpu } : {}),
 			...(failed ? { why: `didn't pass ${failed.s.label}${failed.c?.reason ? ` — ${failed.c.reason}` : ""}` } : {}),
 			...(broke != null ? { why: `its run failed ${runFailureWords(broke)}`.trim() } : {}),
 			...(!failed && broke == null && overWhy ? { why: overWhy } : {}) };

@@ -58,3 +58,15 @@ export function measuredByWords(by: MeasuredBy | null | undefined): string {
 export function measuredByShort(by: MeasuredBy | null | undefined): string {
 	return by === "gpu" ? "GPU" : by === "sim" ? "simulated" : "other";
 }
+
+/** The card a result was measured on, short ("NVIDIA GeForce RTX 5080 at office" → "RTX 5080"), only for a row that
+ *  was measured on a GPU (`rowMeasuredBy` says so); null for a simulated row or one that names no card. Never guessed
+ *  from a step's name. */
+export function gpuOfRow(row: Pick<MeExperimentRow, "metrics" | "dims">): string | null {
+	if (rowMeasuredBy(row) !== "gpu") return null;
+	const d = row.dims ?? {};
+	const name = [d.measured_on, d.gpu, d.gpu_type].find((x) => typeof x === "string" && x.trim());
+	if (typeof name !== "string") return null;
+	const short = name.replace(/\s+at\s+\S+$/i, "").replace(/^NVIDIA\s+/i, "").replace(/^GeForce\s+/i, "").trim();
+	return short || null;
+}
