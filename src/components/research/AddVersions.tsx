@@ -28,6 +28,7 @@ import {
 } from "@/lib/version-form";
 import type { MeExperiment } from "@/api/me";
 import { useSetupChoices } from "@/hooks/useSetupChoices";
+import { valueProblem } from "@/lib/form-checks";
 import { choiceForPath, versionNameExample, type SetupChoice } from "@/lib/setups";
 
 const fieldCls = "w-full rounded-md border border-ink-200 bg-card px-2 py-1 text-caption text-ink-900 focus:outline-none focus:ring-2 focus:ring-plum-300";
@@ -105,7 +106,18 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 	const baseFields = useMemo(() => settingFields(base), [base]);
 	const fields = useMemo(() => [...baseFields, ...added.map((k) => addedField(k, defaults[k] ?? ""))], [baseFields, added, defaults]);
 	const addable = inputs.filter((k) => !(k in base) && !added.includes(k));
-	const built = useMemo(() => buildSettings(base, fields, edits), [base, fields, edits]);
+	const built = useMemo(() => {
+		const b = buildSettings(base, fields, edits);
+		// A value the setting can't take is said here, before Add, from what the service declares: 999 or "abc"
+		// for a setting that takes 1 to 64 (R16 Tao 9).
+		const checks = fields.flatMap((f) => {
+			if (f.kind === "yesno" || !(f.key in edits) || b.problems.some((x) => x.startsWith(`${f.label}:`))) return [];
+			const c = choices ? choiceForPath(f.path, choices) : undefined;
+			const p = c ? valueProblem(c.title, c.values, c.about, String(edits[f.key]), c.rule) : null;
+			return p ? [p] : [];
+		});
+		return checks.length ? { ...b, problems: [...b.problems, ...checks] } : b;
+	}, [base, fields, edits, choices]);
 	const id = versionIdFrom(name, taken);
 	const formV = useMemo(() => formVersion({ id, name, about, settings: built.settings }), [id, name, about, built.settings]);
 	const formParsed = useMemo(() => parseNewVersions(versionsYaml([formV]), taken, inputs), [formV, taken, inputs]);

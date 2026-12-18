@@ -379,7 +379,7 @@ export interface ModuleListItem {
 	/** Why identity won't run it, in its words (only `name` and this are set). */
 	refused?: string;
 	/** The settings worth comparing (identity v0.5.582): without `in` an input, with `in` a key of that object input. */
-	knobs?: Array<{ name: string; title?: string; in?: string; values?: Array<string | number | boolean>; about?: string }>;
+	knobs?: Array<{ name: string; title?: string; in?: string; values?: Array<string | number | boolean>; about?: string; min?: number; max?: number; integer?: boolean; strict?: boolean }>;
 	/** On a `kind: "service"` entry: the Lumid executor that runs it, and its default setup. */
 	executor?: string;
 	setup?: Record<string, unknown>;

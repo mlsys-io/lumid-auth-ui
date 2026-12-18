@@ -7,7 +7,7 @@ import { placeHoverCard } from "./workflow-dag";
 import { plainCause } from "./activity";
 import { triageFailure } from "./failure-triage";
 import { heightTicks } from "./goal-landscape";
-import { rangeOf, valueProblem, limitProblem } from "./form-checks";
+import { rangeOf, valueProblem, limitProblem, knobRule } from "./form-checks";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -35,6 +35,41 @@ check("text settings take anything; numeric ones with no range still take only n
 	eq(valueProblem("Batch", ["4", "8"], undefined, "x")?.startsWith("Batch takes a number"), true);
 	eq(valueProblem("Batch", ["4", "8"], undefined, ""), null);
 });
+// R16 (Tao 16, Yang 3): the knob's own words were "(9.2 and 9.3: 1 to 64; 9.1 is fixed at 1)" and the exercise
+// numbers were read as the range, so 12 and 24 were refused with "must be 9.2 to 9.3".
+check("exercise numbers in the description are labels, not a range", () => {
+	const about = "requests served at once (9.2 and 9.3: 1 to 64; 9.1 is fixed at 1)";
+	eq(rangeOf(about), { min: 1, max: 64 });
+	eq(rangeOf("applies to exercises 9.2 to 9.3 only"), null);
+	eq(rangeOf("exercises 9.2 to 9.3: range 1 to 64"), { min: 1, max: 64 });
+	eq(rangeOf("tasks 9.2 and 9.3"), null);
+	const t = (v: string) => valueProblem("Max concurrency", ["4", "8", "16", "32"], about, v);
+	eq([t("12"), t("24"), t("1"), t("64")], [null, null, null, null]);
+	eq(t("0"), "Max concurrency must be 1 to 64. 0 is outside that.");
+	eq(t("65"), "Max concurrency must be 1 to 64. 65 is outside that.");
+	eq(t("2.5"), "Max concurrency takes a whole number from 1 to 64. 2.5 isn't one.");
+	eq(t("abc"), 'Max concurrency takes a number from 1 to 64. "abc" isn\'t one.');
+});
+check("a declared min/max/integer wins over the prose and the suggested values", () => {
+	const rule = knobRule({ min: 1, max: 64, integer: true });
+	const v = (t: string) => valueProblem("Max concurrency", ["4", "8"], "9.2 to 9.3", t, rule);
+	eq([v("12"), v("24")], [null, null]);
+	eq(v("0"), "Max concurrency must be 1 to 64. 0 is outside that.");
+	eq(v("65"), "Max concurrency must be 1 to 64. 65 is outside that.");
+	eq(v("1.5"), "Max concurrency takes a whole number from 1 to 64. 1.5 isn't one.");
+	eq(knobRule({}), undefined);
+	// Declared on a setting whose suggested values are not numbers: still a number.
+	eq(valueProblem("Depth", [], undefined, "x", { min: 0, max: 3 }), 'Depth takes a number from 0 to 3. "x" isn\'t one.');
+	eq(valueProblem("Depth", [], undefined, "2.5", { min: 0, max: 3 }), null);
+	eq(valueProblem("Depth", [], undefined, "-1", { min: 0 }), "Depth must be at least 0. -1 is outside that.");
+});
+check("a strict setting takes only its listed values; a loose one still takes any text", () => {
+	const models = ["llm-0.6b", "llm-1.7b", "llm-4b"];
+	eq(valueProblem("Model", models, undefined, "abc", { strict: true }), 'Model takes one of llm-0.6b, llm-1.7b, llm-4b. "abc" isn\'t one.');
+	eq(valueProblem("Model", models, undefined, "llm-4b", { strict: true }), null);
+	eq(valueProblem("Model", models, undefined, "abc"), null);
+});
+
 check("a limit must be a number, said in a whole sentence", () => {
 	eq(limitProblem("ttft_ms_p99", "abc"), 'A limit is a number, like 700. "abc" isn\'t one.');
 	eq(limitProblem("ttft_ms_p99", ""), "Give the limit a number, like 700.");

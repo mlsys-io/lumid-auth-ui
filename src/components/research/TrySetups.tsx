@@ -101,19 +101,19 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 	const choice = choices?.find((c) => c.key === key);
 	// A new choice starts with its suggested values picked.
 	const [picked, setPicked] = useState<string[]>([]);
-	const pick = (k: string) => { setKey(k); setPicked((choices?.find((c) => c.key === k)?.values ?? []).slice(0, 6)); setAdding(""); if (k === key2) pick2(""); };
+	const pick = (k: string) => { setKey(k); setPicked((choices?.find((c) => c.key === k)?.values ?? []).slice(0, 6)); setAdding(""); setBad(null); if (k === key2) pick2(""); };
 	// A second setting makes a grid: one version per combination (2026-12-14, operator: "so as GPU runs, at least
 	// covering 2d parameters" — the goal landscape draws a surface only over a grid of two settings).
 	const [key2, setKey2] = useState("");
 	const choice2 = key2 ? choices?.find((c) => c.key === key2 && c.key !== key) : undefined;
 	const [picked2, setPicked2] = useState<string[]>([]);
 	const [adding2, setAdding2] = useState("");
-	function pick2(k: string) { setKey2(k); setPicked2((choices?.find((c) => c.key === k)?.values ?? []).slice(0, 6)); setAdding2(""); }
+	function pick2(k: string) { setKey2(k); setPicked2((choices?.find((c) => c.key === k)?.values ?? []).slice(0, 6)); setAdding2(""); setBad2(null); }
 	const [bad2, setBad2] = useState<string | null>(null);
 	const addValue2 = () => {
 		const parts = adding2.split(",").map((v) => v.trim()).filter(Boolean);
 		// A value the setting can't take is said, not added (R15 bug 9).
-		const problem = choice2 ? parts.map((v) => valueProblem(choice2.title, choice2.values, choice2.about, v)).find(Boolean) ?? null : null;
+		const problem = choice2 ? parts.map((v) => valueProblem(choice2.title, choice2.values, choice2.about, v, choice2.rule)).find(Boolean) ?? null : null;
 		setBad2(problem);
 		if (problem) return;
 		if (parts.length) setPicked2((p) => [...p, ...parts.filter((v) => !p.includes(v))]);
@@ -126,7 +126,7 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 	const addValue = () => {
 		const parts = adding.split(",").map((v) => v.trim()).filter(Boolean);
 		// A value the setting can't take is said, not added (R15 bug 9): abc and 999 for "1 to 64".
-		const problem = choice ? parts.map((v) => valueProblem(choice.title, choice.values, choice.about, v)).find(Boolean) ?? null : null;
+		const problem = choice ? parts.map((v) => valueProblem(choice.title, choice.values, choice.about, v, choice.rule)).find(Boolean) ?? null : null;
 		setBad(problem);
 		if (problem) return;
 		if (parts.length) setPicked((p) => [...p, ...parts.filter((v) => !p.includes(v))]);
