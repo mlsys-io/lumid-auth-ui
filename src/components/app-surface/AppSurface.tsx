@@ -236,7 +236,9 @@ function AppSurfaceImpl({
     // it). A phone, or no strip, keeps the inline row in its padded band.
     if (embedded) return <AppPageTabs app={app} nav={n} hasSurface current={surface || "home"} embedded inStrip className="-ml-2.5"
       inlineClassName="flex flex-wrap items-center gap-2 px-6 pt-5 pb-2 border-b border-ink-100 flex-shrink-0" stripSpacerClassName="h-5 flex-shrink-0" />;
-    return <AppPageTabs app={app} nav={n} hasSurface current={surface || "home"} embedded={false} className="min-w-0 flex-shrink-0" />;
+    // The row may shrink and scroll sideways inside itself: at 390 px a row that couldn't shrink made the whole
+    // page 799 px wide (onboarding's six pages, spec 36, 2026-12-19).
+    return <AppPageTabs app={app} nav={n} hasSurface current={surface || "home"} embedded={false} className="min-w-0 flex-shrink flex-nowrap overflow-x-auto scrollbar-hide" />;
   };
 
   // Slim chrome row: nav tabs left (when the app declares `ui.nav`), a single
