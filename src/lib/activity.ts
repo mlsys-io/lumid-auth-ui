@@ -418,7 +418,9 @@ function plainCauseInner(reason?: string | null): string {
 		return clip(withPrefix(prefix, ctx ? `${sentence(ctx)}: ${words}` : sentence(words)));
 	}
 
-	if (/(?<![-\w])(timed? ?out|TimeoutError|deadline exceeded)/i.test(s)) return prefix + "Timed out";
+	// `timed? ?out` must not run on into "_": a setting named timeout_s is not a timeout (12-19: a grader's
+	// "limits.memory is not a command service limit (timeout_s; …)" read "Timed out").
+	if (/(?<![-\w])(timed? ?out(?!_)|TimeoutError|deadline exceeded)/i.test(s)) return prefix + "Timed out";
 
 
 	// A bare snake_case outcome ("backend_unavailable").
