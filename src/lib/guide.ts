@@ -476,7 +476,7 @@ export const KNOWN_GUIDES: Record<string, string> = { [ONBOARDING_APP.appName]: 
  *  from the signup wizard, so an existing account (or another browser) never saw the rail (found live 12-19). */
 export function guideButton(pathname: string, active: (ActiveGuide & { open: boolean }) | null,
 	known: Record<string, string> = KNOWN_GUIDES): { kind: "start"; app: string; guide: string } | { kind: "resume" } | null {
-	const m = /^\/studio\/apps\/([^/?#]+)/.exec(pathname);
+	const m = /^\/studio\/(?:apps|a)\/([^/?#]+)/.exec(pathname); // the app's research page or one of its own pages
 	let app = "";
 	try { app = m ? decodeURIComponent(m[1]) : ""; } catch { app = ""; }
 	const guide = app ? known[app] : undefined;
