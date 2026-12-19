@@ -16,7 +16,8 @@ import { Check, ChevronDown, ChevronUp, Circle, PanelRightClose, X } from "lucid
 import { me, MeApiError, waitForIntent } from "@/api/me";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { LUMID_101_YAML } from "@/lib/guide-fixture";
-import { ONBOARDING_APP, positionWords, targetRoute, type GuideStep, type GuideTarget, type StepState } from "@/lib/guide";
+import { ONBOARDING_APP, latestRunOf, positionWords, targetRoute, type AnchorScope, type GuideStep, type GuideTarget, type StepState } from "@/lib/guide";
+import { runRowHref } from "@/lib/run-routes";
 import { cn } from "@/lib/utils";
 import StepCard from "./StepCard";
 import Spotlight, { findAnchor } from "./Spotlight";
@@ -56,7 +57,7 @@ export default function GuideRail() {
 	const location = useLocation();
 	const [viewId, setViewId] = useState<string | null>(null);
 	const [openChapters, setOpenChapters] = useState<Record<string, boolean>>({});
-	const [spot, setSpot] = useState<{ target: GuideTarget; stage?: string; note: string } | null>(null);
+	const [spot, setSpot] = useState<{ target: GuideTarget; scope: AnchorScope; note: string } | null>(null);
 	const [missing, setMissing] = useState<string | null>(null);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [sheetOpen, setSheetOpen] = useState(false);
@@ -68,18 +69,27 @@ export default function GuideRail() {
 	}, [status, viewId]);
 
 	const show = useCallback((step: GuideStep) => {
-		if (!active || !step.show) return;
+		// A show with only a page has nothing to ring: the card links to the page instead.
+		if (!active || !step.show?.target) return;
 		const t = step.show.target;
+		const scope: AnchorScope = { workflow: step.show.workflow, stage: step.show.stage };
 		setMissing(null);
 		if (isNarrow) setSheetOpen(false);
 		const note = step.say.split(/(?<=[.!?])\s/)[0];
-		if (!findAnchor(t, step.show.stage)) {
-			const route = targetRoute(t, { app: active.app, workflow: step.show.workflow });
-			const here = location.pathname + location.search;
-			if (route && route !== here) navigate(route);
+		let route: string | null = null;
+		const wf = step.show.workflow;
+		if ((t === "run.why" || t === "run.result") && wf) {
+			// The Why button and the answer live on ONE run's panel: open the workflow's newest run (succeeded
+			// first). With no run yet, its workflow panel, where the rail then says the control isn't there yet.
+			const r = latestRunOf(g.live, wf);
+			route = r?.id ? runRowHref(r.id) : targetRoute(t, { app: active.app, workflow: wf });
+		} else if (!findAnchor(t, scope)) {
+			route = targetRoute(t, { app: active.app, workflow: wf });
 		}
-		setSpot({ target: t, stage: step.show.stage, note });
-	}, [active, isNarrow, location.pathname, location.search, navigate]);
+		const here = location.pathname + location.search;
+		if (route && route !== here) navigate(route);
+		setSpot({ target: t, scope, note });
+	}, [active, g.live, isNarrow, location.pathname, location.search, navigate]);
 
 	const doIt = useCallback(async (step: GuideStep) => {
 		if (!active || !step.do) return;
@@ -101,7 +111,7 @@ export default function GuideRail() {
 			} else if (step.do.open) {
 				const route = targetRoute(step.do.open, { app: active.app });
 				if (route) navigate(route);
-				setSpot({ target: step.do.open, note: step.say.split(/(?<=[.!?])\s/)[0] });
+				setSpot({ target: step.do.open, scope: {}, note: step.say.split(/(?<=[.!?])\s/)[0] });
 			}
 		} catch (e) {
 			toast.error(e instanceof MeApiError ? e.message : `Couldn't do it: ${(e as Error)?.message || e}`);
@@ -137,7 +147,7 @@ export default function GuideRail() {
 			{g.guide && view && (
 				<StepCard app={active.app} state={view} chapterTitle={chapterOf(view)?.title ?? ""} busy={busy === view.step.id}
 					running={!!(view.step.do?.run && g.running(view.step.do.run)) || !!(view.step.show?.workflow && g.running(view.step.show.workflow))}
-					onShow={view.step.show ? () => show(view.step) : undefined}
+					onShow={view.step.show?.target ? () => show(view.step) : undefined}
 					onDo={view.step.do ? () => void doIt(view.step) : undefined}
 					onTick={(done) => g.tick(view.step.id, done, "ui")} />
 			)}
@@ -198,7 +208,7 @@ export default function GuideRail() {
 	);
 
 	const spotlight = spot && (
-		<Spotlight key={spot.target + (spot.stage ?? "") + location.pathname} target={spot.target} stage={spot.stage} note={spot.note}
+		<Spotlight key={spot.target + (spot.scope.workflow ?? "") + (spot.scope.stage ?? "") + location.pathname} target={spot.target} scope={spot.scope} note={spot.note}
 			onClose={() => setSpot(null)}
 			onMissing={() => { setSpot(null); setMissing("That control isn't on this page yet. It shows up once the step before it is done, or on the app's page."); }} />
 	);

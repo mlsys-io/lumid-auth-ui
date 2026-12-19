@@ -1117,10 +1117,19 @@ with no workflow at all.
   falls back to `lib/guide-fixture.ts`. That file is the onboarding app's `guide/lumid-101.yaml` byte for byte,
   generated from the reference copy `lib/guide-fixtures/lumid-101.yaml`. Refresh both with
   `node scripts/sync-guide-fixture.mjs <app-repo>/guide/lumid-101.yaml`, never by hand: `guide.test.ts` fails when
-  step ids, words, targets or `done_when` drift. `show.stage` rings that one stage node (`data-guide-stage`), and
-  `show.page` doubles as the step's link to `ui/<page>.md`. The wording of `then` is the app's to check, not ours. The guide has its own dark face (`.guide-surface`, `--g-*` tokens), but Studio
+  step ids, words, targets or `done_when` drift. `show.page` doubles as the step's link to `ui/<page>.md`; a show
+  with only a page has no Show me. **Show me is scoped** (`guide anchorQueries`): a control that belongs to a workflow
+  carries `data-guide-workflow` (its Run buttons, its canvas, the run panel's Why and answer), and a step naming
+  `show.workflow` rings only that workflow's control, going to its panel first; `run.why` / `run.result` open the
+  workflow's newest run (`latestRunOf`, succeeded first). Stage nodes are `guideStageOf(node id)` (`stage:` /
+  `step:` / `lumid:service:` / `lumid:measure:`, never Data, Inputs or placeholders) and carry `data-guide-stage` +
+  `data-guide-stage-title`; `show.stage` rings that one. A `{module}` step the workflow's `feedback` names wears the
+  "measurement" badge on the panel's graph (`workflow-dag` `services[].measurement`). The wording of `then` is the
+  app's to check, not ours. The guide's workflow check follows the app's tests/test_guide.py: a workflow the learner
+  makes counts once an earlier step's `say` names its `workflows/<id>.yaml`. The guide has its own dark face (`.guide-surface`, `--g-*` tokens), but Studio
   stays light. Anchors are `data-guide="<target>"` (13, `GUIDE_TARGETS`). Entry point: `/onboarding` card "Learn Lumid
-  in 30 minutes". Check: `e2e/guide-rail-mock.mjs` (mocked, 1500 and 390 px, light and dark).
+  in about an hour" (the guide's own estimate, until a measured time exists). Check: `e2e/guide-rail-mock.mjs` (mocked, 1500 and 390 px, light and dark; the app page's
+  research map: scoped Run, the Act stage, the newest run's Why).
 - **Chain stages on the canvas**: `projectXpio` draws `engine.stages` one node each (`stage:<id>`; parents come from
   `needs`, else the stage before). A `{module}` stage wears a "measurement" pill. Status comes from the latest
   cycle's `summary.stages` via `run-graph stageRowWords`.

@@ -104,7 +104,7 @@ export interface UseGuide {
 }
 
 const POLL_MS = 20_000;
-const runRow = (r: MeRunRow): GuideRun => ({ workflow: r.workflow_slug || r.name, state: r.state, ref: r.git?.ref });
+const runRow = (r: MeRunRow): GuideRun => ({ workflow: r.workflow_slug || r.name, state: r.state, ref: r.git?.ref, id: r.run_id, ...(typeof r.started_at === "number" ? { at: r.started_at } : {}) });
 const tsOfRun = (r: MeRunRow) => r.run_id.match(/:(\d{8}T\d{6}Z)$/)?.[1] ?? null;
 
 export function useGuide(active: ActiveGuide | null, fixtureYaml?: string): UseGuide {

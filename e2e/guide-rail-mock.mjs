@@ -54,7 +54,35 @@ const PAGE_MD = [
 const RUNS = [
 	{ run_id: `scheduled:${APP}:check_setup:20261219T100000Z`, workflow_slug: `${APP}:check_setup`, kind: 'scheduled', name: 'check_setup', app: APP, state: 'succeeded', started_at: now - 1800, duration_s: 40 },
 	{ run_id: `scheduled:${APP}:solve_case:${TS}`, workflow_slug: `${APP}:solve_case`, kind: 'scheduled', name: 'solve_case', app: APP, state: 'succeeded', started_at: now - 900, duration_s: 170 },
+	// An older solve_case run: run.why must open the NEWEST one (TS), not this.
+	{ run_id: `scheduled:${APP}:solve_case:20261219T080000Z`, workflow_slug: `${APP}:solve_case`, kind: 'scheduled', name: 'solve_case', app: APP, state: 'succeeded', started_at: now - 9000, duration_s: 160 },
 ];
+// The app's spec as the research map reads it (GET /me/apps/:app/config): check_setup and solve_case as the app ships
+// them (workflows/*.yaml), with solve_case's analyze stage a {module} step the feedback names: the measurement.
+const SPEC = `title: Onboarding
+workflows:
+- id: check_setup
+  title: "0. Check my setup"
+  run: manual
+  steps: {python: check_setup}
+- id: solve_case
+  title: "1. Solve a consulting case"
+  run: manual
+  inputs: {case: PremierOil, question: Q4, style: ""}
+  steps:
+    workflows:
+    - {id: observe, python: case_observe, inputs: {case: "{{ args.case }}", question: "{{ args.question }}"}}
+    - {id: hypothesize, python: case_hypothesize, inputs: {work: "{{ steps.observe.work }}", style: "{{ args.style }}"}}
+    - {id: act, python: case_act, inputs: {work: "{{ steps.observe.work }}"}, timeout_s: 900}
+    - {id: analyze, module: grade_case, inputs: {case: "{{ steps.observe.case }}", answer: "{{ steps.act.answer }}"}}
+  feedback:
+  - step: analyze
+    metrics:
+    - {name: score, better: higher}
+    - {name: keypoint_score, better: higher}
+`;
+const WF_ROWS = ['check_setup', 'solve_case'].map((loop) => ({ slug: `${APP}:${loop}`, kind: 'scheduled', app: APP, loop, name: loop,
+	display_name: loop === 'solve_case' ? '1. Solve a consulting case' : '0. Check my setup', schedule: '@trigger', definition: loop === 'solve_case' ? DEF : { name: loop } }));
 const PROGRESS = { steps: { 'read-idea': { done_at: '2026-12-19T09:58:00Z', via: 'ui' }, 'claude-code-machine': { done_at: '2026-12-19T10:00:00Z', via: 'cli' } } };
 
 const ok = (data) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ ret_code: 0, message: 'ok', data }) });
@@ -77,7 +105,14 @@ async function context(b, { width, height, dark }) {
 		if (p === '/api/v1/me/apps') return route.fulfill(ok({ apps: [{ name: APP, has_manifest: true, has_xpcloud: true, has_user_overrides: false, status: 'ready', ui: { sidebar: { label: 'Onboarding', icon: 'graduation-cap' }, nav: [{ surface: 'start', label: 'Start' }] } }] }));
 		if (p === `/api/v1/me/apps/${APP}/ui/start` || p === `/api/v1/me/apps/${APP}/ui`) return route.fulfill(ok({ app: APP, surface: 'start', markdown: PAGE_MD, nav: [{ surface: 'start', label: 'Start' }] }));
 		if (p === `/api/v1/me/workflows/${APP}:solve_case`) return route.fulfill(ok({ slug: `${APP}:solve_case`, kind: 'scheduled', app: APP, loop: 'solve_case', definition: DEF }));
-		if (p === '/api/v1/me/cycles') return route.fulfill(ok({ cycles: [{ ts: TS }] }));
+		if (p === `/api/v1/me/apps/${APP}/config`) return route.fulfill(ok({ app: APP, yaml: SPEC, bytes: SPEC.length, sha: 'spec1' }));
+		if (p === '/api/v1/me/experiments' || p === `/api/v1/me/apps/${APP}/experiments`) return route.fulfill(ok({ experiments: [], count: 0 }));
+		if (p === '/api/v1/me/workflows') return route.fulfill(ok({ workflows: WF_ROWS, count: WF_ROWS.length, as_of: new Date().toISOString() }));
+		if (p === '/api/v1/me/cycles') {
+			const loop = u.searchParams.get('loop');
+			const rows = loop && loop !== 'solve_case' ? [] : [{ app: APP, loop: 'solve_case', ts: TS, ok: true, started_at: now - 900, duration_s: 170, metrics: { score: 72 } }];
+			return route.fulfill(ok({ cycles: rows, count: rows.length }));
+		}
 		if (p.startsWith(`/api/v1/me/cycles/${APP}/solve_case/`)) return route.fulfill(ok(CYCLE));
 		if (p === '/api/v1/me/runs') return route.fulfill(ok({ runs: RUNS, count: RUNS.length, total: RUNS.length, next_cursor: '', as_of: new Date().toISOString() }));
 		if (p === `/api/v1/me/apps/${APP}/files` && u.searchParams.get('path') === 'guide/lumid-101.yaml') return route.fulfill(ok({ path: 'guide/lumid-101.yaml', content: GUIDE_YAML, sha: 'x', source: 'repo', editable: false }));
@@ -132,6 +167,67 @@ for (const dark of [false, true]) {
 		assert(!!rm && !!am && Math.abs(rm[0] - am[0]) < 4 && Math.abs(rm[1] - am[1]) < 4, `${theme}: the ring is on the Act stage (show.stage), not the first stage`);
 		await page.screenshot({ path: `${OUT}/rail-desktop-1500-${theme}-spotlight.png` });
 		assert(errs.length === 0, `${theme} desktop: no page errors ${errs.join(' | ').slice(0, 300)}`);
+		await ctx.close();
+	}
+	// ── desktop, 1500 px: the app's research map (what ui/start.md's app-workflows surface draws) ──
+	{
+		const ctx = await context(b, { width: 1500, height: 940, dark });
+		const page = await ctx.newPage();
+		const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
+		// Open a step's card from the chapter list (its chapter may be folded).
+		const item = async (id, chapter) => {
+			if (chapter && await page.locator(`[data-guide-item="${id}"]`).count() === 0) await page.locator(`[data-guide-chapter="${chapter}"] > button[aria-expanded]`).click();
+			await page.locator(`[data-guide-item="${id}"]`).click();
+			await page.locator(`[data-guide-step="${id}"]`).waitFor({ timeout: 8000 });
+		};
+		const ringOn = async (sel) => {
+			await page.locator('[data-guide-spotlight]').waitFor({ timeout: 8000 }).catch(() => {});
+			await page.waitForTimeout(1100);
+			const r = await page.locator('.guide-spot').boundingBox().catch(() => null);
+			const t = await page.locator(sel).first().boundingBox().catch(() => null);
+			return !!r && !!t && Math.abs(r.x + r.width / 2 - (t.x + t.width / 2)) < 4 && Math.abs(r.y + r.height / 2 - (t.y + t.height / 2)) < 4;
+		};
+		const closeSpot = async () => { await page.keyboard.press('Escape'); await page.waitForTimeout(300); };
+		// Start on ANOTHER workflow's panel: its Run button is on screen.
+		await page.goto(`${BASE}/studio/apps/${APP}?wf=check_setup`, { waitUntil: 'domcontentloaded' });
+		await page.locator('[data-guide-rail="docked"]').waitFor({ timeout: 60000 });
+		await page.locator('[data-guide="workflow.run"][data-guide-workflow="check_setup"]').first().waitFor({ timeout: 30000 })
+			.catch(async (e) => { await page.screenshot({ path: `${OUT}/fail-map-${theme}.png` }); throw e; });
+		// Item 3: "Run Solve a consulting case" rings solve_case's Run, never check_setup's on screen.
+		await item('run-case');
+		await page.locator('[data-guide-show]').click();
+		const runRing = await ringOn('[data-guide="workflow.run"][data-guide-workflow="solve_case"]');
+		// The map takes ?wf= into its selection and tidies the address, so the panel on screen is the check.
+		assert(await page.locator('[data-guide="workflow.run"][data-guide-workflow="solve_case"]').count() > 0
+			&& await page.locator('[data-guide="workflow.run"][data-guide-workflow="check_setup"]').count() === 0, `${theme} map: Show me went to solve_case's panel`);
+		assert(runRing, `${theme} map: the ring is on solve_case's Run, not another workflow's`);
+		await page.screenshot({ path: `${OUT}/map-desktop-1500-${theme}-run.png` });
+		await closeSpot();
+		// Item 4: the panel's graph carries the stage ids and titles; only stages count; analyze is the measurement.
+		await page.locator('[data-built-dag] [data-guide="workflow.stage"]').first().waitFor({ timeout: 15000 }).catch(() => {});
+		const panelStages = await page.locator('[data-built-dag] [data-guide="workflow.stage"]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-guide-stage'), e.getAttribute('data-guide-stage-title')]));
+		assert(JSON.stringify(panelStages.map((x) => x[0])) === JSON.stringify(['observe', 'hypothesize', 'act', 'analyze']), `${theme} map: the panel graph's stages are the chain's, by id (${JSON.stringify(panelStages)})`);
+		assert(panelStages.length > 0 && panelStages.every((x) => !!x[1]), `${theme} map: each stage node carries its title`);
+		assert(await page.locator('[data-built-dag] [data-guide-stage="analyze"] [data-badge="measurement"]').count() === 1, `${theme} map: analyze wears the measurement badge`);
+		assert(await page.locator('[data-built-dag] [data-badge="measurement"]').count() === 1, `${theme} map: only analyze is a measurement`);
+		await item('read-case-stages');
+		await page.locator('[data-guide-show]').click();
+		assert(await ringOn('[data-built-dag] [data-guide-stage="act"]'), `${theme} map: show.stage act rings the Act node, not the first node`);
+		await page.screenshot({ path: `${OUT}/map-desktop-1500-${theme}-stage.png` });
+		await closeSpot();
+		// Item 2: "Read the score" opens the newest solve_case run and rings its Why button.
+		await item('read-case-score');
+		await page.locator('[data-guide-show]').click();
+		await page.waitForURL(/\/w\/solve_case\/r\//, { timeout: 8000 }).catch(() => {});
+		assert(page.url().includes(`/w/solve_case/r/${TS}`), `${theme} map: Show me opened the newest run (${page.url().replace(BASE, '')})`);
+		assert(await ringOn('[data-guide="run.why"][data-guide-workflow="solve_case"]'), `${theme} map: the ring is on that run's Why button`);
+		await page.screenshot({ path: `${OUT}/map-desktop-1500-${theme}-why.png` });
+		await closeSpot();
+		// A page-only show (read-idea): a link to the page, no Show me.
+		await item('read-idea', 'idea');
+		assert(await page.locator('[data-guide-step="read-idea"] [data-guide-show]').count() === 0, `${theme}: a page-only step has no Show me`);
+		assert(await page.locator('[data-guide-step="read-idea"] a[href$="/studio/a/onboarding/idea"]').count() === 1, `${theme}: it links to the idea page`);
+		assert(errs.length === 0, `${theme} map: no page errors ${errs.join(' | ').slice(0, 300)}`);
 		await ctx.close();
 	}
 	// ── phone, 390 px: the bottom sheet, folded then open ──

@@ -115,7 +115,7 @@ export default function RunPanel({ app, loop, runId, version, title, onClose, on
 		</div>
 	);
 	const actions = (<>
-		<button type="button" aria-label="Ask about this run" title="Ask the chat about this run" data-guide="run.why"
+		<button type="button" aria-label="Ask about this run" title="Ask the chat about this run" data-guide="run.why" data-guide-workflow={loop}
 			onClick={() => ask(info.status === "failed"
 				? `Why did the ${title} run of ${fmtWhen(shownTs)} fail, and how do I fix it?`
 				: `Explain what the ${title} run of ${fmtWhen(shownTs)} did and what it found.`, { app, loop, cycle: { app, loop, ts: shownTs } })}
@@ -256,7 +256,7 @@ function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }
 			)}
 			{detail === false
 				? <p className="text-caption text-ink-600">This run&apos;s details aren&apos;t kept here — only its outcome{row?.duration_s ? ` and time (${fmtDuration(row.duration_s)})` : ""}.</p>
-				: <div data-guide="run.result"><RunAnswerCard app={app} loop={loop} runId={ts} detail={d} listRow={row} cycles={cycles} durationS={row?.duration_s} /></div>}
+				: <div data-guide="run.result" data-guide-workflow={loop}><RunAnswerCard app={app} loop={loop} runId={ts} detail={d} listRow={row} cycles={cycles} durationS={row?.duration_s} /></div>}
 			{detail === null && <p className="text-micro text-ink-600" role="status">Reading its steps and numbers…</p>}
 			{said.length > 0 && <RunSaid parts={said} />}
 			<div className="flex flex-wrap items-center gap-1.5" data-run-actions>

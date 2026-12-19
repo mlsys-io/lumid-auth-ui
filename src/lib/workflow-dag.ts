@@ -37,7 +37,10 @@ export interface DagParts {
 	services?: Array<{ use: string; title: string; said?: string; status?: WfNode["status"]; needs?: string[];
 		role?: "service" | "op" | "python" | "graph" | "workflow"; badge?: string;
 		/** Hover only: what the step is, in its service's or op's words. */
-		about?: string }>;
+		about?: string;
+		/** A `{module: …}` step the workflow's feedback names: it is the run's measurement, not part of the work.
+		 *  The service it runs; the card wears a "measurement" badge. */
+		measurement?: string }>;
 	/** A drawn step graph (lumilake/flowmesh projection): its op nodes and edges are drawn as they are. */
 	drawn?: WorkflowGraph | null;
 	/** A Python step, or any other steps shown as one node. */
@@ -160,7 +163,8 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 				...(s.badge ? [["Settings", s.badge] as [string, string]] : []),
 				["Runs after", runsAfter.length ? runsAfter.join(", ") : "its inputs"],
 			] };
-			nodes.push(node(id, s.role ?? "service", s.title, line || undefined, { ...(s.status ? { status: s.status } : {}), params: { hover } }));
+			nodes.push(node(id, s.role ?? "service", s.title, line || undefined, { ...(s.status ? { status: s.status } : {}), params: { hover },
+				...(s.measurement ? { badges: [{ kind: "measurement" as const, label: "measurement", title: `a separate measurement (${s.measurement}) scores the work` }] } : {}) }));
 			for (const from of parents(s, i)) { edges.push(edge(dagServiceId(from), id)); if (!after.has(s.use)) used.add(from); }
 			for (const m of all(s, i).filter((x) => measured.has(x))) late.push(edge(dagMeasureId(m), id));
 		});

@@ -341,7 +341,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				{press.versions || (editable && scheduledAny) ? (
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>
-							<Button size="sm" variant="accent" disabled={busy} data-run-menu data-guide="workflow.run">
+							<Button size="sm" variant="accent" disabled={busy} data-run-menu data-guide="workflow.run" data-guide-workflow={wf.id}>
 								<Play className="h-3.5 w-3.5" />{running ? "Running…" : press.versions ? press.label : "Run"}<ChevronDown className="h-3.5 w-3.5 opacity-80" aria-hidden />
 							</Button>
 						</DropdownMenuTrigger>
@@ -364,7 +364,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 						</DropdownMenuContent>
 					</DropdownMenu>
 				) : (
-					<Button size="sm" variant="accent" onClick={runNow} disabled={busy || running} aria-label={`Run: ${wfLabel(wf)}`} title={press.plainTitle} data-guide="workflow.run">
+					<Button size="sm" variant="accent" onClick={runNow} disabled={busy || running} aria-label={`Run: ${wfLabel(wf)}`} title={press.plainTitle} data-guide="workflow.run" data-guide-workflow={wf.id}>
 						<Play className="h-3.5 w-3.5" />{running ? "Running…" : "Run"}
 					</Button>
 				)}
@@ -711,7 +711,9 @@ export function StepStrip({ app, wf, detail, onEdit, waitForGlide }: { app: stri
 						services: stepCards.map((f, i) => ({ use: f.id, title: f.title, needs: stages[i]?.needs, role: stages[i] ? stageKind(stages[i]) : undefined,
 							said: stages[i] ? stepReadsWords(stages[i], opLabel(String(stages[i].op?.op ?? ""))) : undefined,
 							badge: (stages[i] && settingsWords(stages[i])) || undefined,
-							about: (stages[i] && serviceOf(stages[i].module, services)?.about) || undefined })),
+							about: (stages[i] && serviceOf(stages[i].module, services)?.about) || undefined,
+							// A {module} step the feedback names (onboarding's analyze) is the measurement, said on its card.
+							measurement: stages[i]?.module && wf.feedback.some((fb) => fb.step === stages[i].use) ? stages[i].module : undefined })),
 						own,
 						measures: measureCards.map((f) => {
 							const fb = wf.feedback.find((x) => x.step === f.id);
@@ -739,7 +741,7 @@ export function StepStrip({ app, wf, detail, onEdit, waitForGlide }: { app: stri
 				{/* Movable and resizable (operator: "not moveable or resizable"): an onSelect makes it the view
 				    canvas — drag to pan, the zoom buttons, double-click to zoom — and the box drags taller or
 				    shorter by its bottom-right corner. It starts at the height that fits the whole graph. */}
-				<div className="min-h-[8rem] resize-y overflow-hidden rounded-lg border border-ink-200" style={{ height: builtHeight }} data-built-dag data-guide="workflow.canvas">
+				<div className="min-h-[8rem] resize-y overflow-hidden rounded-lg border border-ink-200" style={{ height: builtHeight }} data-built-dag data-guide="workflow.canvas" data-guide-workflow={wf.id}>
 					{/* Opening a step tells an open guide (stage_seen, onboarding v0.2). */}
 					<WorkflowDagCanvas compact height="100%" graph={builtGraph} onSelect={(id) => { if (id) guideSignal({ kind: "stage_seen", app, workflow: wf.id }); }} focusDim={false} />
 				</div>

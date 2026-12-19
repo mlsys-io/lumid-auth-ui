@@ -82,7 +82,8 @@ const DOMAINS: DomainCard[] = [
     // No one-shot: the guide's first runs are the person's own presses.
     id: "learn",
     icon: GraduationCap,
-    title: "Learn Lumid in 30 minutes",
+    // The guide's own estimate ("Learn Lumid in about an hour", guide/lumid-101.yaml `about`) until a measured time exists.
+    title: "Learn Lumid in about an hour",
     blurb: "Build your first AI scientist, step by step. A guide beside every page shows you each control, or does it for you.",
     appSlug: ONBOARDING_APP.slug,
     appName: ONBOARDING_APP.appName,

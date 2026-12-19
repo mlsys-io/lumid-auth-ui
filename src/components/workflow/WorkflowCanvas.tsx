@@ -56,7 +56,7 @@ export default function WorkflowCanvas({
 	if (isEmptyLoop(definition)) return null;
 
 	return (
-		<div data-guide="workflow.canvas">
+		<div data-guide="workflow.canvas" data-guide-workflow={definition.name || undefined}>
 		<GenericWorkflowCanvas
 			graph={graph}
 			mode={showcase ? "showcase" : running ? "run" : "view"}

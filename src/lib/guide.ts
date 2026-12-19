@@ -27,8 +27,9 @@ export type DoneKind = (typeof DONE_KINDS)[number];
 export interface DoneWhen { kind: DoneKind; arg: string }
 
 /** Where Show me points: the anchor, plus what it is about. `stage` picks one stage node of a workflow's
- *  graph; `page` names the app's own page (ui/<page>.md) that says more. */
-export interface GuideShow { target: GuideTarget; workflow?: string; experiment?: string; stage?: string; page?: string }
+ *  graph; `page` names the app's own page (ui/<page>.md) that says more. A show with only a `page` has no
+ *  control to ring: the step links to the page instead (no Show me button). */
+export interface GuideShow { target?: GuideTarget; workflow?: string; experiment?: string; stage?: string; page?: string }
 
 /** What "Do it for me" does. Only one of these is set. */
 export interface GuideDo { install?: boolean; run?: string; inputs?: Record<string, unknown>; open?: GuideTarget }
@@ -136,13 +137,16 @@ export function parseGuide(src: string | unknown): GuideParse {
 			let show: GuideShow | undefined;
 			if (s.show !== undefined) {
 				const target = isObj(s.show) ? str(s.show.target) : str(s.show);
-				if (!(GUIDE_TARGETS as readonly string[]).includes(target)) errors.push(`${sid}: show.target "${target}" is not an anchor (${GUIDE_TARGETS.join(", ")})`);
+				const page = isObj(s.show) ? str(s.show.page) : "";
+				if (page && !/^[A-Za-z0-9_-]+$/.test(page)) errors.push(`${sid}: show.page "${page}" is not a page name (ui/<name>.md)`);
+				else if (!target && !page) errors.push(`${sid}: show names a target (${GUIDE_TARGETS.join(", ")}) or a page`);
+				else if (target && !(GUIDE_TARGETS as readonly string[]).includes(target)) errors.push(`${sid}: show.target "${target}" is not an anchor (${GUIDE_TARGETS.join(", ")})`);
 				else {
-					show = { target: target as GuideTarget };
+					show = target ? { target: target as GuideTarget } : {};
 					if (isObj(s.show) && str(s.show.workflow)) show.workflow = str(s.show.workflow);
 					if (isObj(s.show) && str(s.show.experiment)) show.experiment = str(s.show.experiment);
 					if (isObj(s.show) && str(s.show.stage)) show.stage = str(s.show.stage);
-					if (isObj(s.show) && /^[A-Za-z0-9_-]+$/.test(str(s.show.page))) show.page = str(s.show.page);
+					if (page) show.page = page;
 				}
 			}
 			let act: GuideDo | undefined;
@@ -213,6 +217,9 @@ export interface GuideRun {
 	ref?: string;
 	/** Did a measurement score it? Known only for the runs the rail looked at. */
 	scored?: boolean;
+	/** Its /me/runs id ("scheduled:<app>:<wf>:<ts>") and start (epoch s), to open the newest one. */
+	id?: string;
+	at?: number;
 }
 
 export interface GuideLive {
@@ -401,8 +408,43 @@ export function targetRoute(t: GuideTarget, ctx: RouteCtx): string | null {
 /** The CSS selector of a target's anchor. */
 export const anchorSelector = (t: GuideTarget) => `[data-guide="${t}"]`;
 
+/** The stage a canvas node is, by its id, for `show.stage` and the `workflow.stage` anchor. Only real stages count:
+ *  a chain stage (`stage:<id>`, the chain canvas), a step (`step:<id>`), a step or measurement of the workflow panel's
+ *  graph (`lumid:service:<id>`, `lumid:measure:<step>`). Data, Inputs, "its own steps" and the dashed placeholders
+ *  are not stages, so `show.stage` can never ring one of them. */
+export function guideStageOf(nodeId: string): string | null {
+	const m = /^(?:stage|step|lumid:service|lumid:measure):(.+)$/.exec(nodeId);
+	return m ? m[1] : null;
+}
+
 /** The selector for one stage node of a workflow's graph (`show.stage`): its node carries data-guide-stage. */
 export const stageSelector = (stage: string) => `[data-guide="workflow.stage"][data-guide-stage="${stage.replace(/["\\]/g, "")}"]`;
+
+/** What a Show me points at, beyond the anchor: the workflow it is about and one stage of it. */
+export interface AnchorScope { workflow?: string; stage?: string }
+
+const WORKFLOW_SCOPED: ReadonlySet<GuideTarget> = new Set(["workflow.run", "workflow.canvas", "workflow.stage", "run.why", "run.result"]);
+
+/** The selectors that may answer a Show me, best first. A workflow's control carries data-guide-workflow (its Run
+ *  button, its canvas, the run panel), so a step about solve_case never rings another workflow's Run that happens to
+ *  be on screen: with a workflow named there is NO unscoped fallback, and the rail goes to that workflow instead. A
+ *  stage is looked for inside its workflow's canvas, then (no stage of that name drawn) any stage of it. */
+export function anchorQueries(t: GuideTarget, scope: AnchorScope = {}): string[] {
+	const clean = (v: string) => v.replace(/["\\]/g, "");
+	const wf = scope.workflow && WORKFLOW_SCOPED.has(t) ? clean(scope.workflow) : "";
+	const stage = t === "workflow.stage" && scope.stage ? stageSelector(scope.stage) : "";
+	if (!wf) return stage ? [stage, anchorSelector(t)] : [anchorSelector(t)];
+	const own = `[data-guide-workflow="${wf}"]`;
+	if (t === "workflow.stage") return [...(stage ? [`${own} ${stage}`] : []), `${own} ${anchorSelector(t)}`];
+	return [`${anchorSelector(t)}${own}`, `${own} ${anchorSelector(t)}`];
+}
+
+/** The run a run.why / run.result step means: the newest succeeded run of its workflow, else its newest run. */
+export function latestRunOf(live: Pick<GuideLive, "runs">, wf: string): GuideRun | null {
+	const mine = live.runs.filter((r) => runIsOf(r, wf));
+	const newest = (rs: GuideRun[]) => rs.reduce<GuideRun | null>((a, r) => (!a || (r.at ?? 0) > (a.at ?? 0) ? r : a), null);
+	return newest(mine.filter((r) => r.state === "succeeded")) ?? newest(mine);
+}
 
 // ── the active guide (which one the rail shows) ───────────────────────────────
 
