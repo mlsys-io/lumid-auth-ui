@@ -5,15 +5,17 @@
 // (the head arrives on the runs stream), except the button.
 
 import { lazy, Suspense, useEffect, useState } from "react";
-import { AlertTriangle, GitCommitHorizontal, Loader2 } from "lucide-react";
+import { AlertTriangle, GitCommitHorizontal, GitFork, Loader2 } from "lucide-react";
 import { useAppGit } from "@/hooks/useAppGit";
 import { badgeHead, badgeWords, commitUrl, draftBranches, refForApp, syncDetail, syncWords } from "@/lib/claude-code";
 import ClaudeCodeButton from "./ClaudeCodeButton";
 const GitConflictDialog = lazy(() => import("./GitConflictDialog"));
+const ForkAppDialog = lazy(() => import("./ForkAppDialog"));
 import { cn } from "@/lib/utils";
 
 export default function AppGitBadge({ app, version, className }: { app: string; version?: string | null; className?: string }) {
-	const { state, cloneUrl } = useAppGit(app);
+	const { state, cloneUrl, isOwner } = useAppGit(app);
+	const [forking, setForking] = useState(false);
 	const [now, setNow] = useState(() => Date.now());
 	const [resolving, setResolving] = useState(false);
 	const head = badgeHead(state);
@@ -57,6 +59,17 @@ export default function AppGitBadge({ app, version, className }: { app: string; 
 					: <span data-git-sync={state.sync} role="status" title={syncDetail(state.sync) ?? undefined} className={chip}>{inner}</span>;
 			})()}
 			{resolving && <Suspense fallback={null}><GitConflictDialog app={app} onClose={() => setResolving(false)} /></Suspense>}
+			{/* Someone who installed another person's app can make it their own (the guide's own-copy step rings this).
+			    Hidden for the owner, and until refs/resolve has said who owns it. The words hide on a phone. */}
+			{isOwner === false && (
+				<button type="button" data-guide="app.fork" data-testid="make-own-copy" onClick={() => setForking(true)}
+					aria-label="Make my own copy" title="Make your own copy of this app, in your own git repo, so you can change it"
+					className="inline-flex h-8 flex-shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-caption font-medium text-ink-700 hover:bg-ink-100 hover:text-ink-900">
+					<GitFork className="h-4 w-4" aria-hidden />
+					<span className="hidden md:inline">Make my own copy</span>
+				</button>
+			)}
+			{forking && <Suspense fallback={null}><ForkAppDialog app={app} onClose={() => setForking(false)} /></Suspense>}
 			<ClaudeCodeButton claudeRef={refForApp(app)} label="Open this app in Claude Code" />
 		</div>
 	);

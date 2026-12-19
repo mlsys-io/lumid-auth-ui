@@ -100,11 +100,6 @@ export function repoDir(cloneUrl: string): string {
 	return last.replace(/\.git$/, "");
 }
 
-/** Once per app. */
-export function appBlock(r: Pick<RefResolve, "clone_url" | "app">): string {
-	return `git clone ${sh(r.clone_url)} && cd ${sh(repoDir(r.clone_url) || r.app)}`;
-}
-
 /** Bring a chat's Claude session onto this machine: `claude --resume` reads ~/.claude/projects/<cwd, every
  *  non-alphanumeric as "-">/<id>.jsonl, and the chat's transcript is only on lum.id (checked against the CLI:
  *  with the file there --resume finds the session, without it "No conversation found"). The token is the one
@@ -114,34 +109,46 @@ export function sessionImport(sessionId: string): string {
 	return `mkdir -p ${dir} && curl -fsS -H "Authorization: Bearer $LUMID_PAT" https://lum.id/api/v1/me/claude-sessions/${sh(sessionId)}/export > ${dir}/${sh(sessionId)}.jsonl`;
 }
 
-/** Per object: move the checkout to the object's state, then open it in Claude Code. */
-export function objectBlock(r: Pick<RefResolve, "ref" | "checkout" | "session_id">): string {
+/** Block 2, "Open this <object>". Safe to paste again: it clones only when the folder is not a clone yet,
+ *  then moves the checkout to the object's state and opens it in Claude Code (contract C6). */
+export function openBlock(r: Pick<RefResolve, "ref" | "checkout" | "session_id" | "clone_url" | "app">): string {
+	const dir = sh(repoDir(r.clone_url) || r.app);
 	const v = sh(r.checkout.value);
 	const move = r.checkout.kind === "branch"
-		? `git fetch origin && git switch ${v} && git pull --ff-only`
-		: `git fetch origin && git switch --detach ${v}`;
+		? `cd ${dir} && git fetch -q origin && git switch ${v} && git pull -q --ff-only`
+		: `cd ${dir} && git fetch -q origin && git switch --detach ${v}`;
 	const open = r.ref.startsWith("chat:")
 		? (r.session_id ? `${sessionImport(r.session_id)}\nclaude --resume ${sh(r.session_id)}` : `claude ${dq(`/mcp__lumid__open ${r.ref}`)}`)
 		: `claude ${dq(`/mcp__lumid__open ${r.ref}`)}`;
-	return `${move}\n${open}`;
+	return `[ -d ${dir}/.git ] || git clone -q ${sh(r.clone_url)} ${dir}\n${move}\n${open}`;
 }
 
 export interface Blocks {
+	/** Block 1, "Set up this computer (once)": the token, the git credential and `claude mcp add`. */
 	machine: string;
-	app: string;
-	object: string;
+	/** Block 2, "Open this <object>": clone if needed, move the checkout, open in Claude Code. */
+	open: string;
 	/** One-line notes shown under the blocks, in words. */
 	notes: string[];
 }
 
 export function buildBlocks(r: RefResolve, pat?: string | null): Blocks {
 	const notes: string[] = [];
+	notes.push("Paste it again any time: it clones only the first time, then moves your copy to this state.");
 	if (r.checkout.kind === "sha") {
 		notes.push("This puts git on that exact commit (detached). To keep working from it, run git switch -c fix/<name>.");
 	}
 	notes.push("If git switch refuses because you have local changes, run git stash first.");
 	if (!r.is_owner) notes.push("You are not the owner, so this is the published version; push your changes to a branch of your own.");
-	return { machine: machineBlock(pat), app: appBlock(r), object: objectBlock(r), notes };
+	return { machine: machineBlock(pat), open: openBlock(r), notes };
+}
+
+/** "Open this workflow", "Open this run", … — block 2's heading. */
+export function openTitle(ref: string): string {
+	const kind = ref.split(":")[0];
+	const noun: Record<string, string> = { app: "app", workflow: "workflow", run: "run", experiment: "experiment", chat: "conversation" };
+	if (kind === "experiment" && /#/.test(ref)) return "Open this version";
+	return `Open this ${noun[kind] ?? "object"}`;
 }
 
 /** What the object is called in the dialog's title, in words. */

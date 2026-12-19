@@ -1,0 +1,122 @@
+// Spotlight — "Show me": dim the page and ring one control, with a one-line note beside it.
+//
+// The control is found by its `data-guide="<target>"` anchor. Rules (plan 1b):
+//   - no anchor on screen means NO overlay, never a ring round nothing: the caller is told (onMissing);
+//   - it follows the control while the page scrolls or resizes;
+//   - Esc, a click anywhere, or the ✕ closes it. The dim never takes the click: pressing the ringed control
+//     both closes the spotlight and does what the control does.
+
+import { useEffect, useLayoutEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { X } from "lucide-react";
+import { anchorQueries, type AnchorScope, type GuideTarget } from "@/lib/guide";
+
+const onScreen = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel))
+	.find((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) ?? null;
+
+/** The first anchor for `target` that is actually on screen (a hidden tab's copy has no size), in the order
+ *  lib/guide anchorQueries gives: the step's own workflow and stage first, never another workflow's control. */
+export function findAnchor(target: GuideTarget, scope: AnchorScope = {}): HTMLElement | null {
+	for (const q of anchorQueries(target, scope)) { const el = onScreen(q); if (el) return el; }
+	return null;
+}
+
+/** Wait up to `ms` for an anchor (a page we just navigated to is still mounting). */
+export function waitForAnchor(target: GuideTarget, ms = 2500, scope: AnchorScope = {}): Promise<HTMLElement | null> {
+	return new Promise((resolve) => {
+		const t0 = Date.now();
+		const look = () => {
+			const el = findAnchor(target, scope);
+			if (el || Date.now() - t0 > ms) { resolve(el); return; }
+			window.setTimeout(look, 120);
+		};
+		look();
+	});
+}
+
+const PAD = 6;
+
+export default function Spotlight({ target, scope, note, onClose, onMissing }: {
+	target: GuideTarget;
+	scope?: AnchorScope;
+	note: string;
+	onClose: () => void;
+	onMissing: () => void;
+}) {
+	const [el, setEl] = useState<HTMLElement | null>(null);
+	const [rect, setRect] = useState<DOMRect | null>(null);
+
+	useEffect(() => {
+		let alive = true;
+		// A page we just navigated to (a workflow's panel, a run) mounts its controls a moment later.
+		void waitForAnchor(target, 4000, scope).then((found) => {
+			if (!alive) return;
+			if (!found) { onMissing(); return; }
+			found.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+			setEl(found);
+		});
+		return () => { alive = false; };
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [target, scope?.workflow, scope?.stage]);
+
+	useLayoutEffect(() => {
+		if (!el) return;
+		let raf = 0;
+		const measure = () => {
+			cancelAnimationFrame(raf);
+			raf = requestAnimationFrame(() => {
+				if (!el.isConnected) { onClose(); return; }
+				setRect(el.getBoundingClientRect());
+			});
+		};
+		measure();
+		const ro = new ResizeObserver(measure);
+		ro.observe(el);
+		window.addEventListener("scroll", measure, true);
+		window.addEventListener("resize", measure);
+		// A smooth scroll moves it for a while: keep measuring for the first second.
+		const settle = window.setInterval(measure, 100);
+		const stop = window.setTimeout(() => window.clearInterval(settle), 1000);
+		return () => {
+			cancelAnimationFrame(raf); ro.disconnect(); window.clearInterval(settle); window.clearTimeout(stop);
+			window.removeEventListener("scroll", measure, true); window.removeEventListener("resize", measure);
+		};
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [el]);
+
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+		const onDown = (e: PointerEvent) => { if (!(e.target as HTMLElement | null)?.closest?.("[data-guide-note]")) onClose(); };
+		window.addEventListener("keydown", onKey, true);
+		window.addEventListener("pointerdown", onDown, true);
+		return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("pointerdown", onDown, true); };
+	}, [onClose]);
+
+	if (!el || !rect) return null;
+	const vw = window.innerWidth;
+	const vh = window.innerHeight;
+	const box = { left: rect.left - PAD, top: rect.top - PAD, width: rect.width + PAD * 2, height: rect.height + PAD * 2 };
+	// The note goes below the control, or above it when there is no room; clamped to the viewport.
+	const noteW = Math.min(300, vw - 24);
+	const below = box.top + box.height + 96 < vh;
+	const noteLeft = Math.max(12, Math.min(vw - noteW - 12, box.left + box.width / 2 - noteW / 2));
+	const noteTop = below ? box.top + box.height + 10 : Math.max(12, box.top - 10);
+
+	return createPortal(
+		<div className="guide-surface pointer-events-none fixed inset-0 z-[95]" data-guide-spotlight={target} aria-live="polite">
+			{/* The ring: its huge box-shadow is the dim. pointer-events none, so the control stays clickable. */}
+			<div aria-hidden className="guide-spot pointer-events-none fixed rounded-lg transition-[left,top,width,height] duration-200 ease-out"
+				style={{ left: box.left, top: box.top, width: box.width, height: box.height }} />
+			<div role="note" data-guide-note
+				className="pointer-events-auto fixed flex items-start gap-2 rounded-lg border border-[color:var(--g-line)] bg-[color:var(--g-card)] px-3 py-2 text-meta text-[color:var(--g-ink)] shadow-e3 animate-lumen-rise"
+				style={{ left: noteLeft, top: noteTop, width: noteW, transform: below ? undefined : "translateY(-100%)" }}>
+				<span className="min-w-0 flex-1 leading-snug">{note}</span>
+				<button type="button" onClick={onClose} aria-label="Close"
+					className="-mr-1 inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md text-[color:var(--g-ink-3)] hover:bg-[color:var(--g-chip)] hover:text-[color:var(--g-ink)]">
+					<X className="h-3.5 w-3.5" aria-hidden />
+				</button>
+			</div>
+		</div>,
+		document.body,
+	);
+}

@@ -82,4 +82,5 @@ export const BADGE_ICON: Record<string, LucideIcon> = {
 	gpu: Cpu,
 	dataset: Database,
 	deploy: Rocket,
+	measurement: Gauge,
 };

@@ -1,0 +1,364 @@
+// Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts (npm run test:workflow).
+import {
+	parseGuide, parseDoneWhen, parseProgress, applyTick, guideStatus, evaluateStep, liveDone, ticksToStore,
+	emptyLive, globMatch, isDraftRef, cycleScored, runIsOf, positionWords, narrateRun, targetRoute, doWords,
+	sentenceCount, titleFromSay, parseActive, anchorSelector, stageSelector, GUIDE_TARGETS, DONE_KINDS, type GuideLive,
+	guideStageOf, anchorQueries, latestRunOf, frameVia, canUndo, viaWords,
+} from "./guide";
+import { parse as parseYaml } from "yaml";
+import { forkInstallError, forkPhaseWords, forkWhatHappens } from "./app-fork";
+import { LUMID_101_YAML } from "./guide-fixture";
+// The reference copy of the onboarding app's guide/lumid-101.yaml (its source of truth is the app repo, also on
+// xp.io main). Refresh both with `node scripts/sync-guide-fixture.mjs <app-repo>/guide/lumid-101.yaml`.
+import LUMID_101_REF from "./guide-fixtures/lumid-101.yaml?raw";
+
+type Check = { name: string; run: () => void };
+const checks: Check[] = [];
+const check = (name: string, run: () => void) => checks.push({ name, run });
+function eq(actual: unknown, expected: unknown, what = "") {
+	if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${what || "value"}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+function ok(c: boolean, what: string) { if (!c) throw new Error(what); }
+
+const g = () => {
+	const p = parseGuide(LUMID_101_YAML);
+	if (!p.guide) throw new Error(`fixture does not parse: ${p.errors.join("; ")}`);
+	return p.guide;
+};
+const live = (o: Partial<GuideLive> = {}): GuideLive => ({ ...emptyLive(), ...o });
+
+// Rawly-typed steps of a guide file, read with the yaml package alone (not with parseGuide).
+type RawStep = { id: string; say: string; then?: string; show?: { target?: string; [k: string]: unknown }; done_when: Record<string, unknown>; do?: Record<string, unknown> };
+const rawSteps = (text: string) => (parseYaml(text) as { chapters: Array<{ id: string; steps: RawStep[] }> }).chapters
+	.map((c) => ({ chapter: c.id, steps: c.steps }));
+
+check("guide: the built-in guide is the onboarding app's file, unchanged (step ids, words, targets, done_when)", () => {
+	const ref = rawSteps(LUMID_101_REF);
+	const fix = parseGuide(LUMID_101_YAML);
+	eq(fix.errors, [], "the built-in guide parses");
+	// Step ids, chapter by chapter: progress is stored by step id, so a drifted id loses people's ticks.
+	eq(fix.guide!.chapters.map((c) => [c.id, c.steps.map((s) => s.id)]), ref.map((c) => [c.chapter, c.steps.map((s) => s.id)]),
+		"step ids drifted from guide-fixtures/lumid-101.yaml; run scripts/sync-guide-fixture.mjs");
+	// Each step's words, target and condition, exactly as the file says them.
+	const steps = fix.guide!.chapters.flatMap((c) => c.steps);
+	ref.flatMap((c) => c.steps).forEach((r, i) => {
+		const s = steps[i];
+		eq(s.say, r.say.trim(), `${r.id} say`);
+		eq(s.then ?? "", (r.then ?? "").trim(), `${r.id} then`);
+		eq(s.show?.target, r.show?.target, `${r.id} show.target`);
+		eq(s.show?.stage, r.show?.stage, `${r.id} show.stage`);
+		eq(s.show?.workflow, r.show?.workflow, `${r.id} show.workflow`);
+		eq(s.show?.page, r.show?.page, `${r.id} show.page`);
+		const [kind] = Object.keys(r.done_when);
+		const v = r.done_when[kind];
+		eq(s.done_when, { kind, arg: v === true ? "" : String(v) }, `${r.id} done_when`);
+		eq(s.do ?? null, r.do ?? null, `${r.id} do`);
+	});
+	eq(LUMID_101_YAML, LUMID_101_REF, "the built-in text differs from the reference copy; run scripts/sync-guide-fixture.mjs");
+});
+
+check("guide: the onboarding guide names the app's real workflows (or one an earlier step makes) and experiments", () => {
+	const G = g();
+	const steps = G.chapters.flatMap((c) => c.steps);
+	// The app ships check_setup, solve_case, speed_up_polar, tweet_signal, reaction_mechanism and bring_your_task.
+	const APP_WORKFLOWS = new Set(["check_setup", "solve_case", "speed_up_polar", "tweet_signal", "reaction_mechanism", "bring_your_task"]);
+	// The app's own rule (tests/test_guide.py): a workflow the learner makes counts once an EARLIER step's `say` tells
+	// them to create workflows/<id>.yaml. Shown and run-for-you workflows must be shipped ones.
+	const made = new Set<string>();
+	const named = new Set<string>();
+	for (const s of steps) {
+		const known = (w: string) => APP_WORKFLOWS.has(w) || made.has(w);
+		if (["run_succeeded", "run_scored", "stage_seen", "draft_run"].includes(s.done_when.kind)) {
+			ok(known(s.done_when.arg), `${s.id}: done_when names ${s.done_when.arg}, which the app doesn't ship and no earlier step makes`);
+			named.add(s.done_when.arg);
+		}
+		if (s.show?.workflow) ok(APP_WORKFLOWS.has(s.show.workflow), `${s.id}: show names ${s.show.workflow}, not a shipped workflow`);
+		if (s.do?.run) ok(APP_WORKFLOWS.has(s.do.run), `${s.id}: do.run names ${s.do.run}, not a shipped workflow`);
+		for (const m of (s.cli ?? "").matchAll(/workflow:onboarding\/([a-z0-9_]+)/g)) ok(known(m[1]), `${s.id}: cli names ${m[1]}`);
+		for (const m of s.say.matchAll(/workflows\/([a-z0-9_]+)\.yaml/g)) made.add(m[1]);
+	}
+	eq([...made], ["my_case"], "the learner makes exactly one workflow");
+	eq([...named].sort(), ["check_setup", "my_case", "reaction_mechanism", "solve_case", "speed_up_polar", "tweet_signal"]);
+	const exps = steps.filter((s) => s.done_when.kind === "experiment_verdict").map((s) => s.done_when.arg);
+	eq(exps, ["evolve_case"]);
+	ok(steps.every((s) => (DONE_KINDS as readonly string[]).includes(s.done_when.kind)), "only the agreed done_when kinds");
+});
+
+check("guide: the built-in guide parses into the five chapters, with no content-rule warnings", () => {
+	const p = parseGuide(LUMID_101_YAML);
+	eq(p.errors, []);
+	eq(p.warnings, []);
+	const G = p.guide!;
+	eq(G.chapters.map((c) => c.id), ["idea", "setup", "operate", "implement", "evolve"]);
+	eq(G.chapters.map((c) => c.steps.length), [1, 3, 7, 5, 3]);
+	eq(G.chapters[3].steps[0].id, "own-copy", "implement starts with your own copy");
+	eq(G.chapters[3].steps[0].done_when, { kind: "manual", arg: "" });
+	eq(G.chapters[3].steps[0].show, { target: "app.fork" }, "own-copy rings the app header's Make my own copy");
+	eq(G.chapters[3].steps[0].do, { fork: true }, "own-copy's Do it for me opens the fork confirm");
+	eq(doWords(G.chapters[3].steps[0].do), "Make my copy");
+	const operate = G.chapters[2];
+	eq(operate.steps.filter((s) => s.do?.run).map((s) => s.do!.run), ["solve_case", "speed_up_polar", "tweet_signal", "reaction_mechanism"], "operate runs the 4 examples");
+	const install = G.chapters[1].steps[0];
+	eq(install.done_when, { kind: "installed", arg: "" });
+	eq(install.show, { target: "app.install" });
+	eq(install.do, { install: true });
+	eq(install.title, "Install this app", "a step with no title takes its first sentence");
+	eq(operate.steps[0].do, { run: "solve_case", inputs: { case: "PremierOil", question: "Q4" } });
+	eq(operate.steps[1].show, { target: "workflow.stage", workflow: "solve_case", stage: "act" });
+	eq(G.chapters[0].steps[0].show, { page: "idea" }, "read-idea shows a page, no control to ring");
+	eq(G.chapters[0].steps[0].link, "ui/idea.md", "show.page doubles as the step's read-more link");
+});
+
+check("guide: the contract's example step parses exactly", () => {
+	const p = parseGuide(`id: lumid-101
+title: Your first AI scientist
+chapters:
+- id: setup
+  title: Set up
+  steps:
+  - id: install
+    say: "Install the app. It holds the four examples you will run."
+    show: {target: app.install}
+    do: {install: true}
+    done_when: {installed: true}
+    then: "You should now see the app in My Apps."
+    cli: "app_get ref=app:onboarding"
+`);
+	eq(p.errors, []);
+	const s = p.guide!.chapters[0].steps[0];
+	eq(s.title, "Install the app", "a step with no title takes its first sentence");
+	eq(s.cli, "app_get ref=app:onboarding");
+});
+
+check("guide: bad specs are refused in words, never thrown", () => {
+	eq(parseGuide("::: not yaml").guide, null);
+	eq(parseGuide("- a list").errors, ["a guide is a YAML mapping with id, title and chapters"]);
+	const p = parseGuide({ id: "x", title: "X", chapters: [{ id: "c", title: "C", steps: [
+		{ id: "a", say: "Hi.", done_when: { teleported: true } },
+		{ id: "a", say: "Hi.", show: { target: "nowhere" } },
+	] }] });
+	ok(p.guide === null, "refused");
+	ok(p.errors.some((e) => /unknown kind "teleported"/.test(e)), p.errors.join("|"));
+	ok(p.errors.some((e) => /used twice/.test(e)), "duplicate ids are refused (progress is keyed by id)");
+	ok(p.errors.some((e) => /not an anchor/.test(e)), "an unknown target is refused");
+	const q = parseGuide({ id: "x", title: "X", chapters: [{ id: "c", title: "C", steps: [
+		{ id: "a", say: "Hi.", show: {} }, { id: "b", say: "Hi.", show: { page: "../x" } },
+	] }] });
+	ok(q.errors.some((e) => /^a: show names a target/.test(e)), "a show with neither target nor page is refused");
+	ok(q.errors.some((e) => /^b: show.page/.test(e)), "a page is a plain name");
+	const r = parseGuide({ id: "x", title: "X", chapters: [{ id: "c", title: "C", steps: [{ id: "a", say: "Read it.", show: { page: "idea" } }] }] });
+	eq(r.guide!.chapters[0].steps[0].show, { page: "idea" }, "a page-only show parses, with no target");
+	eq(r.guide!.chapters[0].steps[0].link, "ui/idea.md");
+});
+
+check("guide: content rules warn (more than two sentences); then is the app's to word", () => {
+	const p = parseGuide({ id: "x", title: "X", chapters: [{ id: "c", title: "C", steps: [
+		{ id: "a", say: "One. Two. Three.", then: "Done." },
+	] }] });
+	ok(!!p.guide, "warnings don't refuse");
+	eq(p.warnings.length, 1);
+	eq(sentenceCount("Press Run. An AI answers a real case, then a grader scores it."), 2);
+	eq(sentenceCount("Use v0.2.1 of it."), 1, "a version number is not a sentence end");
+	eq(titleFromSay("Run the chemistry example on a GPU with the simulator server. Then wait."), "Run the chemistry example on a GPU with the sim…");
+});
+
+check("guide: done_when forms", () => {
+	eq(parseDoneWhen("manual"), { kind: "manual", arg: "" });
+	eq(parseDoneWhen({ git_pushed: "cc/*" }), { kind: "git_pushed", arg: "cc/*" });
+	ok(typeof parseDoneWhen({ run_succeeded: "" }) === "string", "a run condition names its workflow");
+	ok(typeof parseDoneWhen({ a: 1, b: 2 }) === "string", "one condition only");
+});
+
+check("guide: each done_when kind against live state", () => {
+	const L = live({
+		installed: true, ccTokens: 1, pushes: ["cc/my-first"], verdicts: ["evolve_case"], seen: ["solve_case"],
+		runs: [
+			{ workflow: "onboarding:solve_case", state: "succeeded", scored: true, ref: "main" },
+			{ workflow: "speed_up_polar", state: "succeeded", scored: false },
+			{ workflow: "onboarding:solve_case", state: "succeeded", ref: "cc/my-first" },
+			{ workflow: "check_setup", state: "failed" },
+		],
+	});
+	ok(liveDone({ kind: "installed", arg: "" }, L), "installed");
+	ok(liveDone({ kind: "run_succeeded", arg: "solve_case" }, L), "slug rows match the bare id");
+	ok(!liveDone({ kind: "run_succeeded", arg: "check_setup" }, L), "a failed run is not done");
+	ok(liveDone({ kind: "run_scored", arg: "solve_case" }, L), "scored");
+	ok(!liveDone({ kind: "run_scored", arg: "speed_up_polar" }, L), "succeeded without a score is not scored");
+	ok(liveDone({ kind: "stage_seen", arg: "solve_case" }, L), "seen");
+	ok(liveDone({ kind: "cc_token_exists", arg: "" }, L), "token");
+	ok(!liveDone({ kind: "cc_token_exists", arg: "" }, live()), "no token");
+	ok(liveDone({ kind: "git_pushed", arg: "cc/*" }, L), "glob");
+	ok(!liveDone({ kind: "git_pushed", arg: "release/*" }, L), "other glob");
+	ok(liveDone({ kind: "draft_run", arg: "solve_case" }, L), "draft run");
+	ok(!liveDone({ kind: "draft_run", arg: "speed_up_polar" }, L), "no ref, no draft");
+	ok(liveDone({ kind: "experiment_verdict", arg: "evolve_case" }, L), "verdict");
+	ok(!liveDone({ kind: "manual", arg: "" }, L), "manual is never live");
+});
+
+check("guide: helpers — glob, draft refs, workflow match, scored", () => {
+	ok(globMatch("cc/*", "cc/a/b"), "* spans slashes");
+	ok(!globMatch("cc/*", "main"), "no match");
+	ok(globMatch("v?.x", "v1.x") && !globMatch("v?.x", "v12.x"), "?");
+	ok(globMatch("a.b", "a.b") && !globMatch("a.b", "axb"), "dots are literal");
+	ok(isDraftRef("cc/x") && isDraftRef("refs/heads/cc/x"), "draft");
+	ok(!isDraftRef("main") && !isDraftRef("refs/tags/v0.2.0") && !isDraftRef(""), "live refs");
+	ok(runIsOf({ workflow: "onboarding:solve_case" }, "solve_case") && !runIsOf({ workflow: "x:solve_case2" }, "solve_case"), "match");
+	ok(cycleScored({ metrics: { score: 0.7 } }), "summary metric");
+	ok(cycleScored({ stages: [{ loop: "grade_case", status: "done", metrics: { score: 0 } }] }), "a zero is still a score");
+	ok(!cycleScored({ stages: [{ loop: "grade_case", status: "failed", metrics: { score: 1 } }] }), "a failed measurement is not a score");
+	ok(!cycleScored({ metrics: { note: "x" } }) && !cycleScored(null), "no number");
+});
+
+check("guide: status — current step, counts, stored ticks win and say how", () => {
+	const G = g();
+	let s = guideStatus(G, live(), {});
+	eq(s.current!.step.id, "read-idea");
+	eq(s.done, 0);
+	eq(positionWords(G, s.current), "Chapter 1 of 5 · step 1 of 1");
+	const progress = { "read-idea": { done_at: "2026-12-19T10:00:00Z", via: "cli" as const } };
+	s = guideStatus(G, live({ installed: true }), progress);
+	eq(s.current!.step.id, "check-setup", "install is done by live state; check-setup is next");
+	eq(s.steps.find((x) => x.step.id === "read-idea")!.via, "cli");
+	eq(s.steps.find((x) => x.step.id === "install")!.via, "auto");
+	eq(s.chapters[1], { id: "setup", title: "Set up (no keys)", done: 1, total: 3 });
+	eq(evaluateStep(G.chapters[0].steps[0], live(), {}), { done: false, via: null });
+	const all = Object.fromEntries(s.steps.map((x) => [x.step.id, { done_at: "t", via: "ui" as const }]));
+	const fin = guideStatus(G, live(), all);
+	eq(fin.current, null);
+	eq(positionWords(G, null), "All 5 chapters done");
+});
+
+check("guide: every tick the rail derives from live state is saved once, never a manual one (finding 8)", () => {
+	const G = g();
+	const L = live({ installed: true, pushes: ["cc/x"], seen: ["solve_case"] });
+	eq(ticksToStore(G, L, {}), ["install", "read-case-stages", "draft"], "install is derived too, so guide_get sees it");
+	eq(ticksToStore(G, L, { install: { done_at: "t", via: "cli" }, "read-case-stages": { done_at: "t", via: "auto" } }), ["draft"], "a saved row is never rewritten");
+	const runs = live({ installed: true, ccTokens: 1, runs: [{ workflow: "onboarding:solve_case", state: "succeeded" }, { workflow: "onboarding:check_setup", state: "succeeded" }] });
+	const derived = ticksToStore(G, runs, {});
+	const all = G.chapters.flatMap((c) => c.steps);
+	ok(derived.length >= 3, `runs, tokens and the install are stored (${derived.join(", ")})`);
+	ok(derived.every((id) => all.find((s) => s.id === id)!.done_when.kind !== "manual"), "no manual step is ever written");
+	ok(!derived.includes("own-copy") && !derived.includes("read-idea"), "manual steps wait for the person's press");
+	eq(ticksToStore(G, live(), {}), [], "nothing live, nothing written");
+});
+
+check("guide: a do: {fork: true} step parses; do refuses junk", () => {
+	const base = (extra: string) => `id: t\ntitle: T\nchapters:\n- id: c\n  title: C\n  steps:\n  - id: s\n    say: "Copy it."\n${extra}`;
+	eq(parseGuide(base("    do: {fork: true}\n")).guide!.chapters[0].steps[0].do, { fork: true });
+	eq(parseGuide(base("    show: {target: app.fork}\n")).guide!.chapters[0].steps[0].show, { target: "app.fork" });
+	ok(parseGuide(base("    do: {fork: yes-please}\n")).errors.some((e) => e.includes("fork: true")), "the error lists fork");
+	eq(targetRoute("app.fork", { app: "onboarding" }), "/studio/apps/onboarding", "Make my own copy lives in the app's header");
+});
+
+check("app fork: the confirm says what happens, each phase in words, and reads a failed install", () => {
+	const lines = forkWhatHappens("onboarding");
+	eq(lines.length, 3);
+	ok(/own on xp\.io, under the same name/.test(lines[0]), "own git repo, same name");
+	ok(/replaces the onboarding installed in My Apps/.test(lines[1]), "replaces the installed one");
+	ok(/original stays in the Marketplace/.test(lines[2]), "the original stays");
+	eq(forkPhaseWords("confirm", "onboarding"), "");
+	ok(/Installing your copy of onboarding/.test(forkPhaseWords("installing", "onboarding")), "phase words");
+	ok(/yours now/.test(forkPhaseWords("done", "onboarding")), "phase words");
+	ok(/still installing/.test(forkPhaseWords("slow", "onboarding")), "phase words");
+	eq(forkInstallError({ ok: true }), null);
+	eq(forkInstallError(undefined), null);
+	eq(forkInstallError({ error: "no space" }), "no space");
+	eq(forkInstallError({ data: { ok: false } }), "the install of your copy didn't finish");
+});
+
+check("guide: a live frame's via says who ticked it; only a Studio press can be undone (finding 6)", () => {
+	eq(frameVia("cli"), "cli");
+	eq(frameVia("auto"), "auto");
+	eq(frameVia("ui"), "ui");
+	eq(frameVia(undefined), "ui", "an older identity's frame has no via: today's reading");
+	eq(frameVia("weird"), "ui");
+	eq([canUndo("ui"), canUndo("cli"), canUndo("auto"), canUndo(null)], [true, false, false, false]);
+	eq(viaWords("cli"), "done in Claude Code");
+	eq(viaWords("auto"), "worked out from what Lumid saw");
+	const G = g();
+	const p = applyTick({}, "services", true, frameVia("cli"), "T");
+	eq(guideStatus(G, live(), p).steps.find((x) => x.step.id === "services")!.via, "cli", "a Claude Code tick stays a Claude Code tick");
+});
+
+check("guide: progress — C4 shape, envelope, junk, local ticks", () => {
+	const raw = { steps: { a: { done_at: "2026-12-19T10:00:00Z", via: "cli" }, b: { done_at: "", via: "ui" }, c: "x", d: { done_at: "t", via: "weird" } } };
+	eq(parseProgress(raw), { a: { done_at: "2026-12-19T10:00:00Z", via: "cli" }, d: { done_at: "t", via: "ui" } });
+	eq(parseProgress({ data: raw }), parseProgress(raw));
+	eq(parseProgress(null), {});
+	const p = applyTick({}, "a", true, "ui", "T");
+	eq(p, { a: { done_at: "T", via: "ui" } });
+	eq(applyTick(p, "a", false, "ui", "T2"), {});
+});
+
+check("guide: routes to a target's page; anchors; button words", () => {
+	eq(targetRoute("workflow.run", { app: "onboarding", workflow: "solve_case" }), "/studio/apps/onboarding?wf=solve_case");
+	eq(targetRoute("run.result", { app: "onboarding", workflow: "solve_case", runId: "20261219T100000Z" }), "/studio/apps/onboarding/w/solve_case/r/20261219T100000Z");
+	eq(targetRoute("tokens.create", { app: "onboarding" }), "/studio/account/tokens");
+	eq(targetRoute("services.page", { app: "onboarding" }), "/studio/research-fleet/services");
+	eq(targetRoute("app.credentials", { app: "onboarding" }), "/studio/a/onboarding/manage");
+	eq(targetRoute("guide.resume", { app: "onboarding" }), null);
+	eq(anchorSelector("workflow.run"), '[data-guide="workflow.run"]');
+	eq(stageSelector("act"), '[data-guide="workflow.stage"][data-guide-stage="act"]');
+	eq(stageSelector('a"]x'), '[data-guide="workflow.stage"][data-guide-stage="a]x"]', "quotes can't break out");
+});
+
+check("guide: which canvas nodes are stages, and which control a scoped Show me may ring", () => {
+	eq(guideStageOf("stage:act"), "act", "chain canvas");
+	eq(guideStageOf("step:observe"), "observe");
+	eq(guideStageOf("lumid:service:analyze"), "analyze", "the workflow panel's graph");
+	eq(guideStageOf("lumid:measure:grade"), "grade");
+	for (const id of ["lumid:inputs", "lumid:data", "lumid:own", "lumid:add", "trigger", "stage:"]) eq(guideStageOf(id), null, `${id} is not a stage`);
+	eq(anchorQueries("workflow.run"), ['[data-guide="workflow.run"]']);
+	eq(anchorQueries("workflow.run", { workflow: "solve_case" }),
+		['[data-guide="workflow.run"][data-guide-workflow="solve_case"]', '[data-guide-workflow="solve_case"] [data-guide="workflow.run"]'],
+		"a named workflow: only its own Run, never another's");
+	eq(anchorQueries("workflow.stage", { workflow: "solve_case", stage: "act" }),
+		['[data-guide-workflow="solve_case"] [data-guide="workflow.stage"][data-guide-stage="act"]', '[data-guide-workflow="solve_case"] [data-guide="workflow.stage"]']);
+	eq(anchorQueries("workflow.stage", { stage: "act" }), ['[data-guide="workflow.stage"][data-guide-stage="act"]', '[data-guide="workflow.stage"]']);
+	eq(anchorQueries("services.page", { workflow: "solve_case" }), ['[data-guide="services.page"]'], "a page anchor is not scoped");
+	eq(anchorQueries("run.why", { workflow: 'x"y' })[0], '[data-guide="run.why"][data-guide-workflow="xy"]');
+});
+
+check("guide: run.why opens the workflow's newest run, succeeded first", () => {
+	const L = live({ runs: [
+		{ workflow: "onboarding:solve_case", state: "succeeded", id: "scheduled:onboarding:solve_case:A", at: 100 },
+		{ workflow: "onboarding:solve_case", state: "failed", id: "scheduled:onboarding:solve_case:C", at: 300 },
+		{ workflow: "onboarding:solve_case", state: "succeeded", id: "scheduled:onboarding:solve_case:B", at: 200 },
+		{ workflow: "onboarding:check_setup", state: "succeeded", id: "scheduled:onboarding:check_setup:D", at: 400 },
+	] });
+	eq(latestRunOf(L, "solve_case")!.id, "scheduled:onboarding:solve_case:B");
+	eq(latestRunOf(live({ runs: [L.runs[1]] }), "solve_case")!.id, "scheduled:onboarding:solve_case:C", "only a failed run: that one");
+	eq(latestRunOf(L, "tweet_signal"), null);
+	eq(GUIDE_TARGETS.length, 14);
+	ok((GUIDE_TARGETS as readonly string[]).includes("app.fork"), "app.fork is an anchor");
+	eq(doWords({ run: "x" }), "Run it for me");
+	eq(doWords(undefined), null);
+});
+
+check("guide: narration names the lit stage", () => {
+	const ids = ["observe", "hypothesize", "act", "grade_case"];
+	eq(narrateRun([{ loop: "observe", status: "done" }, { loop: "hypothesize", status: "done" }, { loop: "act", status: "running" }], ids), "Stage 3 of 4, act, is running.");
+	eq(narrateRun([{ loop: "observe", status: "done" }], ids), "Stage 2 of 4, hypothesize, is next.");
+	eq(narrateRun([], ids), null);
+	eq(narrateRun(ids.map((loop) => ({ loop, status: "done" })), ids), null);
+});
+
+check("guide: the stored active guide tolerates junk", () => {
+	eq(parseActive('{"app":"onboarding","guide":"lumid-101"}'), { app: "onboarding", guide: "lumid-101", open: true });
+	eq(parseActive('{"app":"onboarding","guide":"lumid-101","open":false}')!.open, false);
+	eq(parseActive('{"app":"../x","guide":"a"}'), null);
+	eq(parseActive("nope"), null);
+	eq(parseActive(null), null);
+});
+
+export function run(): number {
+	let failed = 0;
+	for (const c of checks) {
+		try { c.run(); } catch (e) {
+			failed++;
+			console.error(`  ✗ ${c.name}\n      ${(e as Error).message}`);
+		}
+	}
+	return failed;
+}
+export const caseCount = checks.length;

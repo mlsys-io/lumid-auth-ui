@@ -247,7 +247,7 @@ export default function AppSecretsSection({
 	);
 
 	return (
-		<section className="space-y-3">
+		<section className="space-y-3" data-guide="app.credentials">
 			<div className="flex items-start gap-2">
 				<KeyRound className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ink-600" aria-hidden />
 				<div className="min-w-0">

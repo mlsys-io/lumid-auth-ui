@@ -1112,3 +1112,55 @@ html[data-surface="studio"] ::selection {
 @media (prefers-reduced-motion: reduce) {
 	.wf-running-ring { animation: none; }
 }
+
+/* =======================================================================
+ * Guide rail + spotlight (components/guide/). Studio is light-only; the guide
+ * carries its own dark face under `.dark` so it reads on a dark page too.
+ * Colours come from the palette (theme()), never a new hex.
+ * ===================================================================== */
+.guide-surface {
+	--g-bg: theme('colors.ink.50');
+	--g-card: theme('colors.white');
+	--g-ink: theme('colors.ink.900');
+	--g-ink-2: theme('colors.ink.700');
+	--g-ink-3: theme('colors.ink.600');
+	--g-line: theme('colors.ink.200');
+	--g-chip: theme('colors.ink.100');
+	--g-accent: theme('colors.gold.700');
+	--g-accent-ink: theme('colors.white');
+	--g-done: theme('colors.gold.600');
+	--g-live: theme('colors.lagoon.600');
+	--g-ring-track: theme('colors.ink.200');
+	--g-code: theme('colors.ink.100');
+}
+.dark .guide-surface {
+	--g-bg: theme('colors.ink.950');
+	--g-card: theme('colors.ink.900');
+	--g-ink: theme('colors.ink.50');
+	--g-ink-2: theme('colors.ink.200');
+	--g-ink-3: theme('colors.ink.300');
+	--g-line: theme('colors.ink.800');
+	--g-chip: theme('colors.ink.800');
+	--g-accent: theme('colors.gold.300');
+	--g-accent-ink: theme('colors.ink.950');
+	--g-done: theme('colors.gold.400');
+	--g-live: theme('colors.lagoon.300');
+	--g-ring-track: theme('colors.ink.700');
+	--g-code: theme('colors.ink.800');
+}
+/* The spotlight's ring: a soft pulse round the target (Novix motion, signalling "here"). */
+@keyframes guide-ring {
+	0%, 100% { box-shadow: 0 0 0 2px theme('colors.gold.500'), 0 0 0 9999px rgb(21 17 11 / 0.46); }
+	50% { box-shadow: 0 0 0 5px theme('colors.gold.300'), 0 0 0 9999px rgb(21 17 11 / 0.46); }
+}
+.guide-spot { animation: guide-ring 1.6s ease-in-out infinite; }
+/* A tick lands: a short pop. */
+@keyframes guide-tick { 0% { transform: scale(0.4); opacity: 0; } 70% { transform: scale(1.15); opacity: 1; } 100% { transform: none; } }
+.guide-tick { animation: guide-tick 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+/* The phone sheet rises from the bottom. */
+@keyframes guide-sheet { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+.guide-sheet { animation: guide-sheet 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+	.guide-spot { animation: none; box-shadow: 0 0 0 3px theme('colors.gold.500'), 0 0 0 9999px rgb(21 17 11 / 0.46); }
+	.guide-tick, .guide-sheet { animation: none; }
+}

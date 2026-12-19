@@ -1,0 +1,276 @@
+// useGuide — the Guide rail's state: which guide is active (kept per browser), its spec, its progress
+// (identity C4, else this device), and the live state its `done_when` conditions read.
+//
+// The pure rules (parse, evaluate, routes) are src/lib/guide.ts. This file only fetches and listens:
+//   spec      GET /me/apps/:app/files?path=guide/<id>.yaml; the onboarding app falls back to the built-in
+//             copy when the read is refused (identity's file route does not list guide/ yet)
+//   progress  GET/PUT /me/guides/:app/:guide (C4); any failure keeps ticks in localStorage instead
+//   live      /me/apps, /me/runs (+ the runs stream), Claude Code tokens, experiments, app_git pushes,
+//             and "stage opened" signals from the canvas
+//
+// The active guide is a tiny external store (no context) so the shell's resume control, the rail and the
+// onboarding wizard read the same value without a provider.
+
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Compass } from "lucide-react";
+import { me, streamAppGit, streamGuide, streamRuns, type MeRunRow } from "@/api/me";
+import { listPATs } from "@/api/identity";
+import { connectedTokens, shortRef } from "@/lib/claude-code";
+import {
+	applyTick, cycleScored, emptyLive, frameVia, guideStatus, parseActive, parseGuide, parseProgress, runIsOf, ticksToStore,
+	ONBOARDING_APP, type ActiveGuide, type Guide, type GuideLive, type GuideProgress, type GuideRun, type TickVia,
+} from "@/lib/guide";
+
+// ── the active guide ──────────────────────────────────────────────────────────
+
+const ACTIVE_KEY = "lumid_guide_active_v1";
+type Active = (ActiveGuide & { open: boolean; slug?: string }) | null;
+const subs = new Set<() => void>();
+let cached: Active | undefined;
+
+function readActive(): Active {
+	if (cached !== undefined) return cached;
+	let raw: string | null = null;
+	try { raw = localStorage.getItem(ACTIVE_KEY); } catch { /* private mode */ }
+	const a = parseActive(raw);
+	let slug: string | undefined;
+	try { slug = raw ? (JSON.parse(raw) as { slug?: string }).slug : undefined; } catch { /* junk */ }
+	cached = a ? { ...a, ...(typeof slug === "string" ? { slug } : {}) } : null;
+	return cached;
+}
+function writeActive(a: Active) {
+	cached = a;
+	try { if (a) localStorage.setItem(ACTIVE_KEY, JSON.stringify(a)); else localStorage.removeItem(ACTIVE_KEY); } catch { /* ignore */ }
+	subs.forEach((f) => f());
+}
+const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+
+export function useActiveGuide(): Active {
+	return useSyncExternalStore(subscribe, readActive, () => null);
+}
+/** Start (or resume) a guide and open the rail. `slug` lets "Install it for me" install the right repo. */
+export function startGuide(app: string, guide: string, slug?: string) { writeActive({ app, guide, open: true, ...(slug ? { slug } : {}) }); }
+export function setGuideOpen(open: boolean) { const a = readActive(); if (a) writeActive({ ...a, open }); }
+export function stopGuide() { writeActive(null); }
+
+/** "Resume guide": in the Studio header whenever a guide is started but its rail is hidden. */
+export function GuideResumeButton() {
+	const a = useActiveGuide();
+	if (!a || a.open) return null;
+	return (
+		<button type="button" data-guide="guide.resume" onClick={() => setGuideOpen(true)} title="Open the guide where you left it"
+			className="inline-flex h-8 flex-shrink-0 items-center gap-1.5 rounded-full border border-gold-300 bg-gold-50 px-3 text-caption font-medium text-gold-800 hover:bg-gold-100 lumen-press">
+			<Compass aria-hidden className="h-3.5 w-3.5" />Resume guide
+		</button>
+	);
+}
+
+// ── signals from the page (the canvas, a dialog) ──────────────────────────────
+
+export const GUIDE_SIGNAL = "lumid:guide-signal";
+export type GuideSignal = { kind: "stage_seen"; app: string; workflow: string };
+/** Tell an open guide something only the page knows: the person opened a stage node. */
+export function guideSignal(s: GuideSignal) {
+	window.dispatchEvent(new CustomEvent(GUIDE_SIGNAL, { detail: s }));
+}
+
+// ── progress: C4, else this device ────────────────────────────────────────────
+
+const localKey = (a: ActiveGuide) => `lumid_guide_progress:${a.app}:${a.guide}`;
+function readLocal(a: ActiveGuide): GuideProgress {
+	try { return parseProgress(JSON.parse(localStorage.getItem(localKey(a)) || "{}")); } catch { return {}; }
+}
+function writeLocal(a: ActiveGuide, p: GuideProgress) {
+	try { localStorage.setItem(localKey(a), JSON.stringify({ steps: p })); } catch { /* ignore */ }
+}
+
+/** Derived ticks already written this page session (app/guide/step), across remounts of the rail. */
+const autoStored = new Set<string>();
+
+// ── the hook ──────────────────────────────────────────────────────────────────
+
+export type SpecSource = "app" | "builtin";
+export type ProgressStore = "account" | "device";
+
+export interface UseGuide {
+	guide: Guide | null;
+	specError: string | null;
+	specSource: SpecSource | null;
+	progress: GuideProgress;
+	store: ProgressStore;
+	live: GuideLive;
+	status: ReturnType<typeof guideStatus> | null;
+	/** Runs going right now for a workflow, by id. */
+	running: (wf: string) => boolean;
+	tick: (step: string, done: boolean, via?: TickVia) => void;
+	refresh: () => void;
+}
+
+const POLL_MS = 20_000;
+const runRow = (r: MeRunRow): GuideRun => ({ workflow: r.workflow_slug || r.name, state: r.state, ref: r.git?.ref, id: r.run_id, ...(typeof r.started_at === "number" ? { at: r.started_at } : {}) });
+const tsOfRun = (r: MeRunRow) => r.run_id.match(/:(\d{8}T\d{6}Z)$/)?.[1] ?? null;
+
+export function useGuide(active: ActiveGuide | null, fixtureYaml?: string): UseGuide {
+	const app = active?.app ?? "";
+	const gid = active?.guide ?? "";
+	const [guide, setGuide] = useState<Guide | null>(null);
+	const [specError, setSpecError] = useState<string | null>(null);
+	const [specSource, setSpecSource] = useState<SpecSource | null>(null);
+	const [progress, setProgress] = useState<GuideProgress>({});
+	const [store, setStore] = useState<ProgressStore>("account");
+	// Saved progress has been read (or found missing): only then may derived ticks be written, or a first render's
+	// empty progress would PUT every step the server already has.
+	const [progressReady, setProgressReady] = useState(false);
+	const [live, setLive] = useState<GuideLive>(emptyLive);
+	const [rows, setRows] = useState<MeRunRow[]>([]);
+	const [nonce, setNonce] = useState(0);
+	const scoredCache = useRef(new Map<string, boolean>());
+
+	// The spec.
+	useEffect(() => {
+		if (!app || !gid) return;
+		let alive = true;
+		setGuide(null); setSpecError(null); setSpecSource(null);
+		const fallback = (why: string) => {
+			if (fixtureYaml && app === ONBOARDING_APP.appName && gid === ONBOARDING_APP.guide) {
+				const p = parseGuide(fixtureYaml);
+				if (p.guide) { setGuide(p.guide); setSpecSource("builtin"); return; }
+			}
+			setSpecError(why);
+		};
+		me.appFile(app, `guide/${gid}.yaml`)
+			.then((f) => {
+				if (!alive) return;
+				const p = parseGuide(f.content);
+				if (p.guide) { setGuide(p.guide); setSpecSource("app"); }
+				else setSpecError(`guide/${gid}.yaml has problems: ${p.errors.slice(0, 3).join("; ")}`);
+			})
+			.catch((e) => { if (alive) fallback(`Couldn't read guide/${gid}.yaml from ${app}: ${(e as Error)?.message || "unknown error"}`); });
+		return () => { alive = false; };
+	}, [app, gid, fixtureYaml]);
+
+	// Progress.
+	useEffect(() => {
+		if (!active) return;
+		let alive = true;
+		setProgressReady(false);
+		me.guideProgress(active.app, active.guide)
+			.then((r) => { if (alive) { setProgress(parseProgress(r)); setStore("account"); setProgressReady(true); } })
+			.catch(() => { if (alive) { setProgress(readLocal(active)); setStore("device"); setProgressReady(true); } });
+		return () => { alive = false; };
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [app, gid, nonce]);
+
+	const tick = useCallback((step: string, done: boolean, via: TickVia = "ui") => {
+		if (!active) return;
+		const now = new Date().toISOString();
+		setProgress((p) => {
+			const next = applyTick(p, step, done, via, now);
+			if (store === "device") writeLocal(active, next);
+			return next;
+		});
+		if (store === "account") {
+			me.guideTick(active.app, active.guide, step, done, via)
+				.then((r) => { const p = parseProgress(r); if (Object.keys(p).length || !done) setProgress(p); })
+				.catch(() => {
+					// The server stopped keeping it (or never did): keep it here from now on.
+					setStore("device");
+					setProgress((p) => { writeLocal(active, p); return p; });
+				});
+		}
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [app, gid, store]);
+
+	// Live state: installed, runs, tokens, verdicts. Polled while a guide is active, and on every run event.
+	const needsVerdicts = !!guide?.chapters.some((c) => c.steps.some((s) => s.done_when.kind === "experiment_verdict"));
+	const scoredWfs = useMemo(() => {
+		const out: string[] = [];
+		guide?.chapters.forEach((c) => c.steps.forEach((s) => { if (s.done_when.kind === "run_scored") out.push(s.done_when.arg); }));
+		return out;
+	}, [guide]);
+	useEffect(() => {
+		if (!app) return;
+		let alive = true;
+		const load = async () => {
+			const [apps, runs, pats, exps] = await Promise.all([
+				me.listApps().catch(() => null),
+				me.listRuns({ limit: 200 }).catch(() => null),
+				listPATs().catch(() => null),
+				needsVerdicts ? me.experiments(app).catch(() => null) : Promise.resolve(null),
+			]);
+			if (!alive) return;
+			const mine = (runs?.runs ?? []).filter((r) => r.app === app || r.workflow_slug?.startsWith(`${app}:`));
+			setRows(mine);
+			// A run_scored step needs the measurement's number: read the newest succeeded run of each such workflow once.
+			const scored = new Map<string, boolean>();
+			for (const wf of scoredWfs) {
+				const r = mine.find((x) => runIsOf(runRow(x), wf) && x.state === "succeeded");
+				if (!r) continue;
+				const known = scoredCache.current.get(r.run_id);
+				if (known !== undefined) { scored.set(r.run_id, known); continue; }
+				const ts = tsOfRun(r);
+				if (!ts) continue;
+				const d = await me.cycleDetail(app, wf, ts).catch(() => null);
+				const v = cycleScored(d?.summary);
+				scoredCache.current.set(r.run_id, v);
+				scored.set(r.run_id, v);
+			}
+			if (!alive) return;
+			setLive((L) => ({
+				...L,
+				installed: apps ? apps.apps.some((a) => a.name === app && a.status !== "installing" && a.status !== "failed") : L.installed,
+				runs: mine.map((r) => ({ ...runRow(r), ...(scored.has(r.run_id) ? { scored: scored.get(r.run_id) } : {}) })),
+				ccTokens: pats ? connectedTokens(pats).length : L.ccTokens,
+				verdicts: exps ? exps.experiments.filter((e) => !!e.verdict || e.criteria_met).map((e) => e.id) : L.verdicts,
+			}));
+		};
+		void load();
+		const id = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, POLL_MS);
+		let t = 0;
+		const offRuns = streamRuns(() => { window.clearTimeout(t); t = window.setTimeout(() => void load(), 1500); });
+		return () => { alive = false; window.clearInterval(id); window.clearTimeout(t); offRuns(); };
+	}, [app, needsVerdicts, scoredWfs, nonce]);
+
+	// Events: pushes to the app's repo, stage-opened signals, and ticks made elsewhere (Claude Code, another tab).
+	useEffect(() => {
+		if (!app) return;
+		const offGit = streamAppGit((ev) => {
+			if (ev.app !== app || /^0+$/.test(ev.sha) || ev.ref.startsWith("refs/tags/")) return;
+			const b = shortRef(ev.ref);
+			setLive((L) => (L.pushes.includes(b) ? L : { ...L, pushes: [...L.pushes, b] }));
+		});
+		const offGuide = streamGuide((ev) => {
+			if (ev.app !== app || ev.guide !== gid) return;
+			const via = frameVia(ev.via);
+			setProgress((p) => applyTick(p, ev.step, ev.done, via, new Date().toISOString()));
+		});
+		const onSignal = (e: Event) => {
+			const s = (e as CustomEvent<GuideSignal>).detail;
+			if (s?.kind === "stage_seen" && s.app === app) setLive((L) => (L.seen.includes(s.workflow) ? L : { ...L, seen: [...L.seen, s.workflow] }));
+		};
+		window.addEventListener(GUIDE_SIGNAL, onSignal);
+		return () => { offGit(); offGuide(); window.removeEventListener(GUIDE_SIGNAL, onSignal); };
+	}, [app, gid]);
+
+	// Save every tick the rail derives from live state (an install, a run, a token, a push, a stage opened, a
+	// verdict) that has no saved row, via "auto": Claude Code's guide_get reads only saved progress, and without
+	// this it restarted at steps Studio showed as done (e2e review finding 8). A manual step is never derived, so
+	// nothing is written for one the person didn't press. Best effort, once per step per session (keyed by app and
+	// guide): a server that answers without the step must not start a PUT loop, and a failed PUT only moves the
+	// rail to this device (tick's own fallback).
+	useEffect(() => {
+		if (!guide || !progressReady) return;
+		for (const step of ticksToStore(guide, live, progress)) {
+			const key = `${app}/${gid}/${step}`;
+			if (autoStored.has(key)) continue;
+			autoStored.add(key);
+			tick(step, true, "auto");
+		}
+	}, [guide, live, progress, progressReady, tick, app, gid]);
+
+	const status = useMemo(() => (guide ? guideStatus(guide, live, progress) : null), [guide, live, progress]);
+	const running = useCallback((wf: string) => rows.some((r) => runIsOf(runRow(r), wf) && (r.state === "running" || r.state === "queued")), [rows]);
+	const refresh = useCallback(() => setNonce((n) => n + 1), []);
+
+	return { guide, specError, specSource, progress, store, live, status, running, tick, refresh };
+}

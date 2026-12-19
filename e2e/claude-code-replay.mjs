@@ -38,33 +38,47 @@ test('machine block without a token has a pasteable placeholder, and a hostile t
 	assert.equal(C.machineBlock("x';rm -rf ~;'").split('\n')[0], 'export LUMID_PAT=paste-your-token-here');
 });
 
-test('app block clones and enters the repo folder', () => {
-	assert.equal(C.appBlock(base), 'git clone https://xp.io/demo/demo-app.git && cd demo-app');
+const OPEN = (move, open = 'claude "/mcp__lumid__open workflow:demo-app/screen"') =>
+	`[ -d demo-app/.git ] || git clone -q https://xp.io/demo/demo-app.git demo-app\ncd demo-app && git fetch -q origin && ${move}\n${open}`;
+
+test('open block: clone only when missing, then move the checkout, then open (branch fast-forwards; sha detaches)', () => {
+	assert.equal(C.openBlock({ ...base, ref: 'workflow:demo-app/screen', checkout: { kind: 'branch', value: 'main' } }),
+		OPEN('git switch main && git pull -q --ff-only'));
+	assert.equal(C.openBlock({ ...base, ref: 'run:demo-app/screen@20261212T160841Z', checkout: { kind: 'sha', value: SHA } }),
+		OPEN(`git switch --detach ${SHA}`, 'claude "/mcp__lumid__open run:demo-app/screen@20261212T160841Z"'));
 });
 
-test('branch checkout fast-forwards; sha checkout detaches', () => {
-	assert.equal(C.objectBlock({ ref: 'workflow:demo-app/screen', checkout: { kind: 'branch', value: 'main' } }),
-		'git fetch origin && git switch main && git pull --ff-only\nclaude "/mcp__lumid__open workflow:demo-app/screen"');
-	assert.equal(C.objectBlock({ ref: 'run:demo-app/screen@20261212T160841Z', checkout: { kind: 'sha', value: SHA } }),
-		`git fetch origin && git switch --detach ${SHA}\nclaude "/mcp__lumid__open run:demo-app/screen@20261212T160841Z"`);
+test('open block: an odd folder name is quoted everywhere it is used', () => {
+	const b = C.openBlock({ ...base, clone_url: 'https://xp.io/demo/my app.git', ref: 'app:demo-app', checkout: { kind: 'branch', value: 'main' } });
+	assert.match(b, /^\[ -d 'my app'\/\.git \] \|\| git clone -q 'https:\/\/xp\.io\/demo\/my app\.git' 'my app'\ncd 'my app' && /);
 });
 
 test('version ref carries the #version into the open prompt', () => {
-	const o = C.objectBlock({ ref: 'experiment:demo-app/lat#v2', checkout: { kind: 'sha', value: SHA } });
+	const o = C.openBlock({ ...base, ref: 'experiment:demo-app/lat#v2', checkout: { kind: 'sha', value: SHA } });
 	assert.match(o, /claude "\/mcp__lumid__open experiment:demo-app\/lat#v2"$/);
+	assert.equal(C.openTitle('experiment:demo-app/lat#v2'), 'Open this version');
+	assert.equal(C.openTitle('workflow:demo-app/x'), 'Open this workflow');
+	assert.equal(C.openTitle('run:a/w@20261212T160841Z'), 'Open this run');
 });
 
+const IMPORT = (id) => `mkdir -p ~/.claude/projects/"$(pwd | sed 's#[^A-Za-z0-9]#-#g')" && curl -fsS -H "Authorization: Bearer $LUMID_PAT" https://lum.id/api/v1/me/claude-sessions/${id}/export > ~/.claude/projects/"$(pwd | sed 's#[^A-Za-z0-9]#-#g')"/${id}.jsonl`;
 test('chat resumes the session, else opens the chat ref', () => {
-	const r = { ref: 'chat:t1', checkout: { kind: 'branch', value: 'cc/t1' }, session_id: '0000-1' };
-	assert.equal(C.objectBlock(r), 'git fetch origin && git switch cc/t1 && git pull --ff-only\n' + `mkdir -p ~/.claude/projects/"$(pwd | sed 's#[^A-Za-z0-9]#-#g')" && curl -fsS -H "Authorization: Bearer $LUMID_PAT" https://lum.id/api/v1/me/claude-sessions/0000-1/export > ~/.claude/projects/"$(pwd | sed 's#[^A-Za-z0-9]#-#g')"/0000-1.jsonl` + '\nclaude --resume 0000-1');
-	assert.match(C.objectBlock({ ...r, session_id: null }), /claude "\/mcp__lumid__open chat:t1"$/);
+	const r = { ...base, ref: 'chat:t1', checkout: { kind: 'branch', value: 'cc/t1' }, session_id: '0000-1' };
+	assert.equal(C.openBlock(r), OPEN('git switch cc/t1 && git pull -q --ff-only', `${IMPORT('0000-1')}\nclaude --resume 0000-1`));
+	assert.match(C.openBlock({ ...r, session_id: null }), /claude "\/mcp__lumid__open chat:t1"$/);
 });
 
 test('odd branch names are quoted, never spliced', () => {
-	const o = C.objectBlock({ ref: 'app:demo-app', checkout: { kind: 'branch', value: "x; rm -rf ~" } });
+	const o = C.openBlock({ ...base, ref: 'app:demo-app', checkout: { kind: 'branch', value: "x; rm -rf ~" } });
 	assert.match(o, /git switch 'x; rm -rf ~' &&/);
 	assert.equal(C.sh("a'b"), "'a'\\''b'");
 	assert.equal(C.dq('a"$b`c'), '"a\\"\\$b\\`c"');
+});
+
+test('buildBlocks has exactly two blocks: machine and open', () => {
+	const b = C.buildBlocks({ ...base, ref: 'app:demo-app', checkout: { kind: 'branch', value: 'main' } }, null);
+	assert.deepEqual(Object.keys(b).sort(), ['machine', 'notes', 'open']);
+	assert.ok(b.notes.some((n) => /again/.test(n)), 'the notes say it is safe to paste again');
 });
 
 test('buildBlocks notes: detached hint, stash hint, non-owner', () => {
@@ -226,9 +240,50 @@ test('continue: grounded only when the resolve names a valid app; chat thread pa
 test('continue: the chat block switches to the pushed branch, then resumes the session', () => {
 	const r = { ...base, ref: 'chat:t1', checkout: { kind: 'branch', value: 'cc/old' }, session_id: 'sess-1' };
 	const b = C.buildChatBlocks(r, { branch: 'cc/t1' });
-	assert.equal(b.object, 'git fetch origin && git switch cc/t1 && git pull --ff-only\n' + `mkdir -p ~/.claude/projects/"$(pwd | sed 's#[^A-Za-z0-9]#-#g')" && curl -fsS -H "Authorization: Bearer $LUMID_PAT" https://lum.id/api/v1/me/claude-sessions/sess-1/export > ~/.claude/projects/"$(pwd | sed 's#[^A-Za-z0-9]#-#g')"/sess-1.jsonl` + '\nclaude --resume sess-1');
-	assert.match(C.buildChatBlocks(r, null).object, /cc\/old/);
+	assert.equal(b.open, OPEN('git switch cc/t1 && git pull -q --ff-only', `${IMPORT('sess-1')}\nclaude --resume sess-1`));
+	assert.match(C.buildChatBlocks(r, null).open, /cc\/old/);
 });
+
+// ── block 2, run for real: a fresh folder, then the same folder again (the clone exists) ──
+// A local bare repo stands in for xp.io and a stub `claude` on PATH records what it was asked to open.
+{
+	const { execFileSync } = await import('node:child_process');
+	const { mkdtempSync, writeFileSync, chmodSync, readFileSync, rmSync, mkdirSync } = await import('node:fs');
+	const { join } = await import('node:path');
+	const { tmpdir } = await import('node:os');
+	const root = mkdtempSync(join(tmpdir(), 'cc-open-'));
+	const sh = (cmd, cwd, env = {}) => execFileSync('bash', ['-c', cmd], { cwd, env: { ...process.env, GIT_CONFIG_GLOBAL: join(root, 'gitconfig'), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+	try {
+		writeFileSync(join(root, 'gitconfig'), '[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n');
+		const bare = join(root, 'demo-app.git');
+		sh(`git init -q --bare ${bare} && git clone -q ${bare} seed && cd seed && echo a > a && git add a && git commit -qm one && git push -q origin main && echo b > b && git add b && git commit -qm two && git push -q origin main && git switch -qc cc/topic && echo c > c && git add c && git commit -qm three && git push -q origin cc/topic`, root);
+		const first = sh('git rev-parse main~1', join(root, 'seed')).trim();
+		const bin = join(root, 'bin'); mkdirSync(bin);
+		writeFileSync(join(bin, 'claude'), `#!/bin/sh\necho "$@" >> ${join(root, 'claude.log')}\n`); chmodSync(join(bin, 'claude'), 0o755);
+		const env = { PATH: `${bin}:${process.env.PATH}` };
+		const work = join(root, 'work'); mkdirSync(work);
+		const local = { ...base, clone_url: bare };
+		const runBlock = (r) => sh(C.buildBlocks(r, null).open, work, env);
+		const head = () => sh('git rev-parse HEAD && git branch --show-current', join(work, 'demo-app')).trim().split('\n');
+
+		await atest('open block, fresh folder: clones and detaches at the sha', async () => {
+			runBlock({ ...local, ref: 'run:demo-app/screen@20261212T160841Z', checkout: { kind: 'sha', value: first } });
+			assert.deepEqual(head(), [first]);
+		});
+		await atest('open block, pasted again (the clone exists): reuses it, switches to the branch, no nested clone', async () => {
+			writeFileSync(join(work, 'demo-app', 'keep.txt'), 'mine');
+			runBlock({ ...local, ref: 'workflow:demo-app/screen', checkout: { kind: 'branch', value: 'cc/topic' } });
+			const [, branch] = head();
+			assert.equal(branch, 'cc/topic');
+			assert.equal(readFileSync(join(work, 'demo-app', 'keep.txt'), 'utf8'), 'mine', 'the same working copy, not a fresh clone');
+			assert.throws(() => sh('test -d demo-app/demo-app', work), 'no clone inside the clone');
+			runBlock({ ...local, ref: 'app:demo-app', checkout: { kind: 'branch', value: 'main' } });
+			assert.equal(head()[1], 'main');
+			assert.deepEqual(readFileSync(join(root, 'claude.log'), 'utf8').trim().split('\n'),
+				['/mcp__lumid__open run:demo-app/screen@20261212T160841Z', '/mcp__lumid__open workflow:demo-app/screen', '/mcp__lumid__open app:demo-app']);
+		});
+	} finally { rmSync(root, { recursive: true, force: true }); }
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

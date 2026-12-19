@@ -1105,3 +1105,42 @@ with no workflow at all.
 - Compare: goal and limit numbers first, the rest folded; `lib/compare-view.ts` holds the words (same / unranked / sim vs real) and Copy / CSV / Markdown export.
 - Research List: "Add a column", sortable headers (siblings only), "Meets the limits" filter (`lib/version-columns.ts`).
 - `lib/gpu-check.ts` `GPU_MEMORY_CAP` is a client-side table (no API exposes the limit); replace when the service reports it.
+
+## Onboarding v0.2: the Guide, chain stages, two Claude Code blocks (2026-12-19, draft PR, not merged)
+
+- **Guide** (contract C6): `lib/guide.ts` is pure and tested (`guide.test.ts`, run by `test:workflow`): it parses
+  `guide/<id>.yaml`, evaluates `done_when`, and holds `targetRoute`, progress and words. The rail is
+  `components/guide/` (`GuideRail` lazy in `StudioShell`: docked at ≥1024 px, a bottom sheet under; `Spotlight`;
+  `StepCard`; `useGuide` with the active guide in `lumid_guide_active_v1`). Progress is read from
+  `GET/PUT /me/guides/:app/:guide` (C4). Without those routes it stays on this device and the footer says so. The spec
+  is read with `me.appFile`; identity refuses `guide/` paths until `workflowDefFileRe` allows them, so onboarding
+  falls back to `lib/guide-fixture.ts`. That file is the onboarding app's `guide/lumid-101.yaml` byte for byte,
+  generated from the reference copy `lib/guide-fixtures/lumid-101.yaml`. Refresh both with
+  `node scripts/sync-guide-fixture.mjs <app-repo>/guide/lumid-101.yaml`, never by hand: `guide.test.ts` fails when
+  step ids, words, targets or `done_when` drift. `show.page` doubles as the step's link to `ui/<page>.md`; a show
+  with only a page has no Show me. **Show me is scoped** (`guide anchorQueries`): a control that belongs to a workflow
+  carries `data-guide-workflow` (its Run buttons, its canvas, the run panel's Why and answer), and a step naming
+  `show.workflow` rings only that workflow's control, going to its panel first; `run.why` / `run.result` open the
+  workflow's newest run (`latestRunOf`, succeeded first). Stage nodes are `guideStageOf(node id)` (`stage:` /
+  `step:` / `lumid:service:` / `lumid:measure:`, never Data, Inputs or placeholders) and carry `data-guide-stage` +
+  `data-guide-stage-title`; `show.stage` rings that one. A `{module}` step the workflow's `feedback` names wears the
+  "measurement" badge on the panel's graph (`workflow-dag` `services[].measurement`). The wording of `then` is the
+  app's to check, not ours. The guide's workflow check follows the app's tests/test_guide.py: a workflow the learner
+  makes counts once an earlier step's `say` names its `workflows/<id>.yaml`. **Saved ticks** (e2e finding 8): every step the rail works out from live state
+  (`ticksToStore`: any kind but `manual`) and has no saved row is PUT once per step per page session, `via: auto`, after
+  saved progress has been read; Claude Code's `guide_get` reads only saved rows. A live `guide` frame's `via` (identity
+  #363) says who ticked it (`frameVia`; none = the old reading, `ui`); Undo is only for `ui` (`canUndo`), a `cli` or
+  `auto` tick says "Done: done in Claude Code" / "worked out from what Lumid saw" (finding 6). **Make my own copy**
+  (`data-guide="app.fork"`, step own-copy, `do: {fork: true}`) sits in the app header (`AppGitBadge`) only for someone
+  who doesn't own the app (`useAppGit` `isOwner`, from refs/resolve `is_owner`); it and Do it for me open the same
+  confirm (`claude-code/ForkAppDialog`, words `lib/app-fork.ts`), which POSTs `/me/apps/:app/fork` `{}` and stays open
+  until the install intent lands; then `lumid:app-forked` ticks own-copy (`ui`, the person pressed it). The guide has its own dark face (`.guide-surface`, `--g-*` tokens), but Studio
+  stays light. Anchors are `data-guide="<target>"` (14, `GUIDE_TARGETS`). Entry point: `/onboarding` card "Learn Lumid
+  in about an hour" (the guide's own estimate, until a measured time exists). Check: `e2e/guide-rail-mock.mjs` (mocked, 1500 and 390 px, light and dark; the app page's
+  research map: scoped Run, the Act stage, the newest run's Why; the fork confirm; derived ticks saved once; cli / auto frames).
+- **Chain stages on the canvas**: `projectXpio` draws `engine.stages` one node each (`stage:<id>`; parents come from
+  `needs`, else the stage before). A `{module}` stage wears a "measurement" pill. Status comes from the latest
+  cycle's `summary.stages` via `run-graph stageRowWords`.
+- **Claude Code dialog** is two blocks: "Set up this computer (once)" and "Open this …" (`openBlock`). The second is
+  idempotent: it clones only if `<dir>/.git` is missing, then fetches and switches. `test:claude-code` (node ≥22)
+  pastes it twice into a real temp repo.

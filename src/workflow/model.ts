@@ -62,7 +62,7 @@ export interface WfPort {
 }
 
 export interface WfBadge {
-	kind: "worker" | "experiment" | "knowledge" | "gpu" | "dataset";
+	kind: "worker" | "experiment" | "knowledge" | "gpu" | "dataset" | "measurement";
 	label: string;
 	title?: string;
 }

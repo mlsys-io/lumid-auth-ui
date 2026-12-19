@@ -24,6 +24,8 @@ const GIT_SCOPES = ["workflows", "loops", "experiments", "config", "ui", "prompt
 
 const states = new Map<string, AppGitState>();
 const cloneUrls = new Map<string, string | null>();
+/** Does the caller own the installed app (refs/resolve `is_owner`)? Absent until resolved. */
+const owners = new Map<string, boolean>();
 const listeners = new Set<() => void>();
 const users = new Map<string, number>();
 let unsub: (() => void) | null = null;
@@ -56,9 +58,20 @@ function acquire(app: string) {
 	if (!unsub) unsub = streamAppGit(onEvent);
 	if (!cloneUrls.has(app)) {
 		cloneUrls.set(app, null);
-		me.resolveRef(`app:${app}`).then((r) => { cloneUrls.set(app, r.clone_url); emit(); }).catch(() => { /* badge just has no link */ });
+		resolveApp(app);
 	}
 }
+
+function resolveApp(app: string) {
+	me.resolveRef(`app:${app}`).then((r) => {
+		cloneUrls.set(app, r.clone_url);
+		owners.set(app, r.is_owner === true);
+		emit();
+	}).catch(() => { /* badge just has no link, and no "Make my own copy" */ });
+}
+
+/** Read the app's repo and owner again (after "Make my own copy" installed the person's own fork). */
+export function reresolveAppGit(app: string) { resolveApp(app); }
 
 function release(app: string) {
 	const n = (users.get(app) ?? 1) - 1;
@@ -70,6 +83,8 @@ export interface AppGit {
 	state: AppGitState;
 	/** https clone url of the app's repo, once resolved (for the commit link). */
 	cloneUrl: string | null;
+	/** true / false once refs/resolve answered; null before (or when it couldn't be read). */
+	isOwner: boolean | null;
 }
 
 const EMPTY = emptyGit();
@@ -84,7 +99,7 @@ export function useAppGit(app: string | null | undefined): AppGit {
 	const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 	const state = useSyncExternalStore(subscribe, app ? snapshot(app) : () => EMPTY, () => EMPTY);
 	useSyncExternalStore(subscribe, () => version, () => 0);
-	return { state, cloneUrl: app ? cloneUrls.get(app) ?? null : null };
+	return { state, cloneUrl: app ? cloneUrls.get(app) ?? null : null, isOwner: app && owners.has(app) ? owners.get(app)! : null };
 }
 
 /** Test/preview seam: feed an event as if it came off the stream. */

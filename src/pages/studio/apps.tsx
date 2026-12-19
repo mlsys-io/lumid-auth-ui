@@ -13,10 +13,12 @@
 // the panel).
 
 import AppGitBadge from "@/components/claude-code/AppGitBadge";
-const AppFolderDialog = lazy(() => import("@/components/app-folder/AppFolderDialog"));
 import AppPageTabs from "@/components/AppPageTabs";
 import { newWorkflowChatPrompt } from "@/lib/variant-form";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+// After the react import: vite dev rewrites `import { lazy }` into a const at its own line, so a lazy() above it
+// threw "Cannot access 'lazy' before initialization" and every /studio/apps page crashed under `vite dev`.
+const AppFolderDialog = lazy(() => import("@/components/app-folder/AppFolderDialog"));
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { helperOwner, legacyAppQueryTarget, routeLoopMissing, runPath, workflowPath } from "@/lib/run-routes";

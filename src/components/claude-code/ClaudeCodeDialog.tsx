@@ -4,9 +4,9 @@
 // GET /me/refs/resolve. Selecting an object is moving the user's checkout to that
 // state. The rule it teaches: files go through git, actions go through MCP.
 //
-//   Once per machine   token (the "Claude Code" preset, shown once) + the credential and MCP lines
-//   Once per app       git clone
-//   This object        the lines that change per click
+//   1 Set up this computer (once)   token (the "Claude Code" preset, shown once) + the credential and MCP lines
+//   2 Open this <object>            clone if not cloned yet, move the checkout, open it in Claude Code
+//                                   (idempotent: paste it again in the same folder and it reuses the clone)
 //
 // The one form format (ui/form-dialog): pop-up, labelled fields, Cancel + accent primary.
 // Only tokens (ink / gold / brick) are used, so light and dark follow the theme.
@@ -21,7 +21,7 @@ import { me, ME_BASE } from "@/api/me";
 import { listPATs, mintPAT, revokePAT, type PATInfo } from "@/api/identity";
 import { copyText } from "@/lib/save-text";
 import {
-	buildChatBlocks, chatThread, connectedTokens, continueWords, createContinueRunner, groundedApp, expiryState, expiryWords, refWords, tokenNeedingRotation,
+	buildChatBlocks, chatThread, connectedTokens, continueWords, createContinueRunner, groundedApp, expiryState, expiryWords, openTitle, refWords, tokenNeedingRotation,
 	type ContinueState, type RefResolve,
 } from "@/lib/claude-code";
 import { cn } from "@/lib/utils";
@@ -156,7 +156,7 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 	const showBlocks = !!blocks && (cont.kind !== "error" || showStale);
 	const copyAll = async () => {
 		if (!blocks) return;
-		const text = [open ? blocks.machine : null, blocks.app, blocks.object].filter(Boolean).join("\n\n");
+		const text = [open ? blocks.machine : null, blocks.open].filter(Boolean).join("\n\n");
 		if (await copyText(text)) toast.success("Copied"); else toast.error("Couldn't copy. Select the text and copy it by hand.");
 	};
 
@@ -195,7 +195,7 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 
 			{showBlocks && <>
 				{cont.kind === "error" && <p className="text-caption font-medium text-ember-700" data-testid="cc-stale">These commands may be out of date: your latest session was not saved to git.</p>}
-				<Step n={1} title="Once per machine"
+				<Step n={1} title="Set up this computer (once)"
 					hint={open ? undefined : <>You already have a Claude Code token. <button type="button" className="font-medium text-gold-700 underline-offset-2 hover:underline" onClick={() => setMachineOpen(true)}>Show these commands again</button></>}>
 					{open && <>
 						{due && (
@@ -210,14 +210,14 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 							<div className="flex flex-wrap items-center gap-2">
 								<input id="cc-token-name" className={cn(fieldCls, "min-w-0 flex-1")} value={name} maxLength={60}
 									onChange={(e) => setName(e.target.value)} placeholder="Claude Code, laptop" />
-								<Button type="button" size="sm" variant="accent" disabled={!!busy} onClick={() => create()}>
+								<Button type="button" size="sm" variant="accent" disabled={!!busy} onClick={() => create()} data-guide="tokens.create">
 									<KeyRound className="h-3.5 w-3.5" />{busy === "create" ? "Creating…" : "Create token"}
 								</Button>
 							</div>
 						</Field>
 						{tokErr && <p role="alert" className="text-caption text-brick-700">{tokErr}</p>}
 						{pat && <p className="text-caption text-gold-800" data-cc-token-once>Your token is in the first line below. It is shown only now; closing this window forgets it.</p>}
-						<CodeBlock label="once per machine" text={blocks.machine} />
+						<CodeBlock label="set up this computer" text={blocks.machine} />
 						<p className="text-caption text-ink-600">If git has no credential helper yet, the second line sets <code className="font-mono">store</code> for xp.io, which keeps the token in <code className="font-mono">~/.git-credentials</code>.</p>
 						{connected.length > 0 && (
 							<div className="space-y-1.5" data-cc-connected>
@@ -243,12 +243,8 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 					</>}
 				</Step>
 
-				<Step n={2} title="Once per app" hint="Skip this if you already cloned it.">
-					<CodeBlock label="once per app" text={blocks.app} />
-				</Step>
-
-				<Step n={3} title="This object" hint="Moves your checkout to it, then opens it in Claude Code.">
-					<CodeBlock label="this object" text={blocks.object} />
+				<Step n={2} title={openTitle(claudeRef)} hint="Paste it in the folder that holds your clones. It clones the app the first time, moves your copy to this state, then opens it in Claude Code.">
+					<CodeBlock label="open this" text={blocks.open} />
 					<ul className="list-disc space-y-0.5 pl-5 text-caption text-ink-600">
 						{blocks.notes.map((n) => <li key={n}>{n}</li>)}
 					</ul>

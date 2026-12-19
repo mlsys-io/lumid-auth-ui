@@ -94,7 +94,7 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 	// Ticks only once two versions have something to compare.
 	const ticks = compare && a.rows.filter((r) => compare.ids.has(r.id)).length >= 2 ? compare : null;
 	return (
-		<section aria-label="The answer so far" className="space-y-2" data-answer="">
+		<section aria-label="The answer so far" className="space-y-2" data-answer="" data-guide="experiments.verdict">
 			{a.lead && (
 				<div>
 					<p className="text-body font-semibold text-ink-900" data-answer-lead>{a.lead}</p>

@@ -136,6 +136,17 @@ check("workflow DAG: service steps in order, the measurement last; the panel has
 	eq(dagPick("lumid:service:hardware"), { k: "service", use: "hardware" }, "pick a step");
 	eq(dagPick("lumid:measure:simulate"), { k: "measure", step: "simulate" }, "pick the measurement");
 });
+check("workflow DAG: a {module} step the feedback names wears the measurement badge (onboarding's analyze)", () => {
+	const g = workflowDag({ data: [], inputs: [], measures: [], services: [
+		{ use: "act", title: "act", role: "python" },
+		{ use: "analyze", title: "analyze", role: "service", measurement: "grade_case" },
+	] }, "TB");
+	const act = g.nodes.find((n) => n.id === dagServiceId("act"))!;
+	const analyze = g.nodes.find((n) => n.id === dagServiceId("analyze"))!;
+	eq(act.badges, undefined, "a working step has no badge");
+	eq(analyze.badges?.map((b) => b.kind), ["measurement"], "the measuring step says so");
+	ok(/grade_case/.test(analyze.badges![0].title ?? ""), "its tooltip names the service");
+});
 check("workflow DAG: a drawn step graph keeps its ops and edges; its own input nodes fold into Inputs", () => {
 	const drawn = { format: "lumilake", name: "x", direction: "LR", layout: "dagre", meta: {}, diagnostics: [],
 		nodes: [{ id: "input:city", kind: { family: "io", role: "input" }, label: "city", params: {}, path: [], inputs: [], outputs: [] },
