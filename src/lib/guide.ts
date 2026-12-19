@@ -26,7 +26,9 @@ export type DoneKind = (typeof DONE_KINDS)[number];
 /** A `done_when`, normalised: the kind plus its one argument (a workflow, a glob, an experiment), if any. */
 export interface DoneWhen { kind: DoneKind; arg: string }
 
-export interface GuideShow { target: GuideTarget; workflow?: string; experiment?: string }
+/** Where Show me points: the anchor, plus what it is about. `stage` picks one stage node of a workflow's
+ *  graph; `page` names the app's own page (ui/<page>.md) that says more. */
+export interface GuideShow { target: GuideTarget; workflow?: string; experiment?: string; stage?: string; page?: string }
 
 /** What "Do it for me" does. Only one of these is set. */
 export interface GuideDo { install?: boolean; run?: string; inputs?: Record<string, unknown>; open?: GuideTarget }
@@ -53,7 +55,8 @@ export interface GuideParse {
 	guide: Guide | null;
 	/** Problems that make the guide unusable. */
 	errors: string[];
-	/** Content-rule misses (more than two sentences, a `then` that doesn't say what you should see). */
+	/** Content-rule misses (a `say` of more than two sentences). The app's own tests hold the rest of its
+	 *  wording (onboarding: tests/test_guide.py), so `then` is not policed here. */
 	warnings: string[];
 }
 
@@ -138,6 +141,8 @@ export function parseGuide(src: string | unknown): GuideParse {
 					show = { target: target as GuideTarget };
 					if (isObj(s.show) && str(s.show.workflow)) show.workflow = str(s.show.workflow);
 					if (isObj(s.show) && str(s.show.experiment)) show.experiment = str(s.show.experiment);
+					if (isObj(s.show) && str(s.show.stage)) show.stage = str(s.show.stage);
+					if (isObj(s.show) && /^[A-Za-z0-9_-]+$/.test(str(s.show.page))) show.page = str(s.show.page);
 				}
 			}
 			let act: GuideDo | undefined;
@@ -151,7 +156,8 @@ export function parseGuide(src: string | unknown): GuideParse {
 				} else errors.push(`${sid}: do is one of install: true, run: <workflow>, open: <anchor>`);
 			}
 			const then = str(s.then);
-			if (then && !/you should (now )?see/i.test(then)) warnings.push(`${sid}: then should say what you should now see`);
+			// A page named by Show me is also the step's "read more" link, unless the step names its own.
+			const link = str(s.link) || (show?.page ? `ui/${show.page}.md` : "");
 			steps.push({
 				id: sid,
 				title: str(s.title) || titleFromSay(say),
@@ -161,7 +167,7 @@ export function parseGuide(src: string | unknown): GuideParse {
 				done_when: typeof dw === "string" ? { kind: "manual", arg: "" } : dw,
 				...(then ? { then } : {}),
 				...(str(s.cli) ? { cli: str(s.cli) } : {}),
-				...(str(s.link) ? { link: str(s.link) } : {}),
+				...(link ? { link } : {}),
 			});
 		});
 		chapters.push({ id: cid, title: ctitle, ...(typeof c.minutes === "number" ? { minutes: c.minutes } : {}), steps });
@@ -394,6 +400,9 @@ export function targetRoute(t: GuideTarget, ctx: RouteCtx): string | null {
 
 /** The CSS selector of a target's anchor. */
 export const anchorSelector = (t: GuideTarget) => `[data-guide="${t}"]`;
+
+/** The selector for one stage node of a workflow's graph (`show.stage`): its node carries data-guide-stage. */
+export const stageSelector = (stage: string) => `[data-guide="workflow.stage"][data-guide-stage="${stage.replace(/["\\]/g, "")}"]`;
 
 // ── the active guide (which one the rail shows) ───────────────────────────────
 

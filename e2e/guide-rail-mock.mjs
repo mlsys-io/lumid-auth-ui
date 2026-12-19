@@ -5,7 +5,8 @@
 //
 // localhost only (any off-host request is aborted), no writes reach a server (PUT/POST are answered here).
 // What it mocks: the user, the installed onboarding app, its Start page (the `workflow-canvas` native surface: the chain canvas),
-// the chain's definition with engine.stages (identity C4) and its latest run's summary.stages, the guide
+// solve_case's definition as the app ships it (observe, hypothesize, act, then analyze = the grade_case
+// measurement) projected to engine.stages (identity C4), its latest run's summary.stages, the guide
 // file and C4 progress. It shoots the rail docked at 1500 px and as a bottom sheet at 390 px, light and
 // dark (OUT=/proj/onboarding-work/ui-preview by default), and asserts what the rail must show.
 import { chromium } from 'playwright';
@@ -18,21 +19,20 @@ mkdirSync(OUT, { recursive: true });
 const fails = []; const offsite = [];
 const assert = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) fails.push(m); };
 
-// The guide fixture (src/lib/guide-fixture.ts), read as text so this script needs no TS loader.
-const FIX = readFileSync(new URL('../src/lib/guide-fixture.ts', import.meta.url), 'utf8');
-const GUIDE_YAML = FIX.slice(FIX.indexOf('`') + 1, FIX.lastIndexOf('`'));
+// The onboarding app's guide/lumid-101.yaml (the reference copy the built-in guide is generated from).
+const GUIDE_YAML = readFileSync(new URL('../src/lib/guide-fixtures/lumid-101.yaml', import.meta.url), 'utf8');
 
 const APP = 'onboarding';
 const TS = '20261219T101500Z';
 const now = Math.floor(Date.now() / 1000);
 const DEF = {
-	name: 'solve_case', display_name: 'Solve a consulting case', schedule: '@trigger',
-	description: 'An AI answers a real consulting case in a sandbox; a separate grader scores it.',
+	name: 'solve_case', display_name: '1. Solve a consulting case', schedule: '@trigger',
+	description: 'An AI reads a real consulting case, plans its answer, writes it, and a separate grader scores it.',
 	engine: { type: 'chain', stages: [
-		{ loop: 'observe', title: 'Observe: read the case' },
-		{ loop: 'hypothesize', title: 'Hypothesize: plan the answer' },
-		{ loop: 'act', python: 'act', title: 'Act: write the answer' },
-		{ loop: 'grade_case', module: 'grade_case', title: 'Analyze: grade it' },
+		{ loop: 'observe', python: 'case_observe' },
+		{ loop: 'hypothesize', python: 'case_hypothesize' },
+		{ loop: 'act', python: 'case_act', timeout_s: 900 },
+		{ loop: 'analyze', module: 'grade_case' },
 	] },
 };
 const CYCLE = {
@@ -41,8 +41,8 @@ const CYCLE = {
 		{ loop: 'observe', status: 'done', metrics: { pages: 4 } },
 		{ loop: 'hypothesize', status: 'done', outputs: { result: 'Size the market bottom-up, then test the price.' } },
 		{ loop: 'act', status: 'done', metrics: { drafts: 3 } },
-		{ loop: 'grade_case', status: 'done', metrics: { score: 0.72, keypoints: 8 } },
-	], metrics: { score: 0.72 } },
+		{ loop: 'analyze', status: 'done', metrics: { score: 72, keypoint_score: 0.75, number_correct: 1 } },
+	], metrics: { score: 72 } },
 };
 const PAGE_MD = [
 	'# Start here', '',
@@ -55,7 +55,7 @@ const RUNS = [
 	{ run_id: `scheduled:${APP}:check_setup:20261219T100000Z`, workflow_slug: `${APP}:check_setup`, kind: 'scheduled', name: 'check_setup', app: APP, state: 'succeeded', started_at: now - 1800, duration_s: 40 },
 	{ run_id: `scheduled:${APP}:solve_case:${TS}`, workflow_slug: `${APP}:solve_case`, kind: 'scheduled', name: 'solve_case', app: APP, state: 'succeeded', started_at: now - 900, duration_s: 170 },
 ];
-const PROGRESS = { steps: { 'read-idea': { done_at: '2026-12-19T09:58:00Z', via: 'ui' }, 'cc-token': { done_at: '2026-12-19T10:00:00Z', via: 'cli' } } };
+const PROGRESS = { steps: { 'read-idea': { done_at: '2026-12-19T09:58:00Z', via: 'ui' }, 'claude-code-machine': { done_at: '2026-12-19T10:00:00Z', via: 'cli' } } };
 
 const ok = (data) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ ret_code: 0, message: 'ok', data }) });
 
@@ -105,11 +105,12 @@ for (const dark of [false, true]) {
 		await page.locator('[data-guide="workflow.stage"]').first().waitFor({ timeout: 20000 }).catch(() => {});
 		await page.waitForTimeout(1200);
 		const pos = await page.locator('[data-guide-position]').innerText();
-		// read-idea and cc-token are stored ticks (C4); install, check_setup and the scored consulting run tick from
-		// live state, so the first open step is "Open a stage" in chapter 3.
-		assert(/Chapter 3 of 5 · step 2 of 6/.test(pos), `${theme}: rail says where you are (${pos})`);
-		assert(await page.locator('[data-guide-step="see-stage"]').count() === 1, `${theme}: the card is the first open step`);
-		assert(await page.locator('[data-guide-item="run-consulting"] .guide-tick').count() === 1, `${theme}: a scored run ticks its step from live state`);
+		// read-idea and claude-code-machine are stored ticks (C4); install, check_setup and the scored consulting run
+		// tick from live state, so the first open step is read-case-stages ("Open the Act box") in chapter 3.
+		assert(/Chapter 3 of 5 · step 2 of 7/.test(pos), `${theme}: rail says where you are (${pos})`);
+		assert(await page.locator('[data-guide-step="read-case-stages"]').count() === 1, `${theme}: the card is the first open step`);
+		assert(await page.locator('[data-guide-item="run-case"] .guide-tick').count() === 1, `${theme}: a succeeded run ticks its step from live state`);
+		assert(await page.locator('[data-guide-item="read-case-score"] .guide-tick').count() === 1, `${theme}: a scored run ticks the score step`);
 		assert(await page.locator('[data-guide-chapter]').count() === 5, `${theme}: five chapters`);
 		assert((await page.locator('[data-guide-store]').getAttribute('data-guide-store')) === 'account', `${theme}: progress from C4`);
 		const stages = await page.locator('[data-guide="workflow.stage"]').allInnerTexts();
@@ -118,13 +119,17 @@ for (const dark of [false, true]) {
 		const railBox = await rail.boundingBox();
 		assert(railBox && Math.round(railBox.x + railBox.width) === 1500 && railBox.width === 344, `${theme}: rail docked at the right edge, 344 px`);
 		await page.screenshot({ path: `${OUT}/rail-desktop-1500-${theme}.png` });
-		// Open the consulting step and press Show me: the Run control is not on this page, the canvas is.
-		await page.locator('[data-guide-item="see-stage"]').click();
+		// Press Show me on "Open the Act box" (show: {target: workflow.stage, stage: act}): the ring lands on Act.
+		await page.locator('[data-guide-item="read-case-stages"]').click();
 		await page.locator('[data-guide-show]').click();
 		await page.locator('[data-guide-spotlight]').waitFor({ timeout: 6000 }).catch(() => {});
 		await page.waitForTimeout(900);
-		const spot = await page.locator('[data-guide-spotlight]').count();
-		assert(spot === 1 || (await page.locator('[data-guide-missing]').count()) === 1, `${theme}: Show me rings the stage, or says it isn't on this page`);
+		assert(await page.locator('[data-guide-spotlight]').count() === 1, `${theme}: Show me rings the stage`);
+		const ring = await page.locator('.guide-spot').boundingBox().catch(() => null);
+		const act = await page.locator('[data-guide-stage="act"]').boundingBox().catch(() => null);
+		const mid = (b) => b && [b.x + b.width / 2, b.y + b.height / 2];
+		const [rm, am] = [mid(ring), mid(act)];
+		assert(!!rm && !!am && Math.abs(rm[0] - am[0]) < 4 && Math.abs(rm[1] - am[1]) < 4, `${theme}: the ring is on the Act stage (show.stage), not the first stage`);
 		await page.screenshot({ path: `${OUT}/rail-desktop-1500-${theme}-spotlight.png` });
 		assert(errs.length === 0, `${theme} desktop: no page errors ${errs.join(' | ').slice(0, 300)}`);
 		await ctx.close();

@@ -56,7 +56,7 @@ export default function GuideRail() {
 	const location = useLocation();
 	const [viewId, setViewId] = useState<string | null>(null);
 	const [openChapters, setOpenChapters] = useState<Record<string, boolean>>({});
-	const [spot, setSpot] = useState<{ target: GuideTarget; note: string } | null>(null);
+	const [spot, setSpot] = useState<{ target: GuideTarget; stage?: string; note: string } | null>(null);
 	const [missing, setMissing] = useState<string | null>(null);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [sheetOpen, setSheetOpen] = useState(false);
@@ -73,12 +73,12 @@ export default function GuideRail() {
 		setMissing(null);
 		if (isNarrow) setSheetOpen(false);
 		const note = step.say.split(/(?<=[.!?])\s/)[0];
-		if (!findAnchor(t)) {
+		if (!findAnchor(t, step.show.stage)) {
 			const route = targetRoute(t, { app: active.app, workflow: step.show.workflow });
 			const here = location.pathname + location.search;
 			if (route && route !== here) navigate(route);
 		}
-		setSpot({ target: t, note });
+		setSpot({ target: t, stage: step.show.stage, note });
 	}, [active, isNarrow, location.pathname, location.search, navigate]);
 
 	const doIt = useCallback(async (step: GuideStep) => {
@@ -198,7 +198,7 @@ export default function GuideRail() {
 	);
 
 	const spotlight = spot && (
-		<Spotlight key={spot.target + location.pathname} target={spot.target} note={spot.note}
+		<Spotlight key={spot.target + (spot.stage ?? "") + location.pathname} target={spot.target} stage={spot.stage} note={spot.note}
 			onClose={() => setSpot(null)}
 			onMissing={() => { setSpot(null); setMissing("That control isn't on this page yet. It shows up once the step before it is done, or on the app's page."); }} />
 	);

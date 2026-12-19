@@ -133,6 +133,8 @@ function WfNodeCardImpl({ data, selected, isConnectable }: NodeProps<Node<WfCard
 			data-pick-kind="workflow-node"
 			// A step or chain stage is what a guide step means by "the stage" (onboarding v0.2 anchors).
 			data-guide={!placeholder && (node.id.startsWith("stage:") || node.kind.family === "lumid" || node.kind.family === "xpio-step") ? "workflow.stage" : undefined}
+			// …and `show.stage` names one of them by its id (a chain stage's node id is stage:<id>, a step's step:<id>).
+			data-guide-stage={!placeholder && /^(stage|step):/.test(node.id) ? node.id.replace(/^(stage|step):/, "") : undefined}
 			data-pick-id={node.label}
 			title={node.label}
 		>

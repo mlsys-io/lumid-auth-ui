@@ -9,20 +9,24 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import { anchorSelector, type GuideTarget } from "@/lib/guide";
+import { anchorSelector, stageSelector, type GuideTarget } from "@/lib/guide";
 
-/** The first anchor for `target` that is actually on screen (a hidden tab's copy has no size). */
-export function findAnchor(target: GuideTarget): HTMLElement | null {
-	const all = Array.from(document.querySelectorAll<HTMLElement>(anchorSelector(target)));
-	return all.find((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) ?? null;
+const onScreen = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel))
+	.find((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) ?? null;
+
+/** The first anchor for `target` that is actually on screen (a hidden tab's copy has no size). With a `stage`
+ *  (show.stage), that stage's node when it is drawn, else any stage node. */
+export function findAnchor(target: GuideTarget, stage?: string): HTMLElement | null {
+	if (stage && target === "workflow.stage") return onScreen(stageSelector(stage)) ?? onScreen(anchorSelector(target));
+	return onScreen(anchorSelector(target));
 }
 
 /** Wait up to `ms` for an anchor (a page we just navigated to is still mounting). */
-export function waitForAnchor(target: GuideTarget, ms = 2500): Promise<HTMLElement | null> {
+export function waitForAnchor(target: GuideTarget, ms = 2500, stage?: string): Promise<HTMLElement | null> {
 	return new Promise((resolve) => {
 		const t0 = Date.now();
 		const look = () => {
-			const el = findAnchor(target);
+			const el = findAnchor(target, stage);
 			if (el || Date.now() - t0 > ms) { resolve(el); return; }
 			window.setTimeout(look, 120);
 		};
@@ -32,8 +36,9 @@ export function waitForAnchor(target: GuideTarget, ms = 2500): Promise<HTMLEleme
 
 const PAD = 6;
 
-export default function Spotlight({ target, note, onClose, onMissing }: {
+export default function Spotlight({ target, stage, note, onClose, onMissing }: {
 	target: GuideTarget;
+	stage?: string;
 	note: string;
 	onClose: () => void;
 	onMissing: () => void;
@@ -43,7 +48,7 @@ export default function Spotlight({ target, note, onClose, onMissing }: {
 
 	useEffect(() => {
 		let alive = true;
-		void waitForAnchor(target).then((found) => {
+		void waitForAnchor(target, 2500, stage).then((found) => {
 			if (!alive) return;
 			if (!found) { onMissing(); return; }
 			found.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
@@ -51,7 +56,7 @@ export default function Spotlight({ target, note, onClose, onMissing }: {
 		});
 		return () => { alive = false; };
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [target]);
+	}, [target, stage]);
 
 	useLayoutEffect(() => {
 		if (!el) return;

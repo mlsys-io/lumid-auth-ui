@@ -1114,7 +1114,11 @@ with no workflow at all.
   `StepCard`; `useGuide` with the active guide in `lumid_guide_active_v1`). Progress is read from
   `GET/PUT /me/guides/:app/:guide` (C4). Without those routes it stays on this device and the footer says so. The spec
   is read with `me.appFile`; identity refuses `guide/` paths until `workflowDefFileRe` allows them, so onboarding
-  falls back to `lib/guide-fixture.ts`. The guide has its own dark face (`.guide-surface`, `--g-*` tokens), but Studio
+  falls back to `lib/guide-fixture.ts`. That file is the onboarding app's `guide/lumid-101.yaml` byte for byte,
+  generated from the reference copy `lib/guide-fixtures/lumid-101.yaml`. Refresh both with
+  `node scripts/sync-guide-fixture.mjs <app-repo>/guide/lumid-101.yaml`, never by hand: `guide.test.ts` fails when
+  step ids, words, targets or `done_when` drift. `show.stage` rings that one stage node (`data-guide-stage`), and
+  `show.page` doubles as the step's link to `ui/<page>.md`. The wording of `then` is the app's to check, not ours. The guide has its own dark face (`.guide-surface`, `--g-*` tokens), but Studio
   stays light. Anchors are `data-guide="<target>"` (13, `GUIDE_TARGETS`). Entry point: `/onboarding` card "Learn Lumid
   in 30 minutes". Check: `e2e/guide-rail-mock.mjs` (mocked, 1500 and 390 px, light and dark).
 - **Chain stages on the canvas**: `projectXpio` draws `engine.stages` one node each (`stage:<id>`; parents come from

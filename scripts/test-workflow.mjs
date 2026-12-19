@@ -10,7 +10,7 @@
 // written to the repo: the bundle goes to a temp file and is removed after.
 
 import { build } from "esbuild";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -39,6 +39,15 @@ try {
 		// The adapters pull in LoopOrbit for LOOP_STAGES, which imports lucide
 		// icons and (transitively) React. Stub the pieces a node run cannot use.
 		loader: { ".css": "empty" },
+		// `import x from "./file?raw"` is the file's text, as vite gives it (guide.test.ts reads the reference
+		// copy of the onboarding guide this way).
+		plugins: [{
+			name: "raw",
+			setup(b) {
+				b.onResolve({ filter: /\?raw$/ }, (a) => ({ path: resolve(a.resolveDir, a.path.slice(0, -4)), namespace: "raw" }));
+				b.onLoad({ filter: /.*/, namespace: "raw" }, async (a) => ({ contents: await readFile(a.path, "utf8"), loader: "text" }));
+			},
+		}],
 	});
 	await import(pathToFileURL(outfile).href);
 } finally {
