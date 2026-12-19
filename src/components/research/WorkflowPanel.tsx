@@ -71,7 +71,7 @@ import { legacyEditWords, legacyEditChatPrompt } from "@/lib/variant-form";
 import { useRunWithInputs } from "@/components/research/RunWithInputs";
 import { inputsNode } from "@/lib/workflow-graph";
 import { workflowSettings } from "@/lib/goal-landscape";
-import { dagRanks, workflowDag } from "@/lib/workflow-dag";
+import { dagRanks, workflowDag, stepCardTitle } from "@/lib/workflow-dag";
 import type { WfStatus } from "@/workflow/model";
 const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
 import { readGraphInputs, type WfInput } from "@/lib/workflow-inputs";
@@ -708,8 +708,11 @@ export function StepStrip({ app, wf, detail, onEdit, waitForGlide }: { app: stri
 	const builtGraph = workflowDag({
 						data: wf.data ?? [],
 						inputs: node,
-						services: stepCards.map((f, i) => ({ use: f.id, title: f.title, needs: stages[i]?.needs, role: stages[i] ? stageKind(stages[i]) : undefined,
-							said: stages[i] ? stepReadsWords(stages[i], opLabel(String(stages[i].op?.op ?? ""))) : undefined,
+						services: stepCards.map((f, i) => ({ use: f.id, needs: stages[i]?.needs, role: stages[i] ? stageKind(stages[i]) : undefined,
+							// A measurement step named for its stage (onboarding's analyze → grade_case) keeps the stage's name.
+							...(stages[i]?.module && wf.feedback.some((fb) => fb.step === stages[i].use)
+								? stepCardTitle(stages[i].use, stages[i].module, f.title, stepReadsWords(stages[i], opLabel(String(stages[i].op?.op ?? ""))))
+								: { title: f.title, said: stages[i] ? stepReadsWords(stages[i], opLabel(String(stages[i].op?.op ?? ""))) : undefined }),
 							badge: (stages[i] && settingsWords(stages[i])) || undefined,
 							about: (stages[i] && serviceOf(stages[i].module, services)?.about) || undefined,
 							// A {module} step the feedback names (onboarding's analyze) is the measurement, said on its card.
