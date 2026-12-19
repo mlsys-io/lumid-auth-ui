@@ -112,8 +112,8 @@ export default function AppFolderDialog({ app, onClose }: { app: string; onClose
 					</span>
 				))}
 			</nav>
-			<div className="grid gap-4 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-				<section aria-label="Files">
+			<div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+				<section aria-label="Files" className="min-w-0">
 					{tree.loading && !tree.data && <Skeleton className="h-40 w-full" />}
 					{tree.error && <p role="alert" className="text-caption text-brick-700">{tree.error}</p>}
 					{tree.data && (
@@ -140,7 +140,7 @@ export default function AppFolderDialog({ app, onClose }: { app: string; onClose
 						</ul>
 					)}
 				</section>
-				<section aria-label="Changes" data-testid="app-folder-changes">
+				<section aria-label="Changes" data-testid="app-folder-changes" className="min-w-0">
 					{commit ? <CommitView app={app} commit={commit} folder={folder} onBack={() => setCommit(null)} /> : (
 						<>
 							<h3 className="mb-1.5 text-meta font-semibold text-ink-900">Recent changes{folder ? ` in ${folder}` : ""}</h3>
