@@ -19,7 +19,8 @@ export interface RunGraphStep {
 	said?: string;
 }
 
-const STATUS: Record<string, WfStatus> = {
+/** summary.stages[].status → the canvas status. Shared with the workflow canvas (adapters/xpio.ts). */
+export const STATUS: Record<string, WfStatus> = {
 	done: "succeeded", reused: "succeeded", failed: "failed", skipped: "skipped",
 	held: "skipped", filtered: "skipped", running: "running", waiting: "pending",
 };
@@ -44,23 +45,30 @@ export function runStepGraph(rows: unknown): RunGraphStep[] | null {
 	}));
 	if (!isBranched(stages)) return null;
 	return list.map(({ r, id }, i) => {
-		const s = String(r.status ?? "");
-		const status = STATUS[s] ?? (r.ok === false ? "failed" : "succeeded");
-		const tries = typeof r.attempts === "number" && r.attempts > 1 ? `${ordinal(r.attempts)} try` : "";
-		const reason = typeof r.reason === "string" ? r.reason.trim() : "";
-		// plainCause words a raw error ("Server error (HTTP 500)"); when it only changed the
-		// case, the runner's own sentence is kept ("commands/x.py took longer than 3s…").
-		const raw = typeof r.error === "string" ? r.error.split("\n")[0].trim() : "";
-		const worded = raw ? plainCause(raw) : "";
-		const error = worded.toLowerCase() === raw.toLowerCase() ? raw : worded;
-		const metrics = r.metrics && typeof r.metrics === "object" ? (r.metrics as Record<string, unknown>) : {};
-		const numbers = Object.entries(metrics).filter(([, v]) => typeof v === "number" && Number.isFinite(v)).slice(0, 2)
-			.map(([k, v]) => `${k.replace(/_/g, " ")} ${num(v as number)}`).join(" · ");
-		const out = r.outputs && typeof r.outputs === "object" ? (r.outputs as Record<string, unknown>).result : undefined;
-		const answer = typeof out === "string" && out.trim() ? `“${cut(out.trim().replace(/\s+/g, " "), 48)}”` : "";
-		const said = status === "skipped" ? (reason ? `skipped: ${reason}` : s === "held" ? "held (not run)" : "skipped")
-			: status === "failed" ? [cut(error || "failed", 64), tries].filter(Boolean).join(" · ")
-			: [numbers || answer, tries].filter(Boolean).join(" · ");
+		const { status, said } = stageRowWords(r);
 		return { use: id, title: stepName(id), status, needs: stages[i].needs, ...(said ? { said } : {}) };
 	});
+}
+
+/** One summary.stages row → its status and one line in words (why it was skipped or failed, how many
+ *  tries, its numbers or its answer). Used by the run page's step graph and the workflow canvas. */
+export function stageRowWords(r: Record<string, unknown>): { status: WfStatus; said: string } {
+	const s = String(r.status ?? "");
+	const status = STATUS[s] ?? (r.ok === false ? "failed" : "succeeded");
+	const tries = typeof r.attempts === "number" && r.attempts > 1 ? `${ordinal(r.attempts)} try` : "";
+	const reason = typeof r.reason === "string" ? r.reason.trim() : "";
+	// plainCause words a raw error ("Server error (HTTP 500)"); when it only changed the
+	// case, the runner's own sentence is kept ("commands/x.py took longer than 3s…").
+	const raw = typeof r.error === "string" ? r.error.split("\n")[0].trim() : "";
+	const worded = raw ? plainCause(raw) : "";
+	const error = worded.toLowerCase() === raw.toLowerCase() ? raw : worded;
+	const metrics = r.metrics && typeof r.metrics === "object" ? (r.metrics as Record<string, unknown>) : {};
+	const numbers = Object.entries(metrics).filter(([, v]) => typeof v === "number" && Number.isFinite(v)).slice(0, 2)
+		.map(([k, v]) => `${k.replace(/_/g, " ")} ${num(v as number)}`).join(" · ");
+	const out = r.outputs && typeof r.outputs === "object" ? (r.outputs as Record<string, unknown>).result : undefined;
+	const answer = typeof out === "string" && out.trim() ? `“${cut(out.trim().replace(/\s+/g, " "), 48)}”` : "";
+	const said = status === "skipped" ? (reason ? `skipped: ${reason}` : s === "held" ? "held (not run)" : "skipped")
+		: status === "failed" ? [cut(error || "failed", 64), tries].filter(Boolean).join(" · ")
+		: [numbers || answer, tries].filter(Boolean).join(" · ");
+	return { status, said };
 }

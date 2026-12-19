@@ -26,7 +26,7 @@ import { PageContainer } from "@/components/ui/page-container";
 const TABS = [
 	{ to: "/studio/library/marketplace", label: "Apps" },
 	{ to: "/studio/library/skills", label: "Skills" },
-	{ to: "/studio/library/experiments", label: "Experiments" },
+	{ to: "/studio/library/experiments", label: "Experiments", guide: "experiments.tab" },
 ];
 
 const SUBTITLE: Record<string, string> = {

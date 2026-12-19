@@ -1,16 +1,20 @@
-// /onboarding/domain — 3 cards (Trading / Daily Life / Research). Click
+// /onboarding/domain — 4 cards (Trading / Daily Life / Research / Learn Lumid). Click
 // installs the domain's default app + triggers an immediate one-shot
 // cycle. On success: navigate to /onboarding/ready which polls until
-// the first artifact lands.
+// the first artifact lands. The Learn card instead installs the onboarding
+// app and opens its guide in the Studio rail (components/guide); once a
+// guide is started the card says "Resume guide".
 
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { TrendingUp, Sun, FlaskConical, ArrowRight, Loader2, AlertCircle } from "lucide-react";
+import { TrendingUp, Sun, FlaskConical, GraduationCap, ArrowRight, Loader2, AlertCircle } from "lucide-react";
 import { me, MeApiError, waitForIntent } from "@/api/me";
 import { cn } from "@/lib/utils";
+import { ONBOARDING_APP } from "@/lib/guide";
+import { startGuide, useActiveGuide } from "@/components/guide/useGuide";
 
 interface DomainCard {
-  id: "trading" | "daily" | "research";
+  id: "trading" | "daily" | "research" | "learn";
   icon: React.ComponentType<{ className?: string }>;
   title: string;
   blurb: string;
@@ -35,6 +39,8 @@ interface DomainCard {
   // documents "never call run_loop_now to respond to a person".
   firstLoop?: { app: string; loop: string };
   needsGoogle?: boolean;
+  /** Opens this guide (guide/<id>.yaml in the app) in the Studio guide rail after install. */
+  guide?: string;
 }
 
 const DOMAINS: DomainCard[] = [
@@ -71,16 +77,45 @@ const DOMAINS: DomainCard[] = [
     // on. Its only loop is @trigger-scheduled and its own description says it
     // "runs asynchronously and returns nothing to the conversation".
   },
+  {
+    // Onboarding v0.2 (contract C6): the tutorial app, walked with the guide rail instead of pages to read.
+    // No one-shot: the guide's first runs are the person's own presses.
+    id: "learn",
+    icon: GraduationCap,
+    title: "Learn Lumid in 30 minutes",
+    blurb: "Build your first AI scientist, step by step. A guide beside every page shows you each control, or does it for you.",
+    appSlug: ONBOARDING_APP.slug,
+    appName: ONBOARDING_APP.appName,
+    guide: ONBOARDING_APP.guide,
+  },
 ];
 
 export default function OnboardingDomain() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const activeGuide = useActiveGuide();
+  const resumable = (d: DomainCard) => !!d.guide && activeGuide?.app === d.appName && activeGuide.guide === d.guide;
 
   const pick = async (d: DomainCard) => {
     setBusy(d.id);
     setError(null);
+    // The guide card: install once (an install already there is kept), then open the rail on the app.
+    if (d.guide) {
+      try {
+        const installed = await me.listApps().then((r) => r.apps.some((a) => a.name === d.appName && a.status === "ready")).catch(() => false);
+        if (!installed && !resumable(d)) {
+          const { intent_id } = await me.installApp(d.appSlug, "local");
+          await waitForIntent(intent_id, { timeoutMs: 90_000 });
+        }
+        startGuide(d.appName, d.guide, d.appSlug);
+        navigate(`/studio/apps/${encodeURIComponent(d.appName)}`);
+      } catch (e) {
+        setError(e instanceof MeApiError ? e.message : String(e));
+        setBusy(null);
+      }
+      return;
+    }
     try {
       // 1. Install the app (intent queue → scheduler picks it up).
       const { intent_id } = await me.installApp(d.appSlug, "local");
@@ -124,8 +159,9 @@ export default function OnboardingDomain() {
         <div className="text-center mb-10">
           <h1 className="text-2xl font-semibold tracking-tight">What do you want Lumid to do for you?</h1>
           <p className="text-slate-600 mt-2">
-            Pick a starting point — personal, consulting, or systems research. Or
-            assemble your own creation in your words. You can add more later.
+            Pick a starting point — personal, consulting, or systems research — or
+            learn Lumid step by step. Or assemble your own creation in your words.
+            You can add more later.
           </p>
         </div>
 
@@ -136,7 +172,7 @@ export default function OnboardingDomain() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {DOMAINS.map((d) => {
             const isBusy = busy === d.id;
             const isLocked = busy !== null && busy !== d.id;
@@ -144,6 +180,7 @@ export default function OnboardingDomain() {
             return (
               <button
                 key={d.id}
+                data-domain={d.id}
                 disabled={busy !== null}
                 onClick={() => pick(d)}
                 className={cn(
@@ -171,7 +208,7 @@ export default function OnboardingDomain() {
                     </>
                   ) : (
                     <>
-                      Set me up
+                      {d.guide ? (resumable(d) ? "Resume guide" : "Start the guide") : "Set me up"}
                       <ArrowRight className="w-3.5 h-3.5" />
                     </>
                   )}

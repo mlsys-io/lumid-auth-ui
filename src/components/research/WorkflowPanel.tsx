@@ -77,6 +77,7 @@ const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCa
 import { readGraphInputs, type WfInput } from "@/lib/workflow-inputs";
 import { inputsWords } from "@/lib/workflow-inputs";
 import { cn } from "@/lib/utils";
+import { guideSignal } from "@/components/guide/useGuide";
 
 /** Compare takes this many runs (the experiment Compare's MAX_SIDES is the same). */
 const RUN_PICK_MAX = 5;
@@ -340,7 +341,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				{press.versions || (editable && scheduledAny) ? (
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>
-							<Button size="sm" variant="accent" disabled={busy} data-run-menu>
+							<Button size="sm" variant="accent" disabled={busy} data-run-menu data-guide="workflow.run">
 								<Play className="h-3.5 w-3.5" />{running ? "Running…" : press.versions ? press.label : "Run"}<ChevronDown className="h-3.5 w-3.5 opacity-80" aria-hidden />
 							</Button>
 						</DropdownMenuTrigger>
@@ -363,7 +364,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 						</DropdownMenuContent>
 					</DropdownMenu>
 				) : (
-					<Button size="sm" variant="accent" onClick={runNow} disabled={busy || running} aria-label={`Run: ${wfLabel(wf)}`} title={press.plainTitle}>
+					<Button size="sm" variant="accent" onClick={runNow} disabled={busy || running} aria-label={`Run: ${wfLabel(wf)}`} title={press.plainTitle} data-guide="workflow.run">
 						<Play className="h-3.5 w-3.5" />{running ? "Running…" : "Run"}
 					</Button>
 				)}
@@ -738,8 +739,9 @@ export function StepStrip({ app, wf, detail, onEdit, waitForGlide }: { app: stri
 				{/* Movable and resizable (operator: "not moveable or resizable"): an onSelect makes it the view
 				    canvas — drag to pan, the zoom buttons, double-click to zoom — and the box drags taller or
 				    shorter by its bottom-right corner. It starts at the height that fits the whole graph. */}
-				<div className="min-h-[8rem] resize-y overflow-hidden rounded-lg border border-ink-200" style={{ height: builtHeight }} data-built-dag>
-					<WorkflowDagCanvas compact height="100%" graph={builtGraph} onSelect={() => {}} focusDim={false} />
+				<div className="min-h-[8rem] resize-y overflow-hidden rounded-lg border border-ink-200" style={{ height: builtHeight }} data-built-dag data-guide="workflow.canvas">
+					{/* Opening a step tells an open guide (stage_seen, onboarding v0.2). */}
+					<WorkflowDagCanvas compact height="100%" graph={builtGraph} onSelect={(id) => { if (id) guideSignal({ kind: "stage_seen", app, workflow: wf.id }); }} focusDim={false} />
 				</div>
 			</Suspense>}
 		</section>

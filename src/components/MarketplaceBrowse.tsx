@@ -669,7 +669,7 @@ function RepoCardView({
 			)}
 
 			{/* Full-width primary CTA — verb depends on the kind */}
-			<div className="mt-3">
+			<div className="mt-3" data-guide={act === "install" && ctaState !== "installed" ? "app.install" : undefined}>
 				{act === "install" && (
 					<StateAwareCTA
 						state={ctaState}
@@ -1200,7 +1200,7 @@ function AppDetailDrawer({
 					) : (
 						<>
 							{svcProblem && <p className="mb-2 text-caption text-brick-700" role="alert" data-install-problem>{svcProblem}</p>}
-							<button onClick={doInstall} disabled={isInstalling} className={`w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${isInstalling ? "bg-ink-100 text-ink-600 cursor-not-allowed" : "bg-ink-900 text-white hover:bg-ink-700 active:scale-[0.98]"}`}>
+							<button onClick={doInstall} disabled={isInstalling} data-guide="app.install" className={`w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${isInstalling ? "bg-ink-100 text-ink-600 cursor-not-allowed" : "bg-ink-900 text-white hover:bg-ink-700 active:scale-[0.98]"}`}>
 								{isInstalling ? <><Loader2 className="w-4 h-4 animate-spin" /> Installing…</> : <><Plus className="w-4 h-4" /> Install {title}</>}
 							</button>
 							<div className="mt-2 space-y-0.5 text-center text-micro text-ink-600" data-install-words>

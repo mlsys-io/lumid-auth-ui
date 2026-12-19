@@ -21,7 +21,7 @@ export default function ClaudeCodeButton({ claudeRef, className, label, labeled 
 	const name = label || "Open in Claude Code";
 	return (
 		<>
-			<button type="button" data-testid="claude-code-button" data-claude-code={claudeRef} aria-label={name} title={`${name}: the commands to continue in your terminal`}
+			<button type="button" data-testid="claude-code-button" data-claude-code={claudeRef} data-guide="claude_code.button" aria-label={name} title={`${name}: the commands to continue in your terminal`}
 				onClick={(e) => { e.stopPropagation(); setOpen(true); }}
 				className={cn("inline-flex h-8 items-center justify-center gap-1.5 rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900",
 					labeled ? "px-2 text-caption font-medium" : "w-8", className)}>

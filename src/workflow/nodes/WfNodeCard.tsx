@@ -131,6 +131,8 @@ function WfNodeCardImpl({ data, selected, isConnectable }: NodeProps<Node<WfCard
 			].join(" ")}
 			style={{ width: data.width ?? size.w, minHeight: size.minH, ...statusRingStyle(status, !!selected) }}
 			data-pick-kind="workflow-node"
+			// A step or chain stage is what a guide step means by "the stage" (onboarding v0.2 anchors).
+			data-guide={!placeholder && (node.id.startsWith("stage:") || node.kind.family === "lumid" || node.kind.family === "xpio-step") ? "workflow.stage" : undefined}
 			data-pick-id={node.label}
 			title={node.label}
 		>
@@ -187,6 +189,17 @@ function WfNodeCardImpl({ data, selected, isConnectable }: NodeProps<Node<WfCard
 					const label = b.label == null ? "" : String(b.label);
 					const carriesValue = label !== "" && label.toLowerCase() !== b.kind;
 					if (!BIcon) return null;
+					// A measurement stage says so in words, at every density: it is what tells a newcomer
+					// that a separate grader, not the work itself, produced the score.
+					if (b.kind === "measurement") {
+						return (
+							<span key={b.kind} title={b.title ?? label} data-badge="measurement"
+								className="flex flex-shrink-0 items-center gap-0.5 rounded-full border border-ink-200 bg-ink-50 px-1.5 py-px text-nano leading-none text-ink-700">
+								<BIcon size={11} aria-hidden />
+								<span>measurement</span>
+							</span>
+						);
+					}
 					return (
 						<span
 							key={b.kind}

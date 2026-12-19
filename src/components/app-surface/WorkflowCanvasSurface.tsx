@@ -44,7 +44,7 @@ export default function WorkflowCanvasSurface({ config }: NativeSurfaceProps) {
 	if (!def) return <div className="text-sm text-ink-600 italic">Loading workflow…</div>;
 	return (
 		<div className="space-y-2">
-			<WorkflowCanvas definition={def} cycle={cycle} onStepSelect={setStep} />
+			<WorkflowCanvas definition={def} cycle={cycle} onStepSelect={setStep} app={app} />
 			{step && (
 				<StepInspectorPanel step={step} app={app} loop={loop} ts={ts} onClose={() => setStep(null)} />
 			)}

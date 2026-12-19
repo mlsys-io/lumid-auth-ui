@@ -177,7 +177,7 @@ export default function TokensPage() {
 				title="Personal access tokens"
 				subtitle="Your LumidOS credential. Works here in LQA, in Claude Code via MCP, and in any LumidOS app — AI quant research and beyond. Scope each token to exactly what it needs."
 				actions={
-					<Button onClick={() => setMintOpen(true)}>
+					<Button onClick={() => setMintOpen(true)} data-guide="tokens.create">
 						<Plus className="w-4 h-4" /> New token
 					</Button>
 				}

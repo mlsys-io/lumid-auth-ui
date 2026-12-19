@@ -69,6 +69,10 @@ import { httpUser } from '../runmesh/utils/axios';
 // running, failing). Fills the gap left by removing the redundant
 // "Ask anything" search input.
 import TopStatusStrip from './TopStatusStrip';
+import { GuideResumeButton, useActiveGuide } from '@/components/guide/useGuide';
+// The guide rail (lazy: only someone with a guide started pays for it). It sits outside <main>, so the
+// fullBleed / wideMain rules below don't apply to it; the main column shrinks beside it like beside the sidebar.
+const GuideRail = lazy(() => import('@/components/guide/GuideRail'));
 
 interface NavItem {
 	to: string;
@@ -656,6 +660,7 @@ export function StudioShell() {
 	// Your Apps: four rows, the rest in a menu; the open app always has a row.
 	const sidebarApps = splitSidebarApps(appNav.flatMap((s) => s.items), openAppOf(location.pathname));
 	const shellActivity = useShellActivity();
+	const guideOpen = !!useActiveGuide()?.open;
 	// Hosted /dashboard pages, app surfaces, and management need full width
 	// (admin tables, dataset explorers); core Studio pages stay narrow.
 	// Main page = the chat home (centered chat, height-locked). The app pages
@@ -1161,6 +1166,7 @@ export function StudioShell() {
 						</button>
 					)}
 					<TopStatusStrip />
+					<GuideResumeButton />
 				</header>
 
 				{/* Workspace. /studio = the chat as the main surface (claude.ai
@@ -1180,6 +1186,9 @@ export function StudioShell() {
 					</ErrorBoundary>
 				</main>
 			</div>
+
+			{/* The guide (components/guide): docked right on desktop, a bottom sheet on a phone. */}
+			{guideOpen && <Suspense fallback={null}><GuideRail /></Suspense>}
 
 			{/* Artifact panel was a left-rail drawer here, but it
 			    moved into the chat header right group on 2026-05-29

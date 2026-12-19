@@ -15,6 +15,8 @@ export interface PageTab {
 	/** Match the route exactly (NavLink `end`). */
 	end?: boolean;
 	count?: number;
+	/** A guide anchor (`data-guide`), for a tab a guide step spotlights. */
+	guide?: string;
 }
 
 export function PageHeader({
@@ -45,6 +47,7 @@ export function PageHeader({
 							key={t.to}
 							to={t.to}
 							end={t.end}
+							data-guide={t.guide}
 							className={({ isActive }) =>
 								cn(
 									"relative -mb-px inline-flex items-center gap-1.5 border-b-2 pb-2.5 text-body font-medium transition-colors duration-180",

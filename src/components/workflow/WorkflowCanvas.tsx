@@ -20,6 +20,7 @@ import { useMemo, useState } from "react";
 import type { LoopDefinition, MeCycleDetail, MeCycleStep } from "@/api/me";
 import GenericWorkflowCanvas from "@/workflow/WorkflowCanvas";
 import { projectXpio, isEmptyLoop } from "@/workflow/adapters/xpio";
+import { guideSignal } from "@/components/guide/useGuide";
 
 export interface CanvasStepRef {
 	step_id: string;
@@ -37,10 +38,12 @@ interface Props {
 	// it overrides the content-derived height.
 	height?: number | string;
 	onStepSelect?: (ref: CanvasStepRef) => void;
+	/** The app it belongs to: opening a chain stage then tells an open guide (stage_seen). */
+	app?: string;
 }
 
 export default function WorkflowCanvas({
-	definition, cycle, running = false, mode = "observe", height, onStepSelect,
+	definition, cycle, running = false, mode = "observe", height, onStepSelect, app,
 }: Props) {
 	const showcase = mode === "showcase";
 	const [selected, setSelected] = useState<string | null>(null);
@@ -53,6 +56,7 @@ export default function WorkflowCanvas({
 	if (isEmptyLoop(definition)) return null;
 
 	return (
+		<div data-guide="workflow.canvas">
 		<GenericWorkflowCanvas
 			graph={graph}
 			mode={showcase ? "showcase" : running ? "run" : "view"}
@@ -60,9 +64,10 @@ export default function WorkflowCanvas({
 			selection={selected}
 			onSelectionChange={(id) => {
 				setSelected(id);
+				if (id && app && definition.name && /^(step|stage):/.test(id)) guideSignal({ kind: "stage_seen", app, workflow: definition.name });
 				if (!id || !onStepSelect) return;
-				if (!id.startsWith("step:") && !id.startsWith("skill:")) return;
-				const stepID = id.replace(/^(step|skill):/, "");
+				if (!id.startsWith("step:") && !id.startsWith("skill:") && !id.startsWith("stage:")) return;
+				const stepID = id.replace(/^(step|skill|stage):/, "");
 				const cs = (cycle?.steps || []).find((s) => s.step_id === stepID);
 				const declared = id.startsWith("skill:");
 				const skill =
@@ -71,5 +76,6 @@ export default function WorkflowCanvas({
 				onStepSelect({ step_id: stepID, skill, declared: declared && !cs, cycleStep: cs });
 			}}
 		/>
+		</div>
 	);
 }

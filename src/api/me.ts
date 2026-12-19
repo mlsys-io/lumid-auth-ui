@@ -491,6 +491,12 @@ export const me = {
     ownerWriteApplied(
       call<{ ok: boolean; bytes: number; sha?: string } & QueuedWrite>("PUT", `/apps/${encodeURIComponent(app)}/config`, { yaml, base_sha: baseSha, ...(files?.length ? { files } : {}) }),
     ),
+  // A guide's progress (contract C4, identity onboarding v0.2): GET → {steps: {<step>: {done_at, via}}}; PUT one
+  // step → the same shape. Callers treat any failure (an identity without C4 answers 404) as "keep it on this device".
+  guideProgress: (app: string, guide: string) =>
+    call<unknown>("GET", `/guides/${encodeURIComponent(app)}/${encodeURIComponent(guide)}`),
+  guideTick: (app: string, guide: string, step: string, done: boolean, via: "ui" | "cli" | "auto") =>
+    call<unknown>("PUT", `/guides/${encodeURIComponent(app)}/${encodeURIComponent(guide)}/steps/${encodeURIComponent(step)}`, { done, via }),
   // One workflow definition file (workflows/*.yaml, notes/*.md, commands/*.py).
   appFile: (app: string, path: string) =>
     call<{ path: string; content: string; sha: string; source: string; editable: boolean }>("GET", `/apps/${encodeURIComponent(app)}/files?path=${encodeURIComponent(path)}`),
@@ -1738,6 +1744,8 @@ export interface MeCycleDetail {
       by_model?: Record<string, { calls: number; input_tokens: number; output_tokens: number; cost_usd: number }>;
     };
     next?: string;
+    /** A chain run's per-stage rows (LumidOS #217): {loop, status, needs?, reason?, error?, metrics?}. */
+    stages?: Array<Record<string, unknown>>;
     [k: string]: unknown;
   };
   steps: MeCycleStep[];
@@ -1787,8 +1795,25 @@ export interface LoopDefinition {
   skills_invoked?: string[];
   datasets?: string[];
   steps?: Array<{ id?: string; skill?: string; knowledge_agent?: string; experiment?: string }>;
-  engine?: { type?: string; module?: string; experiment?: string };
+  engine?: { type?: string; module?: string; experiment?: string; stages?: LoopChainStage[] };
   goal?: { primary?: string; tracked?: string[] };
+}
+
+/** One stage of a chain workflow (`engine.type: chain`), as LumidOS spec_v2.chain_stages writes it and
+ *  identity's rawEngine.Stages passes through (contract C4). `loop` is the stage id; a `{module}` stage is a
+ *  measurement. Every field but `loop` is optional, and an identity that predates C4 sends no stages at all. */
+export interface LoopChainStage {
+  loop?: string;
+  module?: string;
+  op?: unknown;
+  python?: string;
+  dag?: string;
+  inputs?: Record<string, unknown>;
+  needs?: string[];
+  /** Display title, when identity or the spec carries one. */
+  title?: string;
+  display_name?: string;
+  [k: string]: unknown;
 }
 
 export interface MeWorkflowDetail {
@@ -1848,13 +1873,17 @@ export interface MeRunDetail {
 // identity multiplexes `app_git` events on the same stream (CLAUDE-CODE.md
 // section 8), so the browser must not open a second socket. The connection
 // opens with the first subscriber and closes with the last.
-type StreamHandler = { run?: (evt: any) => void; git?: (ev: MeAppGitEvent) => void; error?: (e: unknown) => void };
+type StreamHandler = { run?: (evt: any) => void; git?: (ev: MeAppGitEvent) => void; guide?: (ev: MeGuideEvent) => void; error?: (e: unknown) => void };
 const streamSubs = new Set<StreamHandler>();
 let streamCtl: AbortController | null = null;
 
 function dispatchStreamData(payload: any) {
   if (payload && payload.type === "app_git" && payload.app_git) {
     streamSubs.forEach((h) => h.git?.(payload.app_git as MeAppGitEvent));
+  } else if (payload && payload.type === "guide") {
+    // A guide step ticked anywhere (this tab, another, or Claude Code through the MCP): contract C4.
+    // Never handed to run subscribers, which would read it as a run row.
+    streamSubs.forEach((h) => h.guide?.(payload as MeGuideEvent));
   } else {
     streamSubs.forEach((h) => h.run?.(payload));
   }
@@ -1927,6 +1956,14 @@ export interface MeAppGitEvent {
   pushed_at: string;
   client?: string;
   sync?: "pending" | "synced" | "conflict";
+}
+
+/** A `guide` event on the runs stream (contract C4): one step of one guide changed. */
+export interface MeGuideEvent { type: "guide"; app: string; guide: string; step: string; done: boolean; via?: string }
+
+/** Same connection as streamRuns, guide events only. */
+export function streamGuide(onEvent: (ev: MeGuideEvent) => void): () => void {
+  return subscribeStream({ guide: onEvent });
 }
 
 /** Same connection as streamRuns, git events only. */

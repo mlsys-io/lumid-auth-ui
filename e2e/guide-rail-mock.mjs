@@ -1,0 +1,157 @@
+// Guide rail + chain-stage canvas, rendered on FIXTURES ONLY (onboarding v0.2 preview; Studio UI awaits approval).
+//
+//   BASE_PATH=/ VITE_API_BASE_URL=http://localhost:5293 VITE_ME_API_BASE=http://localhost:5293 npx vite --port 5293 &
+//   node e2e/guide-rail-mock.mjs http://localhost:5293
+//
+// localhost only (any off-host request is aborted), no writes reach a server (PUT/POST are answered here).
+// What it mocks: the user, the installed onboarding app, its Start page (the `workflow-canvas` native surface: the chain canvas),
+// the chain's definition with engine.stages (identity C4) and its latest run's summary.stages, the guide
+// file and C4 progress. It shoots the rail docked at 1500 px and as a bottom sheet at 390 px, light and
+// dark (OUT=/proj/onboarding-work/ui-preview by default), and asserts what the rail must show.
+import { chromium } from 'playwright';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { launchBrowser } from './_browser.mjs';
+
+const BASE = process.argv[2] || 'http://localhost:5293';
+const OUT = process.env.OUT || '/proj/onboarding-work/ui-preview';
+mkdirSync(OUT, { recursive: true });
+const fails = []; const offsite = [];
+const assert = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) fails.push(m); };
+
+// The guide fixture (src/lib/guide-fixture.ts), read as text so this script needs no TS loader.
+const FIX = readFileSync(new URL('../src/lib/guide-fixture.ts', import.meta.url), 'utf8');
+const GUIDE_YAML = FIX.slice(FIX.indexOf('`') + 1, FIX.lastIndexOf('`'));
+
+const APP = 'onboarding';
+const TS = '20261219T101500Z';
+const now = Math.floor(Date.now() / 1000);
+const DEF = {
+	name: 'solve_case', display_name: 'Solve a consulting case', schedule: '@trigger',
+	description: 'An AI answers a real consulting case in a sandbox; a separate grader scores it.',
+	engine: { type: 'chain', stages: [
+		{ loop: 'observe', title: 'Observe: read the case' },
+		{ loop: 'hypothesize', title: 'Hypothesize: plan the answer' },
+		{ loop: 'act', python: 'act', title: 'Act: write the answer' },
+		{ loop: 'grade_case', module: 'grade_case', title: 'Analyze: grade it' },
+	] },
+};
+const CYCLE = {
+	app: APP, loop: 'solve_case', ts: TS, ok: true, steps: [],
+	summary: { stages: [
+		{ loop: 'observe', status: 'done', metrics: { pages: 4 } },
+		{ loop: 'hypothesize', status: 'done', outputs: { result: 'Size the market bottom-up, then test the price.' } },
+		{ loop: 'act', status: 'done', metrics: { drafts: 3 } },
+		{ loop: 'grade_case', status: 'done', metrics: { score: 0.72, keypoints: 8 } },
+	], metrics: { score: 0.72 } },
+};
+const PAGE_MD = [
+	'# Start here', '',
+	'Four examples, easiest first. Each one is a workflow drawn as the same four stages; the last box is a separate measurement that scores the work.', '',
+	'## 1 · Solve a consulting case', '',
+	'```lumid:native', 'key: workflow-canvas', 'loop: solve_case', 'cycle: latest', '```', '',
+	'About 3 minutes · a CPU sandbox · free model.',
+].join('\n');
+const RUNS = [
+	{ run_id: `scheduled:${APP}:check_setup:20261219T100000Z`, workflow_slug: `${APP}:check_setup`, kind: 'scheduled', name: 'check_setup', app: APP, state: 'succeeded', started_at: now - 1800, duration_s: 40 },
+	{ run_id: `scheduled:${APP}:solve_case:${TS}`, workflow_slug: `${APP}:solve_case`, kind: 'scheduled', name: 'solve_case', app: APP, state: 'succeeded', started_at: now - 900, duration_s: 170 },
+];
+const PROGRESS = { steps: { 'read-idea': { done_at: '2026-12-19T09:58:00Z', via: 'ui' }, 'cc-token': { done_at: '2026-12-19T10:00:00Z', via: 'cli' } } };
+
+const ok = (data) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ ret_code: 0, message: 'ok', data }) });
+
+async function context(b, { width, height, dark }) {
+	const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: dark ? 'dark' : 'light' });
+	await ctx.addInitScript(([d]) => {
+		try {
+			localStorage.setItem('lumid_guide_active_v1', JSON.stringify({ app: 'onboarding', guide: 'lumid-101', open: true }));
+			localStorage.setItem('studio_ws_chat_open', '0');
+		} catch { /* ignore */ }
+		if (d) document.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('dark'));
+	}, [dark]);
+	await ctx.route('**/*', async (route) => {
+		const req = route.request(); const u = new URL(req.url()); const p = decodeURIComponent(u.pathname);
+		if (u.hostname !== 'localhost' && u.hostname !== '127.0.0.1') { offsite.push(req.url()); return route.abort(); }
+		const api = p.startsWith('/api/');
+		if (api && req.method() !== 'GET') return route.fulfill(ok(p.includes('/guides/') ? PROGRESS : {}));
+		if (p === '/api/v1/user') return route.fulfill(ok({ id: 'u-1', username: 'newcomer', email: 'newcomer@example.com', role: 'user', status: 'active', invitation_code: 'x' }));
+		if (p === '/api/v1/me/apps') return route.fulfill(ok({ apps: [{ name: APP, has_manifest: true, has_xpcloud: true, has_user_overrides: false, status: 'ready', ui: { sidebar: { label: 'Onboarding', icon: 'graduation-cap' }, nav: [{ surface: 'start', label: 'Start' }] } }] }));
+		if (p === `/api/v1/me/apps/${APP}/ui/start` || p === `/api/v1/me/apps/${APP}/ui`) return route.fulfill(ok({ app: APP, surface: 'start', markdown: PAGE_MD, nav: [{ surface: 'start', label: 'Start' }] }));
+		if (p === `/api/v1/me/workflows/${APP}:solve_case`) return route.fulfill(ok({ slug: `${APP}:solve_case`, kind: 'scheduled', app: APP, loop: 'solve_case', definition: DEF }));
+		if (p === '/api/v1/me/cycles') return route.fulfill(ok({ cycles: [{ ts: TS }] }));
+		if (p.startsWith(`/api/v1/me/cycles/${APP}/solve_case/`)) return route.fulfill(ok(CYCLE));
+		if (p === '/api/v1/me/runs') return route.fulfill(ok({ runs: RUNS, count: RUNS.length, total: RUNS.length, next_cursor: '', as_of: new Date().toISOString() }));
+		if (p === `/api/v1/me/apps/${APP}/files` && u.searchParams.get('path') === 'guide/lumid-101.yaml') return route.fulfill(ok({ path: 'guide/lumid-101.yaml', content: GUIDE_YAML, sha: 'x', source: 'repo', editable: false }));
+		if (p === `/api/v1/me/guides/${APP}/lumid-101`) return route.fulfill(ok(PROGRESS));
+		if (p === '/api/v1/identity/personal-access-tokens') return route.fulfill(ok({ tokens: [{ id: 1, name: 'Claude Code, laptop', token_prefix: 'lm_pat_x', scopes: ['mcp'], status: 'active', last_used_at: 0, expires_at: now + 80 * 86400, revoked_at: 0, create_time: now - 600, source: 'claude_code' }] }));
+		if (p === '/api/v1/me/runs/stream') return route.fulfill({ status: 204, body: '' });
+		if (['xhr', 'fetch', 'eventsource'].includes(req.resourceType())) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"ret_code":404,"message":"fixture: not mocked"}' });
+		return route.continue();
+	});
+	return ctx;
+}
+
+const b = await launchBrowser(chromium);
+for (const dark of [false, true]) {
+	const theme = dark ? 'dark' : 'light';
+	// ── desktop, 1500 px: the rail docked beside the app's Start page ──
+	{
+		const ctx = await context(b, { width: 1500, height: 940, dark });
+		const page = await ctx.newPage();
+		const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
+		await page.goto(`${BASE}/studio/a/${APP}/start`, { waitUntil: 'domcontentloaded' });
+		const rail = page.locator('[data-guide-rail="docked"]');
+		await rail.waitFor({ timeout: 60000 }).catch(async (e) => { await page.screenshot({ path: `${OUT}/fail-desktop-${theme}.png` }); console.log('errors', errs.join(' | ').slice(0, 600)); throw e; });
+		await page.locator('[data-guide-step]').waitFor({ timeout: 20000 });
+		await page.locator('[data-guide="workflow.stage"]').first().waitFor({ timeout: 20000 }).catch(() => {});
+		await page.waitForTimeout(1200);
+		const pos = await page.locator('[data-guide-position]').innerText();
+		// read-idea and cc-token are stored ticks (C4); install, check_setup and the scored consulting run tick from
+		// live state, so the first open step is "Open a stage" in chapter 3.
+		assert(/Chapter 3 of 5 · step 2 of 6/.test(pos), `${theme}: rail says where you are (${pos})`);
+		assert(await page.locator('[data-guide-step="see-stage"]').count() === 1, `${theme}: the card is the first open step`);
+		assert(await page.locator('[data-guide-item="run-consulting"] .guide-tick').count() === 1, `${theme}: a scored run ticks its step from live state`);
+		assert(await page.locator('[data-guide-chapter]').count() === 5, `${theme}: five chapters`);
+		assert((await page.locator('[data-guide-store]').getAttribute('data-guide-store')) === 'account', `${theme}: progress from C4`);
+		const stages = await page.locator('[data-guide="workflow.stage"]').allInnerTexts();
+		assert(stages.length === 4, `${theme}: the chain canvas draws 4 stage nodes (${stages.length})`);
+		assert(await page.locator('[data-badge="measurement"]').count() === 1, `${theme}: one stage carries the measurement badge`);
+		const railBox = await rail.boundingBox();
+		assert(railBox && Math.round(railBox.x + railBox.width) === 1500 && railBox.width === 344, `${theme}: rail docked at the right edge, 344 px`);
+		await page.screenshot({ path: `${OUT}/rail-desktop-1500-${theme}.png` });
+		// Open the consulting step and press Show me: the Run control is not on this page, the canvas is.
+		await page.locator('[data-guide-item="see-stage"]').click();
+		await page.locator('[data-guide-show]').click();
+		await page.locator('[data-guide-spotlight]').waitFor({ timeout: 6000 }).catch(() => {});
+		await page.waitForTimeout(900);
+		const spot = await page.locator('[data-guide-spotlight]').count();
+		assert(spot === 1 || (await page.locator('[data-guide-missing]').count()) === 1, `${theme}: Show me rings the stage, or says it isn't on this page`);
+		await page.screenshot({ path: `${OUT}/rail-desktop-1500-${theme}-spotlight.png` });
+		assert(errs.length === 0, `${theme} desktop: no page errors ${errs.join(' | ').slice(0, 300)}`);
+		await ctx.close();
+	}
+	// ── phone, 390 px: the bottom sheet, folded then open ──
+	{
+		const ctx = await context(b, { width: 390, height: 844, dark });
+		const page = await ctx.newPage();
+		const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
+		await page.goto(`${BASE}/studio/a/${APP}/start`, { waitUntil: 'domcontentloaded' });
+		const sheet = page.locator('[data-guide-rail="sheet"]');
+		await sheet.waitFor({ timeout: 60000 });
+		await page.waitForTimeout(1500);
+		await page.screenshot({ path: `${OUT}/rail-phone-390-${theme}-folded.png` });
+		await sheet.locator('button[aria-expanded]').first().click();
+		await page.locator('[data-guide-step]').waitFor({ timeout: 20000 });
+		await page.waitForTimeout(600);
+		await page.screenshot({ path: `${OUT}/rail-phone-390-${theme}.png` });
+		const sw = await page.evaluate(() => document.documentElement.scrollWidth);
+		assert(sw <= 390, `${theme} phone: no sideways scroll (${sw})`);
+		const box = await sheet.boundingBox();
+		assert(box && box.width === 390 && Math.round(box.y + box.height) === 844, `${theme} phone: a bottom sheet, full width`);
+		assert(errs.length === 0, `${theme} phone: no page errors ${errs.join(' | ').slice(0, 300)}`);
+		await ctx.close();
+	}
+}
+await b.close();
+assert(offsite.length === 0, `no request left localhost (${offsite.length})`);
+console.log(fails.length ? `\n${fails.length} failed` : '\nall passed');
+process.exit(fails.length ? 1 : 0);
