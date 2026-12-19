@@ -32,6 +32,13 @@ check("a run stopped by hand is cancelled", () => {
 	eq(normalizeRun({ state: "failed", reason: "HTTP 500" }).state, "failed");
 });
 check("timeout", () => eq(plainCause("TimeoutError: The read operation timed out"), "Timed out"));
+check("a setting named timeout_s is not a timeout", () => {
+	const why = "Stage 4 (analyze) failed: module grade_case: limits.memory is not a command service limit (timeout_s; it runs with the scheduler's own CPU and memory, never a GPU)";
+	eq(plainCause(why, 400).includes("Timed out"), false, plainCause(why, 400));
+	eq(plainCause(why, 400).startsWith("At Analyze: "), true, plainCause(why, 400));
+	eq(plainCause("exec timed out after 300 s"), "Timed out");
+	eq(plainCause("3 timeouts in a row"), "Timed out");
+});
 check("python dict outcome, plurals", () =>
 	eq(plainCause("{'ok': False, 'outcome': '3 case(s), 12 question(s), 1 failure(s)', 'cases': ['Case_001']}"), "3 cases, 12 questions, 1 failure"));
 check("every arm failed", () =>
