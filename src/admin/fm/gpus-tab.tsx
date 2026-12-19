@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import SbxServers from "./sbx-servers";
 import { getGpuMap, SANDBOX_SITES, type AdminSandbox } from "../../api/sandboxes";
 import { machineName } from "../../lib/fleet-view";
 import { listTasksForSite, listWorkers, type FmTask, type FmWorker } from "../../api/fm";
@@ -182,7 +183,7 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 			{show !== "rentals" && <>
 			<div className="flex flex-wrap items-start justify-between gap-3">
 				<div className="min-w-0 max-w-3xl space-y-1">
-					<h3 className={headCls}>GPUs at every site</h3>
+					<h3 className={headCls}>Sandbox servers at every site</h3>
 					<p className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-ink-700">
 						<Swatch cls="bg-plum-500" label="rented whole" />
 						<Swatch cls="bg-gold-500" label="share taken" />
@@ -199,6 +200,9 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 				)}
 			</div>
 
+			<SbxServers />
+
+			<h4 className={cn(headCls, "pt-1")}>GPU machines <span className="font-normal text-ink-600">— how each card is split and who rents it</span></h4>
 			<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
 				<table className="w-full min-w-[40rem] text-caption">
 					<thead className="bg-ink-50 text-left text-micro uppercase text-ink-600">
