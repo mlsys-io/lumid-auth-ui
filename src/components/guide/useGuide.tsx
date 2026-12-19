@@ -13,11 +13,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Compass } from "lucide-react";
+import { useLocation } from "react-router-dom";
 import { me, streamAppGit, streamGuide, streamRuns, type MeRunRow } from "@/api/me";
 import { listPATs } from "@/api/identity";
 import { connectedTokens, shortRef } from "@/lib/claude-code";
 import {
-	applyTick, cycleScored, emptyLive, frameVia, guideStatus, parseActive, parseGuide, parseProgress, runIsOf, ticksToStore,
+	applyTick, cycleScored, emptyLive, frameVia, guideButton, guideStatus, parseActive, parseGuide, parseProgress, runIsOf, ticksToStore,
 	ONBOARDING_APP, type ActiveGuide, type Guide, type GuideLive, type GuideProgress, type GuideRun, type TickVia,
 } from "@/lib/guide";
 
@@ -53,13 +54,25 @@ export function startGuide(app: string, guide: string, slug?: string) { writeAct
 export function setGuideOpen(open: boolean) { const a = readActive(); if (a) writeActive({ ...a, open }); }
 export function stopGuide() { writeActive(null); }
 
-/** "Resume guide": in the Studio header whenever a guide is started but its rail is hidden. */
+/** The Studio header's guide button: "Start the guide" on the page of an app that ships one (not running here),
+ *  "Resume guide" whenever the running guide's rail is hidden. */
 export function GuideResumeButton() {
 	const a = useActiveGuide();
-	if (!a || a.open) return null;
+	const { pathname } = useLocation();
+	const b = guideButton(pathname, a);
+	if (!b) return null;
+	const cls = "inline-flex h-8 flex-shrink-0 items-center gap-1.5 rounded-full border border-gold-300 bg-gold-50 px-3 text-caption font-medium text-gold-800 hover:bg-gold-100 lumen-press";
+	if (b.kind === "start") {
+		return (
+			<button type="button" data-guide="guide.start" onClick={() => startGuide(b.app, b.guide)} title="Open the guide: each step, ticked off as you go"
+				className={cls}>
+				<Compass aria-hidden className="h-3.5 w-3.5" />Start the guide
+			</button>
+		);
+	}
 	return (
 		<button type="button" data-guide="guide.resume" onClick={() => setGuideOpen(true)} title="Open the guide where you left it"
-			className="inline-flex h-8 flex-shrink-0 items-center gap-1.5 rounded-full border border-gold-300 bg-gold-50 px-3 text-caption font-medium text-gold-800 hover:bg-gold-100 lumen-press">
+			className={cls}>
 			<Compass aria-hidden className="h-3.5 w-3.5" />Resume guide
 		</button>
 	);

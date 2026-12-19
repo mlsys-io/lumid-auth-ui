@@ -468,6 +468,23 @@ export interface ActiveGuide { app: string; guide: string }
 /** The onboarding app the wizard installs and the guide it opens. */
 export const ONBOARDING_APP = { slug: "4886ae45-8471-4e6d-87a5-b8e8257ad112/onboarding", appName: "onboarding", guide: "lumid-101" } as const;
 
+/** Apps that ship a guide Studio knows how to start, by app name → guide id. */
+export const KNOWN_GUIDES: Record<string, string> = { [ONBOARDING_APP.appName]: ONBOARDING_APP.guide };
+
+/** The header's guide button: "start" on the page of an app with a guide that is not the one running here,
+ *  "resume" when the running guide's rail is hidden, else nothing. Before this, a guide could only be started
+ *  from the signup wizard, so an existing account (or another browser) never saw the rail (found live 12-19). */
+export function guideButton(pathname: string, active: (ActiveGuide & { open: boolean }) | null,
+	known: Record<string, string> = KNOWN_GUIDES): { kind: "start"; app: string; guide: string } | { kind: "resume" } | null {
+	const m = /^\/studio\/apps\/([^/?#]+)/.exec(pathname);
+	let app = "";
+	try { app = m ? decodeURIComponent(m[1]) : ""; } catch { app = ""; }
+	const guide = app ? known[app] : undefined;
+	if (guide && !(active && active.app === app && active.guide === guide)) return { kind: "start", app, guide };
+	if (active && !active.open) return { kind: "resume" };
+	return null;
+}
+
 /** The stored active guide, tolerating junk. */
 export function parseActive(raw: string | null): (ActiveGuide & { open: boolean }) | null {
 	if (!raw) return null;

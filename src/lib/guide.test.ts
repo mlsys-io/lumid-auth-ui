@@ -3,7 +3,7 @@ import {
 	parseGuide, parseDoneWhen, parseProgress, applyTick, guideStatus, evaluateStep, liveDone, ticksToStore,
 	emptyLive, globMatch, isDraftRef, cycleScored, runIsOf, positionWords, narrateRun, targetRoute, doWords,
 	sentenceCount, titleFromSay, parseActive, anchorSelector, stageSelector, GUIDE_TARGETS, DONE_KINDS, type GuideLive,
-	guideStageOf, anchorQueries, latestRunOf, frameVia, canUndo, viaWords,
+	guideStageOf, anchorQueries, latestRunOf, frameVia, canUndo, viaWords, guideButton,
 } from "./guide";
 import { parse as parseYaml } from "yaml";
 import { forkInstallError, forkPhaseWords, forkWhatHappens } from "./app-fork";
@@ -349,6 +349,20 @@ check("guide: the stored active guide tolerates junk", () => {
 	eq(parseActive('{"app":"../x","guide":"a"}'), null);
 	eq(parseActive("nope"), null);
 	eq(parseActive(null), null);
+});
+
+check("guide: the header offers Start on a guided app's page, else Resume when hidden", () => {
+	const known = { onboarding: "lumid-101" };
+	eq(guideButton("/studio/apps/onboarding", null, known), { kind: "start", app: "onboarding", guide: "lumid-101" });
+	eq(guideButton("/studio/apps/onboarding/w/check_setup/r/20261219T111224Z", null, known)?.kind, "start");
+	// Running and open: nothing; running and hidden: Resume.
+	eq(guideButton("/studio/apps/onboarding", { app: "onboarding", guide: "lumid-101", open: true }, known), null);
+	eq(guideButton("/studio/apps/onboarding", { app: "onboarding", guide: "lumid-101", open: false }, known), { kind: "resume" });
+	// Another app's page: only Resume of the running guide, never a Start.
+	eq(guideButton("/studio/apps/mbb-consultant", null, known), null);
+	eq(guideButton("/studio/apps/mbb-consultant", { app: "onboarding", guide: "lumid-101", open: false }, known), { kind: "resume" });
+	eq(guideButton("/studio", null, known), null);
+	eq(guideButton("/studio/apps/%E0%A4%A", null, known), null);
 });
 
 export function run(): number {
