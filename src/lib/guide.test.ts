@@ -3,9 +3,10 @@ import {
 	parseGuide, parseDoneWhen, parseProgress, applyTick, guideStatus, evaluateStep, liveDone, ticksToStore,
 	emptyLive, globMatch, isDraftRef, cycleScored, runIsOf, positionWords, narrateRun, targetRoute, doWords,
 	sentenceCount, titleFromSay, parseActive, anchorSelector, stageSelector, GUIDE_TARGETS, DONE_KINDS, type GuideLive,
-	guideStageOf, anchorQueries, latestRunOf,
+	guideStageOf, anchorQueries, latestRunOf, frameVia, canUndo, viaWords,
 } from "./guide";
 import { parse as parseYaml } from "yaml";
+import { forkInstallError, forkPhaseWords, forkWhatHappens } from "./app-fork";
 import { LUMID_101_YAML } from "./guide-fixture";
 // The reference copy of the onboarding app's guide/lumid-101.yaml (its source of truth is the app repo, also on
 // xp.io main). Refresh both with `node scripts/sync-guide-fixture.mjs <app-repo>/guide/lumid-101.yaml`.
@@ -92,6 +93,9 @@ check("guide: the built-in guide parses into the five chapters, with no content-
 	eq(G.chapters.map((c) => c.steps.length), [1, 3, 7, 5, 3]);
 	eq(G.chapters[3].steps[0].id, "own-copy", "implement starts with your own copy");
 	eq(G.chapters[3].steps[0].done_when, { kind: "manual", arg: "" });
+	eq(G.chapters[3].steps[0].show, { target: "app.fork" }, "own-copy rings the app header's Make my own copy");
+	eq(G.chapters[3].steps[0].do, { fork: true }, "own-copy's Do it for me opens the fork confirm");
+	eq(doWords(G.chapters[3].steps[0].do), "Make my copy");
 	const operate = G.chapters[2];
 	eq(operate.steps.filter((s) => s.do?.run).map((s) => s.do!.run), ["solve_case", "speed_up_polar", "tweet_signal", "reaction_mechanism"], "operate runs the 4 examples");
 	const install = G.chapters[1].steps[0];
@@ -224,11 +228,56 @@ check("guide: status — current step, counts, stored ticks win and say how", ()
 	eq(positionWords(G, null), "All 5 chapters done");
 });
 
-check("guide: event-only ticks are stored once, others are re-derived", () => {
+check("guide: every tick the rail derives from live state is saved once, never a manual one (finding 8)", () => {
 	const G = g();
 	const L = live({ installed: true, pushes: ["cc/x"], seen: ["solve_case"] });
-	eq(ticksToStore(G, L, {}), ["read-case-stages", "draft"]);
-	eq(ticksToStore(G, L, { "read-case-stages": { done_at: "t", via: "auto" } }), ["draft"]);
+	eq(ticksToStore(G, L, {}), ["install", "read-case-stages", "draft"], "install is derived too, so guide_get sees it");
+	eq(ticksToStore(G, L, { install: { done_at: "t", via: "cli" }, "read-case-stages": { done_at: "t", via: "auto" } }), ["draft"], "a saved row is never rewritten");
+	const runs = live({ installed: true, ccTokens: 1, runs: [{ workflow: "onboarding:solve_case", state: "succeeded" }, { workflow: "onboarding:check_setup", state: "succeeded" }] });
+	const derived = ticksToStore(G, runs, {});
+	const all = G.chapters.flatMap((c) => c.steps);
+	ok(derived.length >= 3, `runs, tokens and the install are stored (${derived.join(", ")})`);
+	ok(derived.every((id) => all.find((s) => s.id === id)!.done_when.kind !== "manual"), "no manual step is ever written");
+	ok(!derived.includes("own-copy") && !derived.includes("read-idea"), "manual steps wait for the person's press");
+	eq(ticksToStore(G, live(), {}), [], "nothing live, nothing written");
+});
+
+check("guide: a do: {fork: true} step parses; do refuses junk", () => {
+	const base = (extra: string) => `id: t\ntitle: T\nchapters:\n- id: c\n  title: C\n  steps:\n  - id: s\n    say: "Copy it."\n${extra}`;
+	eq(parseGuide(base("    do: {fork: true}\n")).guide!.chapters[0].steps[0].do, { fork: true });
+	eq(parseGuide(base("    show: {target: app.fork}\n")).guide!.chapters[0].steps[0].show, { target: "app.fork" });
+	ok(parseGuide(base("    do: {fork: yes-please}\n")).errors.some((e) => e.includes("fork: true")), "the error lists fork");
+	eq(targetRoute("app.fork", { app: "onboarding" }), "/studio/apps/onboarding", "Make my own copy lives in the app's header");
+});
+
+check("app fork: the confirm says what happens, each phase in words, and reads a failed install", () => {
+	const lines = forkWhatHappens("onboarding");
+	eq(lines.length, 3);
+	ok(/own on xp\.io, under the same name/.test(lines[0]), "own git repo, same name");
+	ok(/replaces the onboarding installed in My Apps/.test(lines[1]), "replaces the installed one");
+	ok(/original stays in the Marketplace/.test(lines[2]), "the original stays");
+	eq(forkPhaseWords("confirm", "onboarding"), "");
+	ok(/Installing your copy of onboarding/.test(forkPhaseWords("installing", "onboarding")), "phase words");
+	ok(/yours now/.test(forkPhaseWords("done", "onboarding")), "phase words");
+	ok(/still installing/.test(forkPhaseWords("slow", "onboarding")), "phase words");
+	eq(forkInstallError({ ok: true }), null);
+	eq(forkInstallError(undefined), null);
+	eq(forkInstallError({ error: "no space" }), "no space");
+	eq(forkInstallError({ data: { ok: false } }), "the install of your copy didn't finish");
+});
+
+check("guide: a live frame's via says who ticked it; only a Studio press can be undone (finding 6)", () => {
+	eq(frameVia("cli"), "cli");
+	eq(frameVia("auto"), "auto");
+	eq(frameVia("ui"), "ui");
+	eq(frameVia(undefined), "ui", "an older identity's frame has no via: today's reading");
+	eq(frameVia("weird"), "ui");
+	eq([canUndo("ui"), canUndo("cli"), canUndo("auto"), canUndo(null)], [true, false, false, false]);
+	eq(viaWords("cli"), "done in Claude Code");
+	eq(viaWords("auto"), "worked out from what Lumid saw");
+	const G = g();
+	const p = applyTick({}, "services", true, frameVia("cli"), "T");
+	eq(guideStatus(G, live(), p).steps.find((x) => x.step.id === "services")!.via, "cli", "a Claude Code tick stays a Claude Code tick");
 });
 
 check("guide: progress — C4 shape, envelope, junk, local ticks", () => {
@@ -280,7 +329,8 @@ check("guide: run.why opens the workflow's newest run, succeeded first", () => {
 	eq(latestRunOf(L, "solve_case")!.id, "scheduled:onboarding:solve_case:B");
 	eq(latestRunOf(live({ runs: [L.runs[1]] }), "solve_case")!.id, "scheduled:onboarding:solve_case:C", "only a failed run: that one");
 	eq(latestRunOf(L, "tweet_signal"), null);
-	eq(GUIDE_TARGETS.length, 13);
+	eq(GUIDE_TARGETS.length, 14);
+	ok((GUIDE_TARGETS as readonly string[]).includes("app.fork"), "app.fork is an anchor");
 	eq(doWords({ run: "x" }), "Run it for me");
 	eq(doWords(undefined), null);
 });

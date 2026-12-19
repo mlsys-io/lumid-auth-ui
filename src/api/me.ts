@@ -509,6 +509,12 @@ export const me = {
     call<{ intent_id: string; app: string }>("POST", "/apps/new", body),
   // visibility: "public" lists it in the Marketplace, "private" keeps it to
   // you, omitted keeps what it was (identity v0.5.532+).
+  // Make your own copy of an installed app you don't own (identity MeAppFork): xp.io forks its repo into the
+  // caller's account under the same name and queues an install of the fork that replaces the current one. 202 +
+  // the install's intent; a fork that already exists (409 upstream) still re-installs it.
+  forkApp: (app: string) =>
+    call<{ fork: string; upstream?: string; intent_id: string; repo_url?: string }>(
+      "POST", `/apps/${encodeURIComponent(app)}/fork`, {}),
   publishApp: (app: string, body?: { commit_message?: string; summary?: string; visibility?: "public" | "private" }) =>
     call<{ intent_id: string; repo_url?: string }>(
       "POST", `/apps/${encodeURIComponent(app)}/publish`, body || {}),

@@ -12,7 +12,7 @@ import { parse as parseYaml } from "yaml";
 
 /** Every anchor a step may spotlight (`show.target`). Each is a `data-guide="<name>"` attribute on a control. */
 export const GUIDE_TARGETS = [
-	"app.install", "app.credentials", "workflow.run", "workflow.canvas", "workflow.stage", "run.result", "run.why",
+	"app.install", "app.fork", "app.credentials", "workflow.run", "workflow.canvas", "workflow.stage", "run.result", "run.why",
 	"experiments.tab", "experiments.verdict", "services.page", "claude_code.button", "tokens.create", "guide.resume",
 ] as const;
 export type GuideTarget = (typeof GUIDE_TARGETS)[number];
@@ -31,8 +31,9 @@ export interface DoneWhen { kind: DoneKind; arg: string }
  *  control to ring: the step links to the page instead (no Show me button). */
 export interface GuideShow { target?: GuideTarget; workflow?: string; experiment?: string; stage?: string; page?: string }
 
-/** What "Do it for me" does. Only one of these is set. */
-export interface GuideDo { install?: boolean; run?: string; inputs?: Record<string, unknown>; open?: GuideTarget }
+/** What "Do it for me" does. Only one of these is set. `fork` opens the "Make your own copy" confirm (the same
+ *  pop-up as the app page's control): nothing is copied until the person confirms. */
+export interface GuideDo { install?: boolean; fork?: boolean; run?: string; inputs?: Record<string, unknown>; open?: GuideTarget }
 
 export interface GuideStep {
 	id: string;
@@ -152,12 +153,13 @@ export function parseGuide(src: string | unknown): GuideParse {
 			let act: GuideDo | undefined;
 			if (isObj(s.do)) {
 				if (s.do.install === true) act = { install: true };
+				else if (s.do.fork === true) act = { fork: true };
 				else if (str(s.do.run)) act = { run: str(s.do.run), ...(isObj(s.do.inputs) ? { inputs: { ...s.do.inputs } } : {}) };
 				else if (str(s.do.open)) {
 					const o = str(s.do.open);
 					if ((GUIDE_TARGETS as readonly string[]).includes(o)) act = { open: o as GuideTarget };
 					else errors.push(`${sid}: do.open "${o}" is not an anchor`);
-				} else errors.push(`${sid}: do is one of install: true, run: <workflow>, open: <anchor>`);
+				} else errors.push(`${sid}: do is one of install: true, fork: true, run: <workflow>, open: <anchor>`);
 			}
 			const then = str(s.then);
 			// A page named by Show me is also the step's "read more" link, unless the step names its own.
@@ -198,6 +200,16 @@ export function parseProgress(raw: unknown): GuideProgress {
 	}
 	return out;
 }
+
+/** Who ticked a step, from a live `guide` frame on /me/runs/stream (identity #363 adds `via`). A frame from an older
+ *  identity has none and keeps the old reading: as if pressed here. */
+export function frameVia(v: unknown): TickVia {
+	return v === "cli" || v === "auto" ? v : "ui";
+}
+
+/** Undo is offered only for a tick the person pressed in Studio. A Claude Code tick (cli) and one worked out from
+ *  live state (auto) are not theirs to take back here: the card says who did it instead. */
+export const canUndo = (via: TickVia | null) => via === "ui";
 
 /** Apply one tick locally (optimistic, and the device-only fallback when C4 is absent). */
 export function applyTick(p: GuideProgress, step: string, done: boolean, via: TickVia, nowIso: string): GuideProgress {
@@ -279,10 +291,6 @@ export function liveDone(dw: DoneWhen, live: GuideLive): boolean {
 	}
 }
 
-/** Conditions only an event shows (a push, a click on a stage): the rail stores them when seen, so a
- *  reload keeps the tick. Everything else is re-derived from live state every time. */
-export const EVENT_KINDS: ReadonlySet<DoneKind> = new Set(["stage_seen", "git_pushed"]);
-
 export interface StepState {
 	step: GuideStep;
 	chapter: number;
@@ -323,11 +331,14 @@ export function guideStatus(g: Guide, live: GuideLive, progress: GuideProgress):
 	return { steps, current: steps.find((s) => !s.done) ?? null, done, total: steps.length, chapters };
 }
 
-/** Steps whose event-only condition just became true and is not stored yet: the rail PUTs these (via auto). */
+/** Steps the rail shows done from live state (an install, a run, a token, a push, a stage opened, a verdict) that
+ *  have no saved row yet: the rail PUTs these (via auto), so Claude Code's guide_get, which reads only saved
+ *  progress, starts where Studio does (e2e review finding 8). A `manual` step is never in it: live state never
+ *  makes one done, only the person's own press. */
 export function ticksToStore(g: Guide, live: GuideLive, progress: GuideProgress): string[] {
 	const out: string[] = [];
 	for (const c of g.chapters) for (const s of c.steps) {
-		if (!progress[s.id] && EVENT_KINDS.has(s.done_when.kind) && liveDone(s.done_when, live)) out.push(s.id);
+		if (!progress[s.id] && s.done_when.kind !== "manual" && liveDone(s.done_when, live)) out.push(s.id);
 	}
 	return out;
 }
@@ -344,7 +355,7 @@ export function positionWords(g: Guide, st: Pick<StepState, "chapter" | "index">
 /** What ticked a step, in words, for its tooltip. */
 export function viaWords(via: TickVia | null): string {
 	if (via === "cli") return "done in Claude Code";
-	if (via === "auto") return "Lumid saw it happen";
+	if (via === "auto") return "worked out from what Lumid saw";
 	if (via === "ui") return "you ticked it";
 	return "";
 }
@@ -353,6 +364,7 @@ export function viaWords(via: TickVia | null): string {
 export function doWords(d: GuideDo | undefined): string | null {
 	if (!d) return null;
 	if (d.install) return "Install it for me";
+	if (d.fork) return "Make my copy";
 	if (d.run) return "Run it for me";
 	if (d.open) return "Open it for me";
 	return null;
@@ -387,6 +399,9 @@ export function targetRoute(t: GuideTarget, ctx: RouteCtx): string | null {
 	const wf = ctx.workflow ? encodeURIComponent(ctx.workflow) : "";
 	switch (t) {
 		case "app.install": return `/studio/library/marketplace`;
+		// "Make my own copy" sits in the app's header, beside its Claude Code button (only for someone who
+		// doesn't own the app).
+		case "app.fork": return `/studio/apps/${app}`;
 		// Credentials live in the app's Manage page (AppSecretsSection).
 		case "app.credentials": return `/studio/a/${app}/manage`;
 		// Experiments across every app: the Library's Experiments tab.

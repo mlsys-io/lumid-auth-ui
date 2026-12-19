@@ -9,11 +9,12 @@
 // Shows: a progress ring (chapter x of 5, step y of n), the chapters as a self-ticking checklist, and the
 // selected step's StepCard (default: the first step not done). Wireframe: plan section 1b.
 
-import { useCallback, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Check, ChevronDown, ChevronUp, Circle, PanelRightClose, X } from "lucide-react";
 import { me, MeApiError, waitForIntent } from "@/api/me";
+import { APP_FORKED_EVENT } from "@/lib/app-fork";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { LUMID_101_YAML } from "@/lib/guide-fixture";
 import { ONBOARDING_APP, latestRunOf, positionWords, targetRoute, type AnchorScope, type GuideStep, type GuideTarget, type StepState } from "@/lib/guide";
@@ -22,6 +23,10 @@ import { cn } from "@/lib/utils";
 import StepCard from "./StepCard";
 import Spotlight, { findAnchor } from "./Spotlight";
 import { setGuideOpen, stopGuide, useActiveGuide, useGuide } from "./useGuide";
+
+// The same confirm as the app header's "Make my own copy" (own-copy's Do it for me opens it; nothing is copied
+// until the person confirms there).
+const ForkAppDialog = lazy(() => import("@/components/claude-code/ForkAppDialog"));
 
 const RAIL_W = 344;
 
@@ -61,6 +66,7 @@ export default function GuideRail() {
 	const [missing, setMissing] = useState<string | null>(null);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [sheetOpen, setSheetOpen] = useState(false);
+	const [forkOpen, setForkOpen] = useState(false);
 
 	const status = g.status;
 	const view: StepState | null = useMemo(() => {
@@ -103,6 +109,9 @@ export default function GuideRail() {
 				await waitForIntent(intent_id, { timeoutMs: 120_000 });
 				toast.success("Installed");
 				g.refresh();
+			} else if (step.do.fork) {
+				if (isNarrow) setSheetOpen(false);
+				setForkOpen(true);
 			} else if (step.do.run) {
 				await me.runLoopNow(active.app, step.do.run, step.do.inputs);
 				toast.success("Started. Watch the boxes light up.");
@@ -116,7 +125,20 @@ export default function GuideRail() {
 		} catch (e) {
 			toast.error(e instanceof MeApiError ? e.message : `Couldn't do it: ${(e as Error)?.message || e}`);
 		} finally { setBusy(null); }
-	}, [active, g, navigate]);
+	}, [active, g, isNarrow, navigate]);
+
+	// A copy made (from the header or from here) is the person's own press: tick the step that asks for it. Its
+	// done_when is manual, so nothing else ever ticks it.
+	const { guide, status: gStatus, tick } = g;
+	useEffect(() => {
+		if (!active || !guide) return;
+		const onForked = (e: Event) => {
+			if ((e as CustomEvent<{ app?: string }>).detail?.app !== active.app) return;
+			for (const s of gStatus?.steps ?? []) if (s.step.do?.fork && !s.done) tick(s.step.id, true, "ui");
+		};
+		window.addEventListener(APP_FORKED_EVENT, onForked);
+		return () => window.removeEventListener(APP_FORKED_EVENT, onForked);
+	}, [active, guide, gStatus, tick]);
 
 	if (!active || !active.open) return null;
 
@@ -207,6 +229,8 @@ export default function GuideRail() {
 		</div>
 	);
 
+	const forkDialog = forkOpen && <Suspense fallback={null}><ForkAppDialog app={active.app} onClose={() => setForkOpen(false)} /></Suspense>;
+
 	const spotlight = spot && (
 		<Spotlight key={spot.target + (spot.scope.workflow ?? "") + (spot.scope.stage ?? "") + location.pathname} target={spot.target} scope={spot.scope} note={spot.note}
 			onClose={() => setSpot(null)}
@@ -233,6 +257,7 @@ export default function GuideRail() {
 					{sheetOpen && <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">{body}</div>}
 				</div>
 				{spotlight}
+				{forkDialog}
 			</>
 		);
 	}
@@ -252,6 +277,7 @@ export default function GuideRail() {
 				<div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">{body}</div>
 			</aside>
 			{spotlight}
+			{forkDialog}
 		</>
 	);
 }

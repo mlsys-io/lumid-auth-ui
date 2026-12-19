@@ -8,7 +8,7 @@ import { Check, Copy, Eye, Loader2, MousePointerClick, SquareTerminal, Undo2 } f
 import { toast } from "sonner";
 import { copyText } from "@/lib/save-text";
 import { refForApp } from "@/lib/claude-code";
-import { doWords, viaWords, type StepState } from "@/lib/guide";
+import { canUndo, doWords, viaWords, type StepState } from "@/lib/guide";
 import { cn } from "@/lib/utils";
 
 const ClaudeCodeDialog = lazy(() => import("@/components/claude-code/ClaudeCodeDialog"));
@@ -88,13 +88,13 @@ export default function StepCard({ app, state, chapterTitle, busy, running, narr
 						<Check aria-hidden className="h-3.5 w-3.5" />I did it
 					</button>
 				)}
-				{done && via === "ui" && (
-					<button type="button" onClick={() => onTick(false)} title="Mark it not done"
+				{done && canUndo(via) && (
+					<button type="button" onClick={() => onTick(false)} title="Mark it not done" data-guide-undo
 						className={cn(btn, "text-[color:var(--g-ink-3)] hover:bg-[color:var(--g-chip)]")}>
 						<Undo2 aria-hidden className="h-3.5 w-3.5" />Undo
 					</button>
 				)}
-				{done && via && via !== "ui" && <span className="text-micro text-[color:var(--g-ink-3)]">Done: {viaWords(via)}</span>}
+				{done && via && !canUndo(via) && <span data-guide-via={via} className="text-micro text-[color:var(--g-ink-3)]">Done: {viaWords(via)}</span>}
 			</div>
 
 			{step.cli && (

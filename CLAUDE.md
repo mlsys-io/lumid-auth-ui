@@ -1126,10 +1126,18 @@ with no workflow at all.
   `data-guide-stage-title`; `show.stage` rings that one. A `{module}` step the workflow's `feedback` names wears the
   "measurement" badge on the panel's graph (`workflow-dag` `services[].measurement`). The wording of `then` is the
   app's to check, not ours. The guide's workflow check follows the app's tests/test_guide.py: a workflow the learner
-  makes counts once an earlier step's `say` names its `workflows/<id>.yaml`. The guide has its own dark face (`.guide-surface`, `--g-*` tokens), but Studio
-  stays light. Anchors are `data-guide="<target>"` (13, `GUIDE_TARGETS`). Entry point: `/onboarding` card "Learn Lumid
+  makes counts once an earlier step's `say` names its `workflows/<id>.yaml`. **Saved ticks** (e2e finding 8): every step the rail works out from live state
+  (`ticksToStore`: any kind but `manual`) and has no saved row is PUT once per step per page session, `via: auto`, after
+  saved progress has been read; Claude Code's `guide_get` reads only saved rows. A live `guide` frame's `via` (identity
+  #363) says who ticked it (`frameVia`; none = the old reading, `ui`); Undo is only for `ui` (`canUndo`), a `cli` or
+  `auto` tick says "Done: done in Claude Code" / "worked out from what Lumid saw" (finding 6). **Make my own copy**
+  (`data-guide="app.fork"`, step own-copy, `do: {fork: true}`) sits in the app header (`AppGitBadge`) only for someone
+  who doesn't own the app (`useAppGit` `isOwner`, from refs/resolve `is_owner`); it and Do it for me open the same
+  confirm (`claude-code/ForkAppDialog`, words `lib/app-fork.ts`), which POSTs `/me/apps/:app/fork` `{}` and stays open
+  until the install intent lands; then `lumid:app-forked` ticks own-copy (`ui`, the person pressed it). The guide has its own dark face (`.guide-surface`, `--g-*` tokens), but Studio
+  stays light. Anchors are `data-guide="<target>"` (14, `GUIDE_TARGETS`). Entry point: `/onboarding` card "Learn Lumid
   in about an hour" (the guide's own estimate, until a measured time exists). Check: `e2e/guide-rail-mock.mjs` (mocked, 1500 and 390 px, light and dark; the app page's
-  research map: scoped Run, the Act stage, the newest run's Why).
+  research map: scoped Run, the Act stage, the newest run's Why; the fork confirm; derived ticks saved once; cli / auto frames).
 - **Chain stages on the canvas**: `projectXpio` draws `engine.stages` one node each (`stage:<id>`; parents come from
   `needs`, else the stage before). A `{module}` stage wears a "measurement" pill. Status comes from the latest
   cycle's `summary.stages` via `run-graph stageRowWords`.

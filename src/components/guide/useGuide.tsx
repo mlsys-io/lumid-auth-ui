@@ -17,7 +17,7 @@ import { me, streamAppGit, streamGuide, streamRuns, type MeRunRow } from "@/api/
 import { listPATs } from "@/api/identity";
 import { connectedTokens, shortRef } from "@/lib/claude-code";
 import {
-	applyTick, cycleScored, emptyLive, guideStatus, parseActive, parseGuide, parseProgress, runIsOf, ticksToStore,
+	applyTick, cycleScored, emptyLive, frameVia, guideStatus, parseActive, parseGuide, parseProgress, runIsOf, ticksToStore,
 	ONBOARDING_APP, type ActiveGuide, type Guide, type GuideLive, type GuideProgress, type GuideRun, type TickVia,
 } from "@/lib/guide";
 
@@ -84,6 +84,9 @@ function writeLocal(a: ActiveGuide, p: GuideProgress) {
 	try { localStorage.setItem(localKey(a), JSON.stringify({ steps: p })); } catch { /* ignore */ }
 }
 
+/** Derived ticks already written this page session (app/guide/step), across remounts of the rail. */
+const autoStored = new Set<string>();
+
 // ── the hook ──────────────────────────────────────────────────────────────────
 
 export type SpecSource = "app" | "builtin";
@@ -115,6 +118,9 @@ export function useGuide(active: ActiveGuide | null, fixtureYaml?: string): UseG
 	const [specSource, setSpecSource] = useState<SpecSource | null>(null);
 	const [progress, setProgress] = useState<GuideProgress>({});
 	const [store, setStore] = useState<ProgressStore>("account");
+	// Saved progress has been read (or found missing): only then may derived ticks be written, or a first render's
+	// empty progress would PUT every step the server already has.
+	const [progressReady, setProgressReady] = useState(false);
 	const [live, setLive] = useState<GuideLive>(emptyLive);
 	const [rows, setRows] = useState<MeRunRow[]>([]);
 	const [nonce, setNonce] = useState(0);
@@ -147,9 +153,10 @@ export function useGuide(active: ActiveGuide | null, fixtureYaml?: string): UseG
 	useEffect(() => {
 		if (!active) return;
 		let alive = true;
+		setProgressReady(false);
 		me.guideProgress(active.app, active.guide)
-			.then((r) => { if (alive) { setProgress(parseProgress(r)); setStore("account"); } })
-			.catch(() => { if (alive) { setProgress(readLocal(active)); setStore("device"); } });
+			.then((r) => { if (alive) { setProgress(parseProgress(r)); setStore("account"); setProgressReady(true); } })
+			.catch(() => { if (alive) { setProgress(readLocal(active)); setStore("device"); setProgressReady(true); } });
 		return () => { alive = false; };
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [app, gid, nonce]);
@@ -234,7 +241,7 @@ export function useGuide(active: ActiveGuide | null, fixtureYaml?: string): UseG
 		});
 		const offGuide = streamGuide((ev) => {
 			if (ev.app !== app || ev.guide !== gid) return;
-			const via: TickVia = ev.via === "cli" || ev.via === "auto" ? ev.via : "ui";
+			const via = frameVia(ev.via);
 			setProgress((p) => applyTick(p, ev.step, ev.done, via, new Date().toISOString()));
 		});
 		const onSignal = (e: Event) => {
@@ -245,17 +252,21 @@ export function useGuide(active: ActiveGuide | null, fixtureYaml?: string): UseG
 		return () => { offGit(); offGuide(); window.removeEventListener(GUIDE_SIGNAL, onSignal); };
 	}, [app, gid]);
 
-	// Store event-only ticks (a push, a stage opened) once, so a reload keeps them.
-	// Once per step per session: a server that answers without the step must not start a PUT loop.
-	const autoStored = useRef(new Set<string>());
+	// Save every tick the rail derives from live state (an install, a run, a token, a push, a stage opened, a
+	// verdict) that has no saved row, via "auto": Claude Code's guide_get reads only saved progress, and without
+	// this it restarted at steps Studio showed as done (e2e review finding 8). A manual step is never derived, so
+	// nothing is written for one the person didn't press. Best effort, once per step per session (keyed by app and
+	// guide): a server that answers without the step must not start a PUT loop, and a failed PUT only moves the
+	// rail to this device (tick's own fallback).
 	useEffect(() => {
-		if (!guide) return;
+		if (!guide || !progressReady) return;
 		for (const step of ticksToStore(guide, live, progress)) {
-			if (autoStored.current.has(step)) continue;
-			autoStored.current.add(step);
+			const key = `${app}/${gid}/${step}`;
+			if (autoStored.has(key)) continue;
+			autoStored.add(key);
 			tick(step, true, "auto");
 		}
-	}, [guide, live, progress, tick]);
+	}, [guide, live, progress, progressReady, tick, app, gid]);
 
 	const status = useMemo(() => (guide ? guideStatus(guide, live, progress) : null), [guide, live, progress]);
 	const running = useCallback((wf: string) => rows.some((r) => runIsOf(runRow(r), wf) && (r.state === "running" || r.state === "queued")), [rows]);

@@ -7,7 +7,8 @@
 // What it mocks: the user, the installed onboarding app, its Start page (the `workflow-canvas` native surface: the chain canvas),
 // solve_case's definition as the app ships it (observe, hypothesize, act, then analyze = the grade_case
 // measurement) projected to engine.stages (identity C4), its latest run's summary.stages, the guide
-// file and C4 progress. It shoots the rail docked at 1500 px and as a bottom sheet at 390 px, light and
+// file and C4 progress (kept per context, so the PUTs the rail writes land and are counted), refs/resolve (who owns the
+// app) and the fork route with its install intent. It shoots the rail docked at 1500 px and as a bottom sheet at 390 px, light and
 // dark (OUT=/proj/onboarding-work/ui-preview by default), and asserts what the rail must show.
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -87,7 +88,10 @@ const PROGRESS = { steps: { 'read-idea': { done_at: '2026-12-19T09:58:00Z', via:
 
 const ok = (data) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ ret_code: 0, message: 'ok', data }) });
 
-async function context(b, { width, height, dark }) {
+async function context(b, { width, height, dark, owner = false }) {
+	// What the page wrote and asked, per context: C4 PUTs, fork POSTs, and who owns the app (flips once the fork's
+	// install lands, as refs/resolve would answer for the person's own copy).
+	const log = { puts: [], forks: [], resolves: 0, intentPolls: 0, owner, progress: structuredClone(PROGRESS), frames: [] };
 	const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: dark ? 'dark' : 'light' });
 	await ctx.addInitScript(([d]) => {
 		try {
@@ -100,7 +104,28 @@ async function context(b, { width, height, dark }) {
 		const req = route.request(); const u = new URL(req.url()); const p = decodeURIComponent(u.pathname);
 		if (u.hostname !== 'localhost' && u.hostname !== '127.0.0.1') { offsite.push(req.url()); return route.abort(); }
 		const api = p.startsWith('/api/');
-		if (api && req.method() !== 'GET') return route.fulfill(ok(p.includes('/guides/') ? PROGRESS : {}));
+		if (api && req.method() === 'PUT' && p.startsWith(`/api/v1/me/guides/${APP}/lumid-101/steps/`)) {
+			const step = p.split('/').pop(); const body = req.postDataJSON() || {};
+			log.puts.push({ step, ...body });
+			if (body.done) log.progress.steps[step] ??= { done_at: new Date().toISOString(), via: body.via || 'ui' }; else delete log.progress.steps[step];
+			return route.fulfill(ok(log.progress));
+		}
+		if (api && req.method() === 'POST' && p === `/api/v1/me/apps/${APP}/fork`) {
+			log.forks.push(req.postDataJSON());
+			return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ ret_code: 0, message: 'fork created; installing', data: { fork: `u-1/${APP}`, upstream: `4886ae45/${APP}`, intent_id: 'int-fork-1', repo_url: `https://xp.io/u-1/${APP}` } }) });
+		}
+		if (p === '/api/v1/me/intents/int-fork-1') {
+			// Pending once (the pop-up says it is installing), then the install lands and the app is the person's own.
+			const done = ++log.intentPolls > 1;
+			if (done) log.owner = true;
+			return route.fulfill(ok(done ? { intent_id: 'int-fork-1', status: 'completed', result: { ok: true } } : { intent_id: 'int-fork-1', status: 'pending' }));
+		}
+		if (p === '/api/v1/me/refs/resolve') {
+			log.resolves++;
+			return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ref: `app:${APP}`, app: APP, owner: log.owner ? 'u-1' : '4886ae45', is_owner: log.owner,
+				clone_url: `https://xp.io/${log.owner ? 'u-1' : '4886ae45'}/${APP}.git`, checkout: { kind: 'branch', value: 'main' } }) });
+		}
+		if (api && req.method() !== 'GET') return route.fulfill(ok(p.includes('/guides/') ? log.progress : {}));
 		if (p === '/api/v1/user') return route.fulfill(ok({ id: 'u-1', username: 'newcomer', email: 'newcomer@example.com', role: 'user', status: 'active', invitation_code: 'x' }));
 		if (p === '/api/v1/me/apps') return route.fulfill(ok({ apps: [{ name: APP, has_manifest: true, has_xpcloud: true, has_user_overrides: false, status: 'ready', ui: { sidebar: { label: 'Onboarding', icon: 'graduation-cap' }, nav: [{ surface: 'start', label: 'Start' }] } }] }));
 		if (p === `/api/v1/me/apps/${APP}/ui/start` || p === `/api/v1/me/apps/${APP}/ui`) return route.fulfill(ok({ app: APP, surface: 'start', markdown: PAGE_MD, nav: [{ surface: 'start', label: 'Start' }] }));
@@ -116,21 +141,37 @@ async function context(b, { width, height, dark }) {
 		if (p.startsWith(`/api/v1/me/cycles/${APP}/solve_case/`)) return route.fulfill(ok(CYCLE));
 		if (p === '/api/v1/me/runs') return route.fulfill(ok({ runs: RUNS, count: RUNS.length, total: RUNS.length, next_cursor: '', as_of: new Date().toISOString() }));
 		if (p === `/api/v1/me/apps/${APP}/files` && u.searchParams.get('path') === 'guide/lumid-101.yaml') return route.fulfill(ok({ path: 'guide/lumid-101.yaml', content: GUIDE_YAML, sha: 'x', source: 'repo', editable: false }));
-		if (p === `/api/v1/me/guides/${APP}/lumid-101`) return route.fulfill(ok(PROGRESS));
+		if (p === `/api/v1/me/guides/${APP}/lumid-101`) return route.fulfill(ok(log.progress));
 		if (p === '/api/v1/identity/personal-access-tokens') return route.fulfill(ok({ tokens: [{ id: 1, name: 'Claude Code, laptop', token_prefix: 'lm_pat_x', scopes: ['mcp'], status: 'active', last_used_at: 0, expires_at: now + 80 * 86400, revoked_at: 0, create_time: now - 600, source: 'claude_code' }] }));
-		if (p === '/api/v1/me/runs/stream') return route.fulfill({ status: 204, body: '' });
+		if (p === '/api/v1/me/runs/stream') {
+			// Live guide frames queued by a check go out on the next (re)connect: the body ends, and the client
+			// reconnects 5 s later (an empty answer is a comment line, so it reconnects too).
+			const body = log.frames.splice(0).map((f) => `data: ${JSON.stringify(f)}\n\n`).join('') || ': nothing yet\n\n';
+			return route.fulfill({ status: 200, contentType: 'text/event-stream', body });
+		}
 		if (['xhr', 'fetch', 'eventsource'].includes(req.resourceType())) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"ret_code":404,"message":"fixture: not mocked"}' });
 		return route.continue();
 	});
+	ctx.log = log;
 	return ctx;
 }
+// Steps the rail derives from the mocked live state and must save (finding 8): installed, check_setup succeeded, a
+// succeeded and scored solve_case run. claude-code-machine is derived too, but already saved (via cli): no PUT.
+const DERIVED = ['install', 'check-setup', 'run-case', 'read-case-score'];
+const putsWords = (puts) => JSON.stringify(puts.map((x) => `${x.step}:${x.via}`));
+// A step ticked elsewhere, as identity #363 sends it on /me/runs/stream (and stores it, so a later read agrees).
+const frame = (log, step, via) => {
+	log.frames.push({ type: 'guide', app: APP, guide: 'lumid-101', step, done: true, ...(via ? { via } : {}) });
+	log.progress.steps[step] = { done_at: new Date().toISOString(), via: via || 'ui' };
+};
 
 const b = await launchBrowser(chromium);
 for (const dark of [false, true]) {
 	const theme = dark ? 'dark' : 'light';
 	// ── desktop, 1500 px: the rail docked beside the app's Start page ──
 	{
-		const ctx = await context(b, { width: 1500, height: 940, dark });
+		// This person made the app: no "Make my own copy" for them.
+		const ctx = await context(b, { width: 1500, height: 940, dark, owner: true });
 		const page = await ctx.newPage();
 		const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
 		await page.goto(`${BASE}/studio/a/${APP}/start`, { waitUntil: 'domcontentloaded' });
@@ -151,6 +192,11 @@ for (const dark of [false, true]) {
 		const stages = await page.locator('[data-guide="workflow.stage"]').allInnerTexts();
 		assert(stages.length === 4, `${theme}: the chain canvas draws 4 stage nodes (${stages.length})`);
 		assert(await page.locator('[data-badge="measurement"]').count() === 1, `${theme}: one stage carries the measurement badge`);
+		// Finding 8: every tick derived from live state is saved once (via auto); nothing for a manual step, nothing
+		// already saved.
+		const saved = ctx.log.puts.filter((x) => x.done);
+		assert(JSON.stringify(saved.map((x) => x.step).sort()) === JSON.stringify([...DERIVED].sort()) && saved.every((x) => x.via === 'auto'),
+			`${theme}: the rail saved the steps it derived, via auto (${putsWords(ctx.log.puts)})`);
 		const railBox = await rail.boundingBox();
 		assert(railBox && Math.round(railBox.x + railBox.width) === 1500 && railBox.width === 344, `${theme}: rail docked at the right edge, 344 px`);
 		await page.screenshot({ path: `${OUT}/rail-desktop-1500-${theme}.png` });
@@ -166,6 +212,36 @@ for (const dark of [false, true]) {
 		const [rm, am] = [mid(ring), mid(act)];
 		assert(!!rm && !!am && Math.abs(rm[0] - am[0]) < 4 && Math.abs(rm[1] - am[1]) < 4, `${theme}: the ring is on the Act stage (show.stage), not the first stage`);
 		await page.screenshot({ path: `${OUT}/rail-desktop-1500-${theme}-spotlight.png` });
+		// Finding 6: a live frame says who ticked the step. Claude Code (cli) and live state (auto) are said, with no
+		// Undo; a frame without via (an older identity) keeps today's reading, so it has Undo.
+		frame(ctx.log, 'services', 'cli'); frame(ctx.log, 'run-polar', 'auto'); frame(ctx.log, 'iterate', null);
+		const open = async (id, chapter) => {
+			if (await page.locator(`[data-guide-item="${id}"]`).count() === 0) await page.locator(`[data-guide-chapter="${chapter}"] > button[aria-expanded]`).click();
+			await page.locator(`[data-guide-item="${id}"]`).click();
+			await page.locator(`[data-guide-step="${id}"]`).waitFor({ timeout: 8000 });
+		};
+		await open('services', 'operate');
+		await page.locator('[data-guide-step="services"][data-done="1"]').waitFor({ timeout: 9000 }).catch(() => {});
+		const card = (id) => page.locator(`[data-guide-step="${id}"]`);
+		assert(await card('services').locator('[data-guide-via="cli"]').count() === 1 && (await card('services').innerText()).includes('Done: done in Claude Code')
+			&& await card('services').locator('[data-guide-undo]').count() === 0, `${theme}: a Claude Code tick says so, with no Undo`);
+		await page.screenshot({ path: `${OUT}/rail-desktop-1500-${theme}-cli-tick.png` });
+		await open('run-polar', 'operate');
+		assert((await card('run-polar').innerText()).includes('Done: worked out from what Lumid saw') && await card('run-polar').locator('[data-guide-undo]').count() === 0,
+			`${theme}: a tick worked out from live state says so, with no Undo`);
+		await open('iterate', 'evolve');
+		assert(await card('iterate').locator('[data-guide-undo]').count() === 1, `${theme}: a frame without via keeps today's behaviour (Undo)`);
+		// Polls and a re-read of progress never write a derived tick twice in one session.
+		await page.waitForTimeout(1500);
+		const per = {}; for (const x of ctx.log.puts) per[x.step] = (per[x.step] ?? 0) + 1;
+		assert(Object.values(per).every((n) => n === 1), `${theme}: each derived step is written once (${JSON.stringify(per)})`);
+		assert(!ctx.log.puts.some((x) => ['read-idea', 'claude-code-machine', 'own-copy', 'services', 'merge'].includes(x.step)), `${theme}: no write for a saved or manual step`);
+		// The app's own header, for its owner: the Claude Code button, and no Make my own copy.
+		await page.goto(`${BASE}/studio/apps/${APP}`, { waitUntil: 'domcontentloaded' });
+		await page.locator('[data-testid="claude-code-button"][data-claude-code="app:onboarding"]').first().waitFor({ timeout: 30000 }).catch(() => {});
+		await page.waitForTimeout(1200);
+		assert(ctx.log.resolves > 0 && await page.locator('[data-testid="claude-code-button"][data-claude-code="app:onboarding"]').count() > 0
+			&& await page.locator('[data-guide="app.fork"]').count() === 0, `${theme}: the app's owner sees no Make my own copy (resolves ${ctx.log.resolves})`);
 		assert(errs.length === 0, `${theme} desktop: no page errors ${errs.join(' | ').slice(0, 300)}`);
 		await ctx.close();
 	}
@@ -227,6 +303,39 @@ for (const dark of [false, true]) {
 		await item('read-idea', 'idea');
 		assert(await page.locator('[data-guide-step="read-idea"] [data-guide-show]').count() === 0, `${theme}: a page-only step has no Show me`);
 		assert(await page.locator('[data-guide-step="read-idea"] a[href$="/studio/a/onboarding/idea"]').count() === 1, `${theme}: it links to the idea page`);
+		// Make your own copy (own-copy: show app.fork, do fork). Someone else's app: the header has the control.
+		await page.goto(`${BASE}/studio/apps/${APP}`, { waitUntil: 'domcontentloaded' });
+		await page.locator('[data-guide="app.fork"]').first().waitFor({ timeout: 20000 })
+			.catch(async (e) => { await page.screenshot({ path: `${OUT}/fail-fork-${theme}.png` }); throw e; });
+		assert(await page.locator('[data-guide="app.fork"]').count() === 1, `${theme} fork: one Make my own copy in the app's header`);
+		await item('own-copy', 'implement');
+		await page.locator('[data-guide-show]').click();
+		assert(await ringOn('[data-guide="app.fork"]'), `${theme} fork: Show me rings Make my own copy`);
+		await closeSpot();
+		assert((await page.locator('[data-guide-step="own-copy"] [data-guide-do]').innerText()).includes('Make my copy'), `${theme} fork: Do it for me says Make my copy`);
+		await page.locator('[data-guide-step="own-copy"] [data-guide-do]').click();
+		const dlg = page.locator('[data-fork-dialog]');
+		await dlg.waitFor({ timeout: 8000 });
+		const words = await page.getByRole('dialog').innerText();
+		assert(/own on xp\.io, under the same name/.test(words) && /replaces the onboarding installed in My Apps/.test(words) && /original stays in the Marketplace/.test(words),
+			`${theme} fork: the confirm says own repo, same name, replaces the install, the original stays`);
+		assert(ctx.log.forks.length === 0, `${theme} fork: nothing is copied before the person confirms`);
+		await page.waitForTimeout(400);
+		await page.screenshot({ path: `${OUT}/fork-confirm-desktop-1500-${theme}.png` });
+		await page.getByRole('dialog').getByRole('button', { name: 'Make my copy' }).click();
+		await page.locator('[data-fork-status="installing"]').waitFor({ timeout: 6000 }).catch(() => {});
+		assert(await page.locator('[data-fork-status="installing"]').count() === 1, `${theme} fork: it says it is installing until the install lands`);
+		await page.screenshot({ path: `${OUT}/fork-installing-desktop-1500-${theme}.png` });
+		await page.locator('[data-fork-status="done"]').waitFor({ timeout: 10000 }).catch(() => {});
+		assert(await page.locator('[data-fork-status="done"]').count() === 1, `${theme} fork: then it says the copy is installed`);
+		assert(ctx.log.forks.length === 1 && JSON.stringify(ctx.log.forks[0]) === '{}', `${theme} fork: one POST /me/apps/onboarding/fork with {} (${JSON.stringify(ctx.log.forks)})`);
+		await page.screenshot({ path: `${OUT}/fork-done-desktop-1500-${theme}.png` });
+		await page.waitForTimeout(600);
+		assert(ctx.log.puts.some((x) => x.step === 'own-copy' && x.done && x.via === 'ui'), `${theme} fork: own-copy is ticked (the person pressed it) ${putsWords(ctx.log.puts)}`);
+		await page.getByRole('dialog').getByRole('button', { name: 'Close' }).first().click();
+		await page.waitForTimeout(800);
+		assert(await page.locator('[data-guide="app.fork"]').count() === 0, `${theme} fork: once the copy is theirs, Make my own copy goes away`);
+		assert(await page.locator('[data-guide-item="own-copy"] .guide-tick').count() === 1, `${theme} fork: the rail shows own-copy done`);
 		assert(errs.length === 0, `${theme} map: no page errors ${errs.join(' | ').slice(0, 300)}`);
 		await ctx.close();
 	}
@@ -248,6 +357,18 @@ for (const dark of [false, true]) {
 		assert(sw <= 390, `${theme} phone: no sideways scroll (${sw})`);
 		const box = await sheet.boundingBox();
 		assert(box && box.width === 390 && Math.round(box.y + box.height) === 844, `${theme} phone: a bottom sheet, full width`);
+		// The header's Make my own copy is an icon on a phone; its confirm fits the screen.
+		await page.goto(`${BASE}/studio/apps/${APP}`, { waitUntil: 'domcontentloaded' });
+		await page.locator('[data-guide="app.fork"]').first().waitFor({ timeout: 30000 })
+			.catch(async (e) => { await page.screenshot({ path: `${OUT}/fail-fork-phone-${theme}.png` }); throw e; });
+		await page.locator('[data-guide="app.fork"]').first().click();
+		await page.locator('[data-fork-dialog]').waitFor({ timeout: 8000 });
+		await page.waitForTimeout(400);
+		await page.screenshot({ path: `${OUT}/fork-confirm-phone-390-${theme}.png` });
+		const d = await page.getByRole('dialog').boundingBox();
+		assert(d && d.x >= 0 && d.x + d.width <= 390, `${theme} phone: the fork confirm fits the screen (${d && Math.round(d.width)} px)`);
+		await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+		assert(ctx.log.forks.length === 0, `${theme} phone: Cancel copies nothing`);
 		assert(errs.length === 0, `${theme} phone: no page errors ${errs.join(' | ').slice(0, 300)}`);
 		await ctx.close();
 	}
