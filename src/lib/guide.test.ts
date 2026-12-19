@@ -355,6 +355,9 @@ check("guide: the header offers Start on a guided app's page, else Resume when h
 	const known = { onboarding: "lumid-101" };
 	eq(guideButton("/studio/apps/onboarding", null, known), { kind: "start", app: "onboarding", guide: "lumid-101" });
 	eq(guideButton("/studio/apps/onboarding/w/check_setup/r/20261219T111224Z", null, known)?.kind, "start");
+	// The app's own pages (Start here says "press Start the guide at the top right of this page"), 12-19 live.
+	eq(guideButton("/studio/a/onboarding/start", null, known), { kind: "start", app: "onboarding", guide: "lumid-101" });
+	eq(guideButton("/studio/a/mbb-consultant/start", null, known), null);
 	// Running and open: nothing; running and hidden: Resume.
 	eq(guideButton("/studio/apps/onboarding", { app: "onboarding", guide: "lumid-101", open: true }, known), null);
 	eq(guideButton("/studio/apps/onboarding", { app: "onboarding", guide: "lumid-101", open: false }, known), { kind: "resume" });
