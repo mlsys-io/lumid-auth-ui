@@ -416,8 +416,8 @@ check("gated chains: the next move is said in words", () => {
 	eq(workflowPress([]).versions, false);
 	{
 		const w = workflowPress([{ id: "strategy_search" }, { id: "long_history", title: "Long history" }]);
-		eq([w.versions, w.label, w.found], [true, "Run versions", "Results land in its experiments (Strategy search, Long history): a run counts only as one of their versions."]);
-		eq(workflowPress([{ id: "a" }]).label, "Run versions");
+		eq([w.versions, w.label, w.found], [true, "Run", "Results land in its experiments (Strategy search, Long history): a run counts only as one of their versions."]);
+		eq(workflowPress([{ id: "a" }]).label, "Run");
 	}
 	eq(nextStepWords(ran, ["simulate"]), "Next: run the 1 untried version — the cheap steps first.");
 	eq(nextStepWords(ran, ["simulate"], ["a", "b"]), "Next: 1 version ran but recorded no goodput — open it to see why before running it again.");

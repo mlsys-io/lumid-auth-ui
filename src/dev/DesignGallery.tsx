@@ -286,7 +286,7 @@ export default function DesignGallery() {
 						<div className="rounded-xl border border-border bg-card p-4 space-y-3">
 							<SpendLine usage={USD_USAGE} rows={USD_ROWS} />
 							<div className="space-y-1">
-								<div className="text-micro text-ink-600">Before a paid step (Run versions, Run now, Re-run)</div>
+								<div className="text-micro text-ink-600">Before a paid step (Run, Run now, Re-run)</div>
 								<p className="text-caption text-ink-800" data-gallery="press-usd">{USD_PRESS}</p>
 								<p className="text-caption text-ink-800" data-gallery="press-gpu">{GPU_PRESS}</p>
 							</div>

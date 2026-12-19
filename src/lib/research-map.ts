@@ -306,7 +306,7 @@ export function workflowPress(exps: Array<Pick<MeExperiment, "id"> & { title?: s
 	const names = exps.slice(0, 3).map(experimentLabel).join(", ") + (exps.length > 3 ? ` and ${exps.length - 3} more` : "");
 	return {
 		versions: true,
-		label: "Run versions",
+		label: "Run",
 		plainLabel: "Run once, outside its experiments",
 		plainTitle: "Starts one run with no version: it isn't counted in any experiment",
 		found: `Results land in ${exps.length === 1 ? "its experiment" : "its experiments"} (${names}): a run counts only as one of their versions.`,
