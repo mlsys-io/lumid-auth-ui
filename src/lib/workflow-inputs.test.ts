@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { inputsNode, setMeasureInput } from "./workflow-graph";
-import { dagPick, dagRanks, dagMeasureId, dagServiceId, nodeHover, workflowDag, DAG_DATA, DAG_INPUTS, DAG_ADD, DAG_MEASURE_NEW } from "./workflow-dag";
+import { dagPick, dagRanks, dagMeasureId, dagServiceId, nodeHover, stepCardTitle, workflowDag, DAG_DATA, DAG_INPUTS, DAG_ADD, DAG_MEASURE_NEW } from "./workflow-dag";
 import { innerKnobs, inputChoices, inputOrigin, valueWords, type MeasureService } from "./measure-service";
 import { dropArg, fixStepRefs, moveStage, placeLastAfter, removeStage, renameArg, wireOf, wireValue, type Stage } from "./service-steps";
 import { addNode, afterMeasure, freeFileName, ancestors, askIsEmpty, askParts, asRunSummary, parentsReads, readParentsIfEmpty, changeKind, connect, disconnect, fixStepRefs as fixGraphRefs, graphProblems, isBranched, refsIn, removeNode, renameNode, setNeeds, settingsWords, sinks, toSpecNodes, topo, withNeeds } from "./step-graph";
@@ -477,6 +477,16 @@ check("a DAG node says more when hovered: a step's reads, settings and parents; 
 	eq(of(dagMeasureId("simulate")).lines.slice(1), [["Reports", "TTFT p99, Goodput"], ["Goes on only if", "TTFT p99 ≤ 700 ms"]]);
 	eq(nodeHover({ id: "op1", kind: { family: "lumid", role: "op" }, label: "Ask", subtitle: "a long prompt, whole", params: {}, path: [], inputs: [], outputs: [] }),
 		{ title: "Ask", kind: "An op step", lines: [["", "a long prompt, whole"]] }, "any other node: label, kind, whole subtitle");
+});
+
+
+check("a measurement step named for its stage keeps that name; one named after its service keeps the service's", () => {
+	eq(stepCardTitle("analyze", "grade_case", "Consulting case grader", "reads case, answer"),
+		{ title: "Analyze", said: "Consulting case grader · reads case, answer" });
+	eq(stepCardTitle("simulate", "simulate", "Simulate", "reads design"), { title: "Simulate", said: "reads design" });
+	eq(stepCardTitle("simulate", "mlsys-research.simulate", "Simulate"), { title: "Simulate" }, "owner-qualified module id");
+	eq(stepCardTitle("grade", undefined, "Grader"), { title: "Grader" }, "not a module");
+	eq(stepCardTitle("final_check", "grade_x", "Grader"), { title: "Final check", said: "Grader" });
 });
 
 export function run(): number {

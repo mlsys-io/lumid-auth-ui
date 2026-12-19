@@ -58,6 +58,21 @@ export interface DagParts {
 // node without ports showed as a box with no lines (2026-12-08). Data and
 // Inputs only feed; the dashed placeholders say what goes there.
 const IN = [{ id: "in", kind: "data" as const }], OUT = [{ id: "out", kind: "data" as const }];
+/**
+ * What a step's card is called, and the line under it. A measurement step named for its stage of the loop
+ * (onboarding's `analyze`, which runs `grade_case`) keeps that stage's name, so the four boxes read
+ * Observe → Hypothesize → Act → Analyze; the service's own name moves to the line under it. A step named
+ * after its service (MLSys's `simulate`) keeps the service's title.
+ */
+export function stepCardTitle(stepId: string, moduleId: string | undefined, serviceTitle: string, said?: string): { title: string; said?: string } {
+	const bare = (moduleId ?? "").split(/[/.]/).pop() ?? "";
+	if (!moduleId || !stepId || stepId === bare || stepId === moduleId) return { title: serviceTitle, ...(said ? { said } : {}) };
+	const words = stepId.replace(/[_-]+/g, " ").trim();
+	const title = words.charAt(0).toUpperCase() + words.slice(1);
+	if (!title || title.toLowerCase() === serviceTitle.toLowerCase()) return { title: serviceTitle, ...(said ? { said } : {}) };
+	return { title, said: [serviceTitle, said].filter(Boolean).join(" · ") };
+}
+
 const node = (id: string, role: Extract<WfNode["kind"], { family: "lumid" }>["role"], label: string, subtitle?: string, extra: Partial<WfNode> = {}): WfNode => ({
 	id, kind: { family: "lumid", role }, label, ...(subtitle ? { subtitle } : {}),
 	params: role === "add" || id === DAG_MEASURE_NEW ? { placeholder: true } : {}, path: [],
