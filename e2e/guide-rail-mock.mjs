@@ -1,4 +1,4 @@
-// Guide rail + chain-stage canvas, rendered on FIXTURES ONLY (onboarding v0.2 preview; Studio UI awaits approval).
+// The guide (at the top of the chat rail, or a bar where there is none) + chain-stage canvas, rendered on FIXTURES ONLY.
 //
 //   BASE_PATH=/ VITE_API_BASE_URL=http://localhost:5293 VITE_ME_API_BASE=http://localhost:5293 npx vite --port 5293 &
 //   node e2e/guide-rail-mock.mjs http://localhost:5293
@@ -8,8 +8,8 @@
 // solve_case's definition as the app ships it (observe, hypothesize, act, then analyze = the grade_case
 // measurement) projected to engine.stages (identity C4), its latest run's summary.stages, the guide
 // file and C4 progress (kept per context, so the PUTs the rail writes land and are counted), refs/resolve (who owns the
-// app) and the fork route with its install intent. It shoots the rail docked at 1500 px and as a bottom sheet at 390 px, light and
-// dark (OUT=/proj/onboarding-work/ui-preview by default), and asserts what the rail must show.
+// app) and the fork route with its install intent. It shoots the guide at the top of the chat rail and as the bar on a page
+// without one, at 1500 px and 390 px, light and dark (OUT=/proj/onboarding-work/ui-preview by default), and asserts what it must show.
 import { chromium } from 'playwright';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { launchBrowser } from './_browser.mjs';
@@ -36,12 +36,15 @@ const DEF = {
 		{ loop: 'analyze', module: 'grade_case' },
 	] },
 };
+const ACT_ANSWER = 'The market is about 1.2 million households.\n' + 'Price at the top of the range, then test it with a small pilot before the full launch. '.repeat(4);
+const ARTIFACT = { id: 'art-act-1', kind: 'markdown', title: 'Act: the answer', content: '# The answer\n\nAbout 1.2 million households.' };
 const CYCLE = {
 	app: APP, loop: 'solve_case', ts: TS, ok: true, steps: [],
+	events: ['observe', 'hypothesize', 'act', 'analyze'].map((id, i) => ({ step_id: id, kind: 'stage', ok: true, started_at: now - 900 + i * 40, ended_at: now - 860 + i * 40 })),
 	summary: { stages: [
 		{ loop: 'observe', status: 'done', metrics: { pages: 4 } },
 		{ loop: 'hypothesize', status: 'done', outputs: { result: 'Size the market bottom-up, then test the price.' } },
-		{ loop: 'act', status: 'done', metrics: { drafts: 3 } },
+		{ loop: 'act', status: 'done', ok: true, duration_s: 41, outputs: { summary: 'Wrote a three-part answer.', answer: ACT_ANSWER, answer_artifact: 'art-act-1', final_number: 1200000, llm_usd: 0.0031 } },
 		{ loop: 'analyze', status: 'done', metrics: { score: 72, keypoint_score: 0.75, number_correct: 1 } },
 	], metrics: { score: 72 } },
 };
@@ -139,6 +142,7 @@ async function context(b, { width, height, dark, owner = false }) {
 			return route.fulfill(ok({ cycles: rows, count: rows.length }));
 		}
 		if (p.startsWith(`/api/v1/me/cycles/${APP}/solve_case/`)) return route.fulfill(ok(CYCLE));
+		if (p === '/api/v1/me/artifacts/art-act-1') return route.fulfill(ok(ARTIFACT));
 		if (p === '/api/v1/me/runs') return route.fulfill(ok({ runs: RUNS, count: RUNS.length, total: RUNS.length, next_cursor: '', as_of: new Date().toISOString() }));
 		if (p === `/api/v1/me/apps/${APP}/files` && u.searchParams.get('path') === 'guide/lumid-101.yaml') return route.fulfill(ok({ path: 'guide/lumid-101.yaml', content: GUIDE_YAML, sha: 'x', source: 'repo', editable: false }));
 		if (p === `/api/v1/me/guides/${APP}/lumid-101`) return route.fulfill(ok(log.progress));
@@ -175,8 +179,17 @@ for (const dark of [false, true]) {
 		const page = await ctx.newPage();
 		const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
 		await page.goto(`${BASE}/studio/a/${APP}/start`, { waitUntil: 'domcontentloaded' });
-		const rail = page.locator('[data-guide-rail="docked"]');
+		// This page has no chat rail: the guide is the small bar, folded, bottom right; pressing it unfolds it in place.
+		const rail = page.locator('[data-guide-rail="bar"]');
 		await rail.waitFor({ timeout: 60000 }).catch(async (e) => { await page.screenshot({ path: `${OUT}/fail-desktop-${theme}.png` }); console.log('errors', errs.join(' | ').slice(0, 600)); throw e; });
+		await page.waitForTimeout(800);
+		const barBox = await rail.boundingBox();
+		assert(barBox && barBox.width === 360 && Math.round(barBox.x + barBox.width) === 1500 - 16 && barBox.height < 60, `${theme}: no rail here, so a one-line bar at the bottom right (${barBox && [Math.round(barBox.x), Math.round(barBox.width), Math.round(barBox.height)]})`);
+		assert(await page.locator('[data-guide-step]').count() === 0, `${theme}: the bar starts folded`);
+		assert((await page.evaluate(() => document.documentElement.scrollWidth)) <= 1500 && await page.locator('aside[data-guide-rail]').count() === 0, `${theme}: the guide takes no width of its own`);
+		await page.screenshot({ path: `${OUT}/bar-desktop-1500-${theme}-folded.png` });
+		const unfold = async () => { if (await page.locator('[data-guide-rail="bar"][data-open="0"]').count()) await rail.locator('button[aria-expanded]').first().click(); };
+		await unfold();
 		await page.locator('[data-guide-step]').waitFor({ timeout: 20000 });
 		await page.locator('[data-guide="workflow.stage"]').first().waitFor({ timeout: 20000 }).catch(() => {});
 		await page.waitForTimeout(1200);
@@ -197,9 +210,7 @@ for (const dark of [false, true]) {
 		const saved = ctx.log.puts.filter((x) => x.done);
 		assert(JSON.stringify(saved.map((x) => x.step).sort()) === JSON.stringify([...DERIVED].sort()) && saved.every((x) => x.via === 'auto'),
 			`${theme}: the rail saved the steps it derived, via auto (${putsWords(ctx.log.puts)})`);
-		const railBox = await rail.boundingBox();
-		assert(railBox && Math.round(railBox.x + railBox.width) === 1500 && railBox.width === 344, `${theme}: rail docked at the right edge, 344 px`);
-		await page.screenshot({ path: `${OUT}/rail-desktop-1500-${theme}.png` });
+		await page.screenshot({ path: `${OUT}/bar-desktop-1500-${theme}.png` });
 		// Press Show me on "Open the Act box" (show: {target: workflow.stage, stage: act}): the ring lands on Act.
 		await page.locator('[data-guide-item="read-case-stages"]').click();
 		await page.locator('[data-guide-show]').click();
@@ -211,11 +222,14 @@ for (const dark of [false, true]) {
 		const mid = (b) => b && [b.x + b.width / 2, b.y + b.height / 2];
 		const [rm, am] = [mid(ring), mid(act)];
 		assert(!!rm && !!am && Math.abs(rm[0] - am[0]) < 4 && Math.abs(rm[1] - am[1]) < 4, `${theme}: the ring is on the Act stage (show.stage), not the first stage`);
-		await page.screenshot({ path: `${OUT}/rail-desktop-1500-${theme}-spotlight.png` });
+		assert(await page.locator('[data-guide-rail="bar"][data-open="0"]').count() === 1, `${theme}: Show me folds the bar so it can't cover the control`);
+		await page.screenshot({ path: `${OUT}/bar-desktop-1500-${theme}-spotlight.png` });
+		await page.keyboard.press('Escape'); await page.waitForTimeout(300);
 		// Finding 6: a live frame says who ticked the step. Claude Code (cli) and live state (auto) are said, with no
 		// Undo; a frame without via (an older identity) keeps today's reading, so it has Undo.
 		frame(ctx.log, 'services', 'cli'); frame(ctx.log, 'run-polar', 'auto'); frame(ctx.log, 'iterate', null);
 		const open = async (id, chapter) => {
+			await unfold();
 			if (await page.locator(`[data-guide-item="${id}"]`).count() === 0) await page.locator(`[data-guide-chapter="${chapter}"] > button[aria-expanded]`).click();
 			await page.locator(`[data-guide-item="${id}"]`).click();
 			await page.locator(`[data-guide-step="${id}"]`).waitFor({ timeout: 8000 });
@@ -225,7 +239,7 @@ for (const dark of [false, true]) {
 		const card = (id) => page.locator(`[data-guide-step="${id}"]`);
 		assert(await card('services').locator('[data-guide-via="cli"]').count() === 1 && (await card('services').innerText()).includes('Done: done in Claude Code')
 			&& await card('services').locator('[data-guide-undo]').count() === 0, `${theme}: a Claude Code tick says so, with no Undo`);
-		await page.screenshot({ path: `${OUT}/rail-desktop-1500-${theme}-cli-tick.png` });
+		await page.screenshot({ path: `${OUT}/bar-desktop-1500-${theme}-cli-tick.png` });
 		await open('run-polar', 'operate');
 		assert((await card('run-polar').innerText()).includes('Done: worked out from what Lumid saw') && await card('run-polar').locator('[data-guide-undo]').count() === 0,
 			`${theme}: a tick worked out from live state says so, with no Undo`);
@@ -252,6 +266,7 @@ for (const dark of [false, true]) {
 		const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
 		// Open a step's card from the chapter list (its chapter may be folded).
 		const item = async (id, chapter) => {
+			if (await page.locator('[data-guide-rail="chat"][data-folded="1"]').count()) await page.locator('[data-guide-fold]').click();
 			if (chapter && await page.locator(`[data-guide-item="${id}"]`).count() === 0) await page.locator(`[data-guide-chapter="${chapter}"] > button[aria-expanded]`).click();
 			await page.locator(`[data-guide-item="${id}"]`).click();
 			await page.locator(`[data-guide-step="${id}"]`).waitFor({ timeout: 8000 });
@@ -265,8 +280,38 @@ for (const dark of [false, true]) {
 		};
 		const closeSpot = async () => { await page.keyboard.press('Escape'); await page.waitForTimeout(300); };
 		// Start on ANOTHER workflow's panel: its Run button is on screen.
+		// The chat rail was hidden (studio_ws_chat_open=0); an open guide shows it, and lives at its top.
 		await page.goto(`${BASE}/studio/apps/${APP}?wf=check_setup`, { waitUntil: 'domcontentloaded' });
-		await page.locator('[data-guide-rail="docked"]').waitFor({ timeout: 60000 });
+		const guide = page.locator('[data-guide-rail="chat"]');
+		await guide.waitFor({ timeout: 60000 }).catch(async (e) => { await page.screenshot({ path: `${OUT}/fail-chat-${theme}.png` }); console.log('errors', errs.join(' | ').slice(0, 600)); throw e; });
+		await page.locator('[data-guide-step]').waitFor({ timeout: 20000 });
+		await page.waitForTimeout(1200);
+		{
+			// One right-hand panel: the guide is inside the chat rail's column, first, then Running/tiles, then the chat.
+			const order = await page.evaluate(() => {
+				const slot = document.querySelector('[data-rail-guide]');
+				const col = slot && slot.parentElement;
+				const kids = col ? [...col.children].map((k) => k.matches('[data-rail-guide]') ? 'guide' : k.matches('[data-rail-top]') ? 'top' : k.querySelector('textarea') ? 'chat' : '?') : [];
+				return { kids, bars: document.querySelectorAll('[data-guide-rail="bar"], aside[data-guide-rail]').length };
+			});
+			assert(order.kids[0] === 'guide' && order.kids.indexOf('chat') > order.kids.indexOf('top') && order.bars === 0,
+				`${theme} chat: guide first, then the top stack, then the chat, and no second panel (${JSON.stringify(order)})`);
+			const chatBox = await page.locator('[data-rail-guide] ~ div textarea').last().evaluate((t) => t.closest('.flex-1')?.getBoundingClientRect().height ?? 0);
+			assert(chatBox >= Math.min(940 * 0.4, 352) - 2, `${theme} chat: the chat keeps at least its floor (${Math.round(chatBox)} px)`);
+			await page.screenshot({ path: `${OUT}/chat-desktop-1500-${theme}.png` });
+			await page.locator('[data-guide-fold]').click();
+			await page.waitForTimeout(400);
+			const fb = await guide.boundingBox();
+			const line = await guide.innerText();
+			assert(fb && fb.height < 44 && /Chapter 3 of 5 · step \d of \d/.test(line) && await page.locator('[data-guide-step]').count() === 0,
+				`${theme} chat: folded, it is one line with where you are and the step (${fb && Math.round(fb.height)} px: ${line.replace(/\s+/g, ' ').slice(0, 90)})`);
+			await page.screenshot({ path: `${OUT}/chat-desktop-1500-${theme}-folded.png` });
+			// Resume guide unfolds it again.
+			await page.locator('[aria-label="Hide the guide"]').click();
+			await page.locator('[data-guide="guide.resume"]').click();
+			await page.locator('[data-guide-rail="chat"][data-folded="0"] [data-guide-step]').waitFor({ timeout: 6000 }).catch(() => {});
+			assert(await page.locator('[data-guide-rail="chat"][data-folded="0"] [data-guide-step]').count() === 1, `${theme} chat: Resume guide opens it unfolded`);
+		}
 		await page.locator('[data-guide="workflow.run"][data-guide-workflow="check_setup"]').first().waitFor({ timeout: 30000 })
 			.catch(async (e) => { await page.screenshot({ path: `${OUT}/fail-map-${theme}.png` }); throw e; });
 		// Item 3: "Run Solve a consulting case" rings solve_case's Run, never check_setup's on screen.
@@ -318,6 +363,23 @@ for (const dark of [false, true]) {
 		assert(await ringOn('[data-built-dag] [data-guide-stage="act"]'), `${theme} map: show.stage act rings the Act node, not the first node`);
 		await page.screenshot({ path: `${OUT}/map-desktop-1500-${theme}-stage.png` });
 		await closeSpot();
+		// Fix 2 (12-20): the measurement badge has its own line, so Analyze's name shows whole.
+		const analyzeTitle = await page.locator('[data-built-dag] [data-guide-stage="analyze"] [data-node-title]').evaluate((e) => ({ t: e.textContent, cut: e.scrollWidth > e.clientWidth + 1 }));
+		assert(analyzeTitle.t === 'Analyze' && !analyzeTitle.cut, `${theme} map: the Analyze name is shown whole beside its badge (${JSON.stringify(analyzeTitle)})`);
+		// Fix 4 (12-20): picking a stage on the graph shows what it produced in the latest run, with the run's link.
+		await page.locator('[data-built-dag] [data-guide-stage="act"]').click();
+		await page.locator('[data-stage-output="act"]').waitFor({ timeout: 8000 }).catch(() => {});
+		const actCard = page.locator('[data-stage-output="act"]');
+		assert(await actCard.count() === 1, `${theme} map: picking Act shows its output`);
+		const actWords = await actCard.innerText();
+		assert(actWords.includes('Wrote a three-part answer.') && /Final number\s*1,200,000/.test(actWords) && actWords.includes('From the latest run'),
+			`${theme} map: the Act card says its summary, its numbers and which run (${actWords.slice(0, 200)})`);
+		assert(await actCard.locator(`a[data-stage-run-link][href$="/w/solve_case/r/${TS}"]`).count() === 1, `${theme} map: the card links to that run`);
+		await actCard.locator('[data-stage-artifact="art-act-1"]').waitFor({ timeout: 6000 }).catch(() => {});
+		assert(await actCard.locator('[data-stage-artifact="art-act-1"]').count() === 1, `${theme} map: the saved answer shows as an artifact`);
+		await actCard.scrollIntoViewIfNeeded();
+		await page.screenshot({ path: `${OUT}/map-desktop-1500-${theme}-stage-output.png` });
+		await actCard.getByRole('button', { name: 'Close what this step produced' }).click();
 		// Item 2: "Read the score" opens the newest solve_case run and rings its Why button.
 		await item('read-case-score');
 		await page.locator('[data-guide-show]').click();
@@ -326,10 +388,16 @@ for (const dark of [false, true]) {
 		assert(await ringOn('[data-guide="run.why"][data-guide-workflow="solve_case"]'), `${theme} map: the ring is on that run's Why button`);
 		await page.screenshot({ path: `${OUT}/map-desktop-1500-${theme}-why.png` });
 		await closeSpot();
+		// Fix 4 (12-20): on a finished run, a step row's name is a button that shows what the step produced.
+		await page.locator('[data-step-pick="2:act"]').click();
+		await page.locator('[data-run-done] [data-stage-output="act"]').waitFor({ timeout: 6000 }).catch(() => {});
+		assert((await page.locator('[data-run-done] [data-stage-output="act"]').innerText().catch(() => '')).includes('Wrote a three-part answer.'),
+			`${theme} map: picking the run's Act row shows its output`);
+		await page.screenshot({ path: `${OUT}/map-desktop-1500-${theme}-run-step-output.png` });
 		// A page-only show (read-idea): a link to the page, no Show me.
 		await item('read-idea', 'idea');
 		assert(await page.locator('[data-guide-step="read-idea"] [data-guide-show]').count() === 0, `${theme}: a page-only step has no Show me`);
-		assert(await page.locator('[data-guide-step="read-idea"] a[href$="/studio/a/onboarding/idea"]').count() === 1, `${theme}: it links to the idea page`);
+		assert(await page.locator('[data-guide-step="read-idea"] a[href$="/studio/a/onboarding/start"]').count() === 1, `${theme}: it links to the app's page`);
 		// Make your own copy (own-copy: show app.fork, do fork). Someone else's app: the header has the control.
 		await page.goto(`${BASE}/studio/apps/${APP}`, { waitUntil: 'domcontentloaded' });
 		await page.locator('[data-guide="app.fork"]').first().waitFor({ timeout: 20000 })
@@ -372,19 +440,36 @@ for (const dark of [false, true]) {
 		const page = await ctx.newPage();
 		const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
 		await page.goto(`${BASE}/studio/a/${APP}/start`, { waitUntil: 'domcontentloaded' });
-		const sheet = page.locator('[data-guide-rail="sheet"]');
+		// No chat rail on this page: the bar, a strip at the bottom that unfolds in place.
+		const sheet = page.locator('[data-guide-rail="bar"]');
 		await sheet.waitFor({ timeout: 60000 });
 		await page.waitForTimeout(1500);
-		await page.screenshot({ path: `${OUT}/rail-phone-390-${theme}-folded.png` });
+		await page.screenshot({ path: `${OUT}/bar-phone-390-${theme}-folded.png` });
 		await sheet.locator('button[aria-expanded]').first().click();
 		await page.locator('[data-guide-step]').waitFor({ timeout: 20000 });
 		await page.waitForTimeout(600);
-		await page.screenshot({ path: `${OUT}/rail-phone-390-${theme}.png` });
+		await page.screenshot({ path: `${OUT}/bar-phone-390-${theme}.png` });
 		const sw = await page.evaluate(() => document.documentElement.scrollWidth);
 		assert(sw <= 390, `${theme} phone: no sideways scroll (${sw})`);
 		const box = await sheet.boundingBox();
 		assert(box && box.width === 390 && Math.round(box.y + box.height) === 844, `${theme} phone: a bottom sheet, full width`);
-		// The header's Make my own copy is an icon on a phone; its confirm fits the screen.
+		// The app's page has a chat rail: the bar opens it (a takeover on a phone), with the guide at its top.
+		await page.goto(`${BASE}/studio/apps/${APP}`, { waitUntil: 'domcontentloaded' });
+		await page.locator('[data-guide-rail="bar"]').waitFor({ timeout: 60000 });
+		await page.waitForTimeout(800);
+		await page.locator('[data-guide-rail="bar"] button[aria-label="Open the guide in the chat panel"]').click();
+		await page.locator('[data-guide-rail="chat"] [data-guide-step]').waitFor({ timeout: 20000 }).catch(() => {});
+		await page.waitForTimeout(600);
+		const cg = await page.locator('[data-guide-rail="chat"]').boundingBox().catch(() => null);
+		assert(!!cg && cg.width > 330 && await page.locator('[data-guide-rail="bar"]').count() === 0, `${theme} phone: the bar opens the chat, the guide at its top, no own sheet`);
+		assert((await page.evaluate(() => document.documentElement.scrollWidth)) <= 390, `${theme} phone: no sideways scroll in the chat`);
+		await page.screenshot({ path: `${OUT}/chat-phone-390-${theme}.png` });
+		// Show me steps the chat aside so the ring can be seen.
+		await page.locator('[data-guide-show]').first().click().catch(() => {});
+		await page.waitForTimeout(1200);
+		assert(await page.locator('[data-guide-rail="chat"]').count() === 0, `${theme} phone: Show me closes the chat over the page`);
+		await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+		// The header's Make my own copy is an icon on a phone; its confirm fits the screen (a fresh map, no panel open).
 		await page.goto(`${BASE}/studio/apps/${APP}`, { waitUntil: 'domcontentloaded' });
 		await page.locator('[data-guide="app.fork"]').first().waitFor({ timeout: 30000 })
 			.catch(async (e) => { await page.screenshot({ path: `${OUT}/fail-fork-phone-${theme}.png` }); throw e; });

@@ -1109,9 +1109,18 @@ with no workflow at all.
 ## Onboarding v0.2: the Guide, chain stages, two Claude Code blocks (2026-12-19, draft PR, not merged)
 
 - **Guide** (contract C6): `lib/guide.ts` is pure and tested (`guide.test.ts`, run by `test:workflow`): it parses
-  `guide/<id>.yaml`, evaluates `done_when`, and holds `targetRoute`, progress and words. The rail is
-  `components/guide/` (`GuideRail` lazy in `StudioShell`: docked at ≥1024 px, a bottom sheet under; `Spotlight`;
-  `StepCard`; `useGuide` with the active guide in `lumid_guide_active_v1`). Progress is read from
+  `guide/<id>.yaml`, evaluates `done_when`, and holds `targetRoute`, progress and words. The guide is
+  `components/guide/` (`GuideHost` lazy in `StudioShell`; `Spotlight`; `StepCard`; `useGuide` with the active guide in
+  `lumid_guide_active_v1`). **It sits at the top of the chat rail** (2026-12-20, operator: "the guide rail can go top
+  to the chatbox like in the running job panel, not another side panel"): the rail's `[data-rail-guide]` slot
+  (`lib/rail-top setGuideSlot`) takes it above the rail's own top (Running / This week) and the chat, each folding,
+  the chat keeping at least min(40dvh, 22rem). Folded it is one line ("Chapter 2 of 5 · step 3 of 4 · <title>",
+  `lumid_guide_folded_v1`). A page with no rail (an app's own page, Account) gets a small bar bottom-right (a
+  full-width strip on a phone) that unfolds in place; on a page with a rail the bar opens the rail. Start / Resume
+  open the chat with the guide unfolded (`GUIDE_OPEN_CHAT`); on a phone Show me closes the chat takeover first
+  (`GUIDE_STEP_ASIDE`). An empty guide-file read is "not loaded yet" and is retried (`guideFileText`,
+  `GUIDE_READ_RETRY_MS`), never "not a mapping". A stage picked on a finished run (its step rows) or on the workflow
+  panel's graph shows what it produced (`lib/run-stage stageOutput`, `research/StageOutputCard`). Progress is read from
   `GET/PUT /me/guides/:app/:guide` (C4). Without those routes it stays on this device and the footer says so. The spec
   is read with `me.appFile`; identity refuses `guide/` paths until `workflowDefFileRe` allows them, so onboarding
   falls back to `lib/guide-fixture.ts`. That file is the onboarding app's `guide/lumid-101.yaml` byte for byte,

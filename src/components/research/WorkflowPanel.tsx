@@ -78,6 +78,9 @@ import { readGraphInputs, type WfInput } from "@/lib/workflow-inputs";
 import { inputsWords } from "@/lib/workflow-inputs";
 import { cn } from "@/lib/utils";
 import { guideSignal } from "@/components/guide/useGuide";
+import { StageOutputCard } from "@/components/research/StageOutputCard";
+import { stageOutput } from "@/lib/run-stage";
+import { guideStageOf } from "@/lib/guide";
 
 /** Compare takes this many runs (the experiment Compare's MAX_SIDES is the same). */
 const RUN_PICK_MAX = 5;
@@ -345,22 +348,24 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 								<Play className="h-3.5 w-3.5" />{running ? "Running…" : press.versions ? press.label : "Run"}<ChevronDown className="h-3.5 w-3.5 opacity-80" aria-hidden />
 							</Button>
 						</DropdownMenuTrigger>
-						<DropdownMenuContent align="start" className="w-72">
+						{/* One run first, then its experiments under a divider (2026-12-20, newcomer pass: with the
+						    experiment on top, a first press started the experiment, not the run the guide meant). */}
+						<DropdownMenuContent align="start" className="w-72" data-run-menu-items>
+							<DropdownMenuItem onSelect={() => runNow()} disabled={busy || running} className="flex flex-col items-start gap-0" aria-label={`${press.plainLabel}: ${wfLabel(wf)}`} data-run-once>
+								<span className="text-caption text-ink-900">{press.versions ? press.plainLabel : "Run it now"}</span>
+								<span className="text-micro text-ink-600">{press.plainTitle}</span>
+							</DropdownMenuItem>
 							{press.versions && <>
+								<DropdownMenuSeparator />
 								<p className="px-2 pb-1 pt-1.5 text-micro text-ink-600">Run the versions of an experiment</p>
 								{ownExps.map((e) => (
-									<DropdownMenuItem key={e.id} onSelect={() => onSelect(`exp:${e.id}`)} className="flex flex-col items-start gap-0">
+									<DropdownMenuItem key={e.id} onSelect={() => onSelect(`exp:${e.id}`)} className="flex flex-col items-start gap-0" data-run-exp={e.id}>
 										<span className="text-caption text-ink-900">{experimentLabel(e)}</span>
 										<span className="text-micro text-ink-600">{shortStatus(e).text}</span>
 									</DropdownMenuItem>
 								))}
-								<DropdownMenuSeparator />
 							</>}
-							<DropdownMenuItem onSelect={() => runNow()} disabled={busy || running} className="flex flex-col items-start gap-0" aria-label={`${press.plainLabel}: ${wfLabel(wf)}`}>
-								<span className="text-caption text-ink-900">{press.versions ? press.plainLabel : "Run it now"}</span>
-								<span className="text-micro text-ink-600">{press.plainTitle}</span>
-							</DropdownMenuItem>
-							{editable && scheduledAny && <ScheduleItem app={app} wf={wf} row={row} />}
+							{editable && scheduledAny && <><DropdownMenuSeparator /><ScheduleItem app={app} wf={wf} row={row} /></>}
 						</DropdownMenuContent>
 					</DropdownMenu>
 				) : (
@@ -686,6 +691,9 @@ export function StepStrip({ app, wf, detail, onEdit, waitForGlide }: { app: stri
 	const node = useMemo(() => inputsNode(wf, stages, ownInputs, services, kind === "python" ? "the Python step" : "the step graph"),
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[wf, services, graph, kind]);
+	// A stage picked on the graph (below) shows what it produced in the latest finished run.
+	const [pickedNode, setPickedNode] = useState<string | null>(null);
+	useEffect(() => { setPickedNode(null); }, [wf.id]);
 	if (!shown) return null;
 	// The workflow as it is NOW (2026-12-09, operator: "I don't care how it's built on the
 	// latest run, I care about current DAG"): each step with what it reads and its
@@ -724,6 +732,11 @@ export function StepStrip({ app, wf, detail, onEdit, waitForGlide }: { app: stri
 						}),
 					}, "TB");
 	const builtHeight = 24 + dagRanks(builtGraph) * 92; // a step card is 78 tall, a rank gap 34 — fitView shrinks it a little
+	// A stage picked on the graph shows what it produced in the latest finished run (2026-12-20, newcomer pass: the
+	// guide says "Open the Act box. It shows the answer", and the box showed nothing).
+	const pickedStage = pickedNode ? guideStageOf(pickedNode) : null;
+	const pickedLabel = pickedNode ? builtGraph.nodes.find((n) => n.id === pickedNode)?.label ?? pickedStage ?? "" : "";
+	const detailSec = detail ? dirIdToSec(detail.ts) : null;
 	return (
 		<section aria-label="How it's built" className="space-y-1.5" data-step-strip>
 			<div className="flex items-center gap-2">
@@ -746,9 +759,20 @@ export function StepStrip({ app, wf, detail, onEdit, waitForGlide }: { app: stri
 				    shorter by its bottom-right corner. It starts at the height that fits the whole graph. */}
 				<div className="min-h-[8rem] resize-y overflow-hidden rounded-lg border border-ink-200" style={{ height: builtHeight }} data-built-dag data-guide="workflow.canvas" data-guide-workflow={wf.id}>
 					{/* Opening a step tells an open guide (stage_seen, onboarding v0.2). */}
-					<WorkflowDagCanvas compact height="100%" graph={builtGraph} onSelect={(id) => { if (id) guideSignal({ kind: "stage_seen", app, workflow: wf.id }); }} focusDim={false} />
+					<WorkflowDagCanvas compact height="100%" graph={builtGraph} onSelect={(id) => {
+						setPickedNode(id && guideStageOf(id) ? id : null);
+						if (id) guideSignal({ kind: "stage_seen", app, workflow: wf.id });
+					}} focusDim={false} />
 				</div>
 			</Suspense>}
+			{pickedStage && (
+				detail ? (
+					<StageOutputCard title={pickedLabel} out={stageOutput(detail, pickedStage)} onClose={() => setPickedNode(null)}
+						from={<>From the latest run{detailSec ? `, ${fmtAgo(detailSec)}` : ""} · <Link to={runPath(app, wf.id, detail.ts)} className="underline underline-offset-2 hover:text-ink-900" data-stage-run-link>Open the run</Link></>} />
+				) : (
+					<p className="text-micro text-ink-600" data-stage-output="none">{pickedLabel}: no finished run yet. Run it, then pick the step again to see what it produced.</p>
+				)
+			)}
 		</section>
 	);
 }

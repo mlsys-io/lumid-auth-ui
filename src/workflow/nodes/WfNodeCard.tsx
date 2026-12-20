@@ -180,7 +180,7 @@ function WfNodeCardImpl({ data, selected, isConnectable }: NodeProps<Node<WfCard
 					<Icon size={compact ? 14 : 15} strokeWidth={2} />
 				</span>
 				<span className={cn("min-w-0 flex-1 text-meta font-semibold", placeholder ? "text-ink-700" : "text-ink-900", wrap ? "leading-snug" : "truncate")}
-					style={wrap ? clamp2 : undefined}>{node.label}</span>
+					style={wrap ? clamp2 : undefined} data-node-title>{node.label}</span>
 				{marks.map((b) => {
 					const BIcon = BADGE_ICON[b.kind];
 					// A badge whose label carries a VALUE (a GPU request, a dataset)
@@ -194,17 +194,8 @@ function WfNodeCardImpl({ data, selected, isConnectable }: NodeProps<Node<WfCard
 					const label = b.label == null ? "" : String(b.label);
 					const carriesValue = label !== "" && label.toLowerCase() !== b.kind;
 					if (!BIcon) return null;
-					// A measurement stage says so in words, at every density: it is what tells a newcomer
-					// that a separate grader, not the work itself, produced the score.
-					if (b.kind === "measurement") {
-						return (
-							<span key={b.kind} title={b.title ?? label} data-badge="measurement"
-								className="flex flex-shrink-0 items-center gap-0.5 rounded-full border border-ink-200 bg-ink-50 px-1.5 py-px text-nano leading-none text-ink-700">
-								<BIcon size={11} aria-hidden />
-								<span>measurement</span>
-							</span>
-						);
-					}
+					// The measurement badge has its own line under the name (below).
+					if (b.kind === "measurement") return null;
 					return (
 						<span
 							key={b.kind}
@@ -226,6 +217,24 @@ function WfNodeCardImpl({ data, selected, isConnectable }: NodeProps<Node<WfCard
 					/>
 				)}
 			</div>
+
+			{/* A measurement stage says so in words, at every density: it is what tells a newcomer that a separate
+			    grader, not the work itself, produced the score. On its own line, under the name, so the name always
+			    shows in full (2026-12-20, newcomer pass: beside it, "Analyze" was cut to "An…"). */}
+			{(() => {
+				const m = marks.find((b) => b.kind === "measurement");
+				const MIcon = m && BADGE_ICON.measurement;
+				if (!m || !MIcon) return null;
+				return (
+					<div className={compact ? (wrap ? "-mt-0.5 pb-1 pl-10 pr-2.5" : "-mt-1 px-2.5 pb-1 pl-[2.6rem]") : "-mt-0.5 px-3 pb-1 pl-[3.25rem]"}>
+						<span title={m.title ?? (m.label == null ? "" : String(m.label))} data-badge="measurement"
+							className="inline-flex items-center gap-0.5 rounded-full border border-ink-200 bg-ink-50 px-1.5 py-px text-nano leading-none text-ink-700">
+							<MIcon size={11} aria-hidden />
+							<span>measurement</span>
+						</span>
+					</div>
+				);
+			})()}
 
 			{/* A Studio workflow DAG's nodes keep their one line when compact: it is what they are set to. */}
 			{(!compact || node.kind.family === "lumid") && node.subtitle && (

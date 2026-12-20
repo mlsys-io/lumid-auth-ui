@@ -84,7 +84,7 @@ const DOMAINS: DomainCard[] = [
     icon: GraduationCap,
     // The guide's own estimate ("Learn Lumid in about an hour", guide/lumid-101.yaml `about`) until a measured time exists.
     title: "Learn Lumid in about an hour",
-    blurb: "Build your first AI scientist, step by step. A guide beside every page shows you each control, or does it for you.",
+    blurb: "Your first AI research, step by step. A guide at the top of the chat shows you each control, or does it for you.",
     appSlug: ONBOARDING_APP.slug,
     appName: ONBOARDING_APP.appName,
     guide: ONBOARDING_APP.guide,

@@ -70,9 +70,9 @@ import { httpUser } from '../runmesh/utils/axios';
 // "Ask anything" search input.
 import TopStatusStrip from './TopStatusStrip';
 import { GuideResumeButton, useActiveGuide } from '@/components/guide/useGuide';
-// The guide rail (lazy: only someone with a guide started pays for it). It sits outside <main>, so the
-// fullBleed / wideMain rules below don't apply to it; the main column shrinks beside it like beside the sidebar.
-const GuideRail = lazy(() => import('@/components/guide/GuideRail'));
+// The guide (lazy: only someone with a guide started pays for it). It is mounted here, once, so it survives moving
+// between pages; it draws at the top of the page's chat rail, or as a small bar where there is none (GuideHost).
+const GuideHost = lazy(() => import('@/components/guide/GuideHost'));
 
 interface NavItem {
 	to: string;
@@ -1187,8 +1187,8 @@ export function StudioShell() {
 				</main>
 			</div>
 
-			{/* The guide (components/guide): docked right on desktop, a bottom sheet on a phone. */}
-			{guideOpen && <Suspense fallback={null}><GuideRail /></Suspense>}
+			{/* The guide (components/guide/GuideHost): at the top of the chat rail; it takes no width of its own. */}
+			{guideOpen && <Suspense fallback={null}><GuideHost /></Suspense>}
 
 			{/* Artifact panel was a left-rail drawer here, but it
 			    moved into the chat header right group on 2026-05-29

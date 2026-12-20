@@ -1,48 +1,52 @@
-// GuideRail — the guide, docked at the right of every Studio page (desktop) or as a bottom sheet (phone).
+// GuideHost — the guide, at the top of the chat rail (2026-12-20, operator: "the guide rail can go top to the chatbox
+// like in the running job panel, not another side panel").
 //
-// It lives in StudioShell, OUTSIDE <main>, as a flex sibling of the main column: a guide's steps span the
-// app's map, a run, Experiments, Research Fleet and Account → Tokens, so the rail must survive moving
-// between pages. Being outside <main> it never meets the fullBleed / max-w-5xl rules (CLAUDE.md "the things
-// that trip people up"): the main column shrinks beside it the way it does beside the sidebar. Below 1024 px
-// (ChatRail's narrow point) it becomes a bottom sheet: one bar with the current step, which opens upward.
-//
-// Shows: a progress ring (chapter x of 5, step y of n), the chapters as a self-ticking checklist, and the
-// selected step's StepCard (default: the first step not done). Wireframe: plan section 1b.
+// It is mounted once, in StudioShell, so its reads (the spec, progress, one runs read per window), its Spotlight and
+// its fork confirm survive moving between the pages a guide spans: the app's map, a run, Experiments, Research
+// Fleet, Account → Tokens. It draws in one of two places:
+//   - the chat rail's guide slot (lib/rail-top), above Running: a section with the Running panel's heading, folded
+//     to one line (progress and the current step) or open (the step card and the chapters, scrolling inside);
+//   - a small bar when the page shows no chat rail (no rail there, or it is hidden): pressing it opens the page's
+//     rail, or, on a page without one, unfolds the guide in place.
+// Plan section 1b (the rail's contents); the docked side panel it replaces was #706.
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Check, ChevronDown, ChevronUp, Circle, PanelRightClose, X } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Circle, X } from "lucide-react";
 import { me, MeApiError, waitForIntent } from "@/api/me";
 import { APP_FORKED_EVENT } from "@/lib/app-fork";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
+import { GUIDE_OPEN_CHAT, GUIDE_STEP_ASIDE, useGuideSlot, useRailPresent } from "@/lib/rail-top";
 import { LUMID_101_YAML } from "@/lib/guide-fixture";
 import { ONBOARDING_APP, latestRunOf, positionWords, targetRoute, type AnchorScope, type GuideStep, type GuideTarget, type StepState } from "@/lib/guide";
 import { runRowHref } from "@/lib/run-routes";
 import { cn } from "@/lib/utils";
 import StepCard from "./StepCard";
 import Spotlight, { findAnchor } from "./Spotlight";
-import { setGuideOpen, stopGuide, useActiveGuide, useGuide } from "./useGuide";
+import { setGuideFolded, setGuideOpen, stopGuide, useActiveGuide, useGuide, useGuideFolded } from "./useGuide";
 
 // The same confirm as the app header's "Make my own copy" (own-copy's Do it for me opens it; nothing is copied
 // until the person confirms there).
 const ForkAppDialog = lazy(() => import("@/components/claude-code/ForkAppDialog"));
 
-const RAIL_W = 344;
 
-function ProgressRing({ done, total, size = 40 }: { done: number; total: number; size?: number }) {
-	const r = size / 2 - 4;
+function ProgressRing({ done, total, size = 26 }: { done: number; total: number; size?: number }) {
+	const r = size / 2 - 3;
 	const c = 2 * Math.PI * r;
 	const frac = total ? done / total : 0;
 	return (
 		<svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${done} of ${total} steps done`} className="flex-shrink-0">
-			<circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--g-ring-track)" strokeWidth={4} />
-			<circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--g-done)" strokeWidth={4} strokeLinecap="round"
+			<circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--g-ring-track)" strokeWidth={3} />
+			<circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--g-done)" strokeWidth={3} strokeLinecap="round"
 				strokeDasharray={c} strokeDashoffset={c * (1 - frac)} transform={`rotate(-90 ${size / 2} ${size / 2})`}
 				style={{ transition: "stroke-dashoffset 400ms cubic-bezier(0.22, 1, 0.36, 1)" }} />
-			<text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" fontSize={size > 36 ? 11 : 9} fontWeight={600} fill="var(--g-ink)">
-				{Math.round(frac * 100)}%
-			</text>
+			{size > 30 && (
+				<text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" fontSize={size > 36 ? 11 : 9} fontWeight={600} fill="var(--g-ink)">
+					{Math.round(frac * 100)}%
+				</text>
+			)}
 		</svg>
 	);
 }
@@ -53,7 +57,7 @@ function StepIcon({ s, current }: { s: StepState; current: boolean }) {
 	return <Circle aria-hidden className="h-4 w-4 flex-shrink-0 text-[color:var(--g-line)]" />;
 }
 
-export default function GuideRail() {
+export default function GuideHost() {
 	const active = useActiveGuide();
 	// A hidden rail reads nothing: no polling while the guide is folded away.
 	const g = useGuide(active?.open ? active : null, LUMID_101_YAML);
@@ -65,7 +69,12 @@ export default function GuideRail() {
 	const [spot, setSpot] = useState<{ target: GuideTarget; scope: AnchorScope; note: string } | null>(null);
 	const [missing, setMissing] = useState<string | null>(null);
 	const [busy, setBusy] = useState<string | null>(null);
-	const [sheetOpen, setSheetOpen] = useState(false);
+	const slot = useGuideSlot();
+	const railPresent = useRailPresent();
+	const folded = useGuideFolded();
+	// The bar (no rail on screen) unfolds in place only on a page without a rail; with one, it opens the rail.
+	const [barOpen, setBarOpen] = useState(false);
+	useEffect(() => { if (slot) setBarOpen(false); }, [slot]);
 	const [forkOpen, setForkOpen] = useState(false);
 
 	const status = g.status;
@@ -80,7 +89,9 @@ export default function GuideRail() {
 		const t = step.show.target;
 		const scope: AnchorScope = { workflow: step.show.workflow, stage: step.show.stage };
 		setMissing(null);
-		if (isNarrow) setSheetOpen(false);
+		// The unfolded bar can cover the control; on a phone the rail covers the page. Step aside so the ring shows.
+		setBarOpen(false);
+		if (isNarrow) window.dispatchEvent(new CustomEvent(GUIDE_STEP_ASIDE));
 		const note = step.say.split(/(?<=[.!?])\s/)[0];
 		let route: string | null = null;
 		const wf = step.show.workflow;
@@ -116,7 +127,7 @@ export default function GuideRail() {
 				toast.success("Installed");
 				g.refresh();
 			} else if (step.do.fork) {
-				if (isNarrow) setSheetOpen(false);
+				if (isNarrow) { setBarOpen(false); window.dispatchEvent(new CustomEvent(GUIDE_STEP_ASIDE)); }
 				setForkOpen(true);
 			} else if (step.do.run) {
 				await me.runLoopNow(active.app, step.do.run, step.do.inputs);
@@ -149,18 +160,24 @@ export default function GuideRail() {
 	if (!active || !active.open) return null;
 
 	const chapterOf = (s: StepState) => g.guide?.chapters[s.chapter];
-	const header = (compact: boolean) => (
-		<div className="flex items-center gap-2.5">
-			<ProgressRing done={status?.done ?? 0} total={status?.total ?? 0} size={compact ? 34 : 40} />
-			<div className="min-w-0 flex-1">
-				<div className="truncate text-micro font-medium text-[color:var(--g-ink-3)]" data-guide-position>
-					{g.guide ? positionWords(g.guide, status?.current ?? null) : "Guide"}
-				</div>
-				<div className="truncate text-meta font-semibold text-[color:var(--g-ink)]">
-					{compact && view ? view.step.title : g.guide?.title ?? "Loading the guide…"}
-				</div>
-			</div>
-		</div>
+	// One line, like Running's heading: the ring, where you are, and the step you are on.
+	const position = g.guide ? positionWords(g.guide, status?.current ?? null) : "Guide";
+	const stepTitle = view?.step.title ?? g.guide?.title ?? "Loading the guide…";
+	const heading = (
+		<span className="flex min-w-0 flex-1 items-center gap-2">
+			<ProgressRing done={status?.done ?? 0} total={status?.total ?? 0} size={26} />
+			<span className="min-w-0 flex-1 truncate text-caption">
+				<span className="font-medium text-[color:var(--g-ink)]" data-guide-position>{position}</span>
+				<span className="text-[color:var(--g-ink-3)]"> · </span>
+				<span className="text-[color:var(--g-ink-2)]" data-guide-heading-step>{stepTitle}</span>
+			</span>
+		</span>
+	);
+	const hideButton = (
+		<button type="button" onClick={() => setGuideOpen(false)} aria-label="Hide the guide" title="Hide the guide (Resume guide brings it back)"
+			className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-[color:var(--g-ink-3)] hover:bg-[color:var(--g-chip)] hover:text-[color:var(--g-ink)]">
+			<X aria-hidden className="h-3.5 w-3.5" />
+		</button>
 	);
 
 	const body = (
@@ -243,45 +260,57 @@ export default function GuideRail() {
 			onMissing={() => { setSpot(null); setMissing("That control isn't on this page yet. It shows up once the step before it is done, or on the app's page."); }} />
 	);
 
-	if (isNarrow) {
+	// In the chat rail: a section of its top stack, first, with Running's heading (chevron, then the line).
+	if (slot) {
 		return (
 			<>
-				{sheetOpen && <div aria-hidden onClick={() => setSheetOpen(false)} className="fixed inset-0 z-[60]" style={{ background: "rgb(21 17 11 / 0.32)" }} />}
-				<div data-guide-rail="sheet" data-open={sheetOpen ? "1" : "0"} role="complementary" aria-label="Guide"
-					className="guide-surface guide-sheet fixed inset-x-0 bottom-0 z-[61] flex max-h-[78vh] flex-col rounded-t-2xl border-t border-[color:var(--g-line)] bg-[color:var(--g-bg)] shadow-e3">
-					<div className="flex items-center gap-2 px-4 pb-2 pt-2.5">
-						<button type="button" onClick={() => setSheetOpen((v) => !v)} aria-expanded={sheetOpen} aria-label={sheetOpen ? "Fold the guide" : "Open the guide"}
-							className="flex min-w-0 flex-1 items-center gap-2 text-left">
-							{header(true)}
-							{sheetOpen ? <ChevronDown aria-hidden className="h-4 w-4 flex-shrink-0 text-[color:var(--g-ink-3)]" /> : <ChevronUp aria-hidden className="h-4 w-4 flex-shrink-0 text-[color:var(--g-ink-3)]" />}
-						</button>
-						<button type="button" onClick={() => setGuideOpen(false)} aria-label="Hide the guide"
-							className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-[color:var(--g-ink-3)] hover:bg-[color:var(--g-chip)]">
-							<X aria-hidden className="h-4 w-4" />
-						</button>
-					</div>
-					{sheetOpen && <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">{body}</div>}
-				</div>
+				{createPortal(
+					<section data-guide-rail="chat" data-folded={folded ? "1" : "0"} aria-label="Guide"
+						className={cn("guide-surface guide-in-rail flex min-h-0 flex-col", !folded && "max-h-[46dvh] pb-3")}>
+						<div className="flex items-center gap-1">
+							<button type="button" onClick={() => setGuideFolded(!folded)} aria-expanded={!folded} data-guide-fold
+								title={folded ? "Show the guide's step" : "Fold the guide to one line"}
+								className="-ml-0.5 flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-0.5 py-1 text-left hover:bg-[color:var(--g-chip)]">
+								<ChevronDown aria-hidden className={cn("h-3 w-3 flex-shrink-0 text-ink-600 transition-transform duration-150", folded && "-rotate-90")} />
+								{heading}
+							</button>
+							{hideButton}
+						</div>
+						{!folded && <div className="mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5 animate-lumen-unfold">{body}</div>}
+					</section>,
+					slot,
+				)}
 				{spotlight}
 				{forkDialog}
 			</>
 		);
 	}
 
+	// No chat rail on screen: a small bar (bottom right; a full-width strip on a phone). On a page with a rail it
+	// opens the rail, where the guide lives; on a page without one it unfolds the guide in place.
+	const pressBar = () => {
+		if (railPresent) { setGuideFolded(false); window.dispatchEvent(new CustomEvent(GUIDE_OPEN_CHAT)); }
+		else setBarOpen((v) => !v);
+	};
 	return (
 		<>
-			<aside data-guide-rail="docked" role="complementary" aria-label="Guide"
-				className="guide-surface sticky top-0 flex h-screen flex-shrink-0 flex-col border-l border-[color:var(--g-line)] bg-[color:var(--g-bg)]"
-				style={{ width: RAIL_W }}>
-				<div className="flex min-h-[56px] items-center gap-2 border-b border-[color:var(--g-line)] px-3 py-2">
-					<div className="min-w-0 flex-1">{header(false)}</div>
-					<button type="button" onClick={() => setGuideOpen(false)} aria-label="Hide the guide" title="Hide the guide (Resume guide brings it back)"
-						className="inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md text-[color:var(--g-ink-3)] hover:bg-[color:var(--g-chip)] hover:text-[color:var(--g-ink)]">
-						<PanelRightClose aria-hidden className="h-4 w-4" />
+			{barOpen && isNarrow && <div aria-hidden onClick={() => setBarOpen(false)} className="fixed inset-0 z-[60]" style={{ background: "rgb(21 17 11 / 0.32)" }} />}
+			<div data-guide-rail="bar" data-open={barOpen ? "1" : "0"} role="complementary" aria-label="Guide"
+				className={cn("guide-surface guide-sheet fixed z-[61] flex flex-col border border-[color:var(--g-line)] bg-[color:var(--g-bg)] shadow-e3",
+					isNarrow ? "inset-x-0 bottom-0 max-h-[78vh] rounded-t-2xl border-x-0 border-b-0" : "bottom-4 right-4 max-h-[70vh] w-[360px] rounded-xl",
+					barOpen && "max-h-[78vh]")}
+				style={isNarrow ? { paddingBottom: "env(safe-area-inset-bottom, 0px)" } : undefined}>
+				<div className="flex items-center gap-1 px-3 py-2">
+					<button type="button" onClick={pressBar} aria-expanded={railPresent ? undefined : barOpen}
+						aria-label={railPresent ? "Open the guide in the chat panel" : barOpen ? "Fold the guide" : "Open the guide"}
+						className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
+						{heading}
+						{!railPresent && (barOpen ? <ChevronDown aria-hidden className="h-4 w-4 flex-shrink-0 text-[color:var(--g-ink-3)]" /> : <ChevronUp aria-hidden className="h-4 w-4 flex-shrink-0 text-[color:var(--g-ink-3)]" />)}
 					</button>
+					{hideButton}
 				</div>
-				<div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">{body}</div>
-			</aside>
+				{barOpen && <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4">{body}</div>}
+			</div>
 			{spotlight}
 			{forkDialog}
 		</>
