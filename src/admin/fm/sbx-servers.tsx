@@ -52,8 +52,8 @@ export function ServerCard({ v, g, site }: { v: ServerView; g?: GpuServerView; s
 			<div className="mt-1"><Bar pct={v.vcpuPct} label={g ? vcpu : ""} /></div>
 			{g && (
 				<div className="mt-1" data-testid={`sbx-gpu-${g.host}`} title={`${g.slicesText} · ${g.splitText}`}>
-					<div className="flex flex-wrap gap-1" aria-hidden>
-						{g.cells.map((c) => <span key={c.key} title={c.title} className={cn("h-2.5 w-2.5 rounded-sm", SLICE_CLS[c.kind])} />)}
+					<div className="flex gap-0.5" aria-hidden>
+						{g.cells.map((c) => <span key={c.key} title={c.title} className={cn("h-2.5 min-w-0 max-w-3 flex-1 rounded-sm", SLICE_CLS[c.kind])} />)}
 					</div>
 				</div>
 			)}
