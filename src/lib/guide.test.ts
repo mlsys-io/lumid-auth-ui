@@ -8,7 +8,11 @@ import {
 } from "./guide";
 import { experimentHref } from "./selection-url";
 import { parse as parseYaml } from "yaml";
-import { forkInstallError, forkPhaseWords, forkWhatHappens } from "./app-fork";
+import {
+	elapsedWords, forkCarried, forkCarriedWords, forkErrorWords, forkInstallError, forkPhaseWords, forkWhatHappens, isLocalOnly,
+	localEditWords,
+} from "./app-fork";
+import { staleForkTicks } from "./guide";
 import { LUMID_101_YAML } from "./guide-fixture";
 // The reference copy of the onboarding app's guide/lumid-101.yaml (its source of truth is the app repo, also on
 // xp.io main). Refresh both with `node scripts/sync-guide-fixture.mjs <app-repo>/guide/lumid-101.yaml`.
@@ -269,13 +273,63 @@ check("app fork: the confirm says what happens, each phase in words, and reads a
 	ok(/replaces the onboarding installed in My Apps/.test(lines[1]), "replaces the installed one");
 	ok(/original stays in the Marketplace/.test(lines[2]), "the original stays");
 	eq(forkPhaseWords("confirm", "onboarding"), "");
-	ok(/Installing your copy of onboarding/.test(forkPhaseWords("installing", "onboarding")), "phase words");
+	ok(/Switching onboarding to your copy, with any changes you made here/.test(forkPhaseWords("installing", "onboarding")), "phase words");
 	ok(/yours now/.test(forkPhaseWords("done", "onboarding")), "phase words");
 	ok(/still installing/.test(forkPhaseWords("slow", "onboarding")), "phase words");
 	eq(forkInstallError({ ok: true }), null);
 	eq(forkInstallError(undefined), null);
 	eq(forkInstallError({ error: "no space" }), "no space");
 	eq(forkInstallError({ data: { ok: false } }), "the install of your copy didn't finish");
+});
+
+check("app fork: the whole error, the files carried along, the seconds counted (12-20 fresh-user pass)", () => {
+	const raw = "could not switch onboarding to your copy: your changes to workflows/solve_case.yaml could not be put on "
+		+ "your copy: the copy changed the same lines. Nothing was switched and your changes are still here; save them "
+		+ "elsewhere (or undo them), then make the copy again";
+	const w = forkErrorWords(raw, "onboarding");
+	ok(w.startsWith("It made your copy, but couldn't switch onboarding to it: your changes to workflows/solve_case.yaml"), w);
+	ok(w.endsWith("then make the copy again") && !w.includes("…"), "never cut off");
+	eq(forkErrorWords("push failed", "onboarding"), "It made your copy, but couldn't switch onboarding to it: push failed");
+	eq(forkErrorWords("could not switch my.app to your copy: x", "my.app"), "It made your copy, but couldn't switch my.app to it: x");
+	const res = { ok: true, data: { git_switch: { carried: ["workflows/my_case.yaml", "experiments/evolve_case.yaml"] } } };
+	eq(forkCarried(res), ["workflows/my_case.yaml", "experiments/evolve_case.yaml"]);
+	eq(forkCarried({ git_switch: { carried: ["a"] } }), ["a"]);
+	eq(forkCarried({ ok: true }), []);
+	eq(forkCarriedWords([]), "");
+	eq(forkCarriedWords(["workflows/my_case.yaml"]), "Your earlier changes went along: workflows/my_case.yaml is in your copy, as its first commit.");
+	ok(/a, b, c, d and 2 more are in your copy/.test(forkCarriedWords(["a", "b", "c", "d", "e", "f"])), "long lists count the rest");
+	eq([elapsedWords(0), elapsedWords(12_400), elapsedWords(65_000)], ["0 s", "12 s", "1 min 5 s"]);
+});
+
+check("app fork: a save that stayed on this install says so and offers the copy", () => {
+	eq(isLocalOnly({ ok: true, data: { local_only: true } }), true);
+	eq(isLocalOnly({ local_only: true }), true);
+	eq(isLocalOnly({ ok: true, data: { git: { sha: "abc" } } }), false);
+	eq(isLocalOnly(null), false);
+	const w = localEditWords("onboarding");
+	eq(w.title, "Saved on this install only");
+	ok(/onboarding is someone else's app/.test(w.lines[0]) && /no git repo/.test(w.lines[0]), "says where it is");
+	ok(/updates to onboarding from its publisher can't be applied/.test(w.lines[1]), "says what it blocks");
+	ok(/your change goes along, as the first commit in your copy/.test(w.lines[2]), "says the copy keeps it");
+});
+
+check("guide: Make your own copy follows who owns the app, not a saved tick (12-20 stale tick)", () => {
+	const G = parseGuide(LUMID_101_YAML).guide!;
+	const own = G.chapters.flatMap((c) => c.steps).find((s) => s.do?.fork)!;
+	const stale = { [own.id]: { done_at: "t", via: "cli" as const } };
+	eq(evaluateStep(own, live({ owner: false }), stale), { done: false, via: null }, "a tick from a deleted copy");
+	eq(evaluateStep(own, live({ owner: true }), {}), { done: true, via: "auto" }, "made from the CLI, never ticked here");
+	eq(evaluateStep(own, live({ owner: true }), stale), { done: true, via: "cli" }, "the saved via is kept while true");
+	eq(evaluateStep(own, live({ owner: null }), stale), { done: true, via: "cli" }, "unknown yet: the saved tick stands in");
+	eq(evaluateStep(own, live(), {}), { done: false, via: null });
+	eq(staleForkTicks(G, live({ owner: false }), stale), [own.id], "taken back so guide_get agrees");
+	const justNow = { [own.id]: { done_at: "2026-12-20T06:05:00Z", via: "ui" as const } };
+	eq(staleForkTicks(G, live({ owner: false }), justNow, Date.parse("2026-12-20T06:06:00Z")), [], "a fresh press waits for the copy to read back");
+	eq(staleForkTicks(G, live({ owner: false }), justNow, Date.parse("2026-12-20T06:15:00Z")), [own.id]);
+	eq(staleForkTicks(G, live({ owner: null }), stale), [], "never while unknown");
+	eq(staleForkTicks(G, live({ owner: true }), stale), []);
+	ok(ticksToStore(G, live({ owner: true }), {}).includes(own.id), "an owner's copy step is saved for guide_get");
+	ok(!ticksToStore(G, live({ owner: false }), {}).includes(own.id), "never for a non-owner");
 });
 
 check("guide: a live frame's via says who ticked it; only a Studio press can be undone (finding 6)", () => {

@@ -3,12 +3,15 @@
 // the install intent), saying each phase. Opened by the app header's MakeOwnCopyButton and by the guide's
 // own-copy step ("Do it for me"), so both say the same thing. Words: lib/app-fork.ts (tested).
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2, GitFork, Loader2 } from "lucide-react";
 import { me, MeApiError, waitForIntent } from "@/api/me";
 import { reresolveAppGit, useAppGit } from "@/hooks/useAppGit";
 import { plainCause } from "@/lib/activity";
-import { APP_FORKED_EVENT, forkInstallError, forkPhaseWords, forkWhatHappens, type ForkPhase } from "@/lib/app-fork";
+import {
+	APP_FORKED_EVENT, elapsedWords, forkCarried, forkCarriedWords, forkErrorWords, forkInstallError, forkPhaseWords, forkWhatHappens,
+	type ForkPhase,
+} from "@/lib/app-fork";
 import { FormDialog, FormFooter } from "@/components/ui/form-dialog";
 
 const INSTALL_WAIT_MS = 150_000;
@@ -17,7 +20,16 @@ export default function ForkAppDialog({ app, onClose }: { app: string; onClose: 
 	const { isOwner } = useAppGit(app);
 	const [phase, setPhase] = useState<ForkPhase>("confirm");
 	const [error, setError] = useState<string | null>(null);
+	const [carried, setCarried] = useState<string[]>([]);
 	const working = phase === "copying" || phase === "installing";
+	// The working line counts the seconds, so a slow step is visibly still going (12-20: three silent minutes).
+	const [started, setStarted] = useState(0);
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		if (!working) return;
+		const t = window.setInterval(() => setNow(Date.now()), 1000);
+		return () => window.clearInterval(t);
+	}, [working]);
 
 	const finished = () => {
 		reresolveAppGit(app);
@@ -27,6 +39,9 @@ export default function ForkAppDialog({ app, onClose }: { app: string; onClose: 
 
 	const fork = async () => {
 		setError(null);
+		setCarried([]);
+		setStarted(Date.now());
+		setNow(Date.now());
 		setPhase("copying");
 		try {
 			const r = await me.forkApp(app);
@@ -39,11 +54,13 @@ export default function ForkAppDialog({ app, onClose }: { app: string; onClose: 
 				throw e;
 			}
 			const err = forkInstallError(done.result);
-			if (err) { setError(`It made your copy, but couldn't install it: ${plainCause(err)}`); setPhase("failed"); return; }
+			// In full: the reason names the files that could not go along, and what to do (never cut to "…").
+			if (err) { setError(forkErrorWords(err, app)); setPhase("failed"); return; }
+			setCarried(forkCarried(done.result));
 			setPhase("done");
 			finished();
 		} catch (e) {
-			setError(`It didn't make a copy: ${plainCause(e instanceof MeApiError ? e.message : String((e as Error)?.message ?? e))}`);
+			setError(`It didn't make a copy: ${plainCause(e instanceof MeApiError ? e.message : String((e as Error)?.message ?? e), 600)}`);
 			setPhase("failed");
 		}
 	};
@@ -74,13 +91,16 @@ export default function ForkAppDialog({ app, onClose }: { app: string; onClose: 
 						))}
 					</ul>
 				)}
+				{phase === "done" && carried.length > 0 && (
+					<p data-fork-carried className="text-caption text-ink-700">{forkCarriedWords(carried)}</p>
+				)}
 				{status && phase !== "failed" && (
 					<p role="status" data-fork-status={phase}
 						className={phase === "done" ? "flex items-start gap-2 rounded-lg bg-gold-50 px-3 py-2 text-caption text-gold-800" : "flex items-start gap-2 rounded-lg bg-lagoon-50 px-3 py-2 text-caption text-lagoon-800"}>
 						{phase === "done"
 							? <CheckCircle2 aria-hidden className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
 							: <Loader2 aria-hidden className={phase === "slow" ? "mt-0.5 h-3.5 w-3.5 flex-shrink-0" : "mt-0.5 h-3.5 w-3.5 flex-shrink-0 animate-spin"} />}
-						<span>{status}</span>
+						<span>{status}{working && started ? ` (${elapsedWords(now - started)})` : ""}</span>
 					</p>
 				)}
 			</div>

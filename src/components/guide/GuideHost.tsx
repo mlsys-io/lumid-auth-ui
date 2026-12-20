@@ -125,6 +125,8 @@ export default function GuideHost() {
 				toast.message("Installing… it usually takes under a minute.");
 				await waitForIntent(intent_id, { timeoutMs: 120_000 });
 				toast.success("Installed");
+				// Who owns it is known only now: the app header's "Make my own copy" asks again (hooks/useAppGit).
+				window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["apps"], app: active.app } }));
 				g.refresh();
 			} else if (step.do.fork) {
 				if (isNarrow) { setBarOpen(false); window.dispatchEvent(new CustomEvent(GUIDE_STEP_ASIDE)); }
