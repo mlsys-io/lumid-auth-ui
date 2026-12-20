@@ -7,6 +7,7 @@
 //     repo (Studio's react-query-free invalidation bus; every page reading workflows,
 //     experiments, config and pages already listens), plus a one-line toast;
 //   - "newer version on git — reload" INSTEAD of a refresh while a form has unsaved edits;
+//   - nothing for a push that is the person's own Studio save (lib/own-saves);
 //   - the "syncing…" / "conflict" state from the scheduler's sync_install result.
 // Words and decisions are pure (lib/claude-code.ts, tested).
 
@@ -18,6 +19,7 @@ import {
 	type AppGitState,
 } from "@/lib/claude-code";
 import { isFormDirty, trackFormEdits } from "@/lib/form-dirty";
+import { isOwnPushNow } from "@/lib/own-saves";
 
 /** What a push on main can change on screen. */
 const GIT_SCOPES = ["workflows", "loops", "experiments", "config", "ui", "prompts", "cycles"] as const;
@@ -38,6 +40,9 @@ function onEvent(ev: MeAppGitEvent) {
 	states.set(ev.app, reduceGit(prev, ev));
 	emit();
 	if (!users.has(ev.app)) return;
+	// The person's own save (in flight, or the commit it answered with): the save refreshes what it
+	// changed itself, and "newer version on git — reload" would be about their own edit.
+	if (isOwnPushNow(ev.app, ev.sha)) return;
 	const action = refreshAction(ev, isFormDirty());
 	if (action === "ignore") return;
 	if (action === "refresh") {
