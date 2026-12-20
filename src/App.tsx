@@ -676,9 +676,12 @@ export default function App() {
               Replaces /dashboard/{marketplace,loops,knowledge,results}
               for the user persona; admins keep the /dashboard/* shell. */}
           {/* The welcome page's one button led to the start page; since that page has one card (2026-12-20) it is the welcome. */}
-          <Route path="/onboarding/welcome" element={<Navigate to="/onboarding/domain" replace />} />
+          <Route path="/onboarding/welcome" element={<Navigate to="/onboard" replace />} />
+          {/* The start page's address is /onboard (operator 2026-12-20: "why domain, just /onboard"); the old one redirects. */}
+          <Route path="/onboarding/domain" element={<Navigate to="/onboard" replace />} />
+          <Route path="/onboarding" element={<Navigate to="/onboard" replace />} />
           <Route
-            path="/onboarding/domain"
+            path="/onboard"
             element={
               <AuthGuard requireAuth={true}>
                 <OnboardingDomain />

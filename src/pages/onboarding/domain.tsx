@@ -1,5 +1,5 @@
-// /onboarding/domain — the start page, and a new person's first landing in Studio
-// (lib/first-landing; /onboarding/welcome redirects here).
+// /onboard — the start page, and a new person's first landing in Studio (lib/first-landing).
+// /onboarding, /onboarding/domain and /onboarding/welcome redirect here (the file keeps its old name).
 //
 // ONE card since 2026-12-20 (operator: "remove other 3 scenarios, just onboarding"): Learn Lumid.
 // It installs the onboarding app (an install already there is kept) and opens it with its guide

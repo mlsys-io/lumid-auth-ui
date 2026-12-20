@@ -26,6 +26,7 @@ const SAFE_PATH_PREFIXES = [
 	'/dashboard',
 	'/account',
 	'/onboarding',
+	'/onboard',
 	'/code',
 	'/status',
 	'/claude-sessions',

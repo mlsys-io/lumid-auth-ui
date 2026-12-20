@@ -74,7 +74,7 @@ export default function AppHome() {
               </button>
             ))}
             <Link
-              to="/onboarding/domain"
+              to="/onboard"
               className="inline-flex items-center gap-1.5 text-xs text-white/80 hover:text-white hover:underline ml-1"
             >
               <GraduationCap className="w-3 h-3" />

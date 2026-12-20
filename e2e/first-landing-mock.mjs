@@ -1,7 +1,7 @@
 // First landing, mocked (no server is written to; any off-host request is aborted).
 //   BASE_PATH=/ VITE_API_BASE_URL=http://localhost:5294 VITE_ME_API_BASE=http://localhost:5294 npx vite --port 5294 &
 //   node e2e/first-landing-mock.mjs http://localhost:5294
-// Asserts: a person with no app and no chat who opens /studio lands on /onboarding/domain (one card);
+// Asserts: a person with no app and no chat who opens /studio lands on /onboard (one card);
 // someone with an app, or with a chat, stays on /studio; once seen, /studio never redirects again;
 // /onboarding/welcome redirects to the start page. Shots at 1440 and 390 px (OUT, default /tmp).
 import { chromium } from 'playwright';
@@ -40,7 +40,7 @@ try {
 		const ctx = await scenario(b, { width: w, height: h });
 		const page = await ctx.newPage();
 		await page.goto(`${BASE}/studio`); await settle(page);
-		expect(new URL(page.url()).pathname === '/onboarding/domain', `${w}px: /studio → /onboarding/domain (got ${new URL(page.url()).pathname})`);
+		expect(new URL(page.url()).pathname === '/onboard', `${w}px: /studio → /onboard (got ${new URL(page.url()).pathname})`);
 		expect(await page.locator('[data-domain]').count() === 1, `${w}px: one card`);
 		expect(await page.getByText('Learn Lumid in about an hour').isVisible(), `${w}px: the Learn card shows`);
 		const sw = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -60,8 +60,10 @@ try {
 	console.log('old welcome link');
 	{
 		const ctx = await scenario(b, { apps: 3 }); const page = await ctx.newPage();
-		await page.goto(`${BASE}/onboarding/welcome`); await settle(page);
-		expect(new URL(page.url()).pathname === '/onboarding/domain', '/onboarding/welcome → /onboarding/domain');
+		for (const old of ['/onboarding/welcome', '/onboarding/domain', '/onboarding']) {
+			await page.goto(`${BASE}${old}`); await settle(page);
+			expect(new URL(page.url()).pathname === '/onboard', `${old} → /onboard`);
+		}
 		await ctx.close();
 	}
 } finally { await b.close(); }
