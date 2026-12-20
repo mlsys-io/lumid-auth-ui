@@ -63,7 +63,9 @@ export interface SbxNode {
 	/** null = a CPU-only server. */
 	gpu: SbxGpu | null;
 }
-export interface SbxRoster { nodes: SbxNode[] }
+/** Sandboxes that ever started: all time and the last 30 days, the GPU ones apart (absent on an older broker). */
+export interface SbxSessions { total: number; last30d: number; gpuTotal: number; gpuLast30d: number }
+export interface SbxRoster { nodes: SbxNode[]; sessions?: SbxSessions }
 
 export type SbxRosterResult =
 	| { status: "ok"; roster: SbxRoster }
@@ -116,7 +118,8 @@ export function parseRoster(raw: unknown): SbxRoster | null {
 			} : null,
 		});
 	}
-	return { nodes };
+	const ss = rec(r.sessions);
+	return { nodes, ...(ss ? { sessions: { total: num(ss.total), last30d: num(ss.last_30d), gpuTotal: num(ss.gpu_total), gpuLast30d: num(ss.gpu_last_30d) } } : {}) };
 }
 
 /** Read the roster. Never throws: any failure is an "unavailable" result the panel says in one line.

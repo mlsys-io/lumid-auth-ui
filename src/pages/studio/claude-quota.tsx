@@ -2937,25 +2937,30 @@ function TokenTotalsBar({ pub = false }: { pub?: boolean }) {
 function SandboxSummaryBar() {
 	const res = useSbxRoster();
 	if (res?.status !== 'ok' || !res.roster.nodes.length) return null;
-	const t = fleetTotals(res.roster.nodes);
+	const nodes = res.roster.nodes;
+	const t = fleetTotals(nodes);
+	const ss = res.roster.sessions;
 	const running = t.cpu.running + (t.gpu?.running ?? 0);
+	const servers = t.cpu.servers + (t.gpu?.servers ?? 0);
+	const detail = `CPU ${t.cpu.usedCores} of ${t.cpu.capCores} vCPU · ${t.cpu.usedGb} of ${t.cpu.capGb} GB${t.gpu ? ` · GPU ${t.gpu.slicesUsed} of ${t.gpu.slicesTotal} slices` : ''}`;
 	return (
-		<div className="h-full rounded-lg border border-border bg-card px-4 py-3" data-testid="sandbox-summary">
+		<div className="h-full rounded-lg border border-border bg-card px-4 py-3" data-testid="sandbox-summary" title={detail}>
 			<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-				<span className="eyebrow text-ink-600">Sandboxes running now</span>
-				<span className="font-display text-h2 tabular-nums text-ink-900">{running}</span>
-				<span className="ml-auto text-caption text-ink-600">{t.cpu.servers + (t.gpu?.servers ?? 0)} servers</span>
+				<span className="eyebrow text-ink-600">Sandbox sessions, all time</span>
+				<span className="font-display text-h2 tabular-nums text-ink-900" title={ss ? `${ss.total.toLocaleString()} sessions` : undefined}>{ss ? fmtBig(ss.total) : '—'}</span>
+				<span className="ml-auto text-caption text-ink-600">{running} running now · {servers} servers</span>
 			</div>
-			<div className="mt-0.5 text-meta tabular-nums text-ink-700">
-				CPU {t.cpu.running} running · {t.cpu.usedCores} of {t.cpu.capCores} vCPU · {t.cpu.usedGb} of {t.cpu.capGb} GB
-			</div>
-			{t.gpu && (
-				<div className="mt-2">
+			{ss && (
+				<div className="mt-0.5 text-meta tabular-nums text-ink-700">{fmtBig(ss.total - ss.gpuTotal)} CPU · {fmtBig(ss.gpuTotal)} GPU</div>
+			)}
+			{ss && (
+				<div className="mt-2" data-testid="sandbox-summary-30d">
 					<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-						<span className="eyebrow text-ink-600">GPU slices in use</span>
-						<span className="font-display text-h3 tabular-nums text-ink-900">{t.gpu.slicesUsed} of {t.gpu.slicesTotal}</span>
+						<span className="eyebrow text-ink-600">Last 30 days</span>
+						<span className="font-display text-h3 tabular-nums text-ink-900" title={`${ss.last30d.toLocaleString()} sessions`}>{fmtBig(ss.last30d)}</span>
+						{ss.total > 0 && <span className="text-caption tabular-nums text-ink-600">{Math.round((ss.last30d / ss.total) * 100)}% of all time</span>}
 					</div>
-					<div className="mt-0.5 text-meta tabular-nums text-ink-700">GPU {t.gpu.running} running · {t.gpu.cardsUsed} of {t.gpu.cardsTotal} cards touched</div>
+					<div className="mt-0.5 text-meta tabular-nums text-ink-700">{fmtBig(ss.last30d - ss.gpuLast30d)} CPU · {fmtBig(ss.gpuLast30d)} GPU</div>
 				</div>
 			)}
 		</div>
