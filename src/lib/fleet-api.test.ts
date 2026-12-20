@@ -91,3 +91,9 @@ check("runmesh sbx: the roster is listed, the quickstart names the E2B domain, a
 	for (const site of ["home", "office", "nus"] as const) eq(agentGuide(site).includes("under 10%"), false, site);
 	eq(agentGuide("office").includes("sbx-roster"), true);
 });
+
+check("runmesh quickstart shows the GPU create and says who may use what", () => {
+	eq(SBX_QUICKSTART.code.includes("api.sbx.runmesh.ai/api/v1/sandboxes") && SBX_QUICKSTART.code.includes('"slices":1'), true);
+	eq(SBX_QUICKSTART.intro.includes("NUS is for admins") && !SBX_QUICKSTART.intro.includes("internal accounts"), true);
+	eq(agentGuide("office").includes("open to every account"), true);
+});
