@@ -16,7 +16,7 @@ import { listTasksForSite, listWorkers, type FmTask, type FmWorker } from "../..
 import { onWorkerFor, whoIs, workerJobRows } from "../../lib/worker-jobs";
 import { fetchAdminUsers } from "../../api/super-admin";
 import {
-	RENTAL_KIND_WORD, dueIn, nodeFree, nodeSplit, policyLine, rentalRows, shortCard,
+	RENTAL_KIND_WORD, dueIn, nodeFree, nodeSplit, rentalRows, shortCard,
 	type GpuMap, type GpuMapNode, type RentalRow,
 } from "../../lib/gpu-rental";
 
@@ -177,7 +177,6 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 	const fmJobs = useWorkerJobs(!!admin && show !== "machines");
 	const directory = useUserDirectory(!!admin && show !== "machines");
 	const jobs = useMemo(() => (fmJobs ? workerJobRows(fmJobs.tasks, fmJobs.workers, SANDBOX_SITES) : null), [fmJobs]);
-	const policy = policyLine(maps);
 	const unreadable = (admin?.sites ?? []).filter((x) => !x.ok);
 
 	return (
@@ -187,13 +186,13 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 				<div className="min-w-0 max-w-3xl space-y-1">
 					<h3 className={headCls}>Sandbox servers at every site</h3>
 					<p className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-ink-700">
+						<span className="font-medium text-ink-800">vGPU instances</span>
 						<Swatch cls="bg-plum-500" label="rented whole" />
 						<Swatch cls="bg-gold-500" label="share taken" />
 						<Swatch cls="bg-lagoon-500" label="MIG slice taken" />
 						<Swatch cls="border border-ink-300 bg-card" label="free" />
 						<Swatch cls="bg-brick-300" label="busy outside Kubernetes" />
 					</p>
-					{policy && <p className="text-caption text-ink-600">{policy}</p>}
 				</div>
 				{!compact && (
 					<Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
