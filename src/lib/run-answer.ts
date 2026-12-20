@@ -746,6 +746,45 @@ export function sameVersionRuns<T extends { branch_label?: string }>(cycles: T[]
 	return label ? cycles.filter((c) => c.branch_label === label) : cycles;
 }
 
+/** A run's inputs as one comparable string: keys sorted, empty values left out (an empty input is the workflow's
+ *  own value). Null when the run didn't say what it was asked to run with. */
+export function argsKey(args: Record<string, unknown> | null | undefined): string | null {
+	if (!args || typeof args !== "object") return null;
+	const out: Array<[string, string]> = [];
+	for (const k of Object.keys(args).sort()) {
+		const v = args[k];
+		const t = Array.isArray(v) ? v.map(String).join("\u0000") : v == null ? "" : String(v).trim();
+		if (t) out.push([k, t]);
+	}
+	return out.length ? JSON.stringify(out) : null;
+}
+
+/** The git ref a run executed, where main / master / none read the same: the live app. */
+const liveRef = (git?: { ref?: string } | null) => {
+	const r = (git?.ref || "").replace(/^refs\/(heads|tags)\//, "");
+	return !r || r === "main" || r === "master" ? "main" : r;
+};
+
+type LikeRun = { ts: string; branch_label?: string; args?: Record<string, unknown> | null; git?: { ref?: string } | null };
+
+/** The runs "vs usual" may compare a run against: like with like. The same version (a run with no version only
+ *  against runs with none), the same code (main, or the same draft branch) and the same inputs. A run whose inputs
+ *  are known compares only with runs that said the SAME inputs; one that said none, or only empty ones (it ran on
+ *  the workflow's own values), only with runs that said none either. 2026-12-20 onboarding pass: My case on NorthSun read "-85% vs
+ *  usual" against six earlier runs on other cases (each case scores on its own scale). The run itself is left out. */
+export function likeRuns<T extends LikeRun>(cycles: T[], run: LikeRun): T[] {
+	const label = run.branch_label || "";
+	const key = argsKey(run.args);
+	const ref = liveRef(run.git);
+	return cycles.filter((c) => c.ts !== run.ts && (c.branch_label || "") === label && liveRef(c.git) === ref && argsKey(c.args) === key);
+}
+
+/** The words beside the "vs usual" line: what the run is compared with. */
+export function usualBasisWords(n: number, withInputs: boolean): string {
+	const runs = `${n} run${n === 1 ? "" : "s"}`;
+	return withInputs ? `this run against its last ${runs} with the same inputs` : `this run against its last ${runs}`;
+}
+
 /** "+12% vs usual" — this run's value against the median of the workflow's
  *  other recorded values (needs 3+), in the direction that is better. */
 export function vsUsual(value: number, others: number[], higherIsBetter = true): { text: string; better: boolean } | null {

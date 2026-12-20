@@ -1,7 +1,7 @@
 // goal-landscape.test.ts — the workflow panel's 3D plot: runs placed by setup, raised by the goal.
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
 import { stageSources, rowMeasuredBy, serviceMeasuredBy, measuredByWords } from "./measured-by";
-import { armSettings, BASE_TICK, declutter, inBrushes, placeTitles, goodStep, keptThird, layoutParallel, rampLines, runKey, sliceWords, tickWords, branchShades, surfaceShades, meshShades, surfaceName, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, workflowSettings, withWorkflowSettings, keepInside, placeTip, spacedTicks, toggleRoom, TOGGLE_ROOM, type LandscapeRun } from "./goal-landscape";
+import { landscapeEmptyWords, armSettings, BASE_TICK, declutter, inBrushes, placeTitles, goodStep, keptThird, layoutParallel, rampLines, runKey, sliceWords, tickWords, branchShades, surfaceShades, meshShades, surfaceName, defaultPick, experimentShadeSlots, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, runsFromRows, statementMetric, workflowSettings, withWorkflowSettings, keepInside, placeTip, spacedTicks, toggleRoom, TOGGLE_ROOM, type LandscapeRun } from "./goal-landscape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -444,6 +444,11 @@ check("hover card placement: beside the point, flipped at an edge, always inside
 	eq(placeTip({ x: 10, y: 10 }, { w: 100, h: 50 }, card), { left: 2, top: 2 }, "a card bigger than the box sticks to its corner");
 });
 
+check("an empty plot names the workflow's own latest run, so head and body agree", () => {
+	eq(landscapeEmptyWords("Score"), "No runs with Score yet: run versions of an experiment to see them here.");
+	eq(landscapeEmptyWords("Net realized", "Profit $14.96"),
+		"This plot shows its experiments' versions, and none has a Net realized yet: run versions of an experiment to see them here. Its own latest run: Profit $14.96.");
+});
 check("a setting a version left alone stands at the workflow's own value", () => {
 	// My Serving Lab's shape: inputs, chain steps reading {{ args.x }}, a measurement with overrides as a JSON string.
 	const wf = {

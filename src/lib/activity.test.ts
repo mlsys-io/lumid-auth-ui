@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeRunRow } from "@/api/me";
-import { normalizeRun, groupActivity, plainCause, fmtDuration, fmtTypical, progressOf, isOverdue, loopOfRun, workflowStatusLine, nextFireSec, dirIdToSec, fmtAgo, fmtSince, failingSentence, didntRun, runCountWords, plural, runListGroups, runGroupDetail, runGroupLabel, isRemovedApp, removedAppsToggleLabel, onlyRemovedAppsWords, REMOVED_APP, windowSince, WINDOW_SHARE_MS } from "./activity";
+import { normalizeRun, groupActivity, plainCause, fmtDuration, fmtTypical, progressOf, isOverdue, loopOfRun, workflowStatusLine, nextFireSec, dirIdToSec, fmtAgo, fmtSince, failingSentence, didntRun, runCountWords, plural, runListGroups, runGroupDetail, runGroupLabel, isRemovedApp, removedAppsToggleLabel, onlyRemovedAppsWords, REMOVED_APP, windowSince, WINDOW_SHARE_MS, appStoppedWords } from "./activity";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -235,6 +235,21 @@ check("runs of a removed app are labelled and hidden until asked for", () => {
 	eq(runListGroups(rows, { installed: null }).groups.length, 4);
 	eq([REMOVED_APP, removedAppsToggleLabel(12), onlyRemovedAppsWords(1), onlyRemovedAppsWords(3)],
 		["removed app", "Show runs of removed apps (12)", "The one run here is from an app you removed.", "All 3 runs here are from apps you removed."]);
+});
+
+// 2026-12-20 onboarding pass: a failed Observe said only "At Observe: Timed out" (the generic class of the words
+// "deadline exceeded"), though the app had written why and what to do.
+check("the app's own Stopped words win over the generic class", () => {
+	const raw = 'Stage 1 (observe) failed: Stopped: FinData did not answer: Post "http://findata-primary:8088/retrieve": context deadline exceeded. Try again in a few minutes.';
+	eq(plainCause(raw), "At Observe: FinData did not answer: context deadline exceeded. Try again in a few minutes.");
+	eq(plainCause(raw, 400), "At Observe: FinData did not answer: context deadline exceeded. Try again in a few minutes.");
+	eq(appStoppedWords("exit=124\nStopped: the command ran past 600 s. Nothing it printed came back."), "The command ran past 600 s. Nothing it printed came back.");
+	eq(appStoppedWords("Stopped:   "), null);
+	eq(appStoppedWords("context deadline exceeded"), null);
+	// Without the app's words, the class stays.
+	eq(plainCause("Stage 1 (observe) failed: context deadline exceeded"), "At Observe: Timed out");
+	// "stopped" inside a sentence is not the app's Stopped line.
+	eq(plainCause("worker stopped: timed out"), "Timed out");
 });
 
 export function run(): number {

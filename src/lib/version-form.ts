@@ -79,7 +79,18 @@ function labelOf(path: string[]): string {
 function field(path: string[], v: unknown): SettingField {
 	const kind = kindOf(v);
 	const initial = kind === "yesno" ? v === true : showValue(v);
-	return { key: path.join("."), path, label: labelOf(path), kind, original: v, initial, long: typeof initial === "string" && initial.length > 60 };
+	return { key: path.join("."), path, label: labelOf(path), kind, original: v, initial, long: isLongText(path[path.length - 1] ?? "", kind, initial) };
+}
+
+/** Settings whose name says they hold prose: a house style, a prompt, instructions, notes. */
+const PROSE_NAME = /(^|_)(style|prompt|prompts|instructions?|notes?|guidance|persona|brief|description|about|system|hint|template|rubric|message)$/i;
+
+/** A text setting edits in a box (a few lines, growing) rather than a one-line field when its value is long or has
+ *  lines, or when its name says it holds prose. 2026-12-20 onboarding pass: the Style field of Add versions started
+ *  empty, so it was one line, and a paragraph of house style scrolled sideways out of sight. */
+export function isLongText(name: string, kind: SettingKind, initial: string | boolean): boolean {
+	if (kind !== "text" || typeof initial !== "string") return false;
+	return initial.length > 60 || initial.includes("\n") || PROSE_NAME.test(name);
 }
 
 /** One field per setting, nested objects flattened into their leaves

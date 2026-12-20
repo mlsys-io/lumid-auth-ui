@@ -52,7 +52,7 @@ function SettingRow({ f, value, onChange, onReset, onRemove, choice }: {
 							<span className="text-caption text-ink-700">{value === true ? "yes" : "no"}</span>
 						</div>
 					) : f.long || f.kind === "json" ? (
-						<textarea id={id} rows={2} value={String(value)} onChange={(ev) => onChange(ev.target.value)} spellCheck={false}
+						<textarea id={id} rows={f.kind === "text" ? 3 : 2} value={String(value)} onChange={(ev) => onChange(ev.target.value)} spellCheck={false}
 							className={cn(fieldCls, "resize-y leading-relaxed", f.kind === "json" && "font-mono")} />
 					) : (
 						<input id={id} value={String(value)} onChange={(ev) => onChange(ev.target.value)} spellCheck={false}

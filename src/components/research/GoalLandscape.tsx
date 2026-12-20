@@ -20,7 +20,7 @@ import { Minus, Plus, RotateCcw } from "lucide-react";
 import { PlotMouseHelp } from "@/components/research/MapHelp";
 import type { MeExperiment } from "@/api/me";
 import { keptRows, readRows } from "@/hooks/useExperimentRows";
-import { BASE_TICK, branchShades, meshShades, surfaceName, cellPlace, declutter, defaultPick, dimName, keptThird, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, keepInside, placeTip, runKey, runsFromRows, TOGGLE_ROOM, toggleRoom, sliceWords, axisFor, tickNum, tickWords, heightTicks, withWorkflowSettings, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
+import { landscapeEmptyWords, BASE_TICK, branchShades, meshShades, surfaceName, cellPlace, declutter, defaultPick, dimName, keptThird, landscapeDims, landscapeGoal, layoutLandscape, layoutMeshes, keepInside, placeTip, runKey, runsFromRows, TOGGLE_ROOM, toggleRoom, sliceWords, axisFor, tickNum, tickWords, heightTicks, withWorkflowSettings, type DimOption, type LandscapeGoalIn, type PlotLabel, type LandscapePoint, type LandscapeRun, type Mesh } from "@/lib/goal-landscape";
 import AllSettingsPlot from "@/components/research/AllSettingsPlot";
 import { Segmented } from "@/components/ui/segmented";
 import { experimentLabel, versionLabel, humanId } from "@/lib/research-map";
@@ -103,7 +103,10 @@ function meetsHover(by: "line" | "limits" | "constraints" | null, meets: boolean
 	return meets ? "meets the goal" : "misses the goal";
 }
 
-export default function GoalLandscape({ app, loop, branch, goal, exps, stages, settings }: { app: string; loop: string; branch?: string; goal: LandscapeGoalIn | null | undefined; exps: MeExperiment[]; stages?: Record<string, MeasuredBy>;
+export default function GoalLandscape({ app, loop, branch, goal, exps, stages, settings, lastScore }: { app: string; loop: string; branch?: string; goal: LandscapeGoalIn | null | undefined; exps: MeExperiment[]; stages?: Record<string, MeasuredBy>;
+	/** The workflow's own newest finished run's number, as its status line says it (`lastScoreWords`): an empty plot
+	 *  names it, so the panel's head and this body read the same runs. */
+	lastScore?: string | null;
 	/** What the workflow itself sets (`workflowSettings`): a version that left a setting alone ran with it. */
 	settings?: Record<string, string | number> }) {
 	const navigate = useNavigate();
@@ -298,11 +301,11 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 	);
 	if (plotKind === "all" && dims.length > 0) return (
 		<div className={cn("space-y-1.5", riseClass)} onAnimationEnd={(e) => { if (e.target === e.currentTarget) risen(); }} data-goal-landscape>
-			<AllSettingsPlot app={app} loop={loop} runs={runs} exps={exps} goal={g} branchFill={branchFill} corner={viewToggle || null} />
+			<AllSettingsPlot app={app} loop={loop} runs={runs} exps={exps} goal={g} branchFill={branchFill} corner={viewToggle || null} lastScore={lastScore} />
 			{missedLine}
 		</div>
 	);
-	if (!meshMode && (!L || !L.points.length)) return missed > 0 ? <>{viewToggle}{missedLine}</> : <>{viewToggle}<p className="text-caption text-ink-600">No runs with {mLabel} yet: run versions of an experiment to see them here.</p></>;
+	if (!meshMode && (!L || !L.points.length)) return missed > 0 ? <>{viewToggle}{missedLine}</> : <>{viewToggle}<p className="text-caption text-ink-600" data-landscape-empty>{landscapeEmptyWords(mLabel, lastScore)}</p></>;
 
 	// What stands on the floor: the picked settings' meshes (one per metric), else the cloud of setups (`L`).
 	type Layer = Pick<Mesh, "metric" | "better" | "by" | "lo" | "hi" | "line" | "lineH" | "best" | "meetsBy" | "points"> & { exps: string[] };
