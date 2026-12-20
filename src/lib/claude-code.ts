@@ -139,8 +139,19 @@ export function buildBlocks(r: RefResolve, pat?: string | null): Blocks {
 		notes.push("This puts git on that exact commit (detached). To keep working from it, run git switch -c fix/<name>.");
 	}
 	notes.push("If git switch refuses because you have local changes, run git stash first.");
-	if (!r.is_owner) notes.push("You are not the owner, so this is the published version; push your changes to a branch of your own.");
+	// Who may push is said once, in the dialog's footer (pushWords): a note here told a non-owner to push to a branch
+	// while the footer said "git push updates the app here" (2026-12-20).
 	return { machine: machineBlock(pat), open: openBlock(r), notes };
+}
+
+export const OWNER_PUSH_WORDS = "Back in Studio: git push updates the app; a vX.Y.Z tag publishes it (git tag vX.Y.Z && git push --tags).";
+export const VISITOR_PUSH_WORDS = "Make your own copy first (Make my own copy) to push changes; until then, this is read-only.";
+
+/** The one instruction about pushing that fits the viewer: the owner's push updates the app and a tag publishes it;
+ *  anyone else reads the published version until they make their own copy. Nothing until the ref is resolved. */
+export function pushWords(r: Pick<RefResolve, "is_owner"> | null | undefined): string | undefined {
+	if (!r) return undefined;
+	return r.is_owner === true ? OWNER_PUSH_WORDS : VISITOR_PUSH_WORDS;
 }
 
 /** "Open this workflow", "Open this run", … — block 2's heading. */

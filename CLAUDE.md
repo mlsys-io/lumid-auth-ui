@@ -1115,10 +1115,15 @@ with no workflow at all.
   to the chatbox like in the running job panel, not another side panel"): the rail's `[data-rail-guide]` slot
   (`lib/rail-top setGuideSlot`) takes it above the rail's own top (Running / This week) and the chat, each folding,
   the chat keeping at least min(40dvh, 22rem). Folded it is one line ("Chapter 2 of 5 · step 3 of 4 · <title>",
-  `lumid_guide_folded_v1`). A page with no rail (an app's own page, Account) gets a small bar bottom-right (a
-  full-width strip on a phone) that unfolds in place; on a page with a rail the bar opens the rail. Start / Resume
-  open the chat with the guide unfolded (`GUIDE_OPEN_CHAT`); on a phone Show me closes the chat takeover first
-  (`GUIDE_STEP_ASIDE`). An empty guide-file read is "not loaded yet" and is retried (`guideFileText`,
+  `lumid_guide_folded_v1`). A page with no rail (an app's own page, Account) gets a small bar bottom-right that,
+  unfolded, docks beside the page (`lib/rail-top setGuideDock`, StudioShell's `[data-guide-dock]`; floating, it
+  covered the page's table, 2026-12-20); on a page with a rail the bar opens the rail. **On a phone (< 1024 px) it is
+  always a bottom sheet** (one line folded, at most 72dvh open, its backdrop folds it), never inside the chat
+  takeover; Show me folds it (`GUIDE_STEP_ASIDE`). Start / Resume open the chat with the guide unfolded on desktop
+  (`GUIDE_OPEN_CHAT`); while it is open the header shows Guide (`guide.show`), so the Start page's "Start the guide at
+  the top right" always has a button. The heading counts the step being VIEWED (`positionWords(g, view)`), titles wrap
+  (`titleFromSay` keeps the whole first sentence, `sayAfterTitle`), and a card has Next and Skip (skips per device,
+  `lumid_guide_skipped:<app>:<guide>`; a skipped step is never the current one). An empty guide-file read is "not loaded yet" and is retried (`guideFileText`,
   `GUIDE_READ_RETRY_MS`), never "not a mapping". A stage picked on a finished run (its step rows) or on the workflow
   panel's graph shows what it produced (`lib/run-stage stageOutput`, `research/StageOutputCard`). Progress is read from
   `GET/PUT /me/guides/:app/:guide` (C4). Without those routes it stays on this device and the footer says so. The spec
@@ -1144,7 +1149,13 @@ with no workflow at all.
   who doesn't own the app (`useAppGit` `isOwner`, from refs/resolve `is_owner`); it and Do it for me open the same
   confirm (`claude-code/ForkAppDialog`, words `lib/app-fork.ts`), which POSTs `/me/apps/:app/fork` `{}` and stays open
   until the install intent lands; then `lumid:app-forked` ticks own-copy (`ui`, the person pressed it). The guide has its own dark face (`.guide-surface`, `--g-*` tokens), but Studio
-  stays light. Anchors are `data-guide="<target>"` (14, `GUIDE_TARGETS`). Entry point: `/onboarding` card "Learn Lumid
+  stays light. Anchors are `data-guide="<target>"` (18, `GUIDE_TARGETS`), among them `graph.add_workflow` (the map's "+" leaf
+  dot, scoped to its workflow), `workflow.edit` (the panel's pencil), `workflow.steps` (the editor's Steps list and a
+  step's Run earlier / Run later; its route opens the editor with `&edit=`) and `experiments.add_versions`
+  (`data-guide-experiment`). After an install or a fork, `lib/app-refresh announceAppChanged` drops the app's cached
+  graph (`useAppGraph`) and re-reads every studio:data scope at 0 / 3 / 10 / 30 s (its `apps` scope makes `useAppGit`
+  ask who owns it again; `useAppNav` spots installing → ready), so the page and Make my own copy follow without a
+  reload. Entry point: `/onboarding` card "Learn Lumid
   in about an hour" (the guide's own estimate, until a measured time exists). Check: `e2e/guide-rail-mock.mjs` (mocked, 1500 and 390 px, light and dark; the app page's
   research map: scoped Run, the Act stage, the newest run's Why; the fork confirm; derived ticks saved once; cli / auto frames).
 - **Chain stages on the canvas**: `projectXpio` draws `engine.stages` one node each (`stage:<id>`; parents come from

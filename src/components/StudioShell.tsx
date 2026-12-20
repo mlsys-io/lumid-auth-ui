@@ -70,6 +70,7 @@ import { httpUser } from '../runmesh/utils/axios';
 // "Ask anything" search input.
 import TopStatusStrip from './TopStatusStrip';
 import { GuideResumeButton, useActiveGuide } from '@/components/guide/useGuide';
+import { setGuideDock, useGuideBarShown } from '@/lib/rail-top';
 // The guide (lazy: only someone with a guide started pays for it). It is mounted here, once, so it survives moving
 // between pages; it draws at the top of the page's chat rail, or as a small bar where there is none (GuideHost).
 const GuideHost = lazy(() => import('@/components/guide/GuideHost'));
@@ -663,6 +664,8 @@ export function StudioShell() {
 	const sidebarApps = splitSidebarApps(appNav.flatMap((s) => s.items), openAppOf(location.pathname));
 	const shellActivity = useShellActivity();
 	const guideOpen = !!useActiveGuide()?.open;
+	// The guide's folded bar floats bottom right on a page with no chat rail: leave room under the page's last line.
+	const guideBar = useGuideBarShown();
 	// Hosted /dashboard pages, app surfaces, and management need full width
 	// (admin tables, dataset explorers); core Studio pages stay narrow.
 	// Main page = the chat home (centered chat, height-locked). The app pages
@@ -1181,7 +1184,7 @@ export function StudioShell() {
 						? 'flex flex-col min-h-0 px-6 pb-4'  // centered chat home (unchanged main page)
 						: fullBleed
 							? 'flex flex-col min-h-0'        // full-bleed; the panels own padding
-							: cn('px-6 py-6', !wideMain && 'max-w-5xl'),
+							: cn('px-6 py-6', !wideMain && 'max-w-5xl', guideBar && 'pb-20'),
 				)}>
 					<ErrorBoundary resetKey={location.pathname}>
 						<Outlet />
@@ -1189,7 +1192,9 @@ export function StudioShell() {
 				</main>
 			</div>
 
-			{/* The guide (components/guide/GuideHost): at the top of the chat rail; it takes no width of its own. */}
+			{/* The guide (components/guide/GuideHost): at the top of the chat rail. On a desktop page with no rail, its
+			    unfolded column docks here, beside the page, so it never covers it (lib/rail-top setGuideDock). */}
+			<div ref={setGuideDock} className="contents" data-guide-dock />
 			{guideOpen && <Suspense fallback={null}><GuideHost /></Suspense>}
 			<Suspense fallback={null}><LocalEditNotice /></Suspense>
 

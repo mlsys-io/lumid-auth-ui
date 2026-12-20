@@ -13,6 +13,7 @@ import { me, type MeWorkflowRow } from "@/api/me";
 import { readAppSpec, type AppSpec } from "@/lib/app-spec";
 import { loopOfRow } from "@/hooks/useWorkflowColors";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
+import { APP_CHANGED_EVENT, type AppChanged } from "@/lib/app-refresh";
 
 export interface AppGraph {
 	text: string;
@@ -24,6 +25,11 @@ export interface AppGraph {
 }
 
 const cache = new Map<string, AppGraph>();
+// An app installed again (or copied) is not the graph kept for it: drop it, so the page never draws the old install
+// while the new one is read (2026-12-20: 7 old workflows and the old name for about a minute).
+if (typeof window !== "undefined") {
+	window.addEventListener(APP_CHANGED_EVENT, (e) => { const app = (e as CustomEvent<AppChanged>).detail?.app; if (app) cache.delete(app); });
+}
 
 /** The workflow rows are the same read twice (JSON equal): a refetch that found nothing new. */
 function sameRows(a: Map<string, MeWorkflowRow>, b: Map<string, MeWorkflowRow>): boolean {

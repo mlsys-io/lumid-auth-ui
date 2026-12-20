@@ -100,6 +100,8 @@ async function context(b, { width, height, dark, owner = false }) {
 		try {
 			localStorage.setItem('lumid_guide_active_v1', JSON.stringify({ app: 'onboarding', guide: 'lumid-101', open: true }));
 			localStorage.setItem('studio_ws_chat_open', '0');
+			// Starts folded (a learner who folded it earlier), so both forms are seen; what they unfold stays unfolded.
+			if (localStorage.getItem('lumid_guide_folded_v1') === null) localStorage.setItem('lumid_guide_folded_v1', '1');
 		} catch { /* ignore */ }
 		if (d) document.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('dark'));
 	}, [dark]);
@@ -180,7 +182,8 @@ for (const dark of [false, true]) {
 		const page = await ctx.newPage();
 		const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
 		await page.goto(`${BASE}/studio/a/${APP}/start`, { waitUntil: 'domcontentloaded' });
-		// This page has no chat rail: the guide is the small bar, folded, bottom right; pressing it unfolds it in place.
+		// This page has no chat rail: the guide is the small bar, folded, bottom right; pressing it docks the guide
+		// beside the page (2026-12-20: unfolded in place, the floating bar covered the page's own table).
 		const rail = page.locator('[data-guide-rail="bar"]');
 		await rail.waitFor({ timeout: 60000 }).catch(async (e) => { await page.screenshot({ path: `${OUT}/fail-desktop-${theme}.png` }); console.log('errors', errs.join(' | ').slice(0, 600)); throw e; });
 		await page.waitForTimeout(800);
@@ -194,6 +197,11 @@ for (const dark of [false, true]) {
 		await page.locator('[data-guide-step]').waitFor({ timeout: 20000 });
 		await page.locator('[data-guide="workflow.stage"]').first().waitFor({ timeout: 20000 }).catch(() => {});
 		await page.waitForTimeout(1200);
+		const dock = await page.locator('[data-guide-rail="dock"]').boundingBox().catch(() => null);
+		const mainBox = await page.locator('main').first().boundingBox().catch(() => null);
+		assert(!!dock && Math.round(dock.x + dock.width) === 1500 && !!mainBox && mainBox.x + mainBox.width <= dock.x + 1
+			&& await page.locator('[data-guide-rail="bar"]').count() === 0 && (await page.evaluate(() => document.documentElement.scrollWidth)) <= 1500,
+			`${theme}: unfolded, the guide docks beside the page instead of covering it (${dock && [Math.round(dock.x), Math.round(dock.width)]})`);
 		const pos = await page.locator('[data-guide-position]').innerText();
 		// read-idea and claude-code-machine are stored ticks (C4); install, check_setup and the scored consulting run
 		// tick from live state, so the first open step is read-case-stages ("Open the Act box") in chapter 3.
@@ -223,7 +231,8 @@ for (const dark of [false, true]) {
 		const mid = (b) => b && [b.x + b.width / 2, b.y + b.height / 2];
 		const [rm, am] = [mid(ring), mid(act)];
 		assert(!!rm && !!am && Math.abs(rm[0] - am[0]) < 4 && Math.abs(rm[1] - am[1]) < 4, `${theme}: the ring is on the Act stage (show.stage), not the first stage`);
-		assert(await page.locator('[data-guide-rail="bar"][data-open="0"]').count() === 1, `${theme}: Show me folds the bar so it can't cover the control`);
+		const dockNow = await page.locator('[data-guide-rail="dock"]').boundingBox().catch(() => null);
+		assert(!!ring && !!dockNow && ring.x + ring.width <= dockNow.x, `${theme}: the docked guide stays open beside the ring, never over it`);
 		await page.screenshot({ path: `${OUT}/bar-desktop-1500-${theme}-spotlight.png` });
 		await page.keyboard.press('Escape'); await page.waitForTimeout(300);
 		// Finding 6: a live frame says who ticked the step. Claude Code (cli) and live state (auto) are said, with no
@@ -285,6 +294,7 @@ for (const dark of [false, true]) {
 		await page.goto(`${BASE}/studio/apps/${APP}?wf=check_setup`, { waitUntil: 'domcontentloaded' });
 		const guide = page.locator('[data-guide-rail="chat"]');
 		await guide.waitFor({ timeout: 60000 }).catch(async (e) => { await page.screenshot({ path: `${OUT}/fail-chat-${theme}.png` }); console.log('errors', errs.join(' | ').slice(0, 600)); throw e; });
+		if (await page.locator('[data-guide-rail="chat"][data-folded="1"]').count()) await page.locator('[data-guide-fold]').click();
 		await page.locator('[data-guide-step]').waitFor({ timeout: 20000 });
 		await page.waitForTimeout(1200);
 		{
@@ -441,8 +451,8 @@ for (const dark of [false, true]) {
 		const page = await ctx.newPage();
 		const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
 		await page.goto(`${BASE}/studio/a/${APP}/start`, { waitUntil: 'domcontentloaded' });
-		// No chat rail on this page: the bar, a strip at the bottom that unfolds in place.
-		const sheet = page.locator('[data-guide-rail="bar"]');
+		// A phone: a bottom sheet (folded to one line, or up to 72dvh), never the chat takeover.
+		const sheet = page.locator('[data-guide-rail="sheet"]');
 		await sheet.waitFor({ timeout: 60000 });
 		await page.waitForTimeout(1500);
 		await page.screenshot({ path: `${OUT}/bar-phone-390-${theme}-folded.png` });
@@ -454,21 +464,24 @@ for (const dark of [false, true]) {
 		assert(sw <= 390, `${theme} phone: no sideways scroll (${sw})`);
 		const box = await sheet.boundingBox();
 		assert(box && box.width === 390 && Math.round(box.y + box.height) === 844, `${theme} phone: a bottom sheet, full width`);
-		// The app's page has a chat rail: the bar opens it (a takeover on a phone), with the guide at its top.
+		// The app's page has a chat rail, but on a phone the guide stays the sheet: in the chat takeover it covered the
+		// whole app (2026-12-20, fresh-learner pass).
 		await page.goto(`${BASE}/studio/apps/${APP}`, { waitUntil: 'domcontentloaded' });
-		await page.locator('[data-guide-rail="bar"]').waitFor({ timeout: 60000 });
+		const appSheet = page.locator('[data-guide-rail="sheet"]');
+		await appSheet.waitFor({ timeout: 60000 });
 		await page.waitForTimeout(800);
-		await page.locator('[data-guide-rail="bar"] button[aria-label="Open the guide in the chat panel"]').click();
-		await page.locator('[data-guide-rail="chat"] [data-guide-step]').waitFor({ timeout: 20000 }).catch(() => {});
+		if (await page.locator('[data-guide-rail="sheet"][data-open="0"]').count()) await appSheet.locator('button[aria-expanded]').first().click();
+		await page.locator('[data-guide-rail="sheet"] [data-guide-step]').waitFor({ timeout: 20000 }).catch(() => {});
 		await page.waitForTimeout(600);
-		const cg = await page.locator('[data-guide-rail="chat"]').boundingBox().catch(() => null);
-		assert(!!cg && cg.width > 330 && await page.locator('[data-guide-rail="bar"]').count() === 0, `${theme} phone: the bar opens the chat, the guide at its top, no own sheet`);
-		assert((await page.evaluate(() => document.documentElement.scrollWidth)) <= 390, `${theme} phone: no sideways scroll in the chat`);
-		await page.screenshot({ path: `${OUT}/chat-phone-390-${theme}.png` });
-		// Show me steps the chat aside so the ring can be seen.
+		const sg = await appSheet.boundingBox().catch(() => null);
+		assert(!!sg && sg.width === 390 && sg.height <= 844 * 0.72 + 1 && await page.locator('[data-guide-rail="chat"]').count() === 0,
+			`${theme} phone: on the app's page too the guide is the sheet, not the chat takeover (${sg && Math.round(sg.height)} px)`);
+		assert((await page.evaluate(() => document.documentElement.scrollWidth)) <= 390, `${theme} phone: no sideways scroll with the sheet`);
+		await page.screenshot({ path: `${OUT}/sheet-app-phone-390-${theme}.png` });
+		// Show me folds the sheet so the ring can be seen.
 		await page.locator('[data-guide-show]').first().click().catch(() => {});
 		await page.waitForTimeout(1200);
-		assert(await page.locator('[data-guide-rail="chat"]').count() === 0, `${theme} phone: Show me closes the chat over the page`);
+		assert(await page.locator('[data-guide-rail="sheet"][data-open="0"]').count() === 1, `${theme} phone: Show me folds the sheet out of the way`);
 		await page.keyboard.press('Escape'); await page.waitForTimeout(300);
 		// The header's Make my own copy is an icon on a phone; its confirm fits the screen (a fresh map, no panel open).
 		await page.goto(`${BASE}/studio/apps/${APP}`, { waitUntil: 'domcontentloaded' });

@@ -21,7 +21,7 @@ import { me, ME_BASE } from "@/api/me";
 import { listPATs, mintPAT, revokePAT, type PATInfo } from "@/api/identity";
 import { copyText } from "@/lib/save-text";
 import {
-	buildChatBlocks, chatThread, connectedTokens, continueWords, createContinueRunner, groundedApp, expiryState, expiryWords, openTitle, refWords, tokenNeedingRotation,
+	buildChatBlocks, chatThread, pushWords, connectedTokens, continueWords, createContinueRunner, groundedApp, expiryState, expiryWords, openTitle, refWords, tokenNeedingRotation,
 	type ContinueState, type RefResolve,
 } from "@/lib/claude-code";
 import { cn } from "@/lib/utils";
@@ -167,7 +167,7 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 			description={<>Move your own terminal to {refWords(claudeRef)}. Files go through git; actions (runs, feedback, results) go through the Lumid tools.</>}
 			footer={<FormFooter cancelLabel="Close" onCancel={onClose} action="Copy commands" actionIcon={<Copy className="h-3.5 w-3.5" />}
 				actionDisabled={!blocks || !showBlocks} onAction={copyAll}
-				note="Back in Studio: git push updates the app here; git tag vX.Y.Z && git push --tags publishes it." />}>
+				note={pushWords(res)} />}>
 			{err && <p role="alert" className="rounded-lg border border-brick-200 bg-brick-50 px-3 py-2 text-caption text-brick-700">{err}</p>}
 			{!err && !res && <div className="space-y-3" role="status" aria-label="Loading"><Skeleton className="h-24 rounded-lg" /><Skeleton className="h-16 rounded-lg" /></div>}
 

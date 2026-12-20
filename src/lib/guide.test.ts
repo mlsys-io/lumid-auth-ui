@@ -4,7 +4,7 @@ import {
 	emptyLive, globMatch, isDraftRef, cycleScored, runIsOf, positionWords, narrateRun, targetRoute, doWords,
 	sentenceCount, titleFromSay, parseActive, anchorSelector, stageSelector, GUIDE_TARGETS, DONE_KINDS, type GuideLive,
 	guideStageOf, anchorQueries, latestRunOf, frameVia, canUndo, viaWords, guideButton, pollFor, REANCHOR_MS, type PollClock,
-	guideFileText, GUIDE_READ_RETRY_MS,
+	guideFileText, GUIDE_READ_RETRY_MS, sayAfterTitle, stepAfter, stepAfterSkip, applySkip, parseSkipped,
 } from "./guide";
 import { experimentHref } from "./selection-url";
 import { parse as parseYaml } from "yaml";
@@ -175,7 +175,11 @@ check("guide: content rules warn (more than two sentences); then is the app's to
 	eq(p.warnings.length, 1);
 	eq(sentenceCount("Press Run. An AI answers a real case, then a grader scores it."), 2);
 	eq(sentenceCount("Use v0.2.1 of it."), 1, "a version number is not a sentence end");
-	eq(titleFromSay("Run the chemistry example on a GPU with the simulator server. Then wait."), "Run the chemistry example on a GPU with the sim…");
+	// The whole first sentence: the card's title wraps instead of being cut (2026-12-20, "titles truncated").
+	eq(titleFromSay("Run the chemistry example on a GPU with the simulator server. Then wait."), "Run the chemistry example on a GPU with the simulator server");
+	eq(sayAfterTitle({ title: "Press Run", say: "Press Run. An AI answers a real case." }), "An AI answers a real case.", "the title is not said twice");
+	eq(sayAfterTitle({ title: "Run it", say: "Press Run. An AI answers." }), "Press Run. An AI answers.", "an own title keeps all of say");
+	eq(sayAfterTitle({ title: "Press Run", say: "Press Run." }), "");
 });
 
 check("guide: done_when forms", () => {
@@ -451,7 +455,8 @@ check("guide: run.why opens the workflow's newest run, succeeded first", () => {
 	eq(latestRunOf(L, "solve_case")!.id, "scheduled:onboarding:solve_case:B");
 	eq(latestRunOf(live({ runs: [L.runs[1]] }), "solve_case")!.id, "scheduled:onboarding:solve_case:C", "only a failed run: that one");
 	eq(latestRunOf(L, "tweet_signal"), null);
-	eq(GUIDE_TARGETS.length, 14);
+	eq(GUIDE_TARGETS.length, 18);
+	for (const t of ["graph.add_workflow", "workflow.edit", "workflow.steps", "experiments.add_versions"]) ok((GUIDE_TARGETS as readonly string[]).includes(t), `${t} is an anchor`);
 	ok((GUIDE_TARGETS as readonly string[]).includes("app.fork"), "app.fork is an anchor");
 	eq(doWords({ run: "x" }), "Run it for me");
 	eq(doWords(undefined), null);
@@ -480,14 +485,72 @@ check("guide: the header offers Start on a guided app's page, else Resume when h
 	// The app's own pages (Start here says "press Start the guide at the top right of this page"), 12-19 live.
 	eq(guideButton("/studio/a/onboarding/start", null, known), { kind: "start", app: "onboarding", guide: "lumid-101" });
 	eq(guideButton("/studio/a/mbb-consultant/start", null, known), null);
-	// Running and open: nothing; running and hidden: Resume.
-	eq(guideButton("/studio/apps/onboarding", { app: "onboarding", guide: "lumid-101", open: true }, known), null);
+	// Running and open: Show (the start page says "Start the guide at the top right", so the place never goes empty;
+	// on a phone it unfolds the sheet); running and hidden: Resume.
+	eq(guideButton("/studio/apps/onboarding", { app: "onboarding", guide: "lumid-101", open: true }, known), { kind: "show" });
+	eq(guideButton("/studio/a/onboarding/start", { app: "onboarding", guide: "lumid-101", open: true }, known), { kind: "show" });
 	eq(guideButton("/studio/apps/onboarding", { app: "onboarding", guide: "lumid-101", open: false }, known), { kind: "resume" });
 	// Another app's page: only Resume of the running guide, never a Start.
 	eq(guideButton("/studio/apps/mbb-consultant", null, known), null);
 	eq(guideButton("/studio/apps/mbb-consultant", { app: "onboarding", guide: "lumid-101", open: false }, known), { kind: "resume" });
 	eq(guideButton("/studio", null, known), null);
 	eq(guideButton("/studio/apps/%E0%A4%A", null, known), null);
+});
+
+check("guide: the heading counts the step being viewed, in every chapter", () => {
+	const G = g();
+	const st = guideStatus(G, live(), {});
+	ok(st.steps.length > 10, "the fixture has its chapters");
+	for (const s of st.steps) {
+		eq(positionWords(G, s), `Chapter ${s.chapter + 1} of ${G.chapters.length} · step ${s.index + 1} of ${G.chapters[s.chapter].steps.length}`, s.step.id);
+	}
+	// 2026-12-20: a learner viewing a chapter-4 step read "Chapter 5 of 5": the heading counted the first step not
+	// done (status.current) while it showed the viewed step's title. The caller passes the viewed step now.
+	const ch4 = st.steps.find((s) => s.chapter === 3)!;
+	ok(positionWords(G, ch4).startsWith("Chapter 4 of "), positionWords(G, ch4));
+	const last = st.steps[st.steps.length - 1];
+	eq(positionWords(G, last), `Chapter ${G.chapters.length} of ${G.chapters.length} · step ${last.index + 1} of ${last.index + 1}`);
+});
+
+check("guide: Next and Skip move through the steps; a skipped step is not the current one", () => {
+	const G = g();
+	const ids = guideStatus(G, live(), {}).steps.map((s) => s.step.id);
+	const st = guideStatus(G, live(), {}, [ids[0], ids[1]]);
+	eq(st.skipped, 2);
+	eq(st.current!.step.id, ids[2], "the first step neither done nor skipped");
+	ok(st.steps[0].skipped && !st.steps[0].done, "skipped, not done");
+	eq(st.done, 0, "a skip ticks nothing");
+	eq(stepAfter(st, ids[0])!.step.id, ids[1], "Next is the following step, skipped or not");
+	eq(stepAfter(st, ids[ids.length - 1]), null, "nothing after the last");
+	eq(stepAfter(st, "nope"), null);
+	eq(stepAfterSkip(st, ids[2])!.step.id, ids[3], "Skip lands on what is left");
+	// Everything after is skipped: back to the first open step before it.
+	const tail = guideStatus(G, live(), {}, ids.slice(4));
+	eq(stepAfterSkip(tail, ids[3])!.step.id, ids[0]);
+	// A done step is never skipped.
+	const p = { [ids[0]]: { done_at: "2026-12-20T00:00:00Z", via: "ui" as const } };
+	ok(!guideStatus(G, live(), p, [ids[0]]).steps[0].skipped, "done wins over skipped");
+	eq(applySkip(["a"], "b", true), ["a", "b"]);
+	eq(applySkip(["a", "b"], "a", true), ["b", "a"], "no repeats");
+	eq(applySkip(["a", "b"], "a", false), ["b"]);
+	eq(parseSkipped('["a","a","b",3,"../x"]'), ["a", "b"]);
+	eq(parseSkipped("nope"), []);
+	eq(parseSkipped(null), []);
+});
+
+check("guide: the new anchors route and resolve", () => {
+	const ctx = { app: "onboarding", workflow: "solve_case" };
+	eq(targetRoute("graph.add_workflow", ctx), "/studio/apps/onboarding?wf=solve_case");
+	eq(targetRoute("workflow.edit", ctx), "/studio/apps/onboarding?wf=solve_case");
+	eq(targetRoute("workflow.steps", ctx), "/studio/apps/onboarding?wf=solve_case&edit=solve_case");
+	eq(targetRoute("experiments.add_versions", { app: "onboarding", experiment: "evolve_case" }), "/studio/apps/onboarding?exp=evolve_case");
+	eq(targetRoute("experiments.add_versions", { app: "onboarding" }), "/studio/apps/onboarding");
+	eq(anchorQueries("workflow.steps", { workflow: "solve_case" }), ['[data-guide="workflow.steps"][data-guide-workflow="solve_case"]', '[data-guide-workflow="solve_case"] [data-guide="workflow.steps"]']);
+	eq(anchorQueries("workflow.edit", { workflow: "a" })[0], '[data-guide="workflow.edit"][data-guide-workflow="a"]');
+	eq(anchorQueries("graph.add_workflow", { workflow: "a" })[0], '[data-guide="graph.add_workflow"][data-guide-workflow="a"]');
+	eq(anchorQueries("graph.add_workflow"), ['[data-guide="graph.add_workflow"]']);
+	eq(anchorQueries("experiments.add_versions", { experiment: 'e"v' }), ['[data-guide="experiments.add_versions"][data-guide-experiment="ev"]', '[data-guide-experiment="ev"] [data-guide="experiments.add_versions"]']);
+	eq(anchorQueries("experiments.add_versions", { workflow: "a" }), ['[data-guide="experiments.add_versions"]'], "an experiment anchor ignores a workflow scope");
 });
 
 export function run(): number {

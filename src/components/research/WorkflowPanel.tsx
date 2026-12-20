@@ -467,7 +467,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				    "edit and delete can go left to the chat button, and no label"). Edit
 				    sits with the chat button, Delete a step apart in brick. */}
 				{editable && (
-					<button type="button" onClick={() => onEdit()} aria-label="Edit this workflow" title="Change its goal, steps, data, inputs or compute" className={iconBtn} data-edit-workflow>
+					<button type="button" onClick={() => onEdit()} aria-label="Edit this workflow" title="Change its goal, steps, data, inputs or compute" className={iconBtn} data-edit-workflow data-guide="workflow.edit" data-guide-workflow={wf.id}>
 						<Pencil className="h-4 w-4" />
 					</button>
 				)}

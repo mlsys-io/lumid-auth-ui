@@ -20,7 +20,7 @@ import { connectedTokens, shortRef } from "@/lib/claude-code";
 import { useAppGit } from "@/hooks/useAppGit";
 import { GUIDE_OPEN_CHAT } from "@/lib/rail-top";
 import {
-	applyTick, cycleScored, emptyLive, frameVia, guideButton, guideFileText, guideStatus, parseActive, parseGuide, parseProgress, runIsOf, staleForkTicks, ticksToStore,
+	applySkip, applyTick, cycleScored, emptyLive, frameVia, guideButton, guideFileText, guideStatus, parseActive, parseGuide, parseProgress, parseSkipped, runIsOf, staleForkTicks, ticksToStore,
 	GUIDE_READ_RETRY_MS,
 	ONBOARDING_APP, type ActiveGuide, type Guide, type GuideLive, type GuideProgress, type GuideRun, type TickVia,
 } from "@/lib/guide";
@@ -65,9 +65,13 @@ export function setGuideOpen(open: boolean) {
 	if (open) showGuide();
 }
 export function stopGuide() { writeActive(null); }
-function showGuide() {
+/** A phone (the chat rail's narrow takeover, below 1024 px): the guide is a bottom sheet there and never opens the
+ *  chat, which covered the whole app (2026-12-20). */
+const narrowNow = () => { try { return window.matchMedia("(max-width: 1023.98px)").matches; } catch { return false; } };
+/** Bring the guide into view: unfolded, and on a desktop in the chat rail (the header's Guide button, Start, Resume). */
+export function showGuide() {
 	setGuideFolded(false);
-	window.dispatchEvent(new CustomEvent(GUIDE_OPEN_CHAT));
+	if (!narrowNow()) window.dispatchEvent(new CustomEvent(GUIDE_OPEN_CHAT));
 }
 
 // ── folded or not (the guide's section of the chat rail) ──────────────────────
@@ -87,7 +91,8 @@ export function useGuideFolded(): boolean {
 }
 
 /** The Studio header's guide button: "Start the guide" on the page of an app that ships one (not running here),
- *  "Resume guide" whenever the running guide's rail is hidden.
+ *  "Resume guide" whenever the running guide's rail is hidden, "Guide" while it is open (it brings the guide into
+ *  view: the app's start page sends people to this button, which used to vanish once the guide was open).
  *  Below lg it is the compass alone (named by aria-label): at 390 px the worded pill took ~130 px of a header
  *  whose strip cannot shrink past the app's name, so the strip's right cluster (the chat toggle) spilled under
  *  the pill and could not be clicked; at 768-1023 the app's tabs covered its Claude Code button (2026-12-20). */
@@ -102,6 +107,14 @@ export function GuideResumeButton() {
 			<button type="button" data-guide="guide.start" onClick={() => startGuide(b.app, b.guide)} aria-label="Start the guide" title="Open the guide: each step, ticked off as you go"
 				className={cls}>
 				<Compass aria-hidden className="h-3.5 w-3.5" /><span className="hidden lg:inline">Start the guide</span>
+			</button>
+		);
+	}
+	if (b.kind === "show") {
+		return (
+			<button type="button" data-guide="guide.show" onClick={() => showGuide()} aria-label="Show the guide" title="The guide is open: show its step"
+				className={cls}>
+				<Compass aria-hidden className="h-3.5 w-3.5" /><span className="hidden lg:inline">Guide</span>
 			</button>
 		);
 	}
@@ -120,6 +133,18 @@ export type GuideSignal = { kind: "stage_seen"; app: string; workflow: string };
 /** Tell an open guide something only the page knows: the person opened a stage node. */
 export function guideSignal(s: GuideSignal) {
 	window.dispatchEvent(new CustomEvent(GUIDE_SIGNAL, { detail: s }));
+}
+
+// ── skipped steps: this device only ───────────────────────────────────────────
+// Skip moves on from a step the learner won't do now (a long run). It is not progress: nothing is saved to the
+// account (C4 stores done steps only), so Claude Code's guide still lists it, and "Do it after all" takes it back.
+
+const skippedKey = (a: ActiveGuide) => `lumid_guide_skipped:${a.app}:${a.guide}`;
+function readSkipped(a: ActiveGuide): string[] {
+	try { return parseSkipped(localStorage.getItem(skippedKey(a))); } catch { return []; }
+}
+function writeSkipped(a: ActiveGuide, ids: string[]) {
+	try { if (ids.length) localStorage.setItem(skippedKey(a), JSON.stringify(ids)); else localStorage.removeItem(skippedKey(a)); } catch { /* private mode */ }
 }
 
 // ── progress: C4, else this device ────────────────────────────────────────────
@@ -151,6 +176,8 @@ export interface UseGuide {
 	/** Runs going right now for a workflow, by id. */
 	running: (wf: string) => boolean;
 	tick: (step: string, done: boolean, via?: TickVia) => void;
+	/** Skip a step (`on`), or take a skip back. Kept in this browser. */
+	skip: (step: string, on: boolean) => void;
 	refresh: () => void;
 }
 
@@ -176,6 +203,13 @@ export function useGuide(active: ActiveGuide | null, fixtureYaml?: string): UseG
 	const [rows, setRows] = useState<MeRunRow[]>([]);
 	const [nonce, setNonce] = useState(0);
 	const scoredCache = useRef(new Map<string, boolean>());
+	const [skipped, setSkipped] = useState<string[]>([]);
+	useEffect(() => { setSkipped(active ? readSkipped(active) : []); }, [app, gid]); // eslint-disable-line react-hooks/exhaustive-deps
+	const skip = useCallback((step: string, on: boolean) => {
+		if (!active) return;
+		setSkipped((xs) => { const next = applySkip(xs, step, on); writeSkipped(active, next); return next; });
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [app, gid]);
 
 	// The spec.
 	useEffect(() => {
@@ -339,9 +373,9 @@ export function useGuide(active: ActiveGuide | null, fixtureYaml?: string): UseG
 		}
 	}, [guide, live, progress, progressReady, tick, app, gid]);
 
-	const status = useMemo(() => (guide ? guideStatus(guide, live, progress) : null), [guide, live, progress]);
+	const status = useMemo(() => (guide ? guideStatus(guide, live, progress, skipped) : null), [guide, live, progress, skipped]);
 	const running = useCallback((wf: string) => rows.some((r) => runIsOf(runRow(r), wf) && (r.state === "running" || r.state === "queued")), [rows]);
 	const refresh = useCallback(() => setNonce((n) => n + 1), []);
 
-	return { guide, specError, specSource, progress, store, live, status, running, tick, refresh };
+	return { guide, specError, specSource, progress, store, live, status, running, tick, skip, refresh };
 }

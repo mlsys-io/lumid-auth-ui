@@ -51,7 +51,7 @@ export interface WorkflowSheetProps {
 	onCreated?: (id: string) => void;
 	/** Open straight on one path instead of the question. */
 	start?: Step;
-	/** Edit this workflow (its id) in the same canvas: the same tabs, filled in, and Save. */
+	/** Edit this workflow (its id) in the steps diagram: its Steps list, goal, compute and name beside it, and Save. */
 	edit?: string;
 	/** The tab Edit opens on (default: Steps). */
 	editTab?: EditTab;
@@ -145,12 +145,13 @@ function VariantPage({ app, spec, save, onClose, onCreated, of }: WorkflowSheetP
 	);
 }
 
-/** Edit: the New workflow canvas on an existing workflow (same tabs, Save). */
+/** Edit: the steps diagram of an existing workflow, its Steps list first in the side panel (2026-12-20: the subtitle
+ *  promised "the same tabs as New workflow", and the editor has no tabs). */
 function EditSheet({ app, spec, save, onClose, wf, editTab }: WorkflowSheetProps & { spec: AppSpec; save: Save; wf?: SpecWorkflow }) {
 	const [busy, setBusy] = useState(false);
 	const name = wf ? wfName(wf) : "";
 	return (
-		<Shell kicker="Edit workflow" title={wf ? name : "Edit workflow"} subtitle="Its goal, data, steps, compute and name — the same tabs as New workflow. Nothing runs until you press Run." busy={busy} tall onClose={onClose}>
+		<Shell kicker="Edit workflow" title={wf ? name : "Edit workflow"} subtitle="Its steps in order (click one to change it; Run earlier / Run later moves it), then its goal, compute and name. Nothing runs until you press Run." busy={busy} tall onClose={onClose}>
 			{wf
 				? <VariantSheetBody key={wf.id} app={app} spec={spec} save={save} appName={spec.title || appTitle(app)} edit={wf} initialTab={editTab} onClose={onClose} onBusy={setBusy} initialChange={wf.steps.python ? "code" : "steps"} />
 				: <div className="flex-1 px-5 py-4"><p role="alert" className="text-caption text-brick-700">This workflow is no longer in the app — close this and pick it again.</p></div>}
