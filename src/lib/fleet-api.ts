@@ -133,8 +133,8 @@ export const SBX_QUICKSTART = {
 	intro:
 		"CPU and GPU sandboxes on runmesh.ai speak the E2B API, so the E2B SDK works unchanged: point it at " +
 		"sbx.runmesh.ai and use a runmesh API key (bk_live_…, from the runmesh.ai console). They are billed per second " +
-		"from your runmesh balance. GPU sandboxes (a whole card or an ~8 GB slice of one) are limited to internal accounts for now. The " +
-		"servers and what is free are in the last list below.",
+		"from your runmesh balance. Home and office servers are open to every account; NUS is for admins. GPU sandboxes (a whole card or an ~8 GB slice of one, on the " +
+		"office RTX 5080, 5090 and 6000 Ada cards and the home minis) can be stopped but not paused or resumed. The servers and what is free are in the last list below.",
 	code: [
 		"pip install e2b",
 		"export E2B_DOMAIN=sbx.runmesh.ai",
@@ -145,6 +145,11 @@ export const SBX_QUICKSTART = {
 		"print(sbx.commands.run('uname -a').stdout)",
 		"sbx.kill()",
 		"PY",
+		"",
+		"# a GPU sandbox: the native API, a whole card or an ~8 GB slice",
+		"curl -s -X POST https://api.sbx.runmesh.ai/api/v1/sandboxes \\",
+		"  -H \"X-API-Key: $E2B_API_KEY\" -H 'content-type: application/json' \\",
+		"  -d '{\"template\":\"gpu-cuda\",\"gpu\":{\"slices\":1},\"timeout_s\":900}'     # whole card: \"gpu\":{\"count\":1}",
 	].join("\n"),
 };
 
@@ -158,7 +163,7 @@ const SANDBOX_HOME: Record<FleetSite, string> = {
 /** Who may rent which cards (GPU_ADMIN_PRODUCTS per site; checked live 2026-11-29). */
 const GPU_ACCESS: Record<FleetSite, string> = {
 	home: "every card (RTX PRO 4000, whole or as ~8 GB shares) is open to everyone",
-	office: "the office GPU machines (luyao0–luyao4: RTX 6000 Ada, RTX 5090, RTX 5080) are run as runmesh sandboxes (GPU there is internal accounts only for now), not\n  through this site; it keeps only its older boxes",
+	office: "the office GPU machines (luyao0–luyao4: RTX 6000 Ada, RTX 5090, RTX 5080) are run as runmesh sandboxes (open to every account), not\n  through this site; it keeps only its older boxes",
 	nus: "whole H100/H200 cards need an admin session or a token with scope `*`\n  (a narrower admin token sees only the MIG slices of an H100)",
 };
 const LIMITS: Record<FleetSite, string> = {
@@ -269,7 +274,7 @@ ${site === "nus" ? "- NUS is admin+: other accounts get 403 from every call exce
   office the first sandbox is created via the API/Studio, which sets up the namespace.
 
 ## runmesh sandboxes (CPU and GPU, E2B-compatible)
-- runmesh.ai also runs CPU sandboxes (and GPU ones for internal accounts) behind the E2B SDK: E2B_DOMAIN=sbx.runmesh.ai,
+- runmesh.ai also runs CPU sandboxes (and GPU ones: whole card or ~8 GB slice, no pause) behind the E2B SDK: E2B_DOMAIN=sbx.runmesh.ai,
   a runmesh key in E2B_API_KEY. What the fleet has free right now: GET https://lum.id/api/v1/me/fleet/sbx-roster.
   The rest of this brief is for this site's sandbox-control API.
 
