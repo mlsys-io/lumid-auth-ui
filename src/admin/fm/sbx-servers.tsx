@@ -38,23 +38,23 @@ const SLICE_CLS: Record<"free" | "taken" | "down", string> = {
 };
 const DOT_CLS: Record<ServerView["stateTone"], string> = { ok: "bg-gold-500", warn: "bg-ember-500", bad: "bg-brick-500" };
 
-/** One server, as little text as fits: name, what it is, cores in use, and for a GPU box its slices. */
-export function ServerCard({ v, g }: { v: ServerView; g?: GpuServerView }) {
+/** One server, as little text as fits: name and cluster, what it is, cores in use, and for a GPU box its slices. */
+export function ServerCard({ v, g, site }: { v: ServerView; g?: GpuServerView; site: string }) {
+	const vcpu = v.vcpuText.replace(" in use", "");
 	return (
 		<div className="rounded-md border border-ink-200 bg-card p-2 text-micro" data-testid={`sbx-server-${v.hostname}`}>
 			<div className="flex items-center gap-1.5">
 				<span className={cn("h-2 w-2 shrink-0 rounded-full", DOT_CLS[v.stateTone])} title={v.stateWord} />
 				<span className="min-w-0 truncate font-medium text-ink-900">{v.hostname}</span>
-				{v.stateTone !== "ok" && <span className="ml-auto whitespace-nowrap text-micro text-ember-700">{v.stateWord}</span>}
+				<span className={cn("ml-auto shrink-0 whitespace-nowrap", v.stateTone === "ok" ? "text-ink-600" : "text-ember-700")}>{v.stateTone === "ok" ? site : `${site} · ${v.stateWord}`}</span>
 			</div>
-			<div className="mt-0.5 truncate text-ink-700" title={g?.cardsText}>{g ? g.cardsText : "CPU"}</div>
-			<div className="mt-1"><Bar pct={v.vcpuPct} label={v.vcpuText.replace(" in use", "")} /></div>
+			<div className="mt-0.5 truncate text-ink-700" title={g?.cardsText}>{g ? g.cardsText : `CPU · ${vcpu}`}</div>
+			<div className="mt-1"><Bar pct={v.vcpuPct} label={g ? vcpu : ""} /></div>
 			{g && (
-				<div className="mt-1" data-testid={`sbx-gpu-${g.host}`}>
+				<div className="mt-1" data-testid={`sbx-gpu-${g.host}`} title={`${g.slicesText} · ${g.splitText}`}>
 					<div className="flex flex-wrap gap-1" aria-hidden>
 						{g.cells.map((c) => <span key={c.key} title={c.title} className={cn("h-2.5 w-2.5 rounded-sm", SLICE_CLS[c.kind])} />)}
 					</div>
-					<div className="mt-0.5 text-ink-700" title={g.splitText}>{g.slicesText}</div>
 				</div>
 			)}
 		</div>
@@ -139,14 +139,9 @@ export function SbxServerCards({ res, models, others }: { res: SbxRosterResult |
 	return (
 		<div className="space-y-3" data-testid="sbx-every-server">
 			<h4 className="text-micro font-semibold uppercase tracking-wide text-ink-700">Every server <span className="font-normal normal-case tracking-normal text-ink-600">({count})</span></h4>
-			{groups.map((g) => (
-				<div key={g.site} data-testid={`sbx-site-${g.site}`}>
-					<div className="mb-1 text-micro text-ink-600">{g.label}</div>
-					<div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-1.5">
-						{g.servers.map((v) => <ServerCard key={v.key} v={v} g={gpus.get(v.key)} />)}
-					</div>
-				</div>
-			))}
+			<div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-1.5">
+				{groups.flatMap((g) => g.servers.map((v) => <ServerCard key={v.key} v={v} g={gpus.get(v.key)} site={g.label} />))}
+			</div>
 			{others}
 		</div>
 	);
