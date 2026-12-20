@@ -107,3 +107,37 @@ export function useRailPresent(): boolean {
 export const GUIDE_OPEN_CHAT = "lumid:guide-open-chat";
 /** On a phone the rail covers the page: Show me asks it to step aside so the ring can be seen. */
 export const GUIDE_STEP_ASIDE = "lumid:guide-step-aside";
+
+// The guide's own column, for a desktop page with no chat rail (an app's own page, Manage, Account). Its open
+// floating card covered the page's table (Manage → This app's data, 2026-12-20): unfolded, the guide docks here as
+// a column beside the page (StudioShell renders the slot after the main column), so it takes width instead of
+// covering; folded, it is a small bar, and the page leaves room under its last line (useGuideBarShown).
+let guideDock: HTMLElement | null = null;
+const dockSubs = new Set<() => void>();
+export function setGuideDock(el: HTMLElement | null) {
+	if (el === guideDock) return;
+	guideDock = el;
+	dockSubs.forEach((f) => f());
+}
+export function useGuideDock(): HTMLElement | null {
+	return useSyncExternalStore(
+		(f) => { dockSubs.add(f); return () => { dockSubs.delete(f); }; },
+		() => guideDock,
+		() => null,
+	);
+}
+let guideBar = false;
+const barSubs = new Set<() => void>();
+/** The guide's folded bar is floating over the page's bottom right: the page keeps room for it under its content. */
+export function setGuideBarShown(v: boolean) {
+	if (v === guideBar) return;
+	guideBar = v;
+	barSubs.forEach((f) => f());
+}
+export function useGuideBarShown(): boolean {
+	return useSyncExternalStore(
+		(f) => { barSubs.add(f); return () => { barSubs.delete(f); }; },
+		() => guideBar,
+		() => false,
+	);
+}

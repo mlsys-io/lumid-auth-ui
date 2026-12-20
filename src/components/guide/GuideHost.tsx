@@ -3,24 +3,30 @@
 //
 // It is mounted once, in StudioShell, so its reads (the spec, progress, one runs read per window), its Spotlight and
 // its fork confirm survive moving between the pages a guide spans: the app's map, a run, Experiments, Research
-// Fleet, Account → Tokens. It draws in one of two places:
+// Fleet, Account → Tokens. It draws in one of four places:
 //   - the chat rail's guide slot (lib/rail-top), above Running: a section with the Running panel's heading, folded
-//     to one line (progress and the current step) or open (the step card and the chapters, scrolling inside);
-//   - a small bar when the page shows no chat rail (no rail there, or it is hidden): pressing it opens the page's
-//     rail, or, on a page without one, unfolds the guide in place.
+//     to one line (where the step on the card is, and its title) or open (the step card and the chapters);
+//   - a desktop page whose rail is hidden: a small bar; pressing it opens the rail;
+//   - a desktop page with no rail (an app's own page, Manage, Account): folded, the same small bar (the page keeps
+//     room under its last line); open, a column docked beside the page (lib/rail-top setGuideDock). It floated over
+//     the page's table before (2026-12-20);
+//   - a phone (< 1024 px): a bottom sheet, folded to one line or open over the lower part of the page, never the
+//     chat (Start used to open the chat's full-screen takeover with the guide in it, covering the whole app).
 // Plan section 1b (the rail's contents); the docked side panel it replaces was #706.
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Check, ChevronDown, ChevronUp, Circle, X } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Circle, CornerDownRight, X } from "lucide-react";
 import { me, MeApiError, waitForIntent } from "@/api/me";
 import { APP_FORKED_EVENT } from "@/lib/app-fork";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
-import { GUIDE_OPEN_CHAT, GUIDE_STEP_ASIDE, useGuideSlot, useRailPresent } from "@/lib/rail-top";
+import { GUIDE_OPEN_CHAT, GUIDE_STEP_ASIDE, setGuideBarShown, useGuideDock, useGuideSlot, useRailPresent } from "@/lib/rail-top";
 import { LUMID_101_YAML } from "@/lib/guide-fixture";
-import { ONBOARDING_APP, latestRunOf, positionWords, targetRoute, type AnchorScope, type GuideStep, type GuideTarget, type StepState } from "@/lib/guide";
+import { ONBOARDING_APP, latestRunOf, positionWords, stepAfter, stepAfterSkip, targetRoute, type AnchorScope, type GuideStep, type GuideTarget, type StepState } from "@/lib/guide";
+import { announceAppChanged } from "@/lib/app-refresh";
+import { openEditWorkflow } from "@/components/research/new-workflow";
 import { runRowHref } from "@/lib/run-routes";
 import { cn } from "@/lib/utils";
 import StepCard from "./StepCard";
@@ -52,6 +58,7 @@ function ProgressRing({ done, total, size = 26 }: { done: number; total: number;
 }
 
 function StepIcon({ s, current }: { s: StepState; current: boolean }) {
+	if (s.skipped) return <CornerDownRight aria-label="Skipped" className="h-4 w-4 flex-shrink-0 text-[color:var(--g-ink-3)]" />;
 	if (s.done) return <span className="guide-tick flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full bg-[color:var(--g-done)]"><Check aria-hidden className="h-2.5 w-2.5 text-[color:var(--g-card)]" strokeWidth={3} /></span>;
 	if (current) return <span aria-hidden className="relative flex h-4 w-4 flex-shrink-0 items-center justify-center"><span className="absolute h-4 w-4 rounded-full border-2 border-[color:var(--g-live)]" /><span className="h-1.5 w-1.5 rounded-full bg-[color:var(--g-live)] animate-lumen-breathe" /></span>;
 	return <Circle aria-hidden className="h-4 w-4 flex-shrink-0 text-[color:var(--g-line)]" />;
@@ -71,10 +78,16 @@ export default function GuideHost() {
 	const [busy, setBusy] = useState<string | null>(null);
 	const slot = useGuideSlot();
 	const railPresent = useRailPresent();
+	const dock = useGuideDock();
 	const folded = useGuideFolded();
-	// The bar (no rail on screen) unfolds in place only on a page without a rail; with one, it opens the rail.
-	const [barOpen, setBarOpen] = useState(false);
-	useEffect(() => { if (slot) setBarOpen(false); }, [slot]);
+	// Where it draws (see the top of this file). A phone's sheet and a no-rail page's docked column unfold with the
+	// same folded/unfolded choice as the rail's section, so it is the same wherever the learner goes.
+	const place: "rail" | "sheet" | "bar" | "dock" = slot ? "rail" : isNarrow ? "sheet" : railPresent ? "bar" : !folded && dock ? "dock" : "bar";
+	const barOpen = !folded && (place === "sheet" || place === "dock");
+	const setBarOpen = (v: boolean | ((o: boolean) => boolean)) => setGuideFolded(!(typeof v === "function" ? v(barOpen) : v));
+	// The folded bar floats over the page's bottom right on a page with no rail: the page leaves room for it.
+	const barFloats = !!active?.open && place === "bar" && !railPresent;
+	useEffect(() => { setGuideBarShown(barFloats); return () => setGuideBarShown(false); }, [barFloats]);
 	const [forkOpen, setForkOpen] = useState(false);
 
 	const status = g.status;
@@ -87,11 +100,10 @@ export default function GuideHost() {
 		// A show with only a page has nothing to ring: the card links to the page instead.
 		if (!active || !step.show?.target) return;
 		const t = step.show.target;
-		const scope: AnchorScope = { workflow: step.show.workflow, stage: step.show.stage };
+		const scope: AnchorScope = { workflow: step.show.workflow, stage: step.show.stage, experiment: step.show.experiment };
 		setMissing(null);
-		// The unfolded bar can cover the control; on a phone the rail covers the page. Step aside so the ring shows.
-		setBarOpen(false);
-		if (isNarrow) window.dispatchEvent(new CustomEvent(GUIDE_STEP_ASIDE));
+		// On a phone the sheet (or the chat) covers the page: step aside so the ring shows.
+		if (isNarrow) { setGuideFolded(true); window.dispatchEvent(new CustomEvent(GUIDE_STEP_ASIDE)); }
 		const note = step.say.split(/(?<=[.!?])\s/)[0];
 		let route: string | null = null;
 		const wf = step.show.workflow;
@@ -106,8 +118,13 @@ export default function GuideHost() {
 			const exp = step.show.experiment;
 			const onIt = new URLSearchParams(location.search).get("exp") === exp && findAnchor(t, scope);
 			if (!onIt) route = targetRoute(t, { app: active.app, experiment: exp });
+		} else if (t === "workflow.steps" && wf && !findAnchor(t, scope)) {
+			// The Steps list is in the workflow's editor. On its app's map already, ask the map to open it (the
+			// address's ?edit= is read only as the map mounts); from anywhere else, go there with ?edit=.
+			if (location.pathname === `/studio/apps/${encodeURIComponent(active.app)}` || location.pathname === `/studio/apps/${active.app}`) openEditWorkflow(active.app, wf);
+			else route = targetRoute(t, { app: active.app, workflow: wf });
 		} else if (!findAnchor(t, scope)) {
-			route = targetRoute(t, { app: active.app, workflow: wf });
+			route = targetRoute(t, { app: active.app, workflow: wf, experiment: step.show.experiment });
 		}
 		const here = location.pathname + location.search;
 		if (route && route !== here) navigate(route);
@@ -125,11 +142,12 @@ export default function GuideHost() {
 				toast.message("Installing… it usually takes under a minute.");
 				await waitForIntent(intent_id, { timeoutMs: 120_000 });
 				toast.success("Installed");
-				// Who owns it is known only now: the app header's "Make my own copy" asks again (hooks/useAppGit).
-				window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["apps"], app: active.app } }));
+				// Every page showing the app reads it again (its workflows, name and owner: the header's "Make my own copy"
+				// asks again, hooks/useAppGit), never the copy kept from before (lib/app-refresh).
+				announceAppChanged(active.app, "installed");
 				g.refresh();
 			} else if (step.do.fork) {
-				if (isNarrow) { setBarOpen(false); window.dispatchEvent(new CustomEvent(GUIDE_STEP_ASIDE)); }
+				if (isNarrow) { setGuideFolded(true); window.dispatchEvent(new CustomEvent(GUIDE_STEP_ASIDE)); }
 				setForkOpen(true);
 			} else if (step.do.run) {
 				await me.runLoopNow(active.app, step.do.run, step.do.inputs);
@@ -162,13 +180,15 @@ export default function GuideHost() {
 	if (!active || !active.open) return null;
 
 	const chapterOf = (s: StepState) => g.guide?.chapters[s.chapter];
-	// One line, like Running's heading: the ring, where you are, and the step you are on.
-	const position = g.guide ? positionWords(g.guide, status?.current ?? null) : "Guide";
+	// One line, like Running's heading: the ring, where the step on the card is, and its title. It follows the step
+	// shown (2026-12-20: it said where the first step not done was, so it read "Chapter 5 of 5" over a chapter-4 step
+	// and never moved while the learner browsed). The title is whole in its tooltip and on the card.
+	const position = g.guide ? positionWords(g.guide, view ?? null) : "Guide";
 	const stepTitle = view?.step.title ?? g.guide?.title ?? "Loading the guide…";
 	const heading = (
 		<span className="flex min-w-0 flex-1 items-center gap-2">
 			<ProgressRing done={status?.done ?? 0} total={status?.total ?? 0} size={26} />
-			<span className="min-w-0 flex-1 truncate text-caption">
+			<span className="min-w-0 flex-1 truncate text-caption" title={`${position} · ${stepTitle}`}>
 				<span className="font-medium text-[color:var(--g-ink)]" data-guide-position>{position}</span>
 				<span className="text-[color:var(--g-ink-3)]"> · </span>
 				<span className="text-[color:var(--g-ink-2)]" data-guide-heading-step>{stepTitle}</span>
@@ -191,13 +211,20 @@ export default function GuideHost() {
 			{missing && (
 				<p role="status" className="rounded-lg bg-[color:var(--g-chip)] px-3 py-2 text-caption text-[color:var(--g-ink-2)]" data-guide-missing>{missing}</p>
 			)}
-			{g.guide && view && (
-				<StepCard app={active.app} state={view} chapterTitle={chapterOf(view)?.title ?? ""} busy={busy === view.step.id}
-					running={!!(view.step.do?.run && g.running(view.step.do.run)) || !!(view.step.show?.workflow && g.running(view.step.show.workflow))}
-					onShow={view.step.show?.target ? () => show(view.step) : undefined}
-					onDo={view.step.do ? () => void doIt(view.step) : undefined}
-					onTick={(done) => g.tick(view.step.id, done, "ui")} />
-			)}
+			{g.guide && view && status && (() => {
+				const next = stepAfter(status, view.step.id);
+				// Next only moves the card on; Skip also takes the step out of what's left (kept in this browser).
+				return (
+					<StepCard app={active.app} state={view} chapterTitle={chapterOf(view)?.title ?? ""} busy={busy === view.step.id}
+						running={!!(view.step.do?.run && g.running(view.step.do.run)) || !!(view.step.show?.workflow && g.running(view.step.show.workflow))}
+						onShow={view.step.show?.target ? () => show(view.step) : undefined}
+						onDo={view.step.do ? () => void doIt(view.step) : undefined}
+						onTick={(done) => g.tick(view.step.id, done, "ui")}
+						onNext={next ? () => setViewId(next.step.id) : undefined}
+						onSkip={!view.done && !view.skipped ? () => { const to = stepAfterSkip(status, view.step.id); g.skip(view.step.id, true); if (to) setViewId(to.step.id); } : undefined}
+						onUnskip={view.skipped ? () => g.skip(view.step.id, false) : undefined} />
+				);
+			})()}
 			{g.guide && status && (
 				<nav aria-label="Chapters" className="space-y-1">
 					{g.guide.chapters.map((c, ci) => {
@@ -213,7 +240,7 @@ export default function GuideHost() {
 										ch.done === ch.total ? "bg-[color:var(--g-done)] text-[color:var(--g-card)]" : "bg-[color:var(--g-chip)] text-[color:var(--g-ink-2)]")}>
 										{ch.done === ch.total ? <Check aria-hidden className="h-3 w-3" strokeWidth={3} /> : ci + 1}
 									</span>
-									<span className={cn("min-w-0 flex-1 truncate text-meta", holds ? "font-semibold text-[color:var(--g-ink)]" : "text-[color:var(--g-ink-2)]")}>{c.title}</span>
+									<span className={cn("min-w-0 flex-1 text-meta leading-snug", holds ? "font-semibold text-[color:var(--g-ink)]" : "text-[color:var(--g-ink-2)]")}>{c.title}</span>
 									<span className="text-micro tabular-nums text-[color:var(--g-ink-3)]">{ch.done}/{ch.total}{c.minutes ? ` · ${c.minutes} min` : ""}</span>
 									<ChevronDown aria-hidden className={cn("h-3.5 w-3.5 text-[color:var(--g-ink-3)] transition-transform", expanded && "rotate-180")} />
 								</button>
@@ -225,11 +252,11 @@ export default function GuideHost() {
 											return (
 												<li key={s.step.id}>
 													<button type="button" onClick={() => setViewId(s.step.id)} aria-current={sel ? "step" : undefined} data-guide-item={s.step.id}
-														className={cn("flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-caption",
+														className={cn("flex w-full items-start gap-2 rounded-md px-1.5 py-1 text-left text-caption [&>svg]:mt-px [&>span:first-child]:mt-px",
 															sel ? "bg-[color:var(--g-chip)] text-[color:var(--g-ink)]" : "text-[color:var(--g-ink-2)] hover:bg-[color:var(--g-chip)]",
 															s.done && !sel && "text-[color:var(--g-ink-3)]")}>
 														<StepIcon s={s} current={isCur} />
-														<span className={cn("min-w-0 flex-1 truncate", isCur && "font-medium")}>{s.step.title}</span>
+														<span className={cn("min-w-0 flex-1 leading-snug", isCur && "font-medium", s.skipped && "text-[color:var(--g-ink-3)]")}>{s.step.title}</span>
 													</button>
 												</li>
 											);
@@ -288,26 +315,59 @@ export default function GuideHost() {
 		);
 	}
 
-	// No chat rail on screen: a small bar (bottom right; a full-width strip on a phone). On a page with a rail it
-	// opens the rail, where the guide lives; on a page without one it unfolds the guide in place.
+	// A desktop page with no rail, unfolded: a column docked beside the page, never over it.
+	if (place === "dock" && dock) {
+		return (
+			<>
+				{createPortal(
+					<aside data-guide-rail="dock" data-open="1" aria-label="Guide"
+						className="guide-surface sticky top-0 flex h-screen w-[22rem] flex-shrink-0 flex-col border-l border-[color:var(--g-line)] bg-[color:var(--g-bg)]">
+						<div className="flex min-h-[56px] items-center gap-1 border-b border-[color:var(--g-line)] px-3 py-2">
+							<button type="button" onClick={() => setGuideFolded(true)} aria-expanded title="Fold the guide to a small bar" data-guide-fold
+								className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md text-left hover:bg-[color:var(--g-chip)]">
+								<ChevronDown aria-hidden className="h-3.5 w-3.5 flex-shrink-0 -rotate-90 text-[color:var(--g-ink-3)]" />
+								{heading}
+							</button>
+							{hideButton}
+						</div>
+						<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3">{body}</div>
+					</aside>,
+					dock,
+				)}
+				{spotlight}
+				{forkDialog}
+			</>
+		);
+	}
+
+	// Folded, or a phone: a bar. On a desktop it sits bottom right (the page leaves room under it); on a page with a
+	// rail it opens the rail, where the guide lives, and on a page without one it docks beside the page. On a phone it
+	// is a bottom sheet: one line, or open over the lower part of the page with a handle to fold it again.
 	const pressBar = () => {
-		if (railPresent) { setGuideFolded(false); window.dispatchEvent(new CustomEvent(GUIDE_OPEN_CHAT)); }
+		if (place === "bar" && railPresent) { setGuideFolded(false); window.dispatchEvent(new CustomEvent(GUIDE_OPEN_CHAT)); }
 		else setBarOpen((v) => !v);
 	};
+	const sheet = place === "sheet";
 	return (
 		<>
-			{barOpen && isNarrow && <div aria-hidden onClick={() => setBarOpen(false)} className="fixed inset-0 z-[60]" style={{ background: "rgb(21 17 11 / 0.32)" }} />}
-			<div data-guide-rail="bar" data-open={barOpen ? "1" : "0"} role="complementary" aria-label="Guide"
+			{barOpen && sheet && <div aria-hidden onClick={() => setBarOpen(false)} className="fixed inset-0 z-[60]" style={{ background: "rgb(21 17 11 / 0.32)" }} data-guide-sheet-backdrop />}
+			<div data-guide-rail={sheet ? "sheet" : "bar"} data-open={barOpen ? "1" : "0"} role="complementary" aria-label="Guide"
 				className={cn("guide-surface guide-sheet fixed z-[61] flex flex-col border border-[color:var(--g-line)] bg-[color:var(--g-bg)] shadow-e3",
-					isNarrow ? "inset-x-0 bottom-0 max-h-[78vh] rounded-t-2xl border-x-0 border-b-0" : "bottom-4 right-4 max-h-[70vh] w-[360px] rounded-xl",
-					barOpen && "max-h-[78vh]")}
-				style={isNarrow ? { paddingBottom: "env(safe-area-inset-bottom, 0px)" } : undefined}>
-				<div className="flex items-center gap-1 px-3 py-2">
-					<button type="button" onClick={pressBar} aria-expanded={railPresent ? undefined : barOpen}
-						aria-label={railPresent ? "Open the guide in the chat panel" : barOpen ? "Fold the guide" : "Open the guide"}
+					sheet ? "inset-x-0 bottom-0 rounded-t-2xl border-x-0 border-b-0" : "bottom-4 right-4 max-h-[70vh] w-[360px] rounded-xl",
+					sheet && (barOpen ? "max-h-[72dvh]" : "max-h-[30dvh]"))}
+				style={sheet ? { paddingBottom: "env(safe-area-inset-bottom, 0px)" } : undefined}>
+				{sheet && (
+					<button type="button" onClick={() => setBarOpen((v) => !v)} aria-label={barOpen ? "Fold the guide" : "Open the guide"} data-guide-sheet-fold
+						className="mx-auto mt-1.5 flex h-4 w-16 items-center justify-center rounded-full">
+						<span aria-hidden className="h-1 w-10 rounded-full bg-[color:var(--g-line)]" />
+					</button>
+				)}
+				<div className={cn("flex items-center gap-1 px-3", sheet ? "pb-2 pt-0.5" : "py-2")}>
+					<button type="button" onClick={pressBar} aria-expanded={place === "bar" && railPresent ? undefined : barOpen}
+						aria-label={place === "bar" && railPresent ? "Open the guide in the chat panel" : barOpen ? "Fold the guide" : "Open the guide"}
 						className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
 						{heading}
-						{!railPresent && (barOpen ? <ChevronDown aria-hidden className="h-4 w-4 flex-shrink-0 text-[color:var(--g-ink-3)]" /> : <ChevronUp aria-hidden className="h-4 w-4 flex-shrink-0 text-[color:var(--g-ink-3)]" />)}
+						{!(place === "bar" && railPresent) && (barOpen ? <ChevronDown aria-hidden className="h-4 w-4 flex-shrink-0 text-[color:var(--g-ink-3)]" /> : <ChevronUp aria-hidden className="h-4 w-4 flex-shrink-0 text-[color:var(--g-ink-3)]" />)}
 					</button>
 					{hideButton}
 				</div>

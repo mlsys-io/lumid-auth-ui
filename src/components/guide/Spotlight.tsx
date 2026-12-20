@@ -51,7 +51,7 @@ export default function Spotlight({ target, scope, note, onClose, onMissing }: {
 		});
 		return () => { alive = false; };
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [target, scope?.workflow, scope?.stage]);
+	}, [target, scope?.workflow, scope?.stage, scope?.experiment]);
 
 	useLayoutEffect(() => {
 		if (!el) return;
@@ -69,7 +69,8 @@ export default function Spotlight({ target, scope, note, onClose, onMissing }: {
 					});
 					return;
 				}
-				setRect(el.getBoundingClientRect());
+				const r = el.getBoundingClientRect();
+				setRect((was) => (was && was.left === r.left && was.top === r.top && was.width === r.width && was.height === r.height ? was : r));
 			});
 		};
 		measure();
@@ -77,13 +78,13 @@ export default function Spotlight({ target, scope, note, onClose, onMissing }: {
 		ro.observe(el);
 		window.addEventListener("scroll", measure, true);
 		window.addEventListener("resize", measure);
-		// A smooth scroll moves it for a while: keep measuring for the first second.
-		const settle = window.setInterval(measure, 100);
-		const stop = window.setTimeout(() => window.clearInterval(settle), 1000);
-		// A ResizeObserver says nothing when its element leaves the page: check that it is still there.
-		const still = window.setInterval(() => { if (!el.isConnected) measure(); }, 250);
+		// Keep measuring while it is shown: a smooth scroll moves it, and so does the map's camera — a label on the 3D
+		// map (graph.add_workflow) moves by transform, which no observer reports (2026-12-20: the ring stayed where the
+		// label was before the map flew to the workflow). Cheap: one rect read, and a render only when it moved. It
+		// also notices the control leaving the page, which a ResizeObserver doesn't.
+		const track = window.setInterval(measure, 120);
 		return () => {
-			cancelAnimationFrame(raf); ro.disconnect(); window.clearInterval(settle); window.clearTimeout(stop); window.clearInterval(still);
+			cancelAnimationFrame(raf); ro.disconnect(); window.clearInterval(track);
 			cancelSeek?.();
 			window.removeEventListener("scroll", measure, true); window.removeEventListener("resize", measure);
 		};
@@ -106,7 +107,9 @@ export default function Spotlight({ target, scope, note, onClose, onMissing }: {
 	const noteW = Math.min(300, vw - 24);
 	const below = box.top + box.height + 96 < vh;
 	const noteLeft = Math.max(12, Math.min(vw - noteW - 12, box.left + box.width / 2 - noteW / 2));
-	const noteTop = below ? box.top + box.height + 10 : Math.max(12, box.top - 10);
+	// Above: pinned by its bottom edge, not translateY(-100%) — the note's rise animation sets transform and wiped the
+	// translate, so a note above a control near the foot of the page sat ON it (2026-12-20, Add versions).
+	const notePlace = below ? { top: box.top + box.height + 10 } : { bottom: Math.max(12, vh - box.top + 10) };
 
 	return createPortal(
 		<div className="guide-surface pointer-events-none fixed inset-0 z-[95]" data-guide-spotlight={target} aria-live="polite">
@@ -115,7 +118,7 @@ export default function Spotlight({ target, scope, note, onClose, onMissing }: {
 				style={{ left: box.left, top: box.top, width: box.width, height: box.height }} />
 			<div role="note" data-guide-note
 				className="pointer-events-auto fixed flex items-start gap-2 rounded-lg border border-[color:var(--g-line)] bg-[color:var(--g-card)] px-3 py-2 text-meta text-[color:var(--g-ink)] shadow-e3 animate-lumen-rise"
-				style={{ left: noteLeft, top: noteTop, width: noteW, transform: below ? undefined : "translateY(-100%)" }}>
+				style={{ left: noteLeft, width: noteW, ...notePlace }}>
 				<span className="min-w-0 flex-1 leading-snug">{note}</span>
 				<button type="button" onClick={onClose} aria-label="Close"
 					className="-mr-1 inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md text-[color:var(--g-ink-3)] hover:bg-[color:var(--g-chip)] hover:text-[color:var(--g-ink)]">

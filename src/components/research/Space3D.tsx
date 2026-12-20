@@ -1114,7 +1114,11 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 					items.set(n.id, it);
 				}
 				it.order = nodeIndex.get(n.id) ?? 0;
-				it.rank = labelRank(n.kind, n.depth, { selected: n.id === selected, onPath: !!lit?.has(n.id) });
+				// The selected workflow's "Add a workflow" leaf counts as on its path: it is the next thing to press
+				// there, and the guide rings it (graph.add_workflow). Off the lit path its name was hidden, and the ring
+				// circled an empty space (2026-12-20).
+				const addHere = n.kind === "add" && !!selected && n.parent === selected;
+				it.rank = labelRank(n.kind, n.depth, { selected: n.id === selected, onPath: !!lit?.has(n.id) || addHere });
 				it.fixed = false; it.now = false; it.off = false; it.lab = null;
 				if (el.dataset.full !== undefined) {
 					// A card opened by HOVER sits on top (z) over an opaque face and
@@ -1140,7 +1144,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				// drop their label (depth of field) unless their experiment is in play.
 				const inPlay = lit?.has(n.id) || (n.parent && selected === n.parent);
 				const quiet = n.kind === "version" && !inPlay && depthCue(pb.scale, cam0.zoom).near < 0.35;
-				const off = !!lit && !lit.has(n.id);
+				const off = !!lit && !lit.has(n.id) && !addHere;
 				// Always RIGHT of the dot — a label never changes side (moving to the
 				// other side when blocked read as constant flipping).
 				labelBox(it.box, x, y, lab.m, size, driftEnvelope(pb.scale, cam0.pitch, !!o, env));
@@ -1388,7 +1392,24 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	};
 
 	// The reserved corners change with the hint and the "Paused" chip.
-	useLayoutEffect(() => { measureReserved(); kick.current(); }, [hint, parkedUi]);
+	// The how-to line sits left of the corner controls, or under them when they leave it too little room (2026-12-20,
+	// 390 px phone: the controls row with "Tilted / Flat" is ~280 px wide and the line ran under it — it reserved a
+	// fixed 160 px). Measured, so extra controls and their labels move it too.
+	const [hintPlace, setHintPlace] = useState<{ right: number } | { top: number }>({ right: 160 });
+	useLayoutEffect(() => {
+		const ctl = controlsEl.current, box = ctl?.parentElement;
+		if (!hint || !ctl || !box || typeof ResizeObserver === "undefined") return;
+		const place = () => {
+			const right = ctl.offsetWidth + 16;
+			const next = box.clientWidth - right - 8 >= 200 ? { right } : { top: ctl.offsetTop + ctl.offsetHeight + 6 };
+			setHintPlace((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+		};
+		place();
+		const ro = new ResizeObserver(place);
+		ro.observe(ctl); ro.observe(box);
+		return () => ro.disconnect();
+	}, [hint]);
+	useLayoutEffect(() => { measureReserved(); kick.current(); }, [hint, parkedUi, hintPlace]);
 
 	// Re-render cards when selection changes (their content shows it).
 	useEffect(() => { force((x) => x + 1); }, [selected]);
@@ -1536,7 +1557,8 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			{/* How to use it — until the first time you do. */}
 			{/* On a card-coloured backing, and no label sits under it (reserved). */}
 			{hint && (
-				<div ref={hintEl} className="absolute left-2 right-40 top-2 z-[6000] w-fit rounded-md bg-card/90 px-1.5 py-0.5 text-nano text-ink-600 pointer-events-none transition-opacity">
+				<div ref={hintEl} style={"right" in hintPlace ? { right: hintPlace.right, top: 8 } : { right: 8, top: hintPlace.top }} data-map-hint
+					className="absolute left-2 z-[6000] w-fit rounded-md bg-card/90 px-1.5 py-0.5 text-nano text-ink-600 pointer-events-none transition-opacity">
 					Drag to move · scroll or pinch to zoom · right-drag to tilt · click a dot to open it
 				</div>
 			)}

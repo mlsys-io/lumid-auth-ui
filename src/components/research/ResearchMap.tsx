@@ -196,11 +196,15 @@ const VERSION_DOT: Record<string, string> = {
 	done: "bg-plum-400", "can't tell apart": "bg-plum-300", "not run yet": "bg-card border border-dashed border-plum-400",
 };
 
-function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = true, panel, ringClass, panelClass, mark, ping, inner, faint }: { size: number; className: string; label: string; labelClass: string; sub?: string; subClass?: string; rings?: boolean | "live";
+function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = true, panel, ringClass, panelClass, mark, ping, inner, faint, guide }: { size: number; className: string; label: string; labelClass: string; sub?: string; subClass?: string; rings?: boolean | "live";
 	/** A glyph centred in the dot (the "+" leaf). */
 	inner?: React.ReactNode;
-	/** Half strength until hovered or focused (the "+" leaf). */
+	/** The DOT at half strength until hovered or focused (the "+" leaf). Its words stay solid, on a backing: faded
+	 *  with the dot, the map's lines and grid showed through "Add a workflow" (2026-12-20). */
 	faint?: boolean;
+	/** A guide anchor on the dot (lib/guide GUIDE_TARGETS), and the workflow it belongs to. On the dot, not its name:
+	 *  the map hides a name that would cover another dot, and a ring around a hidden name circles nothing. */
+	guide?: { target: string; workflow?: string };
 	/** A new winner since the last visit: rings out three times, then rests. */
 	ping?: boolean | "running";
 	/** A/B, when this node is a side of the panel's comparison. */
@@ -212,7 +216,8 @@ function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = t
 	/** Ring colour (the workflow behind an experiment); default plum. */
 	ringClass?: string; panelClass?: string }) {
 	return (
-		<span className={cn("relative flex items-center justify-center", faint && "opacity-50 transition-opacity duration-180 hover:opacity-100 [button:focus-visible_&]:opacity-100")} style={{ width: Math.max(18, size + 8), height: Math.max(18, size + 8) }}>
+		<span className="group/dot relative flex items-center justify-center" style={{ width: Math.max(18, size + 8), height: Math.max(18, size + 8) }}
+			data-guide={guide?.target} data-guide-workflow={guide?.workflow}>
 			{rings && (
 				<>
 					{/* Novix's root: still rings, and while it works, rings radiating out. */}
@@ -230,7 +235,7 @@ function Dot({ size, className, label, labelClass, sub, subClass, rings, orb = t
 				<span aria-hidden className="absolute rounded-full border-2 border-lagoon-500" style={{ width: size + 8, height: size + 8 }} />
 				<span aria-hidden className="absolute rounded-full border-2 border-lagoon-400 space3d-ping" style={{ width: size + 8, height: size + 8 }} />
 			</> : ping && <span aria-hidden className="absolute rounded-full border-2 border-gold-500 space3d-ping [animation-iteration-count:3]" style={{ width: size + 12, height: size + 12 }} />}
-			<span className={cn("flex items-center justify-center rounded-full ring-[3px] ring-plum-200/60", ringClass, orb && "space3d-orb", className)} style={{ width: size, height: size }}>{inner}</span>
+			<span className={cn("flex items-center justify-center rounded-full ring-[3px] ring-plum-200/60", ringClass, orb && "space3d-orb", className, faint && "opacity-50 transition-opacity duration-180 group-hover/dot:opacity-100 [button:focus-visible_&]:opacity-100")} style={{ width: size, height: size }}>{inner}</span>
 			{mark && <span aria-label={`Compared as ${mark}`} className={cn("absolute -left-2 -top-2 z-10 rounded px-1 text-nano font-semibold leading-tight text-white", mark === "A" ? "bg-ink-800" : "bg-plum-700")}>{mark}</span>}
 			{panel ? (
 				<span className={cn("absolute left-full ml-1.5 flex flex-col leading-tight space3d-label space3d-panel", panelClass)}>{panel}</span>
@@ -549,8 +554,10 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			const sw = branchOf.get(n.ref);
 			// Faint, beside what is already there: it is the selected node's last
 			// child, so it sits under its existing children in their column.
+			// The guide's "Add a workflow" (graph.add_workflow), scoped to the workflow it is made from.
 			return <Dot size={DOT_SIZE.add} orb={false} faint className={cn("border border-dashed bg-card text-plum-700", sw?.dash ?? "border-plum-400")} ringClass="ring-0"
-				inner={<Plus className="h-2.5 w-2.5" aria-hidden />} label={w.label} labelClass="text-caption font-medium text-plum-800" sub={w.sub} subClass="text-plum-700" />;
+				inner={<Plus className="h-2.5 w-2.5" aria-hidden />} label={w.label} labelClass="text-caption font-medium text-plum-800" sub={w.sub} subClass="text-plum-700"
+				guide={{ target: "graph.add_workflow", ...(n.ref.startsWith("wf:") ? { workflow: n.ref.slice(3) } : {}) }} />;
 		}
 		return <Dot size={DOT_SIZE.suggested} orb={false} className="bg-card border border-dashed border-gold-600" label={`Suggested: ${humanId(n.ref)}`} labelClass="text-micro font-medium text-gold-700" mark={mark} />;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
@@ -736,7 +743,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 	useEffect(() => { onForm?.(panel && adding); }, [panel, adding, onForm]);
 	useEffect(() => () => onForm?.(false), [onForm]);
 	const addVersions = !e.shared && (
-		<Button size="sm" variant={roundOver(e) ? "accent" : "ghost"} onClick={() => setAdding(true)}><Plus className="w-3.5 h-3.5" /> Add versions</Button>
+		<Button size="sm" variant={roundOver(e) ? "accent" : "ghost"} onClick={() => setAdding(true)} data-guide="experiments.add_versions" data-guide-experiment={e.id}><Plus className="w-3.5 h-3.5" /> Add versions</Button>
 	);
 	// In the panel, the form takes the panel's place (Back / Esc return); only
 	// the page view, which has no panel, still opens it as a popup.

@@ -171,15 +171,18 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		: { id: suggestId(parent?.id ?? "", taken), title: "", inputs: inputRowsFrom(parent?.inputs ?? {}) }]);
 	// Opened from a folder's "+" leaf: it goes in that folder unless changed.
 	const presetNode = !parent && initialNode && spec.nodes.some((n) => n.id === initialNode) ? initialNode : undefined;
-	const [placementMode, setPlacementMode] = useState<Placement["mode"]>(parent ? "new" : presetNode ? "into" : "under");
+	// A copy goes directly under the workflow it is made from unless a folder is asked for (2026-12-20: the default was
+	// a new folder named "Made from …", a third name beside the Id and Title that learners didn't understand).
+	const [placementMode, setPlacementMode] = useState<Placement["mode"]>(presetNode ? "into" : "under");
 	const [nodeTitle, setNodeTitle] = useState(parent ? `Made from ${wfName(parent)}` : "");
 	const [intoNode, setIntoNode] = useState(presetNode ?? spec.nodes[0]?.id ?? "");
 
 	const [busy, setBusyState] = useState(false);
 	const setBusy = (b: boolean) => { setBusyState(b); onBusy?.(b); };
 	const [error, setError] = useState<string | null>(null);
-	// A new workflow's id follows its title until the id is edited by hand.
-	const autoId = (title: string) => (title.trim() ? nodeIdFrom(title, taken).slice(0, 48) : suggestId("", taken));
+	// A new workflow's id follows its title until the id is edited by hand — a copy's too (it starts as
+	// "<parent>_variant", and typing the Title "My case" makes it my_case; 2026-12-20, it never followed).
+	const autoId = (title: string) => (title.trim() ? nodeIdFrom(title, taken).slice(0, 48) : suggestId(parent?.id ?? "", taken));
 	const newName = newWorkflowName(rows[0]?.id ?? "", rows[0]?.title ?? "");
 
 	// The edited workflow's file version, sent back as base_sha so a concurrent change isn't overwritten.
@@ -381,7 +384,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		...(parent ? [{ key: "describe" as const, title: "Describe it", hint: "Say what should change; the chat drafts it for you to approve.", icon: MessagesSquare }] : []),
 		{ key: "steps", title: parent ? "Edit the steps" : "Draw the steps", hint: parentStepsHint(parent), icon: WorkflowIcon },
 		{ key: "code", title: parent ? "Edit the code" : "Write the code", hint: parent?.steps.python ? "Change the Python step. The version gets its own copy." : "Write a Python step.", icon: Code2, off: isAdmin ? undefined : "Admins only" },
-		...(parent ? [{ key: "same" as const, title: "Same steps, other inputs", hint: "Keep the steps; change inputs, data or compute below.", icon: Shuffle }] : []),
+		...(parent ? [{ key: "same" as const, title: "Same steps, other inputs", hint: "Keep the steps; set its inputs on the Inputs tab, and its data or compute if you like.", icon: Shuffle }] : []),
 	];
 
 	// The form's parts as tabs (2026-11-30, operator: "the workflow spec page needs
@@ -397,7 +400,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const measureFrom = useMemo(() => ({ app, appName: appName || spec.title || app, save: (e: (t: string) => string) => save(e) }), [app, appName, spec.title, save]);
 	// A service measures each run (feedback[].module): the steps may be left empty — the measurement is the run.
 	const measured = feedback.some((f) => f.module);
-	const services = useMeasureServices(app, measured);
+	// A copy's Inputs offer the values a service declares for them (a knob's `values`): read the services for a copy
+	// too, and for any workflow whose steps call one.
+	const services = useMeasureServices(app, measured || !!parent || !!(edit && readShape(edit).stages.some((st) => st.module)));
 	// Steps tab with a measurement and no steps: the workflow drawn as Inputs →
 	// measurement; "Draw steps" opens the canvas (2026-12-08, operator: "Force
 	// everything into a workflow, even with only measurement").
@@ -476,7 +481,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const tabName = { k: "name" as const, title: rows.length > 1 ? "Names" : "Name", status: rows[0]?.title.trim() || rows[0]?.id || "—", done: seen.has("name") && tab !== "name" };
 	// New: the plan (goal, data), then the build (steps, compute), then its name. A variant starts from what changes.
 	const tabs: Array<{ k: Tab; title: string; status: string; done: boolean }> = parent
-		? [tabHow, tabData, tabCompute, tabFeedback, tabName]
+		? [tabHow, tabInputs, tabData, tabCompute, tabFeedback, tabName]
 		: [tabFeedback, tabData, tabHow, tabInputs, tabCompute, tabName];
 	const at = tabs.findIndex((t) => t.k === tab);
 	// Create stays grey until a NEW workflow is settled (2026-11-30, operator: "the
@@ -837,6 +842,24 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 						<WorkflowDataPicker app={app} entries={spec.dataEntries} value={data} onChange={setData} />
 					</section>
 				)}
+				{tab === "inputs" && parent && (() => {
+					// A copy's inputs: what each of its runs starts from (per version when there are several).
+					// The services its own steps call declare the lists; a workflow of plain code steps falls back to the app's.
+					const fromSteps = [...readShape(parent).stages.map((st) => serviceOf(st.module, services)), ...parent.feedback.map((f) => serviceOf(f.module, services))].filter((x): x is MeasureService => !!x);
+					const choicesFrom = fromSteps.length ? fromSteps : services;
+					return (
+						<section aria-label="Inputs" className="space-y-4" data-copy-inputs>
+							<p className="text-caption text-ink-600">What every run of it starts from. They begin as {wfName(parent)}&apos;s; change a value to make this workflow try something else{rows.length > 1 ? ". Each version has its own" : ""}. An input with a fixed list of values is a list to pick from.</p>
+							{rows.map((r, i) => (
+								<div key={i} className="space-y-2">
+									{rows.length > 1 && <h3 className="text-meta font-medium text-ink-800">{r.title.trim() || r.id || `Version ${i + 1}`}</h3>}
+									<InputRowsEditor rows={r.inputs} own={parent.inputs ?? {}} services={choicesFrom}
+										onChange={(inputs) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, inputs } : x)))} />
+								</div>
+							))}
+						</section>
+					);
+				})()}
 				{tab === "inputs" && !parent && measured && (
 					<MeasureInputsEditor feedback={feedback} services={services} onChange={setFeedbackForm} />
 				)}
@@ -899,8 +922,8 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 										problem={idProblem(r.id.trim(), taken, rows.slice(0, i).map((x) => x.id.trim()))}
 										parentInputs={parent?.inputs ?? {}}
 										services={services}
-										withInputs={!!parent}
-										onChange={(next) => setRows(rows.map((x, j) => (j !== i ? x : rowAfterEdit(x, next, autoId, !parent))))}
+										withInputs={false}
+										onChange={(next) => setRows(rows.map((x, j) => (j !== i ? x : rowAfterEdit(x, next, autoId, true))))}
 										onRemove={() => setRows(rows.filter((_, j) => j !== i))}
 									/>
 								))}
@@ -920,24 +943,26 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 
 							<fieldset className="space-y-2">
 								<legend className="mb-1.5 text-meta font-medium text-ink-800">Where it goes on the map</legend>
-								{parent && (
-									<Choice name="placement" checked={placementMode === "new"} onPick={() => setPlacementMode("new")}>
-										<span className="flex-1 flex flex-wrap items-center gap-2">
-											A new node named
-											<input
-												value={nodeTitle}
-												onChange={(e) => setNodeTitle(e.target.value)}
-												onFocus={() => setPlacementMode("new")}
-												aria-label="New node name"
-												className={cn(field, "w-auto flex-1 min-w-40 py-1")}
-											/>
-											<span className="text-ink-600">under {wfName(parent)}</span>
-										</span>
-									</Choice>
-								)}
 								<Choice name="placement" checked={placementMode === "under"} onPick={() => setPlacementMode("under")}>
 									{parent ? <>Directly under {wfName(parent)}</> : <>At the top, beside the app's other workflows</>}
 								</Choice>
+								{parent && (
+									<Choice name="placement" checked={placementMode === "new"} onPick={() => setPlacementMode("new")}>
+										<span className="flex-1 space-y-1">
+											<span className="flex flex-wrap items-center gap-2">
+												In a new folder named
+												<input
+													value={nodeTitle}
+													onChange={(e) => setNodeTitle(e.target.value)}
+													onFocus={() => setPlacementMode("new")}
+													aria-label="New folder name"
+													className={cn(field, "w-auto flex-1 min-w-40 py-1")}
+												/>
+											</span>
+											<span className="block text-caption text-ink-600">A folder only groups workflows on the map, under {wfName(parent)}. It is not a third name for this workflow, and it runs nothing.</span>
+										</span>
+									</Choice>
+								)}
 								{spec.nodes.length > 0 && (
 									<Choice name="placement" checked={placementMode === "into"} onPick={() => setPlacementMode("into")}>
 										<span className="flex-1 flex flex-wrap items-center gap-2">
@@ -1213,8 +1238,45 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		return { ...x, inputs };
 	}));
 	const stepAct = (r: { stages: Stage[]; dropped: string[] }, what: string) => { setStages(r.stages); said(what, r.dropped); };
-	// A layout-v2 chain's stages move up and down (a plain line only; one that branches says what to do instead).
-	const canMove = ownFile && stages.length > 1 && !isBranched(stages);
+	// A chain's stages move up and down (a plain line only; one that branches says what to do instead). Any chain the
+	// editor draws, not only a layout-v2 one: #720 offered it only when the workflow's own file had been read
+	// (ownFile), so a file not read yet, or a single-file app, had no way to reorder at all.
+	const canMove = stages.length > 1 && !isBranched(stages);
+	const moveStep = (use: string, by: -1 | 1) => {
+		const i = stages.findIndex((x) => x.use === use);
+		if (i >= 0) onCanvasEdit({ t: "reorder", id: dagServiceId(use), index: i + by });
+	};
+	// The Steps (the guide's workflow.steps): in order, each opening its panel, with Run earlier / Run later beside
+	// it. 2026-12-20, fresh-learner pass: the pencil opened on Goal / Compute / Name with no Steps anywhere, and the
+	// only reorder controls sat at the foot of a step's panel, under the fold — "no Steps tab, no Run earlier/later".
+	const stepsList = stages.length > 0 && (
+		<section className="space-y-2" aria-label="Steps" data-steps-list data-guide="workflow.steps" data-guide-workflow={edit?.id ?? rows[0]?.id}>
+			<h3 className="eyebrow">Steps</h3>
+			<p className="text-caption leading-relaxed text-ink-600">
+				{isBranched(stages)
+					? "Each step runs once the steps it follows are done. Click one to see what it reads and change it."
+					: "They run top to bottom; each reads what the steps above it made. Click one to see what it reads; Run earlier / Run later moves it, and Undo puts it back."}
+			</p>
+			<ol className="divide-y divide-ink-100 rounded-lg border border-ink-200">
+				{stages.map((st, i) => (
+					<li key={st.use} className="flex items-center gap-1.5 px-2 py-1" data-steps-row={st.use}>
+						<span className="w-4 shrink-0 text-right font-mono text-micro tabular-nums text-ink-600">{i + 1}</span>
+						<button type="button" onClick={() => { setPicking(null); setSel(dagServiceId(st.use)); }} className="min-w-0 flex-1 truncate rounded px-1 py-0.5 text-left text-caption text-ink-900 hover:bg-ink-50" title={`Open ${stepTitle(st)}`}>
+							{stepTitle(st)}
+						</button>
+						{canMove && (
+							<span className="flex shrink-0 items-center" role="group" aria-label={`${stepTitle(st)}: its place in the order`}>
+								<button type="button" onClick={() => moveStep(st.use, -1)} disabled={i <= 0} aria-label={`Run ${stepTitle(st)} earlier`} title="Run earlier" data-move-step="up" data-move-of={st.use}
+									className="rounded p-1 text-ink-600 hover:bg-ink-50 hover:text-ink-900 disabled:pointer-events-none disabled:text-ink-300"><ArrowUp className="h-3.5 w-3.5" /></button>
+								<button type="button" onClick={() => moveStep(st.use, 1)} disabled={i >= stages.length - 1} aria-label={`Run ${stepTitle(st)} later`} title="Run later" data-move-step="down" data-move-of={st.use}
+									className="rounded p-1 text-ink-600 hover:bg-ink-50 hover:text-ink-900 disabled:pointer-events-none disabled:text-ink-300"><ArrowDown className="h-3.5 w-3.5" /></button>
+							</span>
+						)}
+					</li>
+				))}
+			</ol>
+		</section>
+	);
 
 	const sidePanel = (() => {
 		// A layout-v2 workflow has no step graph of its own to open: its file is the workflow (OWN_FILE_WORDS).
@@ -1234,8 +1296,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		}
 		if (!picked) return (
 			<div className="space-y-5" data-dag-panel="workflow">
-				<p className="text-caption leading-relaxed text-ink-600">The workflow&apos;s goal, where it runs and its name. Click a node in the diagram to set it.</p>
-				<section className="space-y-3"><h3 className="eyebrow">Goal</h3>{tabBody("feedback")}</section>
+				<p className="text-caption leading-relaxed text-ink-600">{stages.length ? "Its steps, goal, where it runs and its name. Click a box in the diagram to change that step." : "The workflow's goal, where it runs and its name. Click a node in the diagram to set it."}</p>
+				{stepsList}
+				<section className={cn("space-y-3", stepsList && "border-t border-ink-100 pt-4")}><h3 className="eyebrow">Goal</h3>{tabBody("feedback")}</section>
 				<section className="space-y-3 border-t border-ink-100 pt-4"><h3 className="eyebrow">Compute</h3>{tabBody("compute")}</section>
 				<section className="space-y-3 border-t border-ink-100 pt-4"><h3 className="eyebrow">Name</h3>{tabBody("name")}</section>
 			</div>
@@ -1296,6 +1359,14 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				off: Object.values(m.inputs ?? {}).some((v) => refsIn(v).some(([src]) => src.startsWith("steps.") && down.has(src.slice(6)))) ? `${m.title} reads it, so it runs before the measurement.` : undefined }));
 			const argNames = inRows.map((r) => r.key.trim()).filter(Boolean);
 			const Icon = kindIcon(st);
+			const stepAt = stages.findIndex((x) => x.use === st.use);
+			const order = canMove && (
+				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-ink-200 bg-ink-50 px-2.5 py-1.5" role="group" aria-label="Its place in the order" data-guide="workflow.steps" data-guide-workflow={edit?.id ?? rows[0]?.id} data-step-order>
+					<span className="text-caption text-ink-700">Step {stepAt + 1} of {stages.length}</span>
+					<button type="button" onClick={() => moveStep(st.use, -1)} disabled={stepAt <= 0} className={cn(sideLink, "disabled:pointer-events-none disabled:text-ink-400")} data-move-step="up"><ArrowUp className="h-3.5 w-3.5" />Run earlier</button>
+					<button type="button" onClick={() => moveStep(st.use, 1)} disabled={stepAt >= stages.length - 1} className={cn(sideLink, "disabled:pointer-events-none disabled:text-ink-400")} data-move-step="down"><ArrowDown className="h-3.5 w-3.5" />Run later</button>
+				</div>
+			);
 			const file = nodeFilePath(st);
 			const about = kind === "service" ? svc?.about || (svc ? `A service from ${svc.by}.` : undefined)
 				: kind === "op" ? opSummary(st)
@@ -1305,6 +1376,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			return (
 				<div className="space-y-4" data-dag-panel="service" data-step-kind={kind}>
 					{panelHead(stepTitle(st), about)}
+					{order}
 					<div className="flex items-center justify-between gap-2">
 						<span className="inline-flex min-w-0 items-center gap-1.5 text-micro text-ink-700"><Icon className="h-3.5 w-3.5 shrink-0 text-gold-700" /><span className="truncate">{KIND_WORDS[kind]}{kind === "op" ? ` · ${opLabel(String(st.op?.op ?? ""))}` : ""}</span></span>
 						<button type="button" onClick={() => setPicking({ mode: "change", id: st.use })} className={sideLink} data-change-type>Change type</button>
@@ -1393,16 +1465,6 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 					<WhenItRuns key={st.use} st={st} onChange={(p) => setStage(st.use, p)} />
 					<div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-ink-100 pt-3" data-step-actions>
 						<button type="button" onClick={() => setPicking({ mode: "add", at: { parent: st.use } })} className={sideLink} data-add-after><Plus className="h-3.5 w-3.5" />Add a step after it</button>
-						{canMove && (() => {
-							const i = stages.findIndex((x) => x.use === st.use);
-							const move = (by: -1 | 1) => onCanvasEdit({ t: "reorder", id: dagServiceId(st.use), index: i + by });
-							return (
-								<span className="inline-flex items-center gap-3" role="group" aria-label="Its place in the order">
-									<button type="button" onClick={() => move(-1)} disabled={i <= 0} className={cn(sideLink, "disabled:pointer-events-none disabled:text-ink-400")} data-move-step="up"><ArrowUp className="h-3.5 w-3.5" />Run earlier</button>
-									<button type="button" onClick={() => move(1)} disabled={i >= stages.length - 1} className={cn(sideLink, "disabled:pointer-events-none disabled:text-ink-400")} data-move-step="down"><ArrowDown className="h-3.5 w-3.5" />Run later</button>
-								</span>
-							);
-						})()}
 						<button type="button" onClick={() => { stepAct(removeStage(stages, st.use), "Removed the step"); setSel(null); }} className="ml-auto inline-flex items-center gap-1 text-caption text-ink-600 hover:text-brick-700" data-remove-step><Trash2 className="h-3.5 w-3.5" />Remove</button>
 					</div>
 				</div>

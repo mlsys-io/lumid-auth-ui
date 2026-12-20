@@ -81,11 +81,23 @@ test('buildBlocks has exactly two blocks: machine and open', () => {
 	assert.ok(b.notes.some((n) => /again/.test(n)), 'the notes say it is safe to paste again');
 });
 
-test('buildBlocks notes: detached hint, stash hint, non-owner', () => {
+test('buildBlocks notes: detached hint, stash hint; who may push is not a note', () => {
 	const b = C.buildBlocks({ ...base, ref: 'run:demo-app/s@20261212T160841Z', checkout: { kind: 'sha', value: SHA }, is_owner: false }, null);
 	assert.ok(b.notes.some((n) => /detached/.test(n)));
 	assert.ok(b.notes.some((n) => /git stash/.test(n)));
-	assert.ok(b.notes.some((n) => /not the owner/.test(n)));
+	// The footer says it once (pushWords); a non-owner note here contradicted it.
+	assert.ok(!b.notes.some((n) => /owner|git push/.test(n)), b.notes.join(' | '));
+});
+
+test('pushWords: one instruction that fits the viewer', () => {
+	const own = C.pushWords({ is_owner: true });
+	assert.match(own, /git push updates the app/);
+	assert.match(own, /vX\.Y\.Z tag publishes it/);
+	const other = C.pushWords({ is_owner: false });
+	assert.match(other, /Make your own copy first \(Make my own copy\)/);
+	assert.match(other, /read-only/);
+	assert.doesNotMatch(other, /git push updates/);
+	assert.equal(C.pushWords(null), undefined, 'nothing while the ref is being resolved');
 });
 
 test('unwrapResolve takes the bare shape and the {data} envelope, and rejects junk', () => {

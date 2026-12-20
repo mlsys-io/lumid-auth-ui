@@ -14,6 +14,12 @@ import { parse as parseYaml } from "yaml";
 export const GUIDE_TARGETS = [
 	"app.install", "app.fork", "app.credentials", "workflow.run", "workflow.canvas", "workflow.stage", "run.result", "run.why",
 	"experiments.tab", "experiments.verdict", "services.page", "claude_code.button", "tokens.create", "guide.resume",
+	// 2026-12-20 (fresh-learner pass): the controls a step names, so Show me rings them and not the diagram.
+	//   graph.add_workflow       the map's "Add a workflow" leaf under a workflow (made from it)
+	//   workflow.edit            a workflow panel's pencil
+	//   workflow.steps           the editor's Steps list (each step, Run earlier / Run later)
+	//   experiments.add_versions an experiment panel's Add versions
+	"graph.add_workflow", "workflow.edit", "workflow.steps", "experiments.add_versions",
 ] as const;
 export type GuideTarget = (typeof GUIDE_TARGETS)[number];
 
@@ -73,10 +79,18 @@ export function sentenceCount(text: string): number {
 	return t.split(/(?<=[.!?])\s+(?=[A-Z0-9"“(])/).filter((s) => s.trim()).length;
 }
 
-/** The checklist label for a step with no `title`: its first sentence, cut to 48 characters. */
+/** The checklist label for a step with no `title`: its whole first sentence. It is never cut: the list wraps it,
+ *  and a cut title ("Press the pencil on My case and open Steps: eac…", 2026-12-20) hid what the step asks. */
 export function titleFromSay(say: string): string {
-	const first = say.trim().split(/(?<=[.!?])\s/)[0].replace(/[.!?]+$/, "");
-	return first.length > 48 ? `${first.slice(0, 47).trimEnd()}…` : first;
+	return say.trim().split(/(?<=[.!?])\s/)[0].replace(/[.!?]+$/, "");
+}
+
+/** What a step card says under its title: `say` without its first sentence when the title IS that sentence (so it
+ *  isn't said twice), else all of it. */
+export function sayAfterTitle(step: Pick<GuideStep, "title" | "say">): string {
+	const parts = step.say.trim().split(/(?<=[.!?])\s+/);
+	if (parts[0].replace(/[.!?]+$/, "") !== step.title) return step.say;
+	return parts.slice(1).join(" ");
 }
 
 /** `done_when` from the spec: `{installed: true}`, `{run_succeeded: solve_case}`, `{manual: true}`, … */
@@ -311,13 +325,17 @@ export interface StepState {
 	index: number;
 	done: boolean;
 	via: TickVia | null;
+	/** The learner moved on from it without doing it (Skip). Not done; never the current step. */
+	skipped: boolean;
 }
 
 export interface GuideStatus {
 	steps: StepState[];
-	/** The first step not done, in order; null when the guide is finished. */
+	/** The first step neither done nor skipped, in order; null when none is left. */
 	current: StepState | null;
 	done: number;
+	/** Steps skipped and not done since. */
+	skipped: number;
 	total: number;
 	/** Per chapter: [done, total]. */
 	chapters: Array<{ id: string; title: string; done: number; total: number }>;
@@ -336,18 +354,50 @@ export function evaluateStep(step: GuideStep, live: GuideLive, progress: GuidePr
 	return { done: false, via: null };
 }
 
-export function guideStatus(g: Guide, live: GuideLive, progress: GuideProgress): GuideStatus {
+export function guideStatus(g: Guide, live: GuideLive, progress: GuideProgress, skipped: readonly string[] = []): GuideStatus {
 	const steps: StepState[] = [];
+	const skip = new Set(skipped);
 	g.chapters.forEach((c, ci) => c.steps.forEach((s, si) => {
 		const e = evaluateStep(s, live, progress);
-		steps.push({ step: s, chapter: ci, index: si, done: e.done, via: e.via });
+		steps.push({ step: s, chapter: ci, index: si, done: e.done, via: e.via, skipped: !e.done && skip.has(s.id) });
 	}));
 	const chapters = g.chapters.map((c, ci) => {
 		const mine = steps.filter((s) => s.chapter === ci);
 		return { id: c.id, title: c.title, done: mine.filter((s) => s.done).length, total: mine.length };
 	});
 	const done = steps.filter((s) => s.done).length;
-	return { steps, current: steps.find((s) => !s.done) ?? null, done, total: steps.length, chapters };
+	return { steps, current: steps.find((s) => !s.done && !s.skipped) ?? null, done, skipped: steps.filter((s) => s.skipped).length, total: steps.length, chapters };
+}
+
+// ── moving through the steps (Next, Skip) ─────────────────────────────────────
+
+/** The step after `id`, in order (any state), or null at the end. Next shows it; nothing is ticked. */
+export function stepAfter(st: Pick<GuideStatus, "steps">, id: string): StepState | null {
+	const i = st.steps.findIndex((s) => s.step.id === id);
+	return i >= 0 ? st.steps[i + 1] ?? null : null;
+}
+
+/** Where Skip goes: the first step after `id` that is neither done nor skipped, else the first such step before it,
+ *  else the step after it. Skipping a long run therefore lands on what is still left to do. */
+export function stepAfterSkip(st: Pick<GuideStatus, "steps">, id: string): StepState | null {
+	const i = st.steps.findIndex((s) => s.step.id === id);
+	const open = (s: StepState) => !s.done && !s.skipped && s.step.id !== id;
+	return st.steps.slice(i + 1).find(open) ?? st.steps.slice(0, Math.max(0, i)).find(open) ?? (i >= 0 ? st.steps[i + 1] ?? null : null);
+}
+
+/** The skipped list after a Skip (`on`) or a "Do it after all" (`!on`): no repeats. */
+export function applySkip(list: readonly string[], id: string, on: boolean): string[] {
+	const out = list.filter((x) => x !== id);
+	return on ? [...out, id] : out;
+}
+
+/** The kept skipped list (this browser), tolerating junk. */
+export function parseSkipped(raw: string | null): string[] {
+	if (!raw) return [];
+	try {
+		const v = JSON.parse(raw) as unknown;
+		return Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && ID.test(x)))] : [];
+	} catch { return []; }
 }
 
 /** Steps the rail shows done from live state (an install, a run, a token, a push, a stage opened, a verdict) that
@@ -382,7 +432,9 @@ export function staleForkTicks(g: Guide, live: GuideLive, progress: GuideProgres
 
 // ── words ─────────────────────────────────────────────────────────────────────
 
-/** "Chapter 2 of 5 · step 3 of 4". */
+/** "Chapter 2 of 5 · step 3 of 4": where the step on the card is. The rail's heading passes the step it SHOWS, not
+ *  the first one not done: before 2026-12-20 it said the latter, so viewing a chapter-4 step read "Chapter 5 of 5"
+ *  once the learner had ticked past it, and the line never moved while they browsed. */
 export function positionWords(g: Guide, st: Pick<StepState, "chapter" | "index"> | null): string {
 	if (!st) return `All ${g.chapters.length} chapters done`;
 	const steps = g.chapters[st.chapter]?.steps.length ?? 0;
@@ -450,8 +502,16 @@ export function targetRoute(t: GuideTarget, ctx: RouteCtx): string | null {
 		case "claude_code.button": return `/studio/apps/${app}`;
 		case "workflow.run":
 		case "workflow.canvas":
+		// The pencil sits on the workflow's panel; Add a workflow grows under the workflow once it is selected.
+		case "workflow.edit":
+		case "graph.add_workflow":
 		// A workflow opens as its panel on the app's map (/w/:loop redirects to ?wf=, 2026-12-13).
 		case "workflow.stage": return wf ? `/studio/apps/${app}?wf=${wf}` : `/studio/apps/${app}`;
+		// The editor opens from the address once, as the map mounts (?edit=<id>); on the map already, GuideHost asks
+		// for it with openEditWorkflow instead.
+		case "workflow.steps": return wf ? `/studio/apps/${app}?wf=${wf}&edit=${wf}` : `/studio/apps/${app}`;
+		case "experiments.add_versions":
+			return ctx.experiment ? `/studio/apps/${app}?exp=${encodeURIComponent(ctx.experiment)}` : `/studio/apps/${app}`;
 		case "run.result":
 		case "run.why": return wf && ctx.runId ? `/studio/apps/${app}/w/${wf}/r/${encodeURIComponent(ctx.runId)}` : wf ? `/studio/apps/${app}?wf=${wf}` : `/studio/apps/${app}`;
 		case "tokens.create": return `/studio/account/tokens`;
@@ -475,8 +535,8 @@ export function guideStageOf(nodeId: string): string | null {
 /** The selector for one stage node of a workflow's graph (`show.stage`): its node carries data-guide-stage. */
 export const stageSelector = (stage: string) => `[data-guide="workflow.stage"][data-guide-stage="${stage.replace(/["\\]/g, "")}"]`;
 
-/** What a Show me points at, beyond the anchor: the workflow it is about and one stage of it. */
-export interface AnchorScope { workflow?: string; stage?: string }
+/** What a Show me points at, beyond the anchor: the workflow it is about and one stage of it, or the experiment. */
+export interface AnchorScope { workflow?: string; stage?: string; experiment?: string }
 
 // ── looking for a control for a while ─────────────────────────────────────────
 
@@ -505,7 +565,10 @@ export function pollFor<T>(find: () => T | null, ms: number, done: (found: T | n
 	return () => { live = false; };
 }
 
-const WORKFLOW_SCOPED: ReadonlySet<GuideTarget> = new Set(["workflow.run", "workflow.canvas", "workflow.stage", "run.why", "run.result"]);
+const WORKFLOW_SCOPED: ReadonlySet<GuideTarget> = new Set(["workflow.run", "workflow.canvas", "workflow.stage", "run.why", "run.result",
+	"workflow.edit", "workflow.steps", "graph.add_workflow"]);
+/** Anchors that belong to one experiment (data-guide-experiment): a step naming its experiment rings only that one's. */
+const EXPERIMENT_SCOPED: ReadonlySet<GuideTarget> = new Set(["experiments.add_versions"]);
 
 /** The selectors that may answer a Show me, best first. A workflow's control carries data-guide-workflow (its Run
  *  button, its canvas, the run panel), so a step about solve_case never rings another workflow's Run that happens to
@@ -513,6 +576,10 @@ const WORKFLOW_SCOPED: ReadonlySet<GuideTarget> = new Set(["workflow.run", "work
  *  stage is looked for inside its workflow's canvas, then (no stage of that name drawn) any stage of it. */
 export function anchorQueries(t: GuideTarget, scope: AnchorScope = {}): string[] {
 	const clean = (v: string) => v.replace(/["\\]/g, "");
+	if (scope.experiment && EXPERIMENT_SCOPED.has(t)) {
+		const own = `[data-guide-experiment="${clean(scope.experiment)}"]`;
+		return [`${anchorSelector(t)}${own}`, `${own} ${anchorSelector(t)}`];
+	}
 	const wf = scope.workflow && WORKFLOW_SCOPED.has(t) ? clean(scope.workflow) : "";
 	const stage = t === "workflow.stage" && scope.stage ? stageSelector(scope.stage) : "";
 	if (!wf) return stage ? [stage, anchorSelector(t)] : [anchorSelector(t)];
@@ -539,16 +606,18 @@ export const ONBOARDING_APP = { slug: "4886ae45-8471-4e6d-87a5-b8e8257ad112/onbo
 export const KNOWN_GUIDES: Record<string, string> = { [ONBOARDING_APP.appName]: ONBOARDING_APP.guide };
 
 /** The header's guide button: "start" on the page of an app with a guide that is not the one running here,
- *  "resume" when the running guide's rail is hidden, else nothing. Before this, a guide could only be started
- *  from the signup wizard, so an existing account (or another browser) never saw the rail (found live 12-19). */
+ *  "resume" when the running guide's rail is hidden, "show" while it is open, else nothing. "show" keeps the button
+ *  the app's start page points at ("Start the guide at top right") on screen: it vanished while the guide was open
+ *  (2026-12-20). Before 12-19, a guide could only be started from the signup wizard, so an existing account (or
+ *  another browser) never saw the rail. */
 export function guideButton(pathname: string, active: (ActiveGuide & { open: boolean }) | null,
-	known: Record<string, string> = KNOWN_GUIDES): { kind: "start"; app: string; guide: string } | { kind: "resume" } | null {
+	known: Record<string, string> = KNOWN_GUIDES): { kind: "start"; app: string; guide: string } | { kind: "resume" } | { kind: "show" } | null {
 	const m = /^\/studio\/(?:apps|a)\/([^/?#]+)/.exec(pathname); // the app's research page or one of its own pages
 	let app = "";
 	try { app = m ? decodeURIComponent(m[1]) : ""; } catch { app = ""; }
 	const guide = app ? known[app] : undefined;
 	if (guide && !(active && active.app === app && active.guide === guide)) return { kind: "start", app, guide };
-	if (active && !active.open) return { kind: "resume" };
+	if (active) return active.open ? { kind: "show" } : { kind: "resume" };
 	return null;
 }
 

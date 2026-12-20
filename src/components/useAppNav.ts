@@ -3,7 +3,7 @@
 // QuantSection runtime-fetch pattern (fetch on mount + 60s poll + an
 // invalidate event so an install can refresh the rail immediately).
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Boxes, Database, LineChart, BarChart3, Newspaper, TrendingUp, Globe,
   Activity, Coins, Users, CandlestickChart, MessagesSquare, Brain, Cpu,
@@ -12,6 +12,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { clearMeCache, me, type MeAppCard } from "@/api/me";
+import { announceAppChanged, appArrivals, appStatuses } from "@/lib/app-refresh";
+import { APP_FORKED_EVENT } from "@/lib/app-fork";
 import { registerAppLabel, registerAppSurfacePresence } from "@/components/workflow/AppCard";
 
 export const APP_NAV_INVALIDATE = "studio:apps-invalidate";
@@ -20,6 +22,8 @@ export const APP_NAV_INVALIDATE = "studio:apps-invalidate";
 // is just a safety net for changes made out-of-band (CLI install), so a slow
 // 5-min tick is plenty; a 60s poll was pure redundant load on /me/apps.
 const POLL_MS = 300_000;
+/** While an app is installing, the list is read this often, so its arrival refreshes the open pages at once. */
+const INSTALLING_POLL_MS = 5_000;
 
 const ICONS: Record<string, LucideIcon> = {
   "boxes": Boxes,
@@ -115,30 +119,48 @@ export interface AppNavSection {
 
 export function useAppNav(): AppNavSection[] {
   const [apps, setApps] = useState<MeAppCard[]>([]);
+  // The statuses of the last read: an app that was installing and now isn't (or appeared, ready, between two reads)
+  // just arrived, and the pages showing it read it again (lib/app-refresh; 2026-12-20, an install drew the old copy
+  // for a minute).
+  const lastStatuses = useRef<Map<string, string> | null>(null);
+  const installing = apps.some((a) => a.status === "installing");
   useEffect(() => {
     let live = true;
     const tick = () =>
       me.listApps()
-        .then((r) => { if (live) setApps(r.apps || []); })
+        .then((r) => {
+          if (!live) return;
+          const list = r.apps || [];
+          const arrived = appArrivals(lastStatuses.current, list);
+          lastStatuses.current = appStatuses(list);
+          setApps(list);
+          for (const name of arrived) announceAppChanged(name, "installed");
+        })
         .catch(() => { /* soft-fail; sidebar keeps fixed entries */ });
     tick();
-    const id = window.setInterval(tick, POLL_MS);
+    const id = window.setInterval(tick, installing ? INSTALLING_POLL_MS : POLL_MS);
     const onInvalidate = () => tick();
     window.addEventListener(APP_NAV_INVALIDATE, onInvalidate);
     // An app made, restored, installed or removed (studio:data "apps"): read the list again, past the short cache
     // (R15 bug 12: a new app appeared in the sidebar only after a refresh).
     const onData = (e: Event) => {
       const scopes = (e as CustomEvent<{ scopes?: string[] }>).detail?.scopes;
+      // An arrival's own announcement comes back here too: the read after it finds the app settled, so it
+      // announces nothing again (appArrivals compares with the last read).
       if (scopes?.includes("apps")) { clearMeCache(); tick(); }
     };
+    // A copy made ("Make my own copy") is the person's own app now: its owner, files and workflows are read again.
+    const onForked = (e: Event) => { const app = (e as CustomEvent<{ app?: string }>).detail?.app; if (app) announceAppChanged(app, "forked"); };
     window.addEventListener("studio:data", onData);
+    window.addEventListener(APP_FORKED_EVENT, onForked);
     return () => {
       window.removeEventListener("studio:data", onData);
+      window.removeEventListener(APP_FORKED_EVENT, onForked);
       live = false;
       window.clearInterval(id);
       window.removeEventListener(APP_NAV_INVALIDATE, onInvalidate);
     };
-  }, []);
+  }, [installing]);
 
   const seen = new Set<string>();
   const bySection = new Map<string, AppNavItem[]>();
