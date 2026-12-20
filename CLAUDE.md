@@ -1150,6 +1150,13 @@ with no workflow at all.
 - **Chain stages on the canvas**: `projectXpio` draws `engine.stages` one node each (`stage:<id>`; parents come from
   `needs`, else the stage before). A `{module}` stage wears a "measurement" pill. Status comes from the latest
   cycle's `summary.stages` via `run-graph stageRowWords`.
+- **Edit steps on a layout-v2 workflow** (2026-12-20, after #716's read-only stopgap): when `workflows/<id>.yaml` is
+  the workflow itself (`workflow-shape isWorkflowFile`), it is "no separate graph": the chain's stages draw and edit on
+  the canvas like any chain (remove, add, inputs, Change type), plus **Run earlier / Run later** on a stage's panel
+  (`service-steps moveStage`, a plain line only; re-links `needs`) and helper workflows in the picker. Save sends the
+  stages inside the merged spec (`setWorkflowShape`; an unchanged node keeps its YAML, so a move only moves nodes) and
+  the scheduler writes them into the file (LumidOS #289). `ownFileRefusal` keeps `OWN_FILE_WORDS` for the one thing
+  the spec can't say: a step graph drawn for the whole workflow, or any file sent over a workflow's own file.
 - **Claude Code dialog** is two blocks: "Set up this computer (once)" and "Open this …" (`openBlock`). The second is
   idempotent: it clones only if `<dir>/.git` is missing, then fetches and switches. `test:claude-code` (node ≥22)
   pastes it twice into a real temp repo.

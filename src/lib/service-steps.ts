@@ -17,7 +17,7 @@
 import { measureStepId, type FeedbackStep } from "./app-spec";
 import type { MeasureService } from "./measure-service";
 import { inputLabel } from "./modules";
-import { addNode, ancestors, fixStepRefs as fixGraphRefs, removeNode, type Stage } from "./step-graph";
+import { addNode, ancestors, fixStepRefs as fixGraphRefs, isBranched, removeNode, type Stage } from "./step-graph";
 
 export type { Stage } from "./step-graph";
 export type NamedValue = { name: string; value: string };
@@ -256,14 +256,20 @@ export function fixStepRefs(stages: Stage[]): { stages: Stage[]; dropped: string
 	return fixGraphRefs(stages);
 }
 
-/** Move a step `by` places (−1 up, +1 down); references it would break are dropped. */
-export function moveStage(stages: Stage[], use: string, by: -1 | 1): { stages: Stage[]; dropped: string[] } {
+/** Move a step `by` places (−1 up, +1 down); references it would break are dropped.
+ *  A chain's order is its links (each stage runs after the one listed before it, the rule
+ *  adapters/xpio `stageParents` draws by), so stages the editor carries with explicit `needs`
+ *  are moved only while they form one line, and are re-linked in their new order. Steps that
+ *  branch (or run after the measurement) are refused in words: change what a step runs after. */
+export function moveStage(stages: Stage[], use: string, by: -1 | 1): { stages: Stage[]; dropped: string[]; error?: string } {
 	const i = stages.findIndex((s) => s.use === use);
 	const j = i + by;
 	if (i < 0 || j < 0 || j >= stages.length) return { stages, dropped: [] };
+	if (isBranched(stages)) return { stages, dropped: [], error: "These steps branch, so change what a step runs after instead." };
 	const next = [...stages];
 	[next[i], next[j]] = [next[j], next[i]];
-	return fixStepRefs(next);
+	const linked = stages.some((s) => s.needs) ? next.map((s, k) => ({ ...s, needs: k ? [next[k - 1].use] : [] })) : next;
+	return fixStepRefs(linked);
 }
 
 /** Remove any step (not only the last); what ran after it runs after its parents,
