@@ -1,5 +1,5 @@
 // Research Fleet API reference. Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { SBX_QUICKSTART, FLEET_API, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls } from "./fleet-api";
+import { OFFICE_GPU_MOVED_NOTE, SBX_QUICKSTART, FLEET_API, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls } from "./fleet-api";
 import { headingId } from "./heading-id";
 
 type Check = { name: string; run: () => void };
@@ -96,4 +96,8 @@ check("runmesh quickstart shows the GPU create and says who may use what", () =>
 	eq(SBX_QUICKSTART.code.includes("api.sbx.runmesh.ai/api/v1/sandboxes") && SBX_QUICKSTART.code.includes('"slices":1'), true);
 	eq(SBX_QUICKSTART.intro.includes("NUS is for admins") && !SBX_QUICKSTART.intro.includes("internal accounts"), true);
 	eq(agentGuide("office").includes("open to every account"), true);
+});
+
+check("the office note names the cards that moved and what the form still offers", () => {
+	eq(["5080", "5090", "6000 Ada", "runmesh.ai", "GB10"].every((w) => OFFICE_GPU_MOVED_NOTE.includes(w)), true);
 });

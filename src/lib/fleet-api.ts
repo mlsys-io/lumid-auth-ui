@@ -128,6 +128,11 @@ export function curlFor(g: FleetApiGroup, e: FleetEndpoint, site: FleetSite): st
 	return parts.join(" ");
 }
 
+/** Shown on the Sandboxes page's New sandbox form at the office site: the 5080 / 5090 / 6000 Ada cards are not rented there any more. */
+export const OFFICE_GPU_MOVED_NOTE =
+	"The office RTX 5080, RTX 5090 and RTX 6000 Ada cards are rented as runmesh.ai sandboxes now, open to every account. " +
+	"This form still offers the office GB10 and AMD cards and CPU sandboxes.";
+
 /** How to create a runmesh sandbox (CPU or GPU) with the E2B SDK. Domain and key shape as in the runmesh quickstart. */
 export const SBX_QUICKSTART = {
 	intro:
