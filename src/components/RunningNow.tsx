@@ -202,7 +202,7 @@ function PressedRunTile({ run, now }: { run: InFlightRun; now: number }) {
 	const live = useLiveRun(run.queued ? null : { app: run.app, workflow: run.loop, ts: run.ts });
 	const words = run.queued ? "Queued" : live.step || liveRunLine(run);
 	return (
-		<Tile to={runPath(run.app, run.loop, run.ts, { live: "1", version: run.branch_label || undefined })} startedAt={startedAt} now={now} live={!run.queued} where={live.where}
+		<Tile to={runPath(run.app, run.loop, run.ts, { live: "1", version: run.branch_label || undefined, intent: run.intent_id })} startedAt={startedAt} now={now} live={!run.queued} where={live.where}
 			label={`${wfName} — ${run.queued ? "queued" : "running"} for ${fmtDuration(elapsed)}`}
 			title={<>{wfName}</>}
 			action={run.queued ? <span>{words}</span> : <><span className="lumen-shine">{words}</span><WorkingDots /></>}
@@ -223,7 +223,7 @@ function useLiveRun(q: { run_id: string } | { app: string; workflow: string; ts:
 		const tick = async () => {
 			try {
 				const r = await me.runMeasurements(JSON.parse(key));
-				if (!stop) setOut({ step: liveStepsLine(asLiveSteps(r.steps), { gpu: liveGpuOf(r.items) }), where: liveWhereWords(r.items) });
+				if (!stop) setOut({ step: liveStepsLine(asLiveSteps(r.steps), { gpu: liveGpuOf(r.items), now: Date.now() / 1000 }), where: liveWhereWords(r.items) });
 			} catch { /* keep the last words; the next read may answer */ }
 			if (!stop && document.visibilityState !== "hidden") timer = window.setTimeout(tick, 10_000);
 			else if (!stop) timer = window.setTimeout(tick, 30_000);
@@ -404,9 +404,9 @@ function useLocalPresses(app: string | undefined): [LocalPress[], (seen: (p: Loc
 	useEffect(() => {
 		if (!app) { setPresses([]); return; }
 		const onPressed = (e: Event) => {
-			const d = (e as CustomEvent<{ app?: string; loop?: string; versions?: string[]; at?: number }>).detail;
+			const d = (e as CustomEvent<{ app?: string; loop?: string; versions?: string[]; at?: number; intent?: string }>).detail;
 			if (!d?.app || d.app !== app || !d.loop) return;
-			const p: LocalPress = { app: d.app, loop: d.loop, versions: d.versions ?? [], at: d.at ?? Date.now() / 1000 };
+			const p: LocalPress = { app: d.app, loop: d.loop, versions: d.versions ?? [], at: d.at ?? Date.now() / 1000, ...(d.intent ? { intent: d.intent } : {}) };
 			setPresses((xs) => [...xs.filter((x) => Date.now() / 1000 - x.at <= PRESS_HOLD_S), p]);
 		};
 		window.addEventListener("studio:run-pressed", onPressed);
@@ -420,11 +420,11 @@ function useLocalPresses(app: string | undefined): [LocalPress[], (seen: (p: Loc
 }
 
 /** A press nothing on lum.id lists yet: "Starting", linked to the run page that finds it in flight. */
-function LocalPressTile({ app, press, now }: { app: string; press: { loop: string; version: string | null; at: number }; now: number }) {
+function LocalPressTile({ app, press, now }: { app: string; press: { loop: string; version: string | null; at: number; intent?: string }; now: number }) {
 	const wfName = loopLabel("", press.loop);
 	const version = press.version ? versionLabel(press.version) : "";
 	return (
-		<Tile to={runPath(app, press.loop, toCycleId(Math.floor(press.at)), { live: "1" })} startedAt={press.at} now={now} live={false}
+		<Tile to={runPath(app, press.loop, toCycleId(Math.floor(press.at)), { live: "1", intent: press.intent })} startedAt={press.at} now={now} live={false}
 			label={`${wfName}${version ? `, ${version}` : ""} — starting`}
 			title={<>{wfName}{version && <span className="font-normal text-ink-600"> · {version}</span>}</>}
 			action={<><span className="text-ink-700">Starting</span><WorkingDots /></>}

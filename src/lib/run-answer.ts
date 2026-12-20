@@ -63,7 +63,8 @@ export function humanMetric(key: string, opts: { measured?: boolean } = {}): Met
 	if (per) unit = unit ? `${unit} ${per}` : per;
 	// A ratio of two readings has no unit of its own: ratio_decode_tok_s is ×1.46, not 1.46 tok/s.
 	if (ratio) unit = "";
-	const words = k.split(/[_\s]+/).filter(Boolean).map((w) => ACRONYMS[w.toLowerCase()] ?? w.toLowerCase());
+	// A short code with a number is an id, said in capitals: a grader's checks pa1 … pa6 read "PA1", not "Pa1".
+	const words = k.split(/[_\s]+/).filter(Boolean).map((w) => ACRONYMS[w.toLowerCase()] ?? (/^[a-z]{2}\d{1,2}$/i.test(w) ? w.toUpperCase() : w.toLowerCase()));
 	let label = words.join(" ");
 	label = label.charAt(0).toUpperCase() + label.slice(1); // acronyms are already upper
 	if (pct) label = `${label} ${pct}`;

@@ -18,6 +18,7 @@ import { plural } from "@/lib/activity";
 import { EmptyStudies } from "@/components/illustrations/scenes";
 import { experimentLabel } from "@/lib/research-map";
 import { studyVerdict } from "@/lib/study-verdict";
+import { experimentHref } from "@/lib/selection-url";
 
 type Row = MeExperiment & { app: string };
 
@@ -36,8 +37,8 @@ export default function StudioExperiments() {
 		return rows;
 	}, [rows, filter]);
 
-	// One row per experiment, grouped by app — clicking opens the grounded
-	// chat (the hypothesis + variant comparison live in the conversation).
+	// One row per experiment, grouped by app — clicking opens it on its app's research map; "ask" (on hover)
+	// still opens the grounded chat.
 	//
 	// Forks inherit the parent app's experiments[], so the same experiment id
 	// (e.g. "ai_minds") recurs across every fork you've installed — producing
@@ -65,6 +66,9 @@ export default function StudioExperiments() {
 			metaLines: verdict ? 2 : 1,
 			section: appTitle(e.app),
 			ask: askExperiment(e.app, `${e.app}:${e.id}`, e.id),
+			// A row opens the experiment on its app's research map (its panel). It used to fire a chat ask, which
+			// has no chat on this page, so it parked the ask and landed on the Studio home (2026-12-20 pass, #5).
+			navTo: experimentHref(e.app, e.id),
 		} as IndexRow;
 	});
 

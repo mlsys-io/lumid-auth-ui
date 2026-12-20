@@ -19,7 +19,9 @@ export interface AgreementRow { metric: string; first: string; second: string; g
 export interface RunAgreement { firstLabel: string; secondLabel: string; rows: AgreementRow[]; headline: string }
 
 const obj = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
-const NOT_A_RESULT = /^(cost_usd|duration_s|stage_passed|cpu_s|gpu_s|wall_s|saved_cpu_s|saved_gpu_s|objective|status|seed|n)$/;
+// What a step spent is not a result two steps can agree on: "LLM was 236% higher" compared Act's model bill with the
+// grader's (2026-12-20, onboarding pass #8), and was the only row of the run's ACT VS ANALYZE table.
+const NOT_A_RESULT = /^(cost_usd|duration_s|stage_passed|cpu_s|gpu_s|wall_s|saved_cpu_s|saved_gpu_s|objective|status|seed|n|llm|tokens|calls)$|_(usd|tokens|calls)$/;
 
 function outputs(d: MeCycleDetail | null): Array<Record<string, unknown>> {
 	const s = obj(d?.summary) ?? {};

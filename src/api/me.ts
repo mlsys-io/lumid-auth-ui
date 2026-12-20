@@ -18,6 +18,7 @@ import { toCycleId } from "@/lib/cycle-id";
 import { notStartedReason } from "@/lib/run-skip";
 import { commitOfResult, noteSaveEnded, noteSaveStarted } from "@/lib/own-saves";
 import { APP_LOCAL_EDIT_EVENT, isLocalOnly } from "@/lib/app-fork";
+import { STREAM_HEALTHY_MS, streamRetryDelayMs } from "@/lib/stream-retry";
 
 export const ME_BASE =
   // Vite-inlined env. In prod (lum.id deploy) and xp.io/go deploy both
@@ -362,6 +363,8 @@ export interface InFlightRun {
   /** The press time as a cycle id (20261212T135339Z). */
   ts: string;
   queued?: boolean;
+  /** The run request's id: what Run answered as `run_id` / `job_id`. */
+  intent_id?: string;
   /** The version this run is, when identity says (a batch's runs share one press second, so the time can't tell them apart). */
   branch_label?: string | null;
   job?: { id?: string; site?: string; status?: string } | null;
@@ -372,7 +375,11 @@ export interface InFlightRun {
 function runPressed<T>(app: string, loop: string, versions: string[] = []): (r: T) => T {
   return (r: T) => {
     try {
-      window.dispatchEvent(new CustomEvent("studio:run-pressed", { detail: { app, loop, versions, at: Date.now() / 1000 } }));
+      // The press's own id from lum.id (the run request's id: `run_id` / `job_id`, or a queued batch's `intent_id`),
+      // so the run page follows THIS press rather than whichever run sits nearest the browser's clock.
+      const o = (r && typeof r === "object" ? r : {}) as { run_id?: unknown; job_id?: unknown; intent_id?: unknown };
+      const id = [o.run_id, o.job_id, o.intent_id].find((x): x is string => typeof x === "string" && !!x);
+      window.dispatchEvent(new CustomEvent("studio:run-pressed", { detail: { app, loop, versions, at: Date.now() / 1000, ...(id ? { intent: id } : {}) } }));
     } catch { /* no window */ }
     return r;
   };
@@ -634,8 +641,10 @@ export const me = {
       `/agents/${encodeURIComponent(app)}/workflows/${encodeURIComponent(loop)}`,
       body,
     ),
+  // 202 {job_id, run_id, state}: both ids are the run request's (an intent id), not the run's folder name — the
+  // runner names the run when it starts (scheduled:<app>:<loop>:<ts>), which /me/runs/measurements then reports.
   runLoopNow: (app: string, loop: string, args?: Record<string, unknown>) =>
-    call<{ job_id: string; state: string }>(
+    call<{ job_id: string; run_id?: string; state: string }>(
       "POST",
       `/agents/${encodeURIComponent(app)}/workflows/${encodeURIComponent(loop)}/run`,
       { args },
@@ -680,7 +689,7 @@ export const me = {
       args?: Record<string, unknown>;
     },
   ) =>
-    call<{ job_id: string; state: string }>(
+    call<{ job_id: string; run_id?: string; state: string }>(
       "POST",
       // The run-now/fork route: /me/agents/:agent/workflows/:workflow/run
       // (mode now → MeLoopRunNow, which reads from_run_ts/variant/branch_label).
@@ -1654,6 +1663,8 @@ export interface MeCycleListItem {
   in_flight?: boolean;
   /** Pressed, not started yet. */
   queued?: boolean;
+  /** An in-flight row's run request id (what Run answered), when identity says. */
+  intent_id?: string;
   /** The fleet job a running run submitted (named <app>:<workflow>:<run>). */
   job?: { id: string; site?: string; status?: string } | null;
   duration_s?: number;
@@ -1909,17 +1920,43 @@ function dispatchStreamData(payload: any) {
   }
 }
 
+let streamFailures = 0;
+let streamRetryTimer = 0;
+
+function scheduleStreamRetry() {
+  if (streamRetryTimer || streamSubs.size === 0) return;
+  const wait = streamRetryDelayMs(streamFailures);
+  streamFailures += 1;
+  streamRetryTimer = window.setTimeout(() => {
+    streamRetryTimer = 0;
+    if (!streamCtl && streamSubs.size > 0) openRunsStream();
+  }, wait);
+}
+
+// Back online: try at once rather than wait out the backoff.
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    if (streamCtl || streamSubs.size === 0) return;
+    if (streamRetryTimer) { window.clearTimeout(streamRetryTimer); streamRetryTimer = 0; }
+    openRunsStream();
+  });
+}
+
 function openRunsStream() {
   const ctl = new AbortController();
   streamCtl = ctl;
+  const opened = Date.now();
   (async () => {
+    // Signed out (401/403): reconnecting can't help until the page is loaded again.
+    let refused = false;
     try {
       const r = await fetch(`${ME_BASE}/api/v1/me/runs/stream`, {
         signal: ctl.signal,
         credentials: "include",
         headers: { Accept: "text/event-stream" },
       });
-      if (!r.ok || !r.body) return;
+      if (r.status === 401 || r.status === 403) refused = true;
+      if (!r.ok || !r.body) throw new Error(`runs stream: HTTP ${r.status}`);
       const reader = r.body.getReader();
       const decoder = new TextDecoder();
       let buf = "";
@@ -1942,10 +1979,12 @@ function openRunsStream() {
     } catch (e) {
       if (!ctl.signal.aborted) streamSubs.forEach((h) => h.error?.(e));
     }
-    // The server closed it (a deploy, a proxy timeout): reconnect while anyone still listens.
+    // The server closed it (a deploy, a proxy timeout) or the network dropped: reconnect while anyone still
+    // listens, backing off while it keeps failing.
     if (!ctl.signal.aborted && streamCtl === ctl) {
       streamCtl = null;
-      if (streamSubs.size > 0) window.setTimeout(() => { if (!streamCtl && streamSubs.size > 0) openRunsStream(); }, 5000);
+      if (Date.now() - opened >= STREAM_HEALTHY_MS) streamFailures = 0;
+      if (!refused) scheduleStreamRetry();
     }
   })();
 }
@@ -1956,6 +1995,7 @@ function subscribeStream(h: StreamHandler): () => void {
   return () => {
     streamSubs.delete(h);
     if (streamSubs.size === 0 && streamCtl) { streamCtl.abort(); streamCtl = null; }
+    if (streamSubs.size === 0 && streamRetryTimer) { window.clearTimeout(streamRetryTimer); streamRetryTimer = 0; }
   };
 }
 

@@ -64,7 +64,8 @@ export function pressedRunsToShow<T extends { app: string; loop: string; ts: str
 }
 
 /** A Run press this page saw (`studio:run-pressed`), before lum.id lists anything for it. */
-export interface LocalPress { app: string; loop: string; versions: string[]; at: number }
+/** `intent`: the run request id Run answered with, when it did (followed by the run page before any time guess). */
+export interface LocalPress { app: string; loop: string; versions: string[]; at: number; intent?: string }
 /** Something lum.id lists for a workflow (a queue row, a pressed run, a feed run), and when it was asked for. */
 export interface SeenWork { loop: string; at: number; /** The version it runs, when the listing says (a queue row's branch_label). */ version?: string | null }
 
@@ -92,11 +93,11 @@ export function pressSeen(p: LocalPress, seen: readonly SeenWork[]): boolean {
 
 export function pressesToShow(
 	presses: readonly LocalPress[], app: string, now: number, seen: readonly SeenWork[],
-): Array<{ loop: string; version: string | null; at: number }> {
-	const out: Array<{ loop: string; version: string | null; at: number }> = [];
+): Array<{ loop: string; version: string | null; at: number; intent?: string }> {
+	const out: Array<{ loop: string; version: string | null; at: number; intent?: string }> = [];
 	for (const p of presses) {
 		if (p.app !== app || now - p.at > PRESS_HOLD_S) continue;
-		for (const v of unseenVersions(p, seen)) out.push({ loop: p.loop, version: v, at: p.at });
+		for (const v of unseenVersions(p, seen)) out.push({ loop: p.loop, version: v, at: p.at, ...(p.intent ? { intent: p.intent } : {}) });
 	}
 	return out.sort((a, b) => b.at - a.at);
 }

@@ -41,6 +41,7 @@ import { opLabel } from "@/components/research/StepNodePanel";
 import { useMeasureServices } from "@/hooks/useMeasureServices";
 import { useRunLine } from "@/hooks/useRunLine";
 import { asLiveSteps, liveGpuOf, liveStepsLine } from "@/lib/run-details";
+import { lastScoreWords } from "@/lib/run-lead";
 import { runLineWords } from "@/lib/service-line";
 import { chainStages } from "@/lib/app-spec";
 import { inputChangeWords, inputChanges } from "@/lib/input-diff";
@@ -327,7 +328,9 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 				{/* The line opens the run it is about (2026-12-13, operator: '"Failing since 02:47 AM today · 4 runs in a
 				    row" not clickable'): failing → the newest failed run, else the newest run. */}
 				{(() => {
-					const text = running ? "Running now" : status.text;
+					// The newest finished run's number rides on the line (#9, 2026-12-20).
+					const score = running ? null : lastScoreWords(cycles ?? []);
+					const text = running ? "Running now" : score ? `${status.text} · ${score}` : status.text;
 					const done = (cycles ?? []).filter((c) => !c.running && !c.in_flight);
 					const newest = (pred: (c: (typeof done)[number]) => boolean) => done.filter(pred).sort((a, b) => (a.ts < b.ts ? 1 : -1))[0];
 					const target = running ? null : status.tone === "failing" ? newest((c) => c.ok === false) : newest(() => true);
@@ -805,7 +808,7 @@ function InFlightRun({ app, workflow, row, onCancel, cancelling, lineWords, href
 		const read = () => {
 			if (document.visibilityState !== "visible") return;
 			me.runMeasurements({ app, workflow, ts: row.ts })
-				.then((r) => { if (live) setStepLine(liveStepsLine(asLiveSteps(r.steps), { gpu: liveGpuOf(r.items) })); }).catch(() => {});
+				.then((r) => { if (live) setStepLine(liveStepsLine(asLiveSteps(r.steps), { gpu: liveGpuOf(r.items), now: Date.now() / 1000 })); }).catch(() => {});
 		};
 		read();
 		const t = window.setInterval(read, 10_000);
@@ -894,7 +897,7 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 			)}
 			{branch && ordered.length === 0 && <p className="text-caption text-ink-600">No runs on this branch yet.</p>}
 			{inFlight.length > 0 && <ul className="space-y-1" aria-label="Pressed, not finished">
-				{inFlight.map((c, i) => <InFlightRun key={`live-${c.ts}`} app={app} workflow={wf.id} row={c} onCancel={cancel} cancelling={busy === "cancel"} lineWords={i === 0 ? lineWords : null} href={runPath(app, wf.id, c.ts, { live: "1" })} />)}
+				{inFlight.map((c, i) => <InFlightRun key={`live-${c.ts}`} app={app} workflow={wf.id} row={c} onCancel={cancel} cancelling={busy === "cancel"} lineWords={i === 0 ? lineWords : null} href={runPath(app, wf.id, c.ts, { live: "1", intent: c.intent_id })} />)}
 			</ul>}
 			{/* Small boxes, one per run (2026-12-12, operator: "the workflow panel, runs section, can
 			    consolidate — maybe into small boxes"): status, what it ran with, its number, when. A box

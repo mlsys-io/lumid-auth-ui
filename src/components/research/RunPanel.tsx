@@ -16,7 +16,7 @@
 // three columns. The address is still the run's (`/w/:loop/r/:runId`), so links, reloads and Back keep
 // working. An address may be the time Run now was pressed: `resolveRun` opens the run that press became.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ClaudeCodeButton from "@/components/claude-code/ClaudeCodeButton";
 import { refForRun } from "@/lib/claude-code";
 import { AlertTriangle, Check, ChevronRight, Loader2, MessagesSquare, Play, XCircle } from "lucide-react";
@@ -36,7 +36,7 @@ import { stepsFromCycle } from "@/lib/progress-dots";
 import { stageOfStepId, stageOutput } from "@/lib/run-stage";
 import { StageOutputCard } from "@/components/research/StageOutputCard";
 import { guideSignal } from "@/components/guide/useGuide";
-import { asLiveSteps, cycleSeconds, liveGpuOf, liveStepsLine, resolveRun } from "@/lib/run-details";
+import { asLiveSteps, cycleSeconds, liveGpuOf, liveStepsLine, resolveRun, runIdTs, type LiveStep } from "@/lib/run-details";
 import { liveRunLine, siteWords, type LiveJob } from "@/lib/run-live";
 import { runAnswer, runFiles, runFitWarning, runMark, runOutputs, runSaid } from "@/lib/run-answer";
 import { cycleStatus, runStatus } from "@/lib/runStatus";
@@ -47,10 +47,12 @@ import { cn } from "@/lib/utils";
 const ask = (prompt: string, context: Record<string, unknown>) =>
 	window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt, context } }));
 
-export default function RunPanel({ app, loop, runId, version, title, onClose, onBack, backLabel, onResolved, style }: {
+export default function RunPanel({ app, loop, runId, version, intent, title, onClose, onBack, backLabel, onResolved, style }: {
 	app: string; loop: string; runId: string;
 	/** The version a press was for (?version=): runs pressed in one second share a time. */
 	version?: string | null;
+	/** The press's own run request id (?intent=, what Run answered): followed before any guess by time. */
+	intent?: string | null;
 	/** The workflow's name. */
 	title: string;
 	onClose: () => void;
@@ -62,7 +64,10 @@ export default function RunPanel({ app, loop, runId, version, title, onClose, on
 }) {
 	const { cycles, reload, watch } = useCycles(app, loop);
 	const [now, setNow] = useState(() => Date.now() / 1000);
-	const res = resolveRun(runId, cycles, now, version);
+	// The run's own id once the runner has named it (/me/runs/measurements `run_id`, read while it is live).
+	const [runTs, setRunTs] = useState<string | null>(null);
+	useEffect(() => { setRunTs(null); }, [runId, intent]);
+	const res = resolveRun(runId, cycles, now, version, { intent, runTs });
 	const ts = res.kind === "run" || res.kind === "live" || res.kind === "lookup" ? res.ts : null;
 	const row = ts ? cycles?.find((c) => c.ts === ts) ?? null : null;
 
@@ -81,6 +86,12 @@ export default function RunPanel({ app, loop, runId, version, title, onClose, on
 
 	// The run's record — only once it has one (a run in flight has none, and must never show another's).
 	const live = res.kind === "live" || res.kind === "starting" || !!row?.running;
+	// A live run that ends: everything built from runs (the map's numbers, the workflow's score) reads again.
+	const wasLive = useRef(live);
+	useEffect(() => {
+		if (wasLive.current && !live) window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["experiments", "runs", "cycles", "workflows"] } }));
+		wasLive.current = live;
+	}, [live]);
 	const [detail, setDetail] = useState<MeCycleDetail | null | false>(null);
 	const readFor = res.kind === "run" || res.kind === "lookup" ? ts : null;
 	useEffect(() => {
@@ -118,11 +129,11 @@ export default function RunPanel({ app, loop, runId, version, title, onClose, on
 		</div>
 	);
 	const actions = (<>
-		<button type="button" aria-label="Ask about this run" title="Ask the chat about this run" data-guide="run.why" data-guide-workflow={loop}
+		<button type="button" title="Ask the chat why this run went the way it did (it pre-fills the chat; you press send)" data-guide="run.why" data-guide-workflow={loop}
 			onClick={() => ask(info.status === "failed"
 				? `Why did the ${title} run of ${fmtWhen(shownTs)} fail, and how do I fix it?`
 				: `Explain what the ${title} run of ${fmtWhen(shownTs)} did and what it found.`, { app, loop, cycle: { app, loop, ts: shownTs } })}
-			className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900"><MessagesSquare className="h-3.5 w-3.5" /></button>
+			className="inline-flex h-6 items-center gap-1 rounded-md border border-ink-200 px-1.5 text-micro font-medium text-ink-800 hover:bg-ink-100 hover:text-ink-900"><MessagesSquare className="h-3.5 w-3.5" aria-hidden />Ask why</button>
 		<ClaudeCodeButton claudeRef={refForRun(app, loop, shownTs)} label="Open this run in Claude Code" className="h-6 w-6" />
 	</>);
 
@@ -131,7 +142,7 @@ export default function RunPanel({ app, loop, runId, version, title, onClose, on
 			<div className="scrollbar-hide min-h-0 flex-1 space-y-3 overflow-y-auto px-3.5 py-3" data-run-panel={shownTs}>
 				{res.kind === "reading" ? <div className="h-24 lumen-skeleton rounded-lg" role="status" aria-label="Reading the run" />
 					: missing ? <MissingRun loop={title} runId={runId} />
-					: live ? <LiveRun app={app} loop={loop} ts={ts} row={row} starting={res.kind === "starting"} elapsed={sec != null ? now - sec : null} onChanged={() => { void reload(); }} />
+					: live ? <LiveRun app={app} loop={loop} ts={ts ?? runId} row={row} starting={res.kind === "starting"} elapsed={sec != null ? now - sec : null} onRunTs={setRunTs} onChanged={() => { void reload(); }} />
 					: <DoneRun app={app} loop={loop} ts={shownTs} detail={detail} row={row} cycles={cycles ?? []} answerFailed={info.status === "failed"} onChanged={() => { void reload(); }} />}
 				{/* Everything else, one fold: what it used, its logs, every number, what it produced. Open while it runs. */}
 				{res.kind !== "reading" && !missing && (
@@ -158,14 +169,18 @@ function MissingRun({ loop, runId }: { loop: string; runId: string }) {
 	);
 }
 
-/** Pressed and not finished: where it is now, and Cancel. Its steps as they go are in Details, open. */
-function LiveRun({ app, loop, ts, row, starting, elapsed, onChanged }: {
+/** Pressed and not finished: where it is now, and Cancel. Its steps as they go are in Details, open.
+ *  `ts` may be the press time (an in-flight row), which is NOT the run's folder: the runner names the run seconds
+ *  later. The run's own id comes from /me/runs/measurements (`run_id`), and only that is ever read as a run. */
+function LiveRun({ app, loop, ts, row, starting, elapsed, onRunTs, onChanged }: {
 	app: string; loop: string; ts: string | null;
-	row: { queued?: boolean; job?: { id?: string; site?: string; status?: string } | null; running?: boolean } | null;
-	starting: boolean; elapsed?: number | null; onChanged: () => void;
+	row: { queued?: boolean; in_flight?: boolean; job?: { id?: string; site?: string; status?: string } | null; running?: boolean } | null;
+	starting: boolean; elapsed?: number | null; onRunTs?: (ts: string) => void; onChanged: () => void;
 }) {
 	const [job, setJob] = useState<LiveJob | null>(null);
-	const [stepLine, setStepLine] = useState("");
+	const [steps, setSteps] = useState<{ list: LiveStep[]; gpu?: string } | null>(null);
+	const [ownTs, setOwnTs] = useState<string | null>(null);
+	const [clock, setClock] = useState(() => Date.now() / 1000);
 	const [busy, setBusy] = useState(false);
 	const jobId = row?.job?.id;
 	useEffect(() => {
@@ -176,17 +191,30 @@ function LiveRun({ app, loop, ts, row, starting, elapsed, onChanged }: {
 		const t = window.setInterval(read, 5000);
 		return () => { on = false; window.clearInterval(t); };
 	}, [jobId]);
+	useEffect(() => { setOwnTs(null); setSteps(null); }, [ts]);
 	useEffect(() => {
-		if (!ts || row?.queued) { setStepLine(""); return; }
+		if (!ts || row?.queued) { setSteps(null); return; }
 		let on = true;
 		const read = () => {
 			if (document.visibilityState !== "visible") return;
-			me.runMeasurements({ app, workflow: loop, ts }).then((r) => { if (on) setStepLine(liveStepsLine(asLiveSteps(r.steps), { gpu: liveGpuOf(r.items) })); }).catch(() => {});
+			me.runMeasurements({ app, workflow: loop, ts }).then((r) => {
+				if (!on) return;
+				setSteps({ list: asLiveSteps(r.steps), gpu: liveGpuOf(r.items) });
+				const own = runIdTs(r.run_id);
+				if (own) { setOwnTs(own); onRunTs?.(own); }
+			}).catch(() => {});
 		};
 		read();
 		const t = window.setInterval(read, 10_000);
 		return () => { on = false; window.clearInterval(t); };
+	// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [app, loop, ts, row?.queued]);
+	// The running step's time counts up between reads.
+	useEffect(() => {
+		const t = window.setInterval(() => setClock(Date.now() / 1000), 1000);
+		return () => window.clearInterval(t);
+	}, []);
+	const stepLine = steps ? liveStepsLine(steps.list, { gpu: steps.gpu, now: clock }) : "";
 	const cancel = async () => {
 		setBusy(true);
 		try { await me.stopLoop(app, loop); toast.success("Cancelling the run", { description: "It stops at its next step." }); onChanged(); }
@@ -194,17 +222,21 @@ function LiveRun({ app, loop, ts, row, starting, elapsed, onChanged }: {
 		finally { setBusy(false); }
 	};
 	const words = starting ? (elapsed != null && elapsed >= 30 ? runningOnWords(siteWords(row?.job?.site), elapsed) : "Starting…") : row ? liveRunLine(row, job) : "";
+	// The run's folder, read for its step dots only when the list has it as a run (a running row, not a press): a run
+	// still going may have no record yet, and the press time never is one.
+	const folder = row?.running && !row.in_flight ? (ownTs ?? ts) : null;
 	return (
-		<div className="space-y-2" data-run-live>
+		<div className="space-y-2" data-run-live data-run-own={ownTs ?? ""}>
 			<div className="flex items-start gap-2 rounded-lg border border-lagoon-200 bg-lagoon-50/40 px-2.5 py-2 text-caption">
 				<span className="mt-1 h-2 w-2 flex-shrink-0 rounded-[2px] bg-lagoon-500 animate-lumen-breathe" aria-hidden />
-				<p className="min-w-0 flex-1 text-ink-800" role="status">{stepLine ? <span className="font-medium text-lagoon-700" data-run-step-line>{stepLine}<br /></span> : null}{words}</p>
+				{/* Where the run is now. Its steps' own line wins over the generic "Starting…" once the runner reports. */}
+				<p className="min-w-0 flex-1 text-ink-800" role="status">{stepLine ? <span className="font-medium text-lagoon-700" data-run-step-line>{stepLine}</span> : words}</p>
 				{!starting && (
 					<button type="button" onClick={cancel} disabled={busy}
 						className="flex-shrink-0 rounded-md border border-ink-200 bg-card px-1.5 py-0.5 text-micro text-ink-800 hover:border-brick-300 hover:text-brick-700 disabled:opacity-50">Cancel</button>
 				)}
 			</div>
-			{row?.running && ts && <RunSteps app={app} loop={loop} ts={ts} running />}
+			{folder && !stepLine && <RunSteps app={app} loop={loop} ts={folder} running />}
 		</div>
 	);
 }

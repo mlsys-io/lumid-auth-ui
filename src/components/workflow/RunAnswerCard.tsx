@@ -14,7 +14,7 @@
 
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Ban, CheckCircle2, ChevronRight, CircleDashed, MessagesSquare, PauseCircle } from "lucide-react";
+import { AlertTriangle, ArrowRight, Ban, Check, CheckCircle2, ChevronRight, CircleDashed, MessagesSquare, PauseCircle, X } from "lucide-react";
 import type { MeCycleDetail, MeCycleListItem } from "@/api/me";
 import {
 	runAnswer, runMetrics, primaryMetricKey, primaryHigherIsBetter, runExperiment, vsUsual, fmtMetricValue, runLimits, measuredOn,
@@ -28,6 +28,7 @@ import MetricReveal from "@/components/workflow/MetricReveal";
 import { triageFailure } from "@/lib/failure-triage";
 import { runAgreement, runUsage, nothingMeasured } from "@/lib/run-agreement";
 import { runDiscardTarget } from "@/lib/discard";
+import { isSpendKey, checklistWords, runChecklist, runMetricLabels, runReason, splitTiles } from "@/lib/run-lead";
 import { DiscardRun } from "@/components/research/DiscardResults";
 import { useRunContext, type RunContext } from "@/hooks/useRunContext";
 import { cn } from "@/lib/utils";
@@ -90,6 +91,7 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 }) {
 	const [showRaw, setShowRaw] = useState(false);
 	const [allAgree, setAllAgree] = useState(false);
+	const [allTiles, setAllTiles] = useState(false);
 	const fetched = useRunContext(app, context !== undefined);
 	const ctx = context !== undefined ? context : fetched;
 	const specGate = ctx?.gates[loop] ?? null;
@@ -112,7 +114,16 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 	const goalKeys = limitMetricKeys(goalLimits);
 	// The exercise this run was given (its `task` input), so the service's own yes/no says whose limits (round 15).
 	const exercise = exerciseOfRun(detail?.summary);
-	const metrics = done ? runMetrics(detail, 6, experiment, goalKeys) : a.tone === "failed" || a.tone === "not_run" ? runMetrics(detail, 6, experiment).filter((m) => m.value !== 0) : [];
+	// Every number the run reports, the first six shown and the rest one press away: a cap of 6 dropped a
+	// grader's sixth check (PA6) without a word (2026-12-20, onboarding pass).
+	// Spend (`llm` = model dollars, `*_usd`, tokens, calls) is not a result: it is said in "What it cost" and listed in
+	// Details → Every number, never as a bare "LLM 0.0074" tile — unless it IS what the run is scored on.
+	const scoredOn = primaryMetricKey(detail, experiment);
+	const allMetrics = (done ? runMetrics(detail, 200, experiment, goalKeys) : a.tone === "failed" || a.tone === "not_run" ? runMetrics(detail, 200, experiment).filter((m) => m.value !== 0) : [])
+		.filter((m) => m.key === scoredOn || !isSpendKey(m.key));
+	const tiles = splitTiles(allMetrics);
+	const metrics = allTiles ? allMetrics : tiles.shown;
+	const readable = runMetricLabels(detail);
 	const goalRows = done ? goalLimitRows(goalLimits, Object.fromEntries(runMetrics(detail, 200).map((m) => [m.key, m.value]))) : [];
 	const goalHead = goalLimitsHeadline(goalRows);
 	const pairs = a.tone === "running" || a.tone === "failed" ? [] : beforeAfter(detail);
@@ -120,20 +131,23 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 	const tables = a.tone === "running" || a.tone === "not_run" ? [] : runTables(detail);
 	const primary = primaryMetricKey(detail, experiment);
 	const hib = primaryHigherIsBetter(detail, experiment);
+	// The grader's own sentence for the score, and a check run's ✓ / ✗ lines: first, not in Details (#8, #14).
+	const reason = done || a.tone === "failed" ? runReason(detail, primary) : null;
+	const checks = a.tone === "running" ? [] : runChecklist(detail);
 	// History is the same version's runs (a version's own story, not every
 	// version's mix), and never for a count: "+133% vs usual" on "N designs"
 	// says nothing about how the run did.
 	const history = sameVersionRuns(cycles, listRow?.branch_label);
 	const usual = (() => {
 		if (!primary || !done || isCountKey(primary)) return null;
-		const p = metrics.find((m) => m.key === primary);
+		const p = allMetrics.find((m) => m.key === primary);
 		if (!p) return null;
 		const others = history.filter((c) => c.ts !== runId && c.ok).map((c) => keyMetricOf(c, primary)).filter((v): v is number => v != null);
 		return vsUsual(p.value, others, hib);
 	})();
 	const reveal = (() => {
 		if (!primary || !usual || !done) return null;
-		const p = metrics.find((m) => m.key === primary);
+		const p = allMetrics.find((m) => m.key === primary);
 		if (!p) return null;
 		const values = [...history].reverse()
 			.map((c) => ({ ts: c.ts, v: c.ts === runId ? p.value : (c.ok ? keyMetricOf(c, primary) : undefined) }))
@@ -184,6 +198,23 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 				))}
 			</div>
 
+			{reason && reason.text !== a.sentence && (
+				<p className="text-meta leading-snug text-ink-800" data-run-reason data-stage={reason.stage}>{reason.text}</p>
+			)}
+			{checks.length > 0 && (
+				<div data-run-checks>
+					<div className="eyebrow mb-1 text-ink-600">{checklistWords(checks)}</div>
+					<ul className="space-y-0.5">
+						{checks.map((c, i) => (
+							<li key={i} className="flex items-start gap-1.5 text-caption text-ink-800" data-check-ok={c.ok ? "1" : "0"}>
+								{c.ok ? <Check className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-gold-700" strokeWidth={3} aria-label="passed" />
+									: <X className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-brick-700" strokeWidth={3} aria-label="failed" />}
+								<span className="min-w-0">{c.text}</span>
+							</li>
+						))}
+					</ul>
+				</div>
+			)}
 			{goalHead && (
 				<div data-testid="goal-limits" data-tone={goalHead.tone}>
 					<div className="eyebrow text-ink-600 mb-1">Your goal&apos;s limits</div>
@@ -251,6 +282,35 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 					)}
 				</div>
 			)}
+			{metrics.length > 0 && (
+				<dl className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-1.5">
+					{metrics.map((m) => {
+						const isPrimary = m.key === primary;
+						return (
+							<div key={m.key} title={metricExplain(m.key) ?? m.key}
+								className={cn("rounded-md border bg-card px-2 py-1.5 min-w-0", isPrimary ? "border-gold-300" : "border-ink-200")}>
+								<dt className="text-micro text-ink-600 leading-tight" title={ownLimitsTitle(m.key, exercise, goalLimits)}>{ownLimitsLabel(m.key, exercise, goalLimits) ?? m.label}{readable[m.key.toLowerCase()] && <span className="text-ink-700" data-metric-name> · {readable[m.key.toLowerCase()]}</span>}</dt>
+								<dd className={cn("tabular-nums text-ink-900 break-words", isPrimary ? "text-read font-semibold" : "text-meta font-medium")}>{m.text}</dd>
+								{isPrimary && expName && m.key === experiment?.metric?.name && (
+									<dd className="text-micro text-ink-600 leading-tight" data-testid="run-experiment-metric">Experiment: {expName} · {hib ? "higher" : "lower"} is better</dd>
+								)}
+								{isPrimary && usual && (
+									<dd className={cn("text-micro font-medium value-pop", usual.better ? "text-gold-700" : "text-brick-700")}>{usual.text}</dd>
+								)}
+							</div>
+						);
+					})}
+				</dl>
+			)}
+			{tiles.more.length > 0 && (
+				<button type="button" onClick={() => setAllTiles((v) => !v)} aria-expanded={allTiles} data-more-metrics
+					className="text-micro text-ink-700 underline decoration-dotted hover:text-ink-900">
+					{allTiles ? "Show fewer numbers" : `${tiles.more.length} more number${tiles.more.length === 1 ? "" : "s"}`}
+				</button>
+			)}
+			{/* The key number against this version's last runs: draws in, then the delta pops. */}
+			{/* The key number against this version's last runs: draws in, then the delta pops. */}
+			{reveal && <MetricReveal {...reveal} />}
 			{where && <div className="text-caption text-ink-700"><span className="text-ink-600">Measured on: </span>{where}</div>}
 			{cost && <div className="text-caption text-ink-700" data-testid="run-cost"><span className="text-ink-600">What it cost: </span>{cost.words}</div>}
 			{pairs.length > 0 && (
@@ -291,28 +351,6 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 				</div>
 			)}
 
-			{metrics.length > 0 && (
-				<dl className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-1.5">
-					{metrics.map((m) => {
-						const isPrimary = m.key === primary;
-						return (
-							<div key={m.key} title={metricExplain(m.key) ?? m.key}
-								className={cn("rounded-md border bg-card px-2 py-1.5 min-w-0", isPrimary ? "border-gold-300" : "border-ink-200")}>
-								<dt className="text-micro text-ink-600 leading-tight" title={ownLimitsTitle(m.key, exercise, goalLimits)}>{ownLimitsLabel(m.key, exercise, goalLimits) ?? m.label}</dt>
-								<dd className={cn("tabular-nums text-ink-900 break-words", isPrimary ? "text-read font-semibold" : "text-meta font-medium")}>{m.text}</dd>
-								{isPrimary && expName && m.key === experiment?.metric?.name && (
-									<dd className="text-micro text-ink-600 leading-tight" data-testid="run-experiment-metric">Experiment: {expName} · {hib ? "higher" : "lower"} is better</dd>
-								)}
-								{isPrimary && usual && (
-									<dd className={cn("text-micro font-medium value-pop", usual.better ? "text-gold-700" : "text-brick-700")}>{usual.text}</dd>
-								)}
-							</div>
-						);
-					})}
-				</dl>
-			)}
-			{/* The key number against this version's last runs: draws in, then the delta pops. */}
-			{reveal && <MetricReveal {...reveal} />}
 			{/* Every per-item list the run returned (workloads, resamples, models, factors). */}
 			{tables.map((tb) => <RowsTable key={tb.key} t={tb} />)}
 			{/* Last, on its own row: a quiet control, not part of the result. A run

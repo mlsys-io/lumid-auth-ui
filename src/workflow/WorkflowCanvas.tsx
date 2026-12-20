@@ -299,12 +299,19 @@ function WorkflowCanvasInner({
 				onInit={(i) => {
 					rf.current = i;
 					if (showcase) return;
-					requestAnimationFrame(() => {
+					// Frame once every node has been MEASURED (up to ~20 frames): before that the bounds hold only the
+					// nodes' top-left corners, so a top-down graph was centred half a node too far right and its widest
+					// row (Data + Inputs) ran off the panel's right edge (2026-12-20, onboarding pass #8, the Act box).
+					let tries = 0;
+					const frame = () => {
+						const ns = i.getNodes();
+						if (ns.some((n) => !n.measured?.width) && tries++ < 20) { requestAnimationFrame(frame); return; }
 						// A tall pipeline must be pinned to the TOP: fitView centres
 						// both axes, which hides the first steps. Fit for the
 						// horizontal centring and zoom, then override y.
 						if (wrap.current) frameGraph(i, wrap.current, vertical, selectionRef.current, undefined, bottomRoom);
-					});
+					};
+					requestAnimationFrame(frame);
 				}}
 				fitView={showcase}
 				// No zoom wall: zoom out far enough to see a big graph whole, in close

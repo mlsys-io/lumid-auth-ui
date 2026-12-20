@@ -74,7 +74,8 @@ import { dirIdToSec, fmtAgo } from "@/lib/activity";
 import {
 	buildResearchTree, comparabilityNote, experimentStatus, humanId, mapSummary, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
 	type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
-	shortStatus, rowStatus, triedVersions, experimentLoop, runsOfExperiment, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver, bestOf} from "@/lib/research-map";
+	shortStatus, rowStatus, experimentLoop, runsOfExperiment, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver, bestOf} from "@/lib/research-map";
+import { experimentRunsEmptyWords, experimentVerdict, servedExperiment, triedFromDetail, type VerdictWords } from "@/lib/experiment-verdict";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
 import { loopLabel } from "@/lib/workflow-names";
 import { appTitle } from "@/components/workflow/AppCard";
@@ -142,6 +143,14 @@ function useResearchData(app: string) {
 	}, [app]);
 	useEffect(() => { setData(cache.get(app) ?? null); void load(); }, [app, load]);
 	useStudioRefetch(["experiments", "runs"], load);
+	// Read again every 2 min while the page is shown, and on coming back to it (#9, 2026-12-20: "the graph's clock
+	// froze" — the read time only moved on a studio:data event, and a dropped runs stream sent none).
+	useEffect(() => {
+		const again = () => { if (document.visibilityState === "visible") void load(); };
+		const t = window.setInterval(again, 120_000);
+		document.addEventListener("visibilitychange", again);
+		return () => { window.clearInterval(t); document.removeEventListener("visibilitychange", again); };
+	}, [load]);
 	return { data, reload: load };
 }
 
@@ -603,7 +612,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 // serves cloud apps from the run store). Cached per experiment.
 // `tried`: every version with a ledger row at ANY step. A version a gate
 // stopped at its first step has no row for the experiment's metric, yet it ran.
-type SeriesData = { series: MeExperimentDetail["series"]; runningMean: boolean; tried: string[] };
+type SeriesData = { series: MeExperimentDetail["series"]; runningMean: boolean; tried: string[]; state: Record<string, unknown> | null };
 const seriesCache = new Map<string, SeriesData>();
 function useSeries(app: string, id: string) {
 	const key = `${app}:${id}`;
@@ -616,12 +625,15 @@ function useSeries(app: string, id: string) {
 				const v = {
 					series: d.series || [],
 					runningMean: (d as { series_kind?: string }).series_kind === "running_mean",
-					tried: triedVersions(d.results),
+					// A version with a point on its own curve ran too (the curve is rebuilt from the run store when the
+					// ledger can't be read, and then `results` is empty).
+					tried: triedFromDetail(d),
+					state: d.state && typeof d.state === "object" ? d.state : null,
 				};
 				seriesCache.set(key, v);
 				if (live) setS(v);
 			})
-			.catch(() => { if (live) setS((cur) => cur ?? { series: [], runningMean: false, tried: [] }); });
+			.catch(() => { if (live) setS((cur) => cur ?? { series: [], runningMean: false, tried: [], state: null }); });
 		return () => { live = false; };
 	}, [app, id, key]);
 	return s;
@@ -678,6 +690,16 @@ function Fold({ id, title, hint, children }: { id: string; title: string; hint?:
 	);
 }
 
+/** The comparison lum.id made for an experiment, in words (`lib/experiment-verdict`). */
+function VerdictBox({ v }: { v: VerdictWords }) {
+	return (
+		<div data-exp-verdict data-separated={v.separated == null ? "" : String(v.separated)} className="rounded-lg border border-ink-200 bg-muted/40 px-2.5 py-2">
+			<div className={cn("flex items-center gap-1.5 text-caption font-semibold", TONE_TEXT[v.tone])}><span className={cn(dot(v.tone), "flex-shrink-0")} />{v.head}</div>
+			<p className="mt-0.5 text-caption leading-relaxed text-ink-700">{v.detail}</p>
+		</div>
+	);
+}
+
 function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onClose, onBack, backLabel, style, onCompare, onPickVersion, pickedVersion, spec, specText, onForm, onDelete }: {
 	/** Delete it from the app (asks first); absent when the app can't be changed here. */
 	onDelete?: () => void;
@@ -701,8 +723,11 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 }) {
 	const enter = usePanelEnter();
 	const glided = useAfterGlide(`${app}:${e.id}`);
-	const st = experimentStatus(e);
 	const seriesData = useSeries(app, e.id);
+	// The experiment as the richer of its two reads says it (the list's state can be older than, or blind to, the
+	// detail's — onboarding listed "None of its versions has run yet" above six runs, 2026-12-20).
+	const ex = useMemo(() => servedExperiment(e, seriesData), [e, seriesData]);
+	const st = experimentStatus(ex);
 	// "Add versions" opens a sheet; a shared experiment is the operator's, not the reader's to edit.
 	const [adding, setAdding] = useState(false);
 	// One page (2026-12-09, operator: "details - can show by default but need to be
@@ -717,7 +742,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 	// the page view, which has no panel, still opens it as a popup.
 	const addSheet = adding && !panel && <AddVersions app={app} e={e} onClose={() => setAdding(false)} />;
 	const series = seriesData?.series ?? null;
-	const versions = versionsOf(e, seriesData?.tried);
+	const versions = versionsOf(ex, seriesData?.tried);
 	// Lines in DECLARED version order, so colours follow the version. A series
 	// the server only GUESSED a version for (arm_inferred: runs that named none,
 	// filed under "current") is left off: on kol_alpha it averaged 13M ticks
@@ -743,6 +768,8 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 	const hib = !(e.higher_is_better === false || e.metric?.higher_is_better === false);
 	const labelOf = (arm: string) => versions.find((v) => v.id === arm)?.label ?? humanId(arm);
 	const colorOf = (arm: string) => Math.max(0, versions.findIndex((v) => v.id === arm));
+	// The comparison lum.id made: the leader, its difference to the rival and that difference's 95% range.
+	const verdict = experimentVerdict(ex, { label: labelOf, fmt: (v) => fmtMetricValue(v, m?.unit ?? "", metric || ""), metricLabel: m?.label });
 	// Each version at each feedback step of its workflow (renders once a result lands).
 	const steps = useMemo(() => experimentSteps(spec, e, specText), [spec, e, specText]);
 	const limits = useMemo(() => limitsOf(spec, e), [spec, e]);
@@ -810,7 +837,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 	// Its workflow's failed runs (the runs feed, newest first): a version whose
 	// latest run failed before any result is said as such, with the reason.
 	const runFailed = useFailedVersionRuns(app, panel && !e.shared ? experimentLoop(e) : "");
-	const nextWords = e.shared ? "" : nextStepWords(e, steps.map((x) => x.step), seriesData?.tried, [...runFailed.keys()], { compareInline: true });
+	const nextWords = e.shared ? "" : nextStepWords(ex, steps.map((x) => x.step), seriesData?.tried, [...runFailed.keys()], { compareInline: true });
 	const progress = useMemo(() => versionProgress(expRows, steps.map((x) => x.step)), [expRows, steps]);
 	const evidence = <EvidenceGrid app={app} e={e} steps={steps} limits={limits} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />;
 	const hasResults = versions.some((v) => v.n > 0) || !!expRows?.length;
@@ -867,8 +894,12 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 				</div>
 			)}
 			{panel ? (
-				// The panel's title IS the question; its id-made name only when it has none.
-				<div className="text-title font-semibold leading-snug text-ink-900" title={experimentLabel(e)}>{q || experimentLabel(e)}</div>
+				// The panel's title is the name the list and the map use; the question under it (2026-12-20: the panel
+				// was titled with the question, so it and its list row read as two different experiments).
+				<div>
+					<div className="text-title font-semibold leading-snug text-ink-900" data-exp-title>{experimentLabel(e)}</div>
+					{q && q !== experimentLabel(e) && <div className="text-caption leading-snug text-ink-700" data-exp-question>{q}</div>}
+				</div>
 			) : (
 				<div>
 					<div className="text-body font-semibold text-ink-900">{experimentLabel(e)}</div>
@@ -909,21 +940,23 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 		<EvolutionChart series={evoIn} steps={byStep?.steps} stepLabels={byStep?.stepLabels} metricKey={metric!} unit={m?.unit ?? ""} higherIsBetter={hib} tagOf={tagOf}
 			comparable={false} unlabelledRuns={unlabelledRuns} alreadyMeans={!!seriesData?.runningMean} />
 	) : null;
-	// The versions in the order they were tried, each with its state — unless
-	// the spark rows above already name each one.
-	const chain = spark ? null : evolution ? (
-		<VersionChain chain={evolution.chain} labelOf={labelOf} valueOf={(v) => fmtMetricValue(v, m?.unit ?? "", metric || "")} onPick={onPickVersion} picked={pickedVersion} progress={progress} />
-	) : (
-		<ul className="space-y-1">
+	// Every declared version, run or not, with its count and mean (`versionsOf`).
+	const roster = (
+		<ul className="space-y-1" data-exp-versions>
 			{versions.map((v) => (
-				<li key={v.id} className="flex items-center gap-2 text-caption">
+				<li key={v.id} className="flex items-center gap-2 text-caption" data-version-row={v.id}>
 					<span className="font-medium text-ink-900 min-w-0 truncate">{v.label}</span>
-					<span className={cn("px-1.5 rounded-full border text-nano font-medium flex-shrink-0", TAG_CLS[v.tag])}>{v.tag}</span>
+					<span className={cn("px-1.5 rounded-full border text-nano font-medium flex-shrink-0", TAG_CLS[v.tag] ?? TAG_CLS.current)}>{v.tag}</span>
 					<span className="ml-auto text-ink-600 tabular-nums truncate">{v.line}</span>
 				</li>
 			))}
 		</ul>
 	);
+	// The versions in the order they were tried, each with its state — unless
+	// the spark rows above already name each one.
+	const chain = spark ? null : evolution ? (
+		<VersionChain chain={evolution.chain} labelOf={labelOf} valueOf={(v) => fmtMetricValue(v, m?.unit ?? "", metric || "")} onPick={onPickVersion} picked={pickedVersion} progress={progress} />
+	) : roster;
 	const links = (
 		<>
 			{onCompare && (
@@ -972,7 +1005,10 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 				{/* The answer open, the rest folded in one list (2026-12-09). */}
 				<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3.5 py-3">
 					{note && <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{note}</p>}
+					{verdict && <VerdictBox v={verdict} />}
 					{answer}
+					{/* The answer table is drawn from ledger rows; with none, every declared version is still listed. */}
+					{expRows && !expRows.length && roster}
 					{nextWords && <p className="text-caption leading-relaxed text-ink-700" data-next-step>{nextWords}</p>}
 					{/* The rest, one plain list: each row opens in place (remembered per browser). */}
 					<div className="divide-y divide-ink-100 border-y border-ink-100" data-exp-more>
@@ -984,7 +1020,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 						{/* The step-by-step grid only says more than the answer when there are steps to tell apart. */}
 						{steps.length > 1 && <Fold id="steps" title="Each step" hint={`${steps.length} steps`}>{evidence}</Fold>}
 					</div>
-					{spec && glided && <ExperimentRuns app={app} e={e} spec={spec} siblings={siblings} />}
+					{spec && glided && <ExperimentRuns app={app} e={e} spec={spec} siblings={siblings} results={ex.n_results || 0} />}
 				</div>
 				<div className="space-y-1 border-t border-ink-100 bg-muted/30 px-3 py-2">
 					<RunVersions app={app} e={e} tried={seriesData?.tried} selected={picked} compact />
@@ -1019,7 +1055,9 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
  *  (2026-12-13, operator: "workflow panel don't show runs, but move them to the experiment panel"). */
 /** How many of a workflow's runs the experiment panel reads while looking for this experiment's first. */
 const EXPERIMENT_RUNS_SEARCH_MAX = 1000;
-function ExperimentRuns({ app, e, spec, siblings }: { app: string; e: MeExperiment; spec: import("@/lib/app-spec").AppSpec; siblings?: MeExperiment[] }) {
+function ExperimentRuns({ app, e, spec, siblings, results = 0 }: { app: string; e: MeExperiment; spec: import("@/lib/app-spec").AppSpec; siblings?: MeExperiment[];
+	/** The results the panel's table counts (the richer of the list and detail reads): never contradicted here. */
+	results?: number }) {
 	const loop = experimentLoop(e);
 	const wf = spec.workflows.find((w) => w.id === loop);
 	const [limit, setLimit] = useState(100);
@@ -1055,7 +1093,7 @@ function ExperimentRuns({ app, e, spec, siblings }: { app: string; e: MeExperime
 			<h3 className="eyebrow">Its runs{runs?.length ? ` · ${runs.length}` : ""}</h3>
 			<RunsView app={app} wf={wf} cycles={searching ? null : runs} canMore={canMore} onMore={() => setLimit((l) => l + 100)}
 				onChanged={() => void reload()}
-				empty={canMore ? `None of the workflow's latest ${cycles?.length ?? limit} runs are of this experiment.` : "No runs of this experiment yet."} />
+				empty={experimentRunsEmptyWords({ results, scanned: cycles?.length ?? limit, more: canMore })} />
 		</section>
 	);
 }
@@ -1523,10 +1561,10 @@ export default function ResearchMap({ app }: { app: string }) {
 	const panel = selRun ? (
 		<Suspense fallback={null}>
 			{/* Keyed by workflow: a press resolving to its run swaps the id, not the panel. */}
-			<RunPanel key={selRun.loop} app={app} loop={selRun.loop} runId={selRun.ts} version={sheetParams.get("version")} style={panelStyle}
+			<RunPanel key={selRun.loop} app={app} loop={selRun.loop} runId={selRun.ts} version={sheetParams.get("version")} intent={sheetParams.get("intent")} style={panelStyle}
 				title={runWf ? wfLabel(runWf) : loopLabel("", selRun.loop)} onClose={close}
 				{...(runWf ? { onBack: () => onSelect(`wf:${runWf.id}`), backLabel: `Back to ${wfLabel(runWf)}` } : {})}
-				onResolved={(ts, live) => navigate(runPath(app, selRun.loop, ts, { ...(live ? { live: "1" } : {}), version: sheetParams.get("version") || undefined }), { replace: true })} />
+				onResolved={(ts, live) => navigate(runPath(app, selRun.loop, ts, { ...(live ? { live: "1", intent: sheetParams.get("intent") || undefined } : {}), version: sheetParams.get("version") || undefined }), { replace: true })} />
 		</Suspense>
 	) : selWf && graph ? (
 		<WorkflowPanel key={selWf.id} app={app} wf={selWf} spec={graph.spec} row={rows.get(selWf.id)} exps={exps}
@@ -1737,7 +1775,7 @@ export default function ResearchMap({ app }: { app: string }) {
 					</DropdownMenuContent>
 				</DropdownMenu>
 				<span className="ml-auto min-w-0 truncate whitespace-nowrap font-mono text-nano uppercase tracking-wider text-ink-600">{mapSummary(exps, pending, workflows, !!data?.expsFailed)}</span>
-				<span className="hidden whitespace-nowrap font-mono text-nano text-ink-600 md:inline" title="When this was read">· {updated}</span>
+				<span className="hidden whitespace-nowrap font-mono text-nano text-ink-600 md:inline" title="When the map was last read (it reads again every 2 minutes and after each run)">· read {updated}</span>
 				<Suspense fallback={null}><NeedsFixingMenu app={app} /></Suspense>
 			</div>
 			{wide && layout !== "list" && !stage.fits && (

@@ -1,0 +1,180 @@
+// experiment-verdict — what an experiment's own read says, in words (2026-12-20, onboarding fresh-user pass #5:
+// "None of its versions has run yet" sat above six runs and "best so far 85.4 Strict structure").
+//
+// Two reads disagree about an experiment. The app's LIST (`/me/apps/:app/experiments`) carries the state evaluate()
+// last wrote, so a workflow whose results never reached the ledger lists `n_results: 0` and no versions. The DETAIL
+// (`/me/apps/:app/experiments/:id`) carries the same state plus the curve, which identity rebuilds from the run
+// store when the ledger is unreadable (`series_source: "run_store"`). The panel reads both; it now says what the
+// richer one says (`servedExperiment`) and the comparison evaluate() made (`experimentVerdict`): the leader, the
+// difference to its rival, the 95% range of that difference, and whether the range clears zero.
+//
+// Pure and tested (`experiment-verdict.test.ts`); words follow the glossary ("can't tell apart yet", "winning").
+
+import type { MeExperiment, MeExperimentPair, MeExperimentVariantAgg } from "@/api/me";
+import type { Tone } from "@/lib/research-map";
+
+/** What the detail read carries that the list may not. */
+export interface ExperimentDetailRead {
+	state?: Record<string, unknown> | null;
+	series?: Array<{ variant_id: string; points: Array<{ v: number; n?: number }>; arm_inferred?: boolean }> | null;
+	results?: Array<{ variant_id?: string }> | null;
+	/** `series_kind: "running_mean"`: each point is the version's mean so far, carrying its count. */
+	runningMean?: boolean;
+}
+
+/** State keys the detail's `state` may carry over the list's row. `baseline` is left out on purpose: the list
+ *  carries the declaration (an object with `arm`), the state only its id. */
+const STATE_KEYS = [
+	"n_results", "variants", "best_variant", "not_separable_from", "criteria_met", "criteria_reason", "verdict",
+	"comparable", "delta", "delta_pp", "baseline_value", "pairwise", "arms_never_run", "gate_progress",
+	"best_failed_gate", "best_stopped_at", "n_rows_total",
+] as const;
+
+const num = (x: unknown): number | null => (typeof x === "number" && Number.isFinite(x) ? x : null);
+
+/** The versions the detail saw run: a ledger row at any step, or a point on the curve of its own (a curve the
+ *  server only guessed a version for is not one). The panel offered "Run the 3 untried versions" over six runs. */
+export function triedFromDetail(d: ExperimentDetailRead | null | undefined): string[] {
+	const out = new Set<string>();
+	for (const r of d?.results || []) if (r?.variant_id) out.add(String(r.variant_id));
+	for (const s of d?.series || []) if (!s.arm_inferred && s.points?.length && s.variant_id) out.add(s.variant_id);
+	return [...out];
+}
+
+/** Each version's count and mean from the curve, when nothing else counts them. Raw points: one per result; a running
+ *  mean: the last point is the mean so far, its `n` the count (else the number of points). */
+export function variantsFromSeries(series: ExperimentDetailRead["series"], runningMean = false, only?: ReadonlySet<string>): Record<string, MeExperimentVariantAgg> {
+	const out: Record<string, MeExperimentVariantAgg> = {};
+	for (const s of series || []) {
+		if (s.arm_inferred || !s.variant_id || (only && only.size && !only.has(s.variant_id))) continue;
+		const vals = (s.points || []).map((p) => p.v).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+		if (!vals.length) continue;
+		const last = s.points[s.points.length - 1];
+		if (runningMean) {
+			out[s.variant_id] = { n: num(last?.n) ?? vals.length, mean: vals[vals.length - 1], last: vals[vals.length - 1] };
+			continue;
+		}
+		const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+		const sd = vals.length > 1 ? Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / (vals.length - 1)) : null;
+		out[s.variant_id] = { n: vals.length, mean, stdev: sd, last: vals[vals.length - 1] };
+	}
+	return out;
+}
+
+/**
+ * The experiment as the richer of its two reads says it. The detail's `state` wins over the list's row when it counts
+ * at least as many results; when neither counts any but the curve has points, each version is counted from the curve
+ * (no winner is named then: that is evaluate()'s call, and it hasn't made one). The object is new only when something
+ * changed, so `versionsOf`'s per-object cache keeps working.
+ */
+export function servedExperiment(e: MeExperiment, d: ExperimentDetailRead | null | undefined): MeExperiment {
+	if (!d) return e;
+	const st = d.state && typeof d.state === "object" ? d.state : null;
+	const stN = num(st?.n_results);
+	if (st && stN != null && stN > 0 && stN >= (e.n_results || 0)) {
+		const over: Record<string, unknown> = {};
+		for (const k of STATE_KEYS) if (st[k] !== undefined) over[k] = st[k];
+		return { ...e, ...over } as MeExperiment;
+	}
+	if ((e.n_results || 0) > 0 || Object.keys(e.variants || {}).length) return e;
+	const declared = new Set((e.arms || []).map((a) => a.id));
+	const vs = variantsFromSeries(d.series, !!d.runningMean, declared);
+	const n = Object.values(vs).reduce((a, v) => a + v.n, 0);
+	if (!n) return e;
+	return { ...e, n_results: n, variants: vs, starved: false, starved_reason: undefined, unrecorded: false };
+}
+
+/** The verdict in words: a heading and one or two sentences under it. */
+export interface VerdictWords {
+	tone: Tone;
+	head: string;
+	detail: string;
+	/** The leader and the version it was compared with (ids), when there were two to compare. */
+	leader?: string; rival?: string;
+	/** leader − rival, and its 95% range, when evaluate() computed them. */
+	diff?: number | null; range?: [number, number] | null;
+	/** true = the range clears zero; false = it includes zero; null = no range yet. */
+	separated?: boolean | null;
+}
+
+function pairOf(pairs: MeExperimentPair[] | null | undefined, a: string, b: string): MeExperimentPair | null {
+	for (const p of pairs || []) {
+		if (p.a === a && p.b === b) return p;
+		if (p.a === b && p.b === a) {
+			const ci = p.ci95 ? ([-p.ci95[1], -p.ci95[0]] as [number, number]) : p.ci95;
+			return { ...p, a, b, delta: -p.delta, t: p.t == null ? p.t : -p.t, ci95: ci };
+		}
+	}
+	return null;
+}
+
+const baselineOf = (e: MeExperiment): string | undefined => {
+	const b = e.baseline as { arm?: string } | string | undefined;
+	return typeof b === "string" ? b : b?.arm;
+};
+
+/**
+ * The comparison evaluate() made, said plainly. `label` names a version, `fmt` writes a metric value (no sign).
+ * - measured differently → "Can't compare yet";
+ * - one version with results → "Only X has results so far";
+ * - a pair with a range → "Winning: X" / "X is ahead" (range clear of zero) or "Can't tell apart yet" (it includes
+ *   zero), with "X scores +3.2 over Y (95% range −1.0 to +7.4, 6 paired results)";
+ * - two or more with no range yet → "X is ahead of Y", both means, and that the range comes with more results.
+ * Null when nothing has results.
+ */
+export function experimentVerdict(e: MeExperiment, opts: { label: (id: string) => string; fmt: (v: number) => string; metricLabel?: string }): VerdictWords | null {
+	const hib = !(e.higher_is_better === false || e.metric?.higher_is_better === false);
+	const declared = new Set((e.arms || []).map((a) => a.id));
+	const vs = e.variants || {};
+	const ranked = Object.keys(vs).filter((id) => (vs[id]?.n ?? 0) > 0 && (!declared.size || declared.has(id)));
+	if (!ranked.length) return null;
+	const { label, fmt } = opts;
+	const what = opts.metricLabel ? ` on ${opts.metricLabel}` : "";
+	if (e.comparable === false) {
+		return { tone: "attention", head: "Can't compare yet", detail: "Its versions were measured differently, so their numbers can't be ranked against each other." };
+	}
+	if (ranked.length === 1) {
+		const only = ranked[0];
+		const n = vs[only].n;
+		return { tone: "idle", head: `Only ${label(only)} has results so far`, detail: `${n} result${n === 1 ? "" : "s"}, ${fmt(vs[only].mean)} on average. Run another version to compare it with.`, leader: only, separated: null };
+	}
+	const better = (a: string, b: string) => (hib ? vs[a].mean - vs[b].mean : vs[b].mean - vs[a].mean);
+	const byMean = [...ranked].sort((a, b) => -better(a, b));
+	// evaluate() names a best only when it is clear of its rival; else the top mean leads.
+	const leader = e.best_variant && ranked.includes(e.best_variant) ? e.best_variant : byMean[0];
+	const base = baselineOf(e);
+	const rival = base && base !== leader && ranked.includes(base) ? base : byMean.find((x) => x !== leader)!;
+	const pair = pairOf((e as { pairwise?: MeExperimentPair[] | null }).pairwise, leader, rival);
+	const signed = (x: number) => `${x < 0 ? "−" : "+"}${fmt(Math.abs(x))}`;
+	if (!pair || !pair.ci95) {
+		return {
+			tone: "running", head: `${label(leader)} is ahead of ${label(rival)}`, leader, rival, diff: vs[leader].mean - vs[rival].mean, range: null, separated: null,
+			detail: `${fmt(vs[leader].mean)} against ${fmt(vs[rival].mean)}${what} (${vs[leader].n} and ${vs[rival].n} results). lum.id hasn't worked out how sure that is yet; it does once each version has results it can compare.`,
+		};
+	}
+	const [lo, hi] = pair.ci95;
+	const separated = !!pair.separated;
+	const basis = pair.paired ? `${pair.n_pairs} paired result${pair.n_pairs === 1 ? "" : "s"}` : `${vs[leader].n} and ${vs[rival].n} results`;
+	const diffWords = `${label(leader)} scores ${signed(pair.delta)} over ${label(rival)}${what} (95% range ${signed(lo)} to ${signed(hi)}, ${basis}).`;
+	if (separated) {
+		const won = e.criteria_met;
+		return {
+			tone: won ? "ok" : "running", head: won ? `Winning: ${label(leader)}` : `${label(leader)} is ahead`, leader, rival, diff: pair.delta, range: [lo, hi], separated,
+			detail: `${diffWords} The whole range is on one side of zero, so the difference is real${won ? "." : ", but the experiment's rule for calling it isn't met yet."}`,
+		};
+	}
+	const power = num(pair.n_for_80pct_power);
+	return {
+		tone: "running", head: "Can't tell apart yet", leader, rival, diff: pair.delta, range: [lo, hi], separated,
+		detail: `${diffWords} The range includes zero: the difference is smaller than the noise.${power && power > (pair.n_pairs || 0) ? ` About ${Math.ceil(power)} paired results would settle a difference this size.` : ""}`,
+	};
+}
+
+/** What "Its runs" says when it lists none. The run boxes come from the workflow's runs, the answer table from the
+ *  experiment's results; the two must never disagree, so with results counted it points at the table instead of
+ *  claiming there are none (2026-12-20: "No runs of this experiment yet" under "3 results · 3 results"). */
+export function experimentRunsEmptyWords(o: { results: number; scanned?: number | null; more?: boolean }): string {
+	if (o.results > 0) return `Its ${o.results} result${o.results === 1 ? " is" : "s are"} listed in the table above.`;
+	if (o.more) return `None of the workflow's latest ${o.scanned ?? 0} runs are of this experiment.`;
+	return "No runs of this experiment yet.";
+}
