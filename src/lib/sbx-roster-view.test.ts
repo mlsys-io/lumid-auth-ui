@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { parseRoster } from "../api/sbxRoster";
 import { ROSTER_FIXTURE, ROSTER_FIXTURE_RAW } from "./sbx-roster.fixtures";
-import { cardChips, cardsText, fleetTotals, gpuServers, gpuTotalLine, groupBySite, serverView, siteUsage, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
+import { cardChips, cardsText, fleetTotals, gpuServers, totalUsageLine, gpuTotalLine, groupBySite, serverView, siteUsage, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -117,11 +117,20 @@ check("fleetTotals: CPU cap/use over CPU servers taking work; GPU slices and car
 	eq(t.gpu?.slicesText, "3 of 12 slices in use"); eq(t.gpu?.cardsText, "1 of 2 cards touched (whole or sliced)"); eq(t.gpu?.running, 2);
 	eq(fleetTotals(nodesOf(rawNode({}))).gpu, null);
 });
+check("totalUsageLine: one line, CPU then GPU", () => {
+	const ns = nodesOf(rawNode({ vcpu_cap: 160, vcpu_used: 6, mem_mib_cap: 65536, mem_mib_used: 4096, live_sandboxes: 3 }),
+		rawNode({ host: "luyao0", site: "office", gpu: { free: 1, driver: "615", slices_total: 12, slices_free: 9, cards: [bigCard(0, true, true), bigCard(1)] } }));
+	eq(totalUsageLine(ns), "CPU 6 of 160 cores · 4 of 64 GB in use · 3 running  |  GPU 3 of 12 slices in use · 2 running");
+	eq(totalUsageLine(nodesOf(rawNode({ vcpu_cap: 10, vcpu_used: 1 }))).includes("GPU"), false);
+	eq(totalUsageLine([]), "No sandbox servers reported.");
+});
 check("gpu slices: luyao0 = 2 cards x 6 slices, the broker's own free count is drawn", () => {
 	const ns = nodesOf(rawNode({ site: "office", supplier: "onprem-gpu-office", host: "luyao0", vcpu_total: 22, vcpu_committed: 4,
 		gpu: { free: 1, driver: "615", slices_total: 12, slices_free: 9, cards: [bigCard(0, true, true), bigCard(1)] } }));
 	const v = gpuServers(ns)[0];
 	eq([v.host, v.cardsText, v.slicesTotal, v.slicesFree, v.slicesText], ["luyao0", "2 × 48 GB", 12, 9, "9 of 12 slices free"]);
+	eq(gpuServers(ns, new Map([["luyao0", "RTX 6000 Ada"]]))[0].cardsText, "2 × RTX 6000 Ada · 48 GB", "the model, when the GPU map knows it");
+	eq([v.coresText, v.coresUseText], ["22 cores", "4 in use"]);
 	eq(v.cells.length, 12); eq(v.cells.filter((c) => c.kind === "taken").length, 3); eq(v.cells.slice(6).every((c) => c.kind === "free"), true);
 	eq(v.splitText, "6 slices of 8 GB per card, or a whole card"); eq(v.wholeText, "1 of 2 cards free whole");
 	eq(gpuTotalLine([v]), "9 of 12 slices free · 1 of 2 whole cards free");

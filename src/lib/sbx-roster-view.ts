@@ -264,8 +264,13 @@ export interface GpuServerView {
 	siteLabel: string;
 	stateWord: string;
 	stateTone: ServerView["stateTone"];
-	/** "2 × 48 GB" */
+	/** "2 × RTX 6000 Ada · 48 GB" (the model when known, else just the memory) */
 	cardsText: string;
+	/** "22 cores" */
+	coresText: string;
+	/** "0 in use" */
+	coresUseText: string;
+	coresPct: number;
 	/** "6 slices of 8 GB on each card, or a whole card" */
 	splitText: string;
 	cells: SliceCell[];
@@ -293,7 +298,8 @@ export function sliceCounts(n: SbxNode): { total: number; free: number } {
 	return { total, free };
 }
 
-export function gpuServerView(n: SbxNode): GpuServerView | null {
+/** `model` = the card's name when it is known elsewhere (the roster carries none); "" leaves it out. */
+export function gpuServerView(n: SbxNode, model = ""): GpuServerView | null {
 	const g = n.gpu;
 	if (!g) return null;
 	const st = stateWord(n.state);
@@ -325,7 +331,10 @@ export function gpuServerView(n: SbxNode): GpuServerView | null {
 		key: `${n.supplier || n.site}/${n.host || n.hostname}`,
 		host: n.host || n.hostname, site: n.site, siteLabel: siteName(n.site) || "Other",
 		stateWord: st.word, stateTone: st.tone,
-		cardsText: `${cards.length} × ${gbs.length === 1 ? `${gbs[0]} GB` : gbs.join("/") + " GB"}`,
+		cardsText: `${cards.length} × ${model ? `${model} · ` : ""}${gbs.length === 1 ? `${gbs[0]} GB` : gbs.join("/") + " GB"}`,
+		coresText: `${n.vcpuTotal} cores`,
+		coresUseText: `${n.vcpuUsed} in use`,
+		coresPct: pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal),
 		splitText: `${per.length === 1 ? per[0] : per.join("/")} slices of 8 GB per card, or a whole card`,
 		cells, slicesTotal: total, slicesFree: free,
 		slicesText: `${free} of ${total} slices free`,
@@ -338,10 +347,10 @@ export function gpuServerView(n: SbxNode): GpuServerView | null {
 }
 
 /** GPU servers by site order, then name. */
-export function gpuServers(nodes: SbxNode[]): GpuServerView[] {
+export function gpuServers(nodes: SbxNode[], models?: Map<string, string>): GpuServerView[] {
 	const rank = (s: string) => { const i = SITE_ORDER.indexOf(s); return i < 0 ? SITE_ORDER.length : i; };
 	return nodes.filter((n) => n.gpu).sort((a, b) => rank(a.site) - rank(b.site) || (a.host || a.hostname).localeCompare(b.host || b.hostname, undefined, { numeric: true }))
-		.flatMap((n) => { const v = gpuServerView(n); return v ? [v] : []; });
+		.flatMap((n) => { const v = gpuServerView(n, models?.get((n.host || n.hostname).toLowerCase()) ?? ""); return v ? [v] : []; });
 }
 
 /** The line over the GPU table: "12 of 27 slices free · 5 of 7 whole cards free". */
@@ -350,4 +359,12 @@ export function gpuTotalLine(vs: GpuServerView[]): string {
 	const f = vs.reduce((a, v) => a + v.slicesFree, 0), t = vs.reduce((a, v) => a + v.slicesTotal, 0);
 	const wf = vs.reduce((a, v) => a + v.wholeFree, 0), wt = vs.reduce((a, v) => a + v.wholeTotal, 0);
 	return `${f} of ${t} slices free · ${wf} of ${countOf(wt, "whole card")} free`;
+}
+
+/** The one line under "CPU sandboxes": cap and use, CPU first, then GPU slices. "CPU 2 of 3215 cores · 2 of 1355 GB in use · 1 running  |  GPU 0 of 27 slices in use · none running". */
+export function totalUsageLine(nodes: SbxNode[]): string {
+	if (!nodes.length) return "No sandbox servers reported.";
+	const t = fleetTotals(nodes);
+	const cpu = `CPU ${t.cpu.usedCores} of ${t.cpu.capCores} cores · ${t.cpu.memText} · ${t.cpu.runningText}`;
+	return t.gpu ? `${cpu}  |  GPU ${t.gpu.slicesText} · ${t.gpu.runningText}` : cpu;
 }
