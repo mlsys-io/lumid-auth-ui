@@ -249,7 +249,8 @@ export default function ChatRail({
 						{/* The guide first, then Running and the app's tiles, then the chat (2026-12-20). The two panels above
 						    give way (each scrolls inside itself) before the chat drops under its floor. */}
 						<div ref={guideSlotRef} data-rail-guide className="-mx-3 mb-3 flex min-h-0 flex-shrink flex-col border-b border-ink-200 px-3 empty:hidden" />
-						{top && <div data-rail-top className="-mx-3 mb-3 flex min-h-0 flex-shrink flex-col overflow-hidden border-b border-ink-200 px-3 empty:hidden">{top}</div>}
+						{/* `has-[>[data-rail-empty]]:hidden`: a top that renders but has nothing to show (RailTop) takes no strip. */}
+						{top && <div data-rail-top className="-mx-3 mb-3 flex min-h-0 flex-shrink flex-col overflow-hidden border-b border-ink-200 px-3 empty:hidden has-[>[data-rail-empty]]:hidden">{top}</div>}
 						<div className="flex min-h-[min(40dvh,22rem)] flex-1 flex-col">
 							<StudioChat docked groundApp={groundApp} noGreeting={greetingInTop} />
 						</div>

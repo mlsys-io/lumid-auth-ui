@@ -16,7 +16,7 @@
 // (lib/rail-top). Both stay mounted (the inactive one hidden), so the portal target and
 // the Running poll never come and go with a click.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useCollapse } from "@/hooks/useCollapse";
 import RunningNow from "@/components/RunningNow";
@@ -37,11 +37,25 @@ export default function RailTop({ app }: {
 	// The running cards fold to their heading (round 15: with four runs the chat kept under a third of the height and
 	// This week was cut off). A per-browser choice; the box stays mounted so the count and the poll go on.
 	const [runFolded, toggleRun] = useCollapse("rail-top:running-folded", false);
-	const shown = running > 0 || !!app;
+	// Shown only when it has something to show (2026-12-20, phone chat takeover: the map that fills the goal and
+	// summary slots is not on screen there, and the empty panel still took a strip above the chat). The slots stay
+	// mounted either way (they are portal targets); a MutationObserver sees them fill and empty.
+	const root = useRef<HTMLDivElement>(null);
+	const [filled, setFilled] = useState(false);
+	useEffect(() => {
+		const el = root.current;
+		if (!el) return;
+		const check = () => setFilled(!!el.querySelector(`#${RAIL_GOAL_ID} > *, #${RAIL_SUMMARY_ID} > *`));
+		check();
+		const mo = new MutationObserver(check);
+		mo.observe(el, { childList: true, subtree: true });
+		return () => mo.disconnect();
+	}, [app]);
+	const shown = running > 0 || filled;
 	useEffect(() => { setRailSummaryShown(!!app); }, [app]);
 	useEffect(() => () => setRailSummaryShown(false), []);
 	return (
-		<div data-rail-sections className={cn("flex flex-col", talking ? "max-h-[40vh]" : "max-h-[calc(50dvh-2rem)]", !shown && "hidden")}>
+		<div ref={root} data-rail-sections data-rail-empty={shown ? undefined : ""} className={cn("flex flex-col", talking ? "max-h-[40vh]" : "max-h-[calc(50dvh-2rem)]", !shown && "hidden")}>
 			{/* ONE line, above Running: the app's goal and best (2026-12-16, operator: "do B", tester item 4). It is the
 			    only goal / best in the rail; each workflow's own are on its node's tag. The map portals it in. */}
 			{app && <div id={RAIL_GOAL_ID} className="empty:hidden" />}
