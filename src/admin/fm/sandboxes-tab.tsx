@@ -26,6 +26,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { dedicatedRule, dockerSlices, gpuDockerLine, gpuUseLine, rentalSummary, sharedRule } from "../../lib/gpu-rental";
+import { OFFICE_GPU_MOVED_NOTE } from "../../lib/fleet-api";
 import { Segmented } from "@/components/ui/segmented";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -981,6 +982,13 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 							<Segmented aria-label="site" value={target} onChange={(v) => setTarget(v)}
 								options={sites.map((x) => ({ value: x, label: x }))} />
 						</Section>
+					)}
+
+					{target === "office" && (
+						<p className="rounded-md border border-lagoon-200 bg-lagoon-50 px-3 py-2 text-caption text-ink-800" data-testid="office-gpu-moved">
+							{OFFICE_GPU_MOVED_NOTE}{" "}
+							<a className="text-plum-700 underline" href="/studio/research-fleet/api">How to create one</a>
+						</p>
 					)}
 
 					<Section title="Runs on">
