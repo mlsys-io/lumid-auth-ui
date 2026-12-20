@@ -17,6 +17,7 @@ import { unwrapResolve, type RefResolve } from "@/lib/claude-code";
 import { toCycleId } from "@/lib/cycle-id";
 import { notStartedReason } from "@/lib/run-skip";
 import { commitOfResult, noteSaveEnded, noteSaveStarted } from "@/lib/own-saves";
+import { APP_LOCAL_EDIT_EVENT, isLocalOnly } from "@/lib/app-fork";
 
 export const ME_BASE =
   // Vite-inlined env. In prod (lum.id deploy) and xp.io/go deploy both
@@ -2024,6 +2025,11 @@ async function ownerWriteApplied<T extends QueuedWrite & { sha?: string }>(req: 
     }
     if (env.ok === false || env.error || data.error) {
       throw new MeApiError(0, 1500, env.error || data.error || "the scheduler could not apply the change");
+    }
+    // Someone else's app: the save stayed on this install (in no repo). Studio says so once and offers the copy,
+    // which carries the change along (components/claude-code/LocalEditNotice).
+    if (app && isLocalOnly(env) && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(APP_LOCAL_EDIT_EVENT, { detail: { app } }));
     }
     return { ...r, sha: data.sha ?? r.sha, status: "applied" };
   } finally {

@@ -17,9 +17,10 @@ import { useLocation } from "react-router-dom";
 import { me, streamAppGit, streamGuide, streamRuns, type MeRunRow } from "@/api/me";
 import { listPATs } from "@/api/identity";
 import { connectedTokens, shortRef } from "@/lib/claude-code";
+import { useAppGit } from "@/hooks/useAppGit";
 import { GUIDE_OPEN_CHAT } from "@/lib/rail-top";
 import {
-	applyTick, cycleScored, emptyLive, frameVia, guideButton, guideFileText, guideStatus, parseActive, parseGuide, parseProgress, runIsOf, ticksToStore,
+	applyTick, cycleScored, emptyLive, frameVia, guideButton, guideFileText, guideStatus, parseActive, parseGuide, parseProgress, runIsOf, staleForkTicks, ticksToStore,
 	GUIDE_READ_RETRY_MS,
 	ONBOARDING_APP, type ActiveGuide, type Guide, type GuideLive, type GuideProgress, type GuideRun, type TickVia,
 } from "@/lib/guide";
@@ -169,6 +170,9 @@ export function useGuide(active: ActiveGuide | null, fixtureYaml?: string): UseG
 	// empty progress would PUT every step the server already has.
 	const [progressReady, setProgressReady] = useState(false);
 	const [live, setLive] = useState<GuideLive>(emptyLive);
+	// Who owns the installed app, live: the own-copy step follows it rather than a saved tick (lib/guide evaluateStep).
+	const { isOwner } = useAppGit(app || null);
+	useEffect(() => { setLive((L) => (L.owner === isOwner ? L : { ...L, owner: isOwner })); }, [isOwner]);
 	const [rows, setRows] = useState<MeRunRow[]>([]);
 	const [nonce, setNonce] = useState(0);
 	const scoredCache = useRef(new Map<string, boolean>());
@@ -318,6 +322,13 @@ export function useGuide(active: ActiveGuide | null, fixtureYaml?: string): UseG
 	// nothing is written for one the person didn't press. Best effort, once per step per session (keyed by app and
 	// guide): a server that answers without the step must not start a PUT loop, and a failed PUT only moves the
 	// rail to this device (tick's own fallback).
+	// A saved own-copy tick for an app the person does not own (the copy was deleted, or made by an account
+	// since reset) is taken back, so Claude Code's guide_get stops reading it as done too.
+	useEffect(() => {
+		if (!guide || !progressReady) return;
+		for (const step of staleForkTicks(guide, live, progress)) tick(step, false, "auto");
+	}, [guide, live, progress, progressReady, tick]);
+
 	useEffect(() => {
 		if (!guide || !progressReady) return;
 		for (const step of ticksToStore(guide, live, progress)) {

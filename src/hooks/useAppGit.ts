@@ -61,26 +61,55 @@ function acquire(app: string) {
 	users.set(app, (users.get(app) ?? 0) + 1);
 	trackFormEdits();
 	if (!unsub) unsub = streamAppGit(onEvent);
+	listenForInstalls();
 	if (!cloneUrls.has(app)) {
 		cloneUrls.set(app, null);
 		resolveApp(app);
 	}
 }
 
+/** Apps whose refs/resolve failed (not installed yet, a blip): read again every RETRY_MS while in use. */
+const RETRY_MS = 10_000;
+const retries = new Map<string, number>();
+
 function resolveApp(app: string) {
+	window.clearTimeout(retries.get(app));
+	retries.delete(app);
 	me.resolveRef(`app:${app}`).then((r) => {
 		cloneUrls.set(app, r.clone_url);
 		owners.set(app, r.is_owner === true);
 		emit();
-	}).catch(() => { /* badge just has no link, and no "Make my own copy" */ });
+	}).catch(() => {
+		// No answer yet: the badge has no link and no "Make my own copy" for now. The usual cause is an
+		// install still running (the guide opens the app page before it finishes), so ask again while the
+		// app is on screen instead of waiting for a reload (12-20: the button showed 20 minutes late).
+		if (users.has(app)) retries.set(app, window.setTimeout(() => { if (users.has(app)) resolveApp(app); }, RETRY_MS));
+	});
 }
 
 /** Read the app's repo and owner again (after "Make my own copy" installed the person's own fork). */
 export function reresolveAppGit(app: string) { resolveApp(app); }
 
+/** `studio:data` events naming the `apps` scope (an install, an uninstall, a copy finished): who owns an app
+ *  may have changed, so every app on screen asks again. */
+export function ownershipMayHaveChanged(detail: unknown): boolean {
+	const scopes = (detail && typeof detail === "object" ? (detail as { scopes?: unknown }).scopes : null);
+	return Array.isArray(scopes) && scopes.includes("apps");
+}
+
+let listening = false;
+function listenForInstalls() {
+	if (listening || typeof window === "undefined") return;
+	listening = true;
+	window.addEventListener("studio:data", (e) => {
+		if (!ownershipMayHaveChanged((e as CustomEvent).detail)) return;
+		for (const app of users.keys()) resolveApp(app);
+	});
+}
+
 function release(app: string) {
 	const n = (users.get(app) ?? 1) - 1;
-	if (n > 0) users.set(app, n); else users.delete(app);
+	if (n > 0) users.set(app, n); else { users.delete(app); window.clearTimeout(retries.get(app)); retries.delete(app); }
 	if (users.size === 0 && unsub) { unsub(); unsub = null; }
 }
 

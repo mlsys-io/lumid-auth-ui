@@ -256,9 +256,11 @@ export interface GuideLive {
 	verdicts: string[];
 	/** Workflows whose stage the person opened on the canvas. */
 	seen: string[];
+	/** Does the person own the installed app (refs/resolve `is_owner`)? null until known. */
+	owner?: boolean | null;
 }
 
-export const emptyLive = (): GuideLive => ({ installed: false, runs: [], ccTokens: 0, pushes: [], verdicts: [], seen: [] });
+export const emptyLive = (): GuideLive => ({ installed: false, runs: [], ccTokens: 0, pushes: [], verdicts: [], seen: [], owner: null });
 
 /** Does a run row belong to workflow `wf`? Rows carry the id or "<app>:<id>". */
 export function runIsOf(r: Pick<GuideRun, "workflow">, wf: string): boolean {
@@ -323,6 +325,12 @@ export interface GuideStatus {
 
 export function evaluateStep(step: GuideStep, live: GuideLive, progress: GuideProgress): { done: boolean; via: TickVia | null } {
 	const p = progress[step.id];
+	// "Make your own copy" is done exactly while the installed app is the person's own: a saved tick outlives the
+	// copy (12-20: a reset account showed it "done in Claude Code" from a fork deleted since). The saved tick only
+	// stands in while ownership is not known yet, so a real owner sees no flicker.
+	if (step.do?.fork && live.owner != null) {
+		return live.owner ? { done: true, via: p?.via ?? "auto" } : { done: false, via: null };
+	}
 	if (p) return { done: true, via: p.via };
 	if (liveDone(step.done_when, live)) return { done: true, via: "auto" };
 	return { done: false, via: null };
@@ -349,7 +357,25 @@ export function guideStatus(g: Guide, live: GuideLive, progress: GuideProgress):
 export function ticksToStore(g: Guide, live: GuideLive, progress: GuideProgress): string[] {
 	const out: string[] = [];
 	for (const c of g.chapters) for (const s of c.steps) {
-		if (!progress[s.id] && s.done_when.kind !== "manual" && liveDone(s.done_when, live)) out.push(s.id);
+		if (progress[s.id]) continue;
+		if (s.do?.fork ? live.owner === true : s.done_when.kind !== "manual" && liveDone(s.done_when, live)) out.push(s.id);
+	}
+	return out;
+}
+
+/** Saved ticks of "Make your own copy" steps while the person, as far as is known now, does NOT own the app:
+ *  the rail takes them back (the copy they recorded is gone). Nothing while ownership is unknown, and never a tick
+ *  from the last few minutes: the copy that made it may not have been read back as theirs yet. */
+export const FORK_TICK_GRACE_MS = 5 * 60_000;
+export function staleForkTicks(g: Guide, live: GuideLive, progress: GuideProgress, nowMs = Date.now()): string[] {
+	if (live.owner !== false) return [];
+	const out: string[] = [];
+	for (const c of g.chapters) for (const s of c.steps) {
+		const p = s.do?.fork ? progress[s.id] : undefined;
+		if (!p) continue;
+		const at = Date.parse(p.done_at);
+		if (Number.isFinite(at) && nowMs - at < FORK_TICK_GRACE_MS) continue;
+		out.push(s.id);
 	}
 	return out;
 }

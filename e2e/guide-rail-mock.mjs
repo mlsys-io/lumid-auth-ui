@@ -161,7 +161,8 @@ async function context(b, { width, height, dark, owner = false }) {
 }
 // Steps the rail derives from the mocked live state and must save (finding 8): installed, check_setup succeeded, a
 // succeeded and scored solve_case run. claude-code-machine is derived too, but already saved (via cli): no PUT.
-const DERIVED = ['install', 'check-setup', 'run-case', 'read-case-score'];
+// own-copy (do: fork) is derived from who owns the app (lib/guide evaluateStep): this context owns it.
+const DERIVED = ['install', 'check-setup', 'run-case', 'own-copy', 'read-case-score'];
 const putsWords = (puts) => JSON.stringify(puts.map((x) => `${x.step}:${x.via}`));
 // A step ticked elsewhere, as identity #363 sends it on /me/runs/stream (and stores it, so a later read agrees).
 const frame = (log, step, via) => {
@@ -249,7 +250,7 @@ for (const dark of [false, true]) {
 		await page.waitForTimeout(1500);
 		const per = {}; for (const x of ctx.log.puts) per[x.step] = (per[x.step] ?? 0) + 1;
 		assert(Object.values(per).every((n) => n === 1), `${theme}: each derived step is written once (${JSON.stringify(per)})`);
-		assert(!ctx.log.puts.some((x) => ['read-idea', 'claude-code-machine', 'own-copy', 'services', 'merge'].includes(x.step)), `${theme}: no write for a saved or manual step`);
+		assert(!ctx.log.puts.some((x) => ['read-idea', 'claude-code-machine', 'services', 'merge'].includes(x.step)), `${theme}: no write for a saved or manual step`);
 		// The app's own header, for its owner: the Claude Code button, and no Make my own copy.
 		await page.goto(`${BASE}/studio/apps/${APP}`, { waitUntil: 'domcontentloaded' });
 		await page.locator('[data-testid="claude-code-button"][data-claude-code="app:onboarding"]').first().waitFor({ timeout: 30000 }).catch(() => {});

@@ -73,6 +73,8 @@ import { GuideResumeButton, useActiveGuide } from '@/components/guide/useGuide';
 // The guide (lazy: only someone with a guide started pays for it). It is mounted here, once, so it survives moving
 // between pages; it draws at the top of the page's chat rail, or as a small bar where there is none (GuideHost).
 const GuideHost = lazy(() => import('@/components/guide/GuideHost'));
+// A save on someone else's app that stayed on this install: says so once, offers Make my own copy.
+const LocalEditNotice = lazy(() => import('@/components/claude-code/LocalEditNotice'));
 
 interface NavItem {
 	to: string;
@@ -1189,6 +1191,7 @@ export function StudioShell() {
 
 			{/* The guide (components/guide/GuideHost): at the top of the chat rail; it takes no width of its own. */}
 			{guideOpen && <Suspense fallback={null}><GuideHost /></Suspense>}
+			<Suspense fallback={null}><LocalEditNotice /></Suspense>
 
 			{/* Artifact panel was a left-rail drawer here, but it
 			    moved into the chat header right group on 2026-05-29
