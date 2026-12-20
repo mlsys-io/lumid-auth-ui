@@ -90,6 +90,12 @@ export function clearMeCache(): void {
 // server's window clears. cooldownUntil is an epoch-ms; 0 = open.
 let cooldownUntil = 0;
 
+/** Milliseconds left of the shared 429 cooldown (0 = open). A page that failed on a 429 waits this long, then
+ *  reads again, instead of keeping "too many requests" on screen until a reload. */
+export function meCooldownLeftMs(): number {
+  return Math.max(0, cooldownUntil - Date.now());
+}
+
 // Kick a network fetch for `path`, store it in the cache, deduped by `inflight`.
 function fetchAndCache<T>(method: string, path: string, body: unknown, cacheable: boolean): Promise<T> {
   const existing = inflight.get(path);

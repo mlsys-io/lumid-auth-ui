@@ -23,7 +23,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { me, type MeAppSurface, MeApiError } from "@/api/me";
+import { me, meCooldownLeftMs, type MeAppSurface, MeApiError } from "@/api/me";
 import { setStudioSelection } from "@/components/StudioContext";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
 import { usePortalTarget } from "@/hooks/usePortalTarget";
@@ -125,6 +125,8 @@ function AppSurfaceImpl({
   // a stale in-flight load (app/surface switched, or an older refetch) is
   // ignored, and the effect cleanup bumps it so nothing setStates after unmount.
   const reqRef = useRef(0);
+  const retries = useRef(0);
+  const retryTimer = useRef<number | undefined>(undefined);
   const load = useCallback((silent = false) => {
     const reqId = ++reqRef.current;
     if (!silent) setState({ loading: true });
@@ -162,11 +164,19 @@ function AppSurfaceImpl({
           }
         } else {
           setState({ loading: false, error: String(e?.message ?? e) });
+          // A 429 is the session's /me rate window (identity MeRateLimit), not this page: read again once the
+          // shared cooldown is over rather than leaving "too many requests" up until a reload. A few tries at most.
+          if (e instanceof MeApiError && e.status === 429 && retries.current < 3) {
+            retries.current++;
+            window.clearTimeout(retryTimer.current);
+            retryTimer.current = window.setTimeout(() => { if (reqRef.current === reqId) load(true); }, Math.max(1000, meCooldownLeftMs() + 250));
+          }
         }
       });
   }, [app, surface]);
 
-  useEffect(() => { load(); return () => { reqRef.current++; }; }, [load]);
+  // A new page starts with its own tries; leaving it drops a pending one.
+  useEffect(() => { retries.current = 0; load(); return () => { reqRef.current++; window.clearTimeout(retryTimer.current); }; }, [load]);
 
   // One surface_view per (app, surface) mount. This is the only record of
   // someone opening a page and doing nothing — the population a funnel
