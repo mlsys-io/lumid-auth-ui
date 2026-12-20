@@ -390,18 +390,52 @@ export function badgeWords(s: AppGitState, nowMs: number, version?: string | nul
 	return parts.join(" · ");
 }
 
-/** The full sentence for a tooltip. */
+/** The full sentence for a tooltip: what is saved, and what is still being copied (2026-12-20 pass: "syncing…" sat
+ *  beside "pushed 1 min ago" for minutes and said neither). */
 export function syncDetail(sync: SyncState | null): string | null {
-	if (sync === "pending") return "Studio is pulling the new version from git.";
+	if (sync === "pending") return "Your change is saved in git. lum.id is copying it into your installed app; the map's workflows, experiments and versions are read from that copy, so they follow once it lands (usually within two minutes).";
 	if (sync === "conflict") return "Studio's copy and git have both changed, so Studio did not overwrite either. Pull and push from your terminal to settle it.";
 	return null;
 }
 
 export function syncWords(sync: SyncState | null): string | null {
-	if (sync === "pending") return "syncing…";
+	if (sync === "pending") return "updating your app…";
 	if (sync === "conflict") return "conflict";
 	return null;
 }
+
+// ── a sync nobody announces (2026-12-20 pass, item 6) ─────────────────────────
+// identity publishes an app_git frame once, at push time, with sync "pending" (xpio_events processXpioEvent), and never
+// again when the scheduler's sync_install finishes: the badge said "syncing…" until a reload. GET /me/apps/:app/git
+// answers the live state (liveAppSync), so while main is pending the badge asks it again.
+
+/** How often, and for how long, a pending sync is asked about. */
+export const SYNC_POLL_MS = 5000;
+export const SYNC_POLL_MAX_MS = 5 * 60_000;
+
+/** GET /me/apps/:app/git's answer as a push event, or null when it isn't one. */
+export function headFromGitRead(raw: unknown): AppGitEvent | null {
+	const r = raw && typeof raw === "object" ? raw as Record<string, unknown> : null;
+	if (!r || typeof r.app !== "string" || typeof r.ref !== "string" || typeof r.sha !== "string") return null;
+	const sync = r.sync === "pending" || r.sync === "synced" || r.sync === "conflict" ? r.sync : undefined;
+	return {
+		app: r.app, ref: r.ref, sha: r.sha, pushed_at: typeof r.pushed_at === "string" ? r.pushed_at : "",
+		...(typeof r.tag === "string" ? { tag: r.tag } : {}), ...(typeof r.client === "string" ? { client: r.client } : {}),
+		...(typeof r.published === "boolean" ? { published: r.published } : {}), ...(sync ? { sync } : {}),
+	};
+}
+
+/** Fold a re-read of a pending sync in. Only main's sync moves, and only for the head the badge shows (or a newer one):
+ *  `refresh` is true when it just finished, so what is read from the installed copy is read again. */
+export function settleSync(s: AppGitState, head: AppGitEvent | null): { state: AppGitState; refresh: boolean } {
+	if (s.sync !== "pending" || !head || shortRef(head.ref) !== "main" || !head.sync || head.sync === "pending") return { state: s, refresh: false };
+	const cur = s.heads.main;
+	if (cur && !sameSha(cur.sha, head.sha) && Date.parse(head.pushed_at) < Date.parse(cur.pushed_at)) return { state: s, refresh: false };
+	const main: GitHead = { ...(cur ?? {}), ...head, client: head.client || cur?.client, branch: "main" };
+	return { state: { ...s, heads: { ...s.heads, main }, sync: head.sync }, refresh: head.sync === "synced" };
+}
+
+const sameSha = (a: string, b: string) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
 
 /** Link to the commit on xp.io, from the clone url (".git" stripped). */
 export function commitUrl(cloneUrl: string | null | undefined, sha: string): string | null {

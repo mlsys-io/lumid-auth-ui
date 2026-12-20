@@ -2,7 +2,7 @@
 // The run-page and experiment-panel batch of 2026-12-20 (onboarding fresh-user pass #5–#9, #14 and the network errors).
 import type { MeCycleDetail, MeExperiment } from "@/api/me";
 import { activityLakes, type LakeInstance } from "@/api/dataLake";
-import { experimentRunsEmptyWords, experimentVerdict, servedExperiment, triedFromDetail, variantsFromSeries } from "./experiment-verdict";
+import { experimentListLabel, experimentRunsEmptyWords, experimentVerdict, needsDetailRead, servedExperiment, triedFromDetail, unsureWords, variantsFromSeries } from "./experiment-verdict";
 import { versionsOf, experimentStatus } from "./research-map";
 import { checklistWords, isSpendKey, lastScoreWords, runChecklist, runMetricLabels, runReason, splitTiles } from "./run-lead";
 import { liveStepsLine, liveWaitWords, measurementName, measurementVersionWords, resolveRun, runIdTs, type LiveStep } from "./run-details";
@@ -155,6 +155,32 @@ check("servedExperiment counts versions from the curve when the list counts none
 	eq(vs.find((v) => v.id === "answer_first")?.tag, "not run yet", "the untried one says so");
 	ok(["current", "structured"].every((id) => triedFromDetail(d).includes(id)) && !triedFromDetail(d).includes("current_guess"), "tried from the curve");
 	ok(servedExperiment(e, null) === e && servedExperiment(e, { series: [] }) === e, "nothing new → the same object");
+});
+check("counted from its runs: panel, map node and Library say one thing (onboarding evolve_case, 2026-12-20)", () => {
+	const e = exp({ unrecorded: true, n_zero_reason: "solve_case ran successfully but recorded no result row" } as Partial<MeExperiment>);
+	ok(needsDetailRead(e), "a row counting nothing is read again from its detail");
+	eq(experimentListLabel(e), "no results yet", "never the bare word pending");
+	const s = servedExperiment(e, { series: [
+		{ variant_id: "structured", points: [{ v: 87.5 }, { v: 87.5 }, { v: 81.2 }] },
+		{ variant_id: "current", points: [{ v: 75 }, { v: 75 }, { v: 81.2 }] },
+	] });
+	ok(s.counted_from_runs === true && !s.n_zero_reason && !s.unrecorded, "marked as counted from its runs, the zero's reason dropped");
+	ok(!needsDetailRead(s), "served once is enough");
+	eq(experimentListLabel(s), "6 results", "the Library counts what the panel counts");
+	const v = experimentVerdict(s, { label, fmt, metricLabel: "Score" })!;
+	eq(v.head, "Strict structure is ahead of As it is", "panel head");
+	ok(v.detail.includes("3 and 3 results, counted from its runs"), v.detail);
+	ok(!/once each version has results/.test(v.detail), `never says results are missing beside 3 and 3: ${v.detail}`);
+	const st = experimentStatus(s);
+	eq(st.text, "Strict structure is ahead so far — not compared yet", "map node and panel status agree with the verdict");
+	ok(!/too close to call|Collecting|None of its versions/.test(st.text), st.text);
+	ok(!needsDetailRead(exp({ shared: true } as Partial<MeExperiment>)), "a shared experiment is said as served");
+	ok(!needsDetailRead(exp({ n_results: 2 })), "a row with results needs nothing more");
+});
+check("no range yet: the reason never contradicts the counts", () => {
+	ok(/at least two results of each/.test(unsureWords({}, 1, 3)), "one result");
+	eq(unsureWords({}, 3, 3), "lum.id hasn't worked out how sure that is yet.", "enough results, no range from the server");
+	ok(/hasn't counted these runs/.test(unsureWords({ counted_from_runs: true }, 3, 3)), "counted from runs");
 });
 check("servedExperiment takes the detail's state when it counts at least as many", () => {
 	const e = exp({ n_results: 2 });

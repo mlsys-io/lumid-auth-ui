@@ -18,7 +18,7 @@ import { AlertTriangle, ArrowRight, Ban, Check, CheckCircle2, ChevronRight, Circ
 import type { MeCycleDetail, MeCycleListItem } from "@/api/me";
 import {
 	runAnswer, runMetrics, primaryMetricKey, primaryHigherIsBetter, runExperiment, vsUsual, fmtMetricValue, runLimits, measuredOn,
-	runGate, gateBasis, gateWords, gateMissing, beforeAfter, isCountKey, sameVersionRuns,
+	runGate, gateBasis, gateWords, gateMissing, beforeAfter, isCountKey, likeRuns, argsKey,
 } from "@/lib/run-answer";
 import { exerciseOfRun, goalLimitRows, goalLimitsHeadline, limitMetricKeys, ownLimitsLabel, ownLimitsTitle } from "@/lib/goal-limits";
 import { metricExplain } from "@/lib/run-words";
@@ -134,28 +134,32 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 	// The grader's own sentence for the score, and a check run's ✓ / ✗ lines: first, not in Details (#8, #14).
 	const reason = done || a.tone === "failed" ? runReason(detail, primary) : null;
 	const checks = a.tone === "running" ? [] : runChecklist(detail);
-	// History is the same version's runs (a version's own story, not every
-	// version's mix), and never for a count: "+133% vs usual" on "N designs"
-	// says nothing about how the run did.
-	const history = sameVersionRuns(cycles, listRow?.branch_label);
+	// History is like with like (lib/run-answer likeRuns): the same version, code and inputs, never every case's
+	// mix ("-85% vs usual" on My case was against other cases, 2026-12-20), and never for a count: "+133% vs usual"
+	// on "N designs" says nothing about how the run did.
+	const self: MeCycleListItem = listRow ?? cycles.find((c) => c.ts === runId) ?? { ts: runId };
+	const history = likeRuns(cycles, { ...self, ts: runId });
+	const sameInputs = argsKey(self.args) != null;
 	const usual = (() => {
 		if (!primary || !done || isCountKey(primary)) return null;
 		const p = allMetrics.find((m) => m.key === primary);
 		if (!p) return null;
-		const others = history.filter((c) => c.ts !== runId && c.ok).map((c) => keyMetricOf(c, primary)).filter((v): v is number => v != null);
+		const others = history.filter((c) => c.ok).map((c) => keyMetricOf(c, primary)).filter((v): v is number => v != null);
 		return vsUsual(p.value, others, hib);
 	})();
 	const reveal = (() => {
 		if (!primary || !usual || !done) return null;
 		const p = allMetrics.find((m) => m.key === primary);
 		if (!p) return null;
-		const values = [...history].reverse()
+		// This run among its like runs, in run order (the list is newest first).
+		const mine = [...history, { ts: runId, ok: true } as (typeof history)[number]].sort((a2, b2) => (a2.ts < b2.ts ? 1 : -1));
+		const values = mine.reverse()
 			.map((c) => ({ ts: c.ts, v: c.ts === runId ? p.value : (c.ok ? keyMetricOf(c, primary) : undefined) }))
 			.filter((x): x is { ts: string; v: number } => x.v != null)
 			.slice(-24);
 		const sorted = values.filter((x) => x.ts !== runId).map((x) => x.v).sort((a2, b2) => a2 - b2);
 		if (sorted.length < 3) return null;
-		return { values, currentTs: runId, usual: sorted[Math.floor(sorted.length / 2)], delta: usual.text, better: usual.better,
+		return { values, currentTs: runId, usual: sorted[Math.floor(sorted.length / 2)], delta: usual.text, better: usual.better, sameInputs,
 			format: (v: number) => fmtMetricValue(v, p.unit, p.key) };
 	})();
 	const t = a.tone === "failed" ? triageFailure(a.raw || a.sentence, app, loop, runId) : null;

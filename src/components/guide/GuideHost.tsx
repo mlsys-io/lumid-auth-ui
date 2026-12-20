@@ -24,7 +24,7 @@ import { APP_FORKED_EVENT } from "@/lib/app-fork";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { GUIDE_OPEN_CHAT, GUIDE_STEP_ASIDE, setGuideBarShown, useGuideDock, useGuideSlot, useRailPresent } from "@/lib/rail-top";
 import { LUMID_101_YAML } from "@/lib/guide-fixture";
-import { ONBOARDING_APP, latestRunOf, positionWords, stepAfter, stepAfterSkip, targetRoute, type AnchorScope, type GuideStep, type GuideTarget, type StepState } from "@/lib/guide";
+import { ONBOARDING_APP, latestRunOf, missingWords, positionWords, stepAfter, stepAfterSkip, targetRoute, type AnchorScope, type GuideStep, type GuideTarget, type StepState } from "@/lib/guide";
 import { announceAppChanged } from "@/lib/app-refresh";
 import { openEditWorkflow } from "@/components/research/new-workflow";
 import { runRowHref } from "@/lib/run-routes";
@@ -100,7 +100,9 @@ export default function GuideHost() {
 		// A show with only a page has nothing to ring: the card links to the page instead.
 		if (!active || !step.show?.target) return;
 		const t = step.show.target;
-		const scope: AnchorScope = { workflow: step.show.workflow, stage: step.show.stage, experiment: step.show.experiment };
+		// The guide's own app scopes app.install: the Marketplace lists every app's install button.
+		const appSlug = active.slug || (active.app === ONBOARDING_APP.appName ? ONBOARDING_APP.slug : undefined);
+		const scope: AnchorScope = { workflow: step.show.workflow, stage: step.show.stage, experiment: step.show.experiment, app: active.app, ...(appSlug ? { appSlug } : {}) };
 		setMissing(null);
 		// On a phone the sheet (or the chat) covers the page: step aside so the ring shows.
 		if (isNarrow) { setGuideFolded(true); window.dispatchEvent(new CustomEvent(GUIDE_STEP_ASIDE)); }
@@ -115,9 +117,10 @@ export default function GuideHost() {
 		} else if (t === "experiments.verdict" && step.show.experiment) {
 			// The answer is drawn only on its experiment's own page (?exp=…); another experiment's answer on
 			// screen is not this one. Already there (perhaps with a version open): stay.
+			// The anchor is scoped to this experiment (data-guide-experiment), so finding it IS being on it, whatever the
+			// address says (the map tidies ?exp= away once it has selected the experiment).
 			const exp = step.show.experiment;
-			const onIt = new URLSearchParams(location.search).get("exp") === exp && findAnchor(t, scope);
-			if (!onIt) route = targetRoute(t, { app: active.app, experiment: exp });
+			if (!findAnchor(t, scope)) route = targetRoute(t, { app: active.app, experiment: exp });
 		} else if (t === "workflow.steps" && wf && !findAnchor(t, scope)) {
 			// The Steps list is in the workflow's editor. On its app's map already, ask the map to open it (the
 			// address's ?edit= is read only as the map mounts); from anywhere else, go there with ?edit=.
@@ -354,7 +357,8 @@ export default function GuideHost() {
 			<div data-guide-rail={sheet ? "sheet" : "bar"} data-open={barOpen ? "1" : "0"} role="complementary" aria-label="Guide"
 				className={cn("guide-surface guide-sheet fixed z-[61] flex flex-col border border-[color:var(--g-line)] bg-[color:var(--g-bg)] shadow-e3",
 					sheet ? "inset-x-0 bottom-0 rounded-t-2xl border-x-0 border-b-0" : "bottom-4 right-4 max-h-[70vh] w-[360px] rounded-xl",
-					sheet && (barOpen ? "max-h-[72dvh]" : "max-h-[30dvh]"))}
+					// Open, at most half the screen (it was 72dvh, ~70% at 390 px: the control a step names sat under it).
+					sheet && (barOpen ? "max-h-[50dvh]" : "max-h-[30dvh]"))}
 				style={sheet ? { paddingBottom: "env(safe-area-inset-bottom, 0px)" } : undefined}>
 				{sheet && (
 					<button type="button" onClick={() => setBarOpen((v) => !v)} aria-label={barOpen ? "Fold the guide" : "Open the guide"} data-guide-sheet-fold

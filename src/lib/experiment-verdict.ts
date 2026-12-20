@@ -81,7 +81,24 @@ export function servedExperiment(e: MeExperiment, d: ExperimentDetailRead | null
 	const vs = variantsFromSeries(d.series, !!d.runningMean, declared);
 	const n = Object.values(vs).reduce((a, v) => a + v.n, 0);
 	if (!n) return e;
-	return { ...e, n_results: n, variants: vs, starved: false, starved_reason: undefined, unrecorded: false };
+	return { ...e, n_results: n, variants: vs, starved: false, starved_reason: undefined, unrecorded: false, n_zero_reason: undefined, counted_from_runs: true };
+}
+
+/** Does the list's row need the detail read to be said right? Only a row that counts nothing: that is where the two
+ *  reads disagree (onboarding, 2026-12-20: the list counted 0 for evolve_case while its curve held 3 + 3 runs, so the
+ *  panel said "Strict structure is ahead", the map node "None of its versions has run yet" and the Library "pending").
+ *  A shared experiment is the operator's and is said as served. */
+export function needsDetailRead(e: Pick<MeExperiment, "n_results" | "variants" | "shared" | "arms">): boolean {
+	if (e.shared) return false;
+	if ((e.n_results || 0) > 0 || Object.keys(e.variants || {}).length) return false;
+	return (e.arms?.length ?? 0) > 0;
+}
+
+/** The Library's one-word state of an experiment with no verdict: its results, else "no results yet" (it said
+ *  "pending", which says nothing about what it waits for). */
+export function experimentListLabel(e: Pick<MeExperiment, "n_results">): string {
+	const n = e.n_results || 0;
+	return n > 0 ? `${n} result${n === 1 ? "" : "s"}` : "no results yet";
 }
 
 /** The verdict in words: a heading and one or two sentences under it. */
@@ -149,7 +166,7 @@ export function experimentVerdict(e: MeExperiment, opts: { label: (id: string) =
 	if (!pair || !pair.ci95) {
 		return {
 			tone: "running", head: `${label(leader)} is ahead of ${label(rival)}`, leader, rival, diff: vs[leader].mean - vs[rival].mean, range: null, separated: null,
-			detail: `${fmt(vs[leader].mean)} against ${fmt(vs[rival].mean)}${what} (${vs[leader].n} and ${vs[rival].n} results). lum.id hasn't worked out how sure that is yet; it does once each version has results it can compare.`,
+			detail: `${fmt(vs[leader].mean)} against ${fmt(vs[rival].mean)}${what} (${vs[leader].n} and ${vs[rival].n} results${e.counted_from_runs ? ", counted from its runs" : ""}). ${unsureWords(e, vs[leader].n, vs[rival].n)}`,
 		};
 	}
 	const [lo, hi] = pair.ci95;
@@ -168,6 +185,15 @@ export function experimentVerdict(e: MeExperiment, opts: { label: (id: string) =
 		tone: "running", head: "Can't tell apart yet", leader, rival, diff: pair.delta, range: [lo, hi], separated,
 		detail: `${diffWords} The range includes zero: the difference is smaller than the noise.${power && power > (pair.n_pairs || 0) ? ` About ${Math.ceil(power)} paired results would settle a difference this size.` : ""}`,
 	};
+}
+
+/** Why there is no range yet, without contradicting the counts beside it. It said "it does once each version has
+ *  results it can compare" over 3 and 3 results (2026-12-20): the reason was that lum.id's summary of the experiment
+ *  counted none of them (the counts came from its runs), not that results were missing. */
+export function unsureWords(e: Pick<MeExperiment, "counted_from_runs">, nLeader: number, nRival: number): string {
+	if (e.counted_from_runs) return "lum.id hasn't compared them yet: its summary of this experiment hasn't counted these runs, so how sure the difference is isn't known.";
+	if (Math.min(nLeader, nRival) < 2) return "How sure that is needs at least two results of each.";
+	return "lum.id hasn't worked out how sure that is yet.";
 }
 
 /** What "Its runs" says when it lists none. The run boxes come from the workflow's runs, the answer table from the

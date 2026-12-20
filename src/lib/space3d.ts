@@ -876,3 +876,12 @@ export function taperedRoute(route: P2[], w0: number, w1: number, perRun = 6): s
 export function branchWidth(parentDepth: number): number {
 	return [7, 4.6, 3.2, 2.4][Math.max(0, Math.min(3, parentDepth))];
 }
+
+/** The map's one-line how-to, for the pointer in hand. A touch screen has no right button and no wheel: one finger
+ *  moves the map, two pinch to zoom, and the Tilted / Flat switch tilts it (2026-12-20: a phone was told to
+ *  "right-drag to tilt"). */
+export function mapHintWords(touch: boolean): string {
+	return touch
+		? "Drag to move · pinch to zoom · Tilted or Flat to tilt · tap a dot to open it"
+		: "Drag to move · scroll or pinch to zoom · right-drag to tilt · click a dot to open it";
+}

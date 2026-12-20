@@ -20,8 +20,9 @@ import { connectedTokens, shortRef } from "@/lib/claude-code";
 import { useAppGit } from "@/hooks/useAppGit";
 import { GUIDE_OPEN_CHAT } from "@/lib/rail-top";
 import {
-	applySkip, applyTick, cycleScored, emptyLive, frameVia, guideButton, guideFileText, guideStatus, parseActive, parseGuide, parseProgress, parseSkipped, runIsOf, staleForkTicks, ticksToStore,
-	GUIDE_READ_RETRY_MS,
+	applySkip, applyTick, cycleScored, emptyLive, frameVia, guideAnchor, guideButton, guideFileText, guideStatus, hasSavedProgress, isRetake, needsStartedRow, parseActive, parseGuide, parseProgress,
+	parseSkipped, rowsOfEarlierTake, runIsOf, skipRowId, skippedOnAccount, staleForkTicks, ticksToStore, verdictsInTake,
+	GUIDE_READ_RETRY_MS, KNOWN_GUIDES, STARTED_ROW,
 	ONBOARDING_APP, type ActiveGuide, type Guide, type GuideLive, type GuideProgress, type GuideRun, type TickVia,
 } from "@/lib/guide";
 
@@ -96,12 +97,42 @@ export function useGuideFolded(): boolean {
  *  Below lg it is the compass alone (named by aria-label): at 390 px the worded pill took ~130 px of a header
  *  whose strip cannot shrink past the app's name, so the strip's right cluster (the chat toggle) spilled under
  *  the pill and could not be clicked; at 768-1023 the app's tabs covered its Claude Code button (2026-12-20). */
+/** Does the account have saved progress on this guide? Read once per app and guide per page session, only where the
+ *  header would otherwise say Start (a browser with no guide running). */
+const savedSeen = new Map<string, boolean>();
+function useSavedProgress(app: string, guide: string): boolean {
+	const key = app && guide ? `${app}/${guide}` : "";
+	const [saved, setSaved] = useState(() => (key ? savedSeen.get(key) ?? false : false));
+	useEffect(() => {
+		if (!key) { setSaved(false); return; }
+		if (savedSeen.has(key)) { setSaved(savedSeen.get(key)!); return; }
+		let alive = true;
+		me.guideProgress(app, guide)
+			.then((r) => { const v = hasSavedProgress(parseProgress(r)); savedSeen.set(key, v); if (alive) setSaved(v); })
+			.catch(() => { /* no store: Start it is */ });
+		return () => { alive = false; };
+	}, [key, app, guide]);
+	return saved;
+}
+
 export function GuideResumeButton() {
 	const a = useActiveGuide();
 	const { pathname } = useLocation();
-	const b = guideButton(pathname, a);
+	const probe = guideButton(pathname, a);
+	const probeApp = probe && probe.kind === "start" ? probe.app : "";
+	const saved = useSavedProgress(probeApp, probeApp ? KNOWN_GUIDES[probeApp] ?? "" : "");
+	const b = guideButton(pathname, a, KNOWN_GUIDES, saved);
 	if (!b) return null;
 	const cls = "inline-flex h-8 min-w-8 flex-shrink-0 items-center justify-center gap-1.5 rounded-full border border-gold-300 bg-gold-50 px-2 lg:px-3 text-caption font-medium text-gold-800 hover:bg-gold-100 lumen-press";
+	if (b.kind === "resume-saved") {
+		// Saved on the account, not running in this browser: the guide opens at the step after what is done there.
+		return (
+			<button type="button" data-guide="guide.resume" onClick={() => startGuide(b.app, b.guide)} aria-label="Resume the guide" title="Open the guide where you left it (your progress is saved to your account)"
+				className={cls}>
+				<Compass aria-hidden className="h-3.5 w-3.5" /><span className="hidden lg:inline">Resume guide</span>
+			</button>
+		);
+	}
 	if (b.kind === "start") {
 		return (
 			<button type="button" data-guide="guide.start" onClick={() => startGuide(b.app, b.guide)} aria-label="Start the guide" title="Open the guide: each step, ticked off as you go"
@@ -201,13 +232,26 @@ export function useGuide(active: ActiveGuide | null, fixtureYaml?: string): UseG
 	const { isOwner } = useAppGit(app || null);
 	useEffect(() => { setLive((L) => (L.owner === isOwner ? L : { ...L, owner: isOwner })); }, [isOwner]);
 	const [rows, setRows] = useState<MeRunRow[]>([]);
+	// The app's install time when /me/apps says it (identity does not yet), and the experiments read for verdicts.
+	const [installedAt, setInstalledAt] = useState<string | number | null>(null);
+	const [exps, setExps] = useState<Array<{ id: string; verdict?: string; criteria_met?: boolean; state_updated_at?: string; updated_at?: string }> | null>(null);
+	// The rail saw the app missing from a /me/apps answer (uninstalled): when it is installed again, that is a new take.
+	const [sawAbsent, setSawAbsent] = useState(false);
+	const [restarting, setRestarting] = useState(false);
+	const absentReads = useRef(0);
 	const [nonce, setNonce] = useState(0);
 	const scoredCache = useRef(new Map<string, boolean>());
 	const [skipped, setSkipped] = useState<string[]>([]);
 	useEffect(() => { setSkipped(active ? readSkipped(active) : []); }, [app, gid]); // eslint-disable-line react-hooks/exhaustive-deps
+	// tick is defined below; skip reaches it through a ref so its identity stays put.
+	const tickRef = useRef<(step: string, done: boolean, via?: TickVia) => void>(() => {});
 	const skip = useCallback((step: string, on: boolean) => {
 		if (!active) return;
 		setSkipped((xs) => { const next = applySkip(xs, step, on); writeSkipped(active, next); return next; });
+		// Also on the account (a lumid-skip-<step> row), so a reload in another browser honours it: before 2026-12-20 a
+		// skip lived in this browser only, and every new session put the learner back on the step they had skipped.
+		const row = skipRowId(step);
+		if (row) tickRef.current(row, on, "ui");
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [app, gid]);
 
@@ -278,6 +322,7 @@ export function useGuide(active: ActiveGuide | null, fixtureYaml?: string): UseG
 		}
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [app, gid, store]);
+	tickRef.current = tick;
 
 	// Live state: installed, runs, tokens, verdicts. Polled while a guide is active, and on every run event.
 	const needsVerdicts = !!guide?.chapters.some((c) => c.steps.some((s) => s.done_when.kind === "experiment_verdict"));
@@ -314,12 +359,16 @@ export function useGuide(active: ActiveGuide | null, fixtureYaml?: string): UseG
 				scored.set(r.run_id, v);
 			}
 			if (!alive) return;
+			const card = apps?.apps.find((a) => a.name === app);
+			// Missing from two answers in a row (≥ one poll apart), not one: a single odd answer must never start a new take.
+			if (apps) { absentReads.current = card ? 0 : absentReads.current + 1; if (absentReads.current >= 2) setSawAbsent(true); }
+			if (card) setInstalledAt((card as { installed_at?: string | number }).installed_at ?? null);
+			if (exps) setExps(exps.experiments);
 			setLive((L) => ({
 				...L,
-				installed: apps ? apps.apps.some((a) => a.name === app && a.status !== "installing" && a.status !== "failed") : L.installed,
+				installed: apps ? !!card && card.status !== "installing" && card.status !== "failed" : L.installed,
 				runs: mine.map((r) => ({ ...runRow(r), ...(scored.has(r.run_id) ? { scored: scored.get(r.run_id) } : {}) })),
 				ccTokens: pats ? connectedTokens(pats).length : L.ccTokens,
-				verdicts: exps ? exps.experiments.filter((e) => !!e.verdict || e.criteria_met).map((e) => e.id) : L.verdicts,
 			}));
 		};
 		void load();
@@ -350,32 +399,81 @@ export function useGuide(active: ActiveGuide | null, fixtureYaml?: string): UseG
 		return () => { offGit(); offGuide(); window.removeEventListener(GUIDE_SIGNAL, onSignal); };
 	}, [app, gid]);
 
+	// This take's anchor (lib/guide guideAnchor): the app's install time when identity says it, else the account's
+	// lumid-started row (or its oldest row). Until saved progress is read it is unknown, and no run ticks anything.
+	const anchor = progressReady ? guideAnchor(progress, installedAt) : null;
+	const liveView = useMemo<GuideLive>(() => ({ ...live, since: anchor, verdicts: exps ? verdictsInTake(exps, anchor) : [] }), [live, anchor, exps]);
+	const retakePending = !!guide && sawAbsent && isRetake(guide, progress, true, true);
+
+	// A first start: write lumid-started, so runs from before it (an earlier pass on this account) never tick a step,
+	// in this browser or the next one. Once per guide per page session.
+	useEffect(() => {
+		if (!guide || !progressReady || restarting || !needsStartedRow(progress)) return;
+		const key = `${app}/${gid}/${STARTED_ROW}`;
+		if (autoStored.has(key)) return;
+		autoStored.add(key);
+		tick(STARTED_ROW, true, "auto");
+	}, [guide, progress, progressReady, restarting, tick, app, gid]);
+
+	// A new take: the app was uninstalled (the rail saw it missing) and is installed again. The earlier take's rows go
+	// (steps, skips, lumid-started), one at a time so they land in order, then a fresh lumid-started anchors this take.
+	// Claude Code reads the same rows, so it starts over too.
+	useEffect(() => {
+		if (!active || !guide || !progressReady || restarting || !retakePending || !live.installed) return;
+		let alive = true;
+		setRestarting(true);
+		const ids = rowsOfEarlierTake(progress, Date.now());
+		const go = async () => {
+			if (store === "account") {
+				let last: unknown = null;
+				for (const id of ids) last = await me.guideTick(active.app, active.guide, id, false, "auto").catch(() => last);
+				last = await me.guideTick(active.app, active.guide, STARTED_ROW, true, "auto").catch(() => last);
+				if (alive && last) setProgress(parseProgress(last));
+			} else {
+				const fresh = applyTick({}, STARTED_ROW, true, "auto", new Date().toISOString());
+				writeLocal(active, fresh);
+				if (alive) setProgress(fresh);
+			}
+			writeSkipped(active, []);
+			for (const k of [...autoStored]) if (k.startsWith(`${active.app}/${active.guide}/`)) autoStored.delete(k);
+			if (alive) { setSkipped([]); setSawAbsent(false); setRestarting(false); }
+		};
+		void go();
+		return () => { alive = false; };
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [guide, progressReady, retakePending, live.installed, store]);
+	// Installed again with nothing of an earlier take saved (a first take): nothing to clear.
+	useEffect(() => { if (sawAbsent && live.installed && !retakePending) setSawAbsent(false); }, [sawAbsent, live.installed, retakePending]);
+
 	// Save every tick the rail derives from live state (an install, a run, a token, a push, a stage opened, a
 	// verdict) that has no saved row, via "auto": Claude Code's guide_get reads only saved progress, and without
 	// this it restarted at steps Studio showed as done (e2e review finding 8). A manual step is never derived, so
 	// nothing is written for one the person didn't press. Best effort, once per step per session (keyed by app and
 	// guide): a server that answers without the step must not start a PUT loop, and a failed PUT only moves the
-	// rail to this device (tick's own fallback).
+	// rail to this device (tick's own fallback). Nothing is derived before this take's anchor is known, nor while a
+	// new take is waiting to clear the earlier one's rows.
 	// A saved own-copy tick for an app the person does not own (the copy was deleted, or made by an account
 	// since reset) is taken back, so Claude Code's guide_get stops reading it as done too.
 	useEffect(() => {
 		if (!guide || !progressReady) return;
-		for (const step of staleForkTicks(guide, live, progress)) tick(step, false, "auto");
-	}, [guide, live, progress, progressReady, tick]);
+		for (const step of staleForkTicks(guide, liveView, progress)) tick(step, false, "auto");
+	}, [guide, liveView, progress, progressReady, tick]);
 
 	useEffect(() => {
-		if (!guide || !progressReady) return;
-		for (const step of ticksToStore(guide, live, progress)) {
+		if (!guide || !progressReady || anchor === null || restarting || retakePending) return;
+		for (const step of ticksToStore(guide, liveView, progress)) {
 			const key = `${app}/${gid}/${step}`;
 			if (autoStored.has(key)) continue;
 			autoStored.add(key);
 			tick(step, true, "auto");
 		}
-	}, [guide, live, progress, progressReady, tick, app, gid]);
+	}, [guide, liveView, progress, progressReady, anchor, restarting, retakePending, tick, app, gid]);
 
-	const status = useMemo(() => (guide ? guideStatus(guide, live, progress, skipped) : null), [guide, live, progress, skipped]);
+	// Skipped: this browser's list and the account's rows, together.
+	const allSkipped = useMemo(() => [...new Set([...skipped, ...skippedOnAccount(progress, anchor)])], [skipped, progress, anchor]);
+	const status = useMemo(() => (guide ? guideStatus(guide, liveView, progress, allSkipped) : null), [guide, liveView, progress, allSkipped]);
 	const running = useCallback((wf: string) => rows.some((r) => runIsOf(runRow(r), wf) && (r.state === "running" || r.state === "queued")), [rows]);
 	const refresh = useCallback(() => setNonce((n) => n + 1), []);
 
-	return { guide, specError, specSource, progress, store, live, status, running, tick, skip, refresh };
+	return { guide, specError, specSource, progress, store, live: liveView, status, running, tick, skip, refresh };
 }

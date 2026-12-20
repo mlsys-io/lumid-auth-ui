@@ -14,11 +14,12 @@ import { askExperiment } from "@/lib/grounded-asks";
 import { appTitle } from "@/components/workflow/AppCard";
 import { type ToneKey } from "@/lib/tones";
 import { cn } from "@/lib/utils";
-import { plural } from "@/lib/activity";
 import { EmptyStudies } from "@/components/illustrations/scenes";
-import { experimentLabel } from "@/lib/research-map";
+import { experimentLabel, experimentStatus } from "@/lib/research-map";
 import { studyVerdict } from "@/lib/study-verdict";
 import { experimentHref } from "@/lib/selection-url";
+import { experimentListLabel } from "@/lib/experiment-verdict";
+import { readDetailsFor, serveWithDetails } from "@/hooks/useExperimentDetail";
 
 type Row = MeExperiment & { app: string };
 
@@ -27,7 +28,19 @@ export default function StudioExperiments() {
 	const [filter, setFilter] = useState<"all" | "decided" | "running">("all");
 
 	useEffect(() => {
-		me.experimentsAll().then((r) => setRows((r.experiments || []) as Row[])).catch(() => setRows([]));
+		let live = true;
+		me.experimentsAll().then(async (r) => {
+			const list = (r.experiments || []) as Row[];
+			if (!live) return;
+			setRows(list);
+			// A row the list counts nothing for is said as its detail says it (hooks/useExperimentDetail), so this page,
+			// the map node and the experiment's panel agree: evolve_case read "pending" here beside a panel saying
+			// "Strict structure is ahead, 85.4 vs 77.07" (2026-12-20).
+			const appOf = (e: MeExperiment & { app?: string }) => e.app || "";
+			await readDetailsFor(list, appOf);
+			if (live) setRows(serveWithDetails(list, appOf) as Row[]);
+		}).catch(() => { if (live) setRows([]); });
+		return () => { live = false; };
 	}, []);
 
 	const filtered = useMemo(() => {
@@ -54,7 +67,7 @@ export default function StudioExperiments() {
 		// winners by zero (2026-11-28 sweep, #5).
 		const verdict = studyVerdict(e);
 		const tone: ToneKey = verdict ? verdict.tone : e.n_results > 0 ? "running" : "idle";
-		const statusLabel = verdict ? verdict.status : e.n_results > 0 ? plural(e.n_results, "result") : "pending";
+		const statusLabel = verdict ? verdict.status : experimentListLabel(e);
 		const ambiguous = (idCounts.get(e.id) ?? 0) > 1;
 		const name = experimentLabel(e);
 		return {
@@ -62,7 +75,8 @@ export default function StudioExperiments() {
 			title: ambiguous ? `${name} · ${appTitle(e.app)}` : name,
 			icon: FlaskConical,
 			tone, statusLabel,
-			meta: verdict ? verdict.text : e.hypothesis,
+			// Counted from its runs: say what the map node and the panel say ("X is ahead so far — not compared yet").
+			meta: verdict ? verdict.text : e.counted_from_runs ? experimentStatus(e).text : e.hypothesis,
 			metaLines: verdict ? 2 : 1,
 			section: appTitle(e.app),
 			ask: askExperiment(e.app, `${e.app}:${e.id}`, e.id),

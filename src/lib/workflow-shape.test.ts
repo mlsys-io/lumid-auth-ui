@@ -2,7 +2,7 @@
 import { parse } from "yaml";
 import { readAppSpec } from "./app-spec";
 import { addNode, withNeeds, type Stage } from "./step-graph";
-import { moveStage, removeStage } from "./service-steps";
+import { moveStage, moveWords, removeStage } from "./service-steps";
 import { OWN_FILE_WORDS, emptyStepGraph, isWorkflowFile, ownFileRefusal, readShape, setWorkflowShape, setWorkflowTitle, shapeChanged, shapeProblems, shapeSavedWords, stepsFile, type WorkflowShape } from "./workflow-shape";
 
 type Check = { name: string; run: () => void };
@@ -290,6 +290,23 @@ check("v2 chain: reorder changes only steps.workflows, and only by moving nodes"
 	ok(!/needs:/.test(out), "a line writes no needs");
 	// Moved back: the same text again.
 	eq(saveStages(moveStage(r.stages, "hypothesize", -1).stages), MERGED, "moved back = untouched");
+});
+// 2026-12-20 onboarding pass (shot 72): Act moved above Hypothesize with no word, since no reference broke.
+check("v2 chain: a move says the new order and what the moved step may no longer see", () => {
+	const st = editorStages();
+	const up = moveWords(st, "act", -1, moveStage(st, "act", -1));
+	eq(up, { text: "Act now runs before Hypothesize.", detail: "Both read work from Observe: if Hypothesize adds to it, Act won't see that now. Undo puts it back.", warn: true });
+	// Moving Hypothesize down is the same move, said the same way.
+	eq(moveWords(st, "hypothesize", 1, moveStage(st, "hypothesize", 1)), up);
+	// A reference the move breaks: Analyze reads Act's answer.
+	const r = moveStage(st, "analyze", -1);
+	eq(r.dropped, ["analyze.answer"]);
+	eq(moveWords(st, "analyze", -1, r)?.detail, "Analyze read answer from Act, which now runs after it, so answer uses its own default. Undo puts it back.");
+	// Nothing shared, nothing broken: the order alone, no warning.
+	const plain = withNeeds([{ use: "a", inputs: {} }, { use: "b", inputs: { x: "{{ args.x }}" } }]);
+	eq(moveWords(plain, "b", -1, moveStage(plain, "b", -1)), { text: "B now runs before A.", detail: "Undo puts it back.", warn: false });
+	// No move: an edge, or a refusal the caller says.
+	eq([moveWords(st, "observe", -1, { dropped: [] }), moveWords(st, "act", -1, { dropped: [], error: "branch" })], [null, null]);
 });
 check("v2 chain: remove a stage, add a helper workflow as a stage, change a stage's inputs", () => {
 	const rm = removeStage(editorStages(), "hypothesize");

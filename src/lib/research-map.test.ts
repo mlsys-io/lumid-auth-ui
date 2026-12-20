@@ -5,7 +5,7 @@ import { rowVersionFailure, feedVersionFailure } from "./version-failure";
 import { workflowTone } from "./tones";
 import { failingWorkflows } from "./research-dashboard";
 import { appPages, pageHref } from "./app-pages";
-import { workflowPress, experimentSettings, versionLabel, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, versionsToPress, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId, runsOfExperiment } from "./research-map";
+import { workflowPress, experimentSettings, versionLabel, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, versionsToPress, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId, runsOfExperiment, workflowCount, workflowCountWords } from "./research-map";
 import { childrenOf, layoutTree } from "./research-tree";
 import { TAXONOMY, TAXONOMY_EXAMPLE } from "./research-taxonomy";
 import { RETIRED_TERMS } from "./glossary";
@@ -83,6 +83,14 @@ check("a failed experiments read is said, never counted as 0", () => {
 	const wf = [{ id: "screen" }] as unknown as Parameters<typeof mapSummary>[2];
 	eq(mapSummary([], [], wf, true), "1 workflow · experiments didn't load");
 	eq(mapSummary([], [], wf), "1 workflow");
+});
+check("the root dot and the status line count workflows the same way (a copy is a workflow)", () => {
+	const wfs = [{ id: "check_setup" }, { id: "solve_case" }, { id: "tweet_signal" }, { id: "speed_up_polar" }, { id: "reaction_mechanism" },
+		{ id: "my_case", parent: "solve_case" }, { id: "grade", helper: true }] as unknown as NonNullable<Parameters<typeof mapSummary>[2]>;
+	eq(workflowCount(wfs), 6);
+	eq(workflowCountWords(wfs), "6 workflows");
+	eq(mapSummary([], [], wfs).startsWith(workflowCountWords(wfs)), true, "header and root agree");
+	eq(workflowCountWords([{ helper: false }]), "1 workflow");
 });
 check("an idea with no versions says its cost is not yet a promise", () => {
 	eq(ideaCostWords(40, 0, "Backtest"), "about 40 runs of Backtest, once it has versions — it names none yet");

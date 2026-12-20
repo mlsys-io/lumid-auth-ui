@@ -1118,12 +1118,12 @@ with no workflow at all.
   `lumid_guide_folded_v1`). A page with no rail (an app's own page, Account) gets a small bar bottom-right that,
   unfolded, docks beside the page (`lib/rail-top setGuideDock`, StudioShell's `[data-guide-dock]`; floating, it
   covered the page's table, 2026-12-20); on a page with a rail the bar opens the rail. **On a phone (< 1024 px) it is
-  always a bottom sheet** (one line folded, at most 72dvh open, its backdrop folds it), never inside the chat
+  always a bottom sheet** (one line folded, at most 50dvh open so the control a step names stays in view, its backdrop folds it), never inside the chat
   takeover; Show me folds it (`GUIDE_STEP_ASIDE`). Start / Resume open the chat with the guide unfolded on desktop
   (`GUIDE_OPEN_CHAT`); while it is open the header shows Guide (`guide.show`), so the Start page's "Start the guide at
   the top right" always has a button. The heading counts the step being VIEWED (`positionWords(g, view)`), titles wrap
-  (`titleFromSay` keeps the whole first sentence, `sayAfterTitle`), and a card has Next and Skip (skips per device,
-  `lumid_guide_skipped:<app>:<guide>`; a skipped step is never the current one). An empty guide-file read is "not loaded yet" and is retried (`guideFileText`,
+  (`titleFromSay` keeps the whole first sentence, `sayAfterTitle`), and a card has Next and Skip (a skipped step is never the current one; kept in
+  `lumid_guide_skipped:<app>:<guide>` AND on the account as a `lumid-skip-<step>` C4 row, so a second browser honours it). An empty guide-file read is "not loaded yet" and is retried (`guideFileText`,
   `GUIDE_READ_RETRY_MS`), never "not a mapping". A stage picked on a finished run (its step rows) or on the workflow
   panel's graph shows what it produced (`lib/run-stage stageOutput`, `research/StageOutputCard`). Progress is read from
   `GET/PUT /me/guides/:app/:guide` (C4). Without those routes it stays on this device and the footer says so. The spec
@@ -1158,6 +1158,22 @@ with no workflow at all.
   reload. Entry point: `/onboarding` card "Learn Lumid
   in about an hour" (the guide's own estimate, until a measured time exists). Check: `e2e/guide-rail-mock.mjs` (mocked, 1500 and 390 px, light and dark; the app page's
   research map: scoped Run, the Act stage, the newest run's Why; the fork confirm; derived ticks saved once; cli / auto frames).
+- **This take of the guide** (2026-12-20 pass v0.3.7: seconds after install, the rail ticked eight steps from runs of an
+  earlier pass). Derived ticks (`run_succeeded`, `run_scored`, `draft_run`, `experiment_verdict`) count only what
+  started at or after the take's anchor (`lib/guide guideAnchor`, in `live.since`): the app's `installed_at` from
+  `/me/apps` once identity sends it (it does not yet: no install time is exposed anywhere), else the account's
+  `lumid-started` C4 row (written once, `via: auto`, on a first start with no rows), else the oldest saved row (a learner
+  part-way through keeps every tick). Unknown anchor = no run counts. Studio keeps its own rows in C4 under the reserved
+  `lumid-` prefix (`parseGuide` refuses step ids that use it; Claude Code's `guide_get` walks spec ids, so it never reads
+  them). A re-take (the rail saw the app missing from two `/me/apps` answers in a row, then installed again, and the
+  install step was saved before) clears the earlier take's rows one by one and writes a fresh `lumid-started`. The
+  header's guide button says Resume (not Start) whenever the account has saved rows (`guideButton(…, saved)`).
+- **Show me scoping, more**: `app.install` carries `data-guide-app` / `data-guide-slug` (Marketplace card and drawer) and
+  a step rings only its own app's button (route `/studio/library/marketplace?q=<app>`, which pre-fills the search);
+  `experiments.verdict` is on the experiment panel's verdict box (`VerdictBox`) and the answer table, both with
+  `data-guide-experiment`. A miss says `missingWords(target, scope)`. The note beside the ring is placed by `placeNote`:
+  never on the ring, off the page's other controls when any place allows. Check: `e2e/guide-take-mock.mjs` (1500 and
+  390 px: old runs, the account's skip in a second browser, scoped install and verdict, the phone sheet and header).
 - **Chain stages on the canvas**: `projectXpio` draws `engine.stages` one node each (`stage:<id>`; parents come from
   `needs`, else the stage before). A `{module}` stage wears a "measurement" pill. Status comes from the latest
   cycle's `summary.stages` via `run-graph stageRowWords`.

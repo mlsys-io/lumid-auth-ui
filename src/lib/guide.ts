@@ -85,6 +85,13 @@ export function titleFromSay(say: string): string {
 	return say.trim().split(/(?<=[.!?])\s/)[0].replace(/[.!?]+$/, "");
 }
 
+/** Does a step card offer "I did it"? Only a manual step with nothing else to press: a "Make your own copy" step is
+ *  done exactly while the app is the person's own (evaluateStep), so its card has one action, Make my copy, not a
+ *  second button beside it that ticks without a copy (2026-12-20 pass: the copy was offered twice). */
+export function offersIDidIt(step: Pick<GuideStep, "done_when" | "do">): boolean {
+	return step.done_when.kind === "manual" && !step.do?.fork;
+}
+
 /** What a step card says under its title: `say` without its first sentence when the title IS that sentence (so it
  *  isn't said twice), else all of it. */
 export function sayAfterTitle(step: Pick<GuideStep, "title" | "say">): string {
@@ -153,6 +160,7 @@ export function parseGuide(src: string | unknown): GuideParse {
 			if (!isObj(s)) { errors.push(`${at}: a mapping`); return; }
 			const sid = str(s.id);
 			if (!ID.test(sid)) { errors.push(`${at}: id is missing or not a short name`); return; }
+			if (isMetaRow(sid)) { errors.push(`${at}: ids starting "${META_PREFIX}" are kept for Studio's own rows (when the guide was started, skipped steps)`); return; }
 			if (seen.has(sid)) errors.push(`${at}: the id "${sid}" is used twice; progress is stored by step id`);
 			seen.add(sid);
 			const say = str(s.say);
@@ -244,6 +252,85 @@ export function applyTick(p: GuideProgress, step: string, done: boolean, via: Ti
 	return next;
 }
 
+
+// ── this take of the guide: its anchor, and skips kept on the account ─────────
+// Progress (C4) stores rows by step id and never checks that a step exists, so Studio keeps two kinds of rows of its
+// own beside the steps, under ids no guide may use (parseGuide refuses them):
+//   lumid-started       when this take of the guide began: derived ticks count only what happened after it;
+//   lumid-skip-<step>   a step the learner skipped, so a second browser (or a new session) honours it too.
+// Claude Code's guide_get walks the spec's step ids, so it never reads these rows.
+
+export const META_PREFIX = "lumid-";
+export const STARTED_ROW = "lumid-started";
+const SKIP_PREFIX = "lumid-skip-";
+export const isMetaRow = (id: string) => id.startsWith(META_PREFIX);
+/** The row that keeps a skip on the account; null when the id would be too long for a row id (then the skip is kept
+ *  in this browser only). */
+export function skipRowId(step: string): string | null {
+	const id = SKIP_PREFIX + step;
+	return ID.test(id) ? id : null;
+}
+
+/** A saved row older than the anchor (less this) belongs to an earlier take. The slack absorbs a row written in the
+ *  same second as the anchor by a second tab. */
+export const ANCHOR_SLACK_MS = 60_000;
+
+/** When this take of the guide began (epoch ms), the moment derived ticks count from. Best first:
+ *    1. the app's current install time, when /me/apps says it (`installed_at`; identity does not send it yet);
+ *    2. the account's lumid-started row, or its oldest step row if older (a learner part-way through before the row
+ *       existed keeps every tick: the anchor never moves past what they already did);
+ *  null when none is known yet: nothing is derived from runs until the rail has written lumid-started.
+ *  Both live on the account (identity), so a reload and a second browser agree. */
+export function guideAnchor(progress: GuideProgress, installedAt?: string | number | null): number | null {
+	const inst = typeof installedAt === "number" ? (installedAt < 1e12 ? installedAt * 1000 : installedAt) : installedAt ? Date.parse(installedAt) : NaN;
+	if (Number.isFinite(inst)) return inst;
+	let best: number | null = null;
+	for (const [id, row] of Object.entries(progress)) {
+		if (id !== STARTED_ROW && isMetaRow(id)) continue;
+		const t = Date.parse(row.done_at);
+		if (Number.isFinite(t) && (best === null || t < best)) best = t;
+	}
+	return best;
+}
+
+/** Write lumid-started now? Only when the account has no row for this guide at all (a first start): with any row,
+ *  the oldest one already anchors it, and a row written now would sit after ticks the learner already has. */
+export function needsStartedRow(progress: GuideProgress): boolean {
+	return !Object.keys(progress).some((id) => id === STARTED_ROW || !isMetaRow(id));
+}
+
+/** Does a saved row count in this take? Rows older than the anchor are an earlier take's (the app was installed
+ *  again since). */
+export function rowInTake(row: StepProgress | undefined, anchorMs: number | null | undefined): boolean {
+	if (!row) return false;
+	if (anchorMs == null) return true;
+	const t = Date.parse(row.done_at);
+	return !Number.isFinite(t) || t >= anchorMs - ANCHOR_SLACK_MS;
+}
+
+/** The steps skipped on the account (lumid-skip-<step> rows of this take). */
+export function skippedOnAccount(progress: GuideProgress, anchorMs?: number | null): string[] {
+	const out: string[] = [];
+	for (const [id, row] of Object.entries(progress)) {
+		if (id.startsWith(SKIP_PREFIX) && rowInTake(row, anchorMs)) out.push(id.slice(SKIP_PREFIX.length));
+	}
+	return out;
+}
+
+/** Is it a new take? The rail saw the app missing from /me/apps (uninstalled) and now sees it installed again, and
+ *  the account remembers an earlier install (the install step's row predates this install). A first take, where the
+ *  install step was never ticked, is not one: its rows (the idea read before installing) stay. */
+export function isRetake(g: Guide, progress: GuideProgress, sawAbsent: boolean, installedNow: boolean): boolean {
+	if (!sawAbsent || !installedNow) return false;
+	return g.chapters.some((c) => c.steps.some((s) => s.done_when.kind === "installed" && !!progress[s.id]));
+}
+
+/** Rows a new take clears: every row of the earlier one (steps, skips and its lumid-started), so Claude Code, which
+ *  reads the rows, starts the guide over with Studio. */
+export function rowsOfEarlierTake(progress: GuideProgress, nowMs: number): string[] {
+	return Object.entries(progress).filter(([, r]) => { const t = Date.parse(r.done_at); return !Number.isFinite(t) || t < nowMs; }).map(([id]) => id);
+}
+
 // ── live state and done_when ──────────────────────────────────────────────────
 
 export interface GuideRun {
@@ -272,9 +359,43 @@ export interface GuideLive {
 	seen: string[];
 	/** Does the person own the installed app (refs/resolve `is_owner`)? null until known. */
 	owner?: boolean | null;
+	/** When this take began (guideAnchor, epoch ms): runs started before it never tick a step (2026-12-20: seconds
+	 *  after install the rail ticked eight steps from runs of an earlier pass). null = not known yet, so no run counts;
+	 *  absent = no anchor applies (tests, and callers that never had one). */
+	since?: number | null;
 }
 
-export const emptyLive = (): GuideLive => ({ installed: false, runs: [], ccTokens: 0, pushes: [], verdicts: [], seen: [], owner: null });
+export const emptyLive = (): GuideLive => ({ installed: false, runs: [], ccTokens: 0, pushes: [], verdicts: [], seen: [], owner: null, since: null });
+
+/** When a run started (epoch s): its start time, else the stamp at the end of its id ("…:20261220T113531Z"). */
+export function runStartedAt(r: Pick<GuideRun, "at" | "id">): number | null {
+	if (typeof r.at === "number" && Number.isFinite(r.at)) return r.at > 1e12 ? r.at / 1000 : r.at;
+	const m = /(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(r.id ?? "");
+	return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) / 1000 : null;
+}
+
+/** The runs that may tick a step: those started in this take (at or after live.since). A run whose start is not
+ *  known does not count once there is an anchor. */
+/** Experiments whose verdict counts in this take: one with a verdict (or its goal met) whose state was worked out at
+ *  or after live.since. A verdict from runs of an earlier take, or of unknown age once there is an anchor, does not
+ *  tick run-experiment. */
+export function verdictsInTake(exps: ReadonlyArray<{ id: string; verdict?: string | null; criteria_met?: boolean; state_updated_at?: string; updated_at?: string }>,
+	since: number | null | undefined): string[] {
+	if (since === null) return [];
+	return exps.filter((e) => {
+		if (!e.verdict && !e.criteria_met) return false;
+		if (since === undefined) return true;
+		const t = Date.parse(e.state_updated_at || e.updated_at || "");
+		return Number.isFinite(t) && t >= since;
+	}).map((e) => e.id);
+}
+
+export function runsInTake(live: Pick<GuideLive, "runs" | "since">): GuideRun[] {
+	if (live.since === undefined) return live.runs;
+	if (live.since === null) return [];
+	const since = live.since / 1000;
+	return live.runs.filter((r) => { const t = runStartedAt(r); return t !== null && t >= since; });
+}
 
 /** Does a run row belong to workflow `wf`? Rows carry the id or "<app>:<id>". */
 export function runIsOf(r: Pick<GuideRun, "workflow">, wf: string): boolean {
@@ -307,12 +428,12 @@ export function cycleScored(summary: unknown): boolean {
 export function liveDone(dw: DoneWhen, live: GuideLive): boolean {
 	switch (dw.kind) {
 		case "installed": return live.installed;
-		case "run_succeeded": return live.runs.some((r) => runIsOf(r, dw.arg) && r.state === "succeeded");
-		case "run_scored": return live.runs.some((r) => runIsOf(r, dw.arg) && r.state === "succeeded" && r.scored === true);
+		case "run_succeeded": return runsInTake(live).some((r) => runIsOf(r, dw.arg) && r.state === "succeeded");
+		case "run_scored": return runsInTake(live).some((r) => runIsOf(r, dw.arg) && r.state === "succeeded" && r.scored === true);
 		case "stage_seen": return live.seen.includes(dw.arg);
 		case "cc_token_exists": return live.ccTokens > 0;
 		case "git_pushed": return live.pushes.some((b) => globMatch(dw.arg, b));
-		case "draft_run": return live.runs.some((r) => runIsOf(r, dw.arg) && isDraftRef(r.ref));
+		case "draft_run": return runsInTake(live).some((r) => runIsOf(r, dw.arg) && isDraftRef(r.ref));
 		case "experiment_verdict": return live.verdicts.includes(dw.arg);
 		case "manual": return false;
 	}
@@ -342,7 +463,7 @@ export interface GuideStatus {
 }
 
 export function evaluateStep(step: GuideStep, live: GuideLive, progress: GuideProgress): { done: boolean; via: TickVia | null } {
-	const p = progress[step.id];
+	const p = rowInTake(progress[step.id], live.since) ? progress[step.id] : undefined;
 	// "Make your own copy" is done exactly while the installed app is the person's own: a saved tick outlives the
 	// copy (12-20: a reset account showed it "done in Claude Code" from a fork deleted since). The saved tick only
 	// stands in while ownership is not known yet, so a real owner sees no flicker.
@@ -407,7 +528,7 @@ export function parseSkipped(raw: string | null): string[] {
 export function ticksToStore(g: Guide, live: GuideLive, progress: GuideProgress): string[] {
 	const out: string[] = [];
 	for (const c of g.chapters) for (const s of c.steps) {
-		if (progress[s.id]) continue;
+		if (rowInTake(progress[s.id], live.since)) continue;
 		if (s.do?.fork ? live.owner === true : s.done_when.kind !== "manual" && liveDone(s.done_when, live)) out.push(s.id);
 	}
 	return out;
@@ -489,7 +610,8 @@ export function targetRoute(t: GuideTarget, ctx: RouteCtx): string | null {
 	const app = encodeURIComponent(ctx.app);
 	const wf = ctx.workflow ? encodeURIComponent(ctx.workflow) : "";
 	switch (t) {
-		case "app.install": return `/studio/library/marketplace`;
+		// The marketplace, searched for the app, so its card is on screen and no other app's button is near it.
+		case "app.install": return `/studio/library/marketplace?q=${app}`;
 		// "Make my own copy" sits in the app's header, beside its Claude Code button (only for someone who
 		// doesn't own the app).
 		case "app.fork": return `/studio/apps/${app}`;
@@ -536,7 +658,64 @@ export function guideStageOf(nodeId: string): string | null {
 export const stageSelector = (stage: string) => `[data-guide="workflow.stage"][data-guide-stage="${stage.replace(/["\\]/g, "")}"]`;
 
 /** What a Show me points at, beyond the anchor: the workflow it is about and one stage of it, or the experiment. */
-export interface AnchorScope { workflow?: string; stage?: string; experiment?: string }
+export interface AnchorScope { workflow?: string; stage?: string; experiment?: string;
+	/** The guide's own app, by name and (when known) slug: app.install rings only its install button, never another
+	 *  app's (2026-12-20: Show me on "Install this app" rang Quant Research's "Add to my account"). */
+	app?: string; appSlug?: string }
+
+/** What the rail says when Show me finds no control to ring. Words per target: the old one sentence ("It shows up
+ *  once the step before it is done, or on the app's page") was said on the app's page, over the verdict (2026-12-20). */
+export function missingWords(t: GuideTarget, scope: AnchorScope = {}): string {
+	const exp = scope.experiment ? scope.experiment.replace(/[_-]+/g, " ") : "";
+	switch (t) {
+		case "experiments.verdict":
+			return exp ? `The answer for ${exp} isn't drawn yet: it shows on its panel once its versions have results.` : "The answer isn't drawn yet: it shows once the experiment's versions have results.";
+		case "experiments.add_versions":
+			return exp ? `Add versions for ${exp} isn't on screen. Open ${exp} on the app's map; it sits at the foot of its panel.` : "Add versions isn't on screen. Open the experiment on the app's map; it sits at the foot of its panel.";
+		case "app.install":
+			return "This app's install button isn't on screen. It is on its card in the Marketplace; once the app is installed there is nothing to press.";
+		case "run.why": case "run.result":
+			return "This workflow has no finished run yet. Run it first; the answer and Why show on the run.";
+		default:
+			return "That control isn't on this page yet. It shows up once the step before it is done.";
+	}
+}
+
+// ── where Show me's note goes ─────────────────────────────────────────────────
+
+export interface Box { left: number; top: number; width: number; height: number }
+const overlaps = (a: Box, b: Box) => a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+
+/** Where Show me's one-line note goes (its top-left corner): never over the ringed control, and off every other
+ *  control on screen (`avoid`) when any place allows it. Tried in order: below, above, then further below / above
+ *  (stepping past a row of buttons), then left and right; each kept inside the viewport by 12 px. With no clear place,
+ *  the one that covers the fewest controls, still never the ring (2026-12-20: above Add versions, the note sat on
+ *  "Run each version once more"). */
+export function placeNote(ring: Box, note: { width: number; height: number }, view: { width: number; height: number }, avoid: readonly Box[] = []): { left: number; top: number } {
+	const M = 12, GAP = 10;
+	const clampX = (x: number) => Math.max(M, Math.min(view.width - note.width - M, x));
+	const cx = clampX(ring.left + ring.width / 2 - note.width / 2);
+	const cands: Array<{ left: number; top: number }> = [];
+	for (const extra of [0, 40, 80, 120]) {
+		cands.push({ left: cx, top: ring.top + ring.height + GAP + extra });
+		cands.push({ left: cx, top: ring.top - GAP - note.height - extra });
+	}
+	const cy = Math.max(M, Math.min(view.height - note.height - M, ring.top + ring.height / 2 - note.height / 2));
+	cands.push({ left: ring.left - GAP - note.width, top: cy });
+	cands.push({ left: ring.left + ring.width + GAP, top: cy });
+	const inView = (c: { left: number; top: number }) => c.left >= M - 0.5 && c.top >= M - 0.5 && c.left + note.width <= view.width - M + 0.5 && c.top + note.height <= view.height - M + 0.5;
+	let best: { left: number; top: number } | null = null;
+	let bestHits = Infinity;
+	for (const c of cands) {
+		const b = { ...c, ...note };
+		if (!inView(c) || overlaps(b, ring)) continue;
+		const hits = avoid.filter((a) => overlaps(b, a)).length;
+		if (hits === 0) return c;
+		if (hits < bestHits) { best = c; bestHits = hits; }
+	}
+	// Nowhere in view clears the ring (a control filling the screen): below it, clamped, as before.
+	return best ?? { left: cx, top: Math.min(view.height - note.height - M, ring.top + ring.height + GAP) };
+}
 
 // ── looking for a control for a while ─────────────────────────────────────────
 
@@ -568,7 +747,9 @@ export function pollFor<T>(find: () => T | null, ms: number, done: (found: T | n
 const WORKFLOW_SCOPED: ReadonlySet<GuideTarget> = new Set(["workflow.run", "workflow.canvas", "workflow.stage", "run.why", "run.result",
 	"workflow.edit", "workflow.steps", "graph.add_workflow"]);
 /** Anchors that belong to one experiment (data-guide-experiment): a step naming its experiment rings only that one's. */
-const EXPERIMENT_SCOPED: ReadonlySet<GuideTarget> = new Set(["experiments.add_versions"]);
+const EXPERIMENT_SCOPED: ReadonlySet<GuideTarget> = new Set(["experiments.add_versions", "experiments.verdict"]);
+/** Anchors that belong to one app (data-guide-app, data-guide-slug): a marketplace lists many apps' install buttons. */
+const APP_SCOPED: ReadonlySet<GuideTarget> = new Set(["app.install"]);
 
 /** The selectors that may answer a Show me, best first. A workflow's control carries data-guide-workflow (its Run
  *  button, its canvas, the run panel), so a step about solve_case never rings another workflow's Run that happens to
@@ -576,6 +757,13 @@ const EXPERIMENT_SCOPED: ReadonlySet<GuideTarget> = new Set(["experiments.add_ve
  *  stage is looked for inside its workflow's canvas, then (no stage of that name drawn) any stage of it. */
 export function anchorQueries(t: GuideTarget, scope: AnchorScope = {}): string[] {
 	const clean = (v: string) => v.replace(/["\\]/g, "");
+	if (APP_SCOPED.has(t) && (scope.app || scope.appSlug)) {
+		// No unscoped fallback: with the app named, another app's button is never the answer.
+		const out: string[] = [];
+		if (scope.appSlug) out.push(`${anchorSelector(t)}[data-guide-slug="${clean(scope.appSlug)}"]`);
+		if (scope.app) out.push(`${anchorSelector(t)}[data-guide-app="${clean(scope.app)}"]`);
+		return out;
+	}
 	if (scope.experiment && EXPERIMENT_SCOPED.has(t)) {
 		const own = `[data-guide-experiment="${clean(scope.experiment)}"]`;
 		return [`${anchorSelector(t)}${own}`, `${own} ${anchorSelector(t)}`];
@@ -611,14 +799,22 @@ export const KNOWN_GUIDES: Record<string, string> = { [ONBOARDING_APP.appName]: 
  *  (2026-12-20). Before 12-19, a guide could only be started from the signup wizard, so an existing account (or
  *  another browser) never saw the rail. */
 export function guideButton(pathname: string, active: (ActiveGuide & { open: boolean }) | null,
-	known: Record<string, string> = KNOWN_GUIDES): { kind: "start"; app: string; guide: string } | { kind: "resume" } | { kind: "show" } | null {
+	known: Record<string, string> = KNOWN_GUIDES, saved = false): { kind: "start" | "resume-saved"; app: string; guide: string } | { kind: "resume" } | { kind: "show" } | null {
 	const m = /^\/studio\/(?:apps|a)\/([^/?#]+)/.exec(pathname); // the app's research page or one of its own pages
 	let app = "";
 	try { app = m ? decodeURIComponent(m[1]) : ""; } catch { app = ""; }
 	const guide = app ? known[app] : undefined;
-	if (guide && !(active && active.app === app && active.guide === guide)) return { kind: "start", app, guide };
+	// The account has progress on it (a second browser, or this one's storage cleared): Resume, never Start, so the
+	// learner is not told to begin what they are part-way through (2026-12-20: "Start the guide" over chapter 5).
+	if (guide && !(active && active.app === app && active.guide === guide)) return { kind: saved ? "resume-saved" : "start", app, guide };
 	if (active) return active.open ? { kind: "show" } : { kind: "resume" };
 	return null;
+}
+
+/** Has the account saved progress on this guide (any step ticked or skipped)? Decides Start vs Resume in a browser
+ *  that has no guide running. */
+export function hasSavedProgress(progress: GuideProgress): boolean {
+	return Object.keys(progress).some((id) => id !== STARTED_ROW);
 }
 
 /** The stored active guide, tolerating junk. */

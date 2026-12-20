@@ -28,6 +28,7 @@ import {
 } from "@/lib/version-form";
 import type { MeExperiment } from "@/api/me";
 import { useSetupChoices } from "@/hooks/useSetupChoices";
+import { rememberSavedVersions, savedVersionsToast } from "@/lib/pending-versions";
 import { valueProblem } from "@/lib/form-checks";
 import { choiceForPath, serviceKnobAdditions, typedValue, versionNameExample, type SetupChoice } from "@/lib/setups";
 
@@ -51,7 +52,7 @@ function SettingRow({ f, value, onChange, onReset, onRemove, choice }: {
 							<span className="text-caption text-ink-700">{value === true ? "yes" : "no"}</span>
 						</div>
 					) : f.long || f.kind === "json" ? (
-						<textarea id={id} rows={2} value={String(value)} onChange={(ev) => onChange(ev.target.value)} spellCheck={false}
+						<textarea id={id} rows={f.kind === "text" ? 3 : 2} value={String(value)} onChange={(ev) => onChange(ev.target.value)} spellCheck={false}
 							className={cn(fieldCls, "resize-y leading-relaxed", f.kind === "json" && "font-mono")} />
 					) : (
 						<input id={id} value={String(value)} onChange={(ev) => onChange(ev.target.value)} spellCheck={false}
@@ -159,9 +160,12 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 		setBusy(true);
 		try {
 			await save((cur) => addVersions(cur, e.id, versions));
+			// The save is done; the experiments list catches up only once the change is copied into the installed app
+			// (~90 s in the 2026-12-20 pass). List the saved versions at once (lib/pending-versions) until it does.
+			rememberSavedVersions(app, e.id, versions);
 			window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["experiments"] } }));
 			toast.success(`${n} version${n === 1 ? "" : "s"} added to ${experimentLabel(e)}`, {
-				description: "Nothing has run yet — press “Run the untried versions” when you're ready.",
+				description: savedVersionsToast(n),
 			});
 			onClose();
 		} catch (ex) {

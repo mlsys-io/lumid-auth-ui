@@ -54,7 +54,7 @@ import { parseLumilake } from "@/workflow/adapters/lumilake";
 import type { WfInput } from "@/lib/workflow-inputs";
 import type { Stage } from "@/lib/service-steps";
 const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
-import { addServiceSteps, andWords, dropArg, moveStage, removeStage, renameArg, serviceOf, stepsStillNeeded, suggestedSteps, wireOf, wireValue, type StepPlace } from "@/lib/service-steps";
+import { addServiceSteps, andWords, dropArg, moveStage, moveWords, removeStage, renameArg, serviceOf, stepsStillNeeded, suggestedSteps, wireOf, wireValue, type StepPlace } from "@/lib/service-steps";
 import { readParentsIfEmpty, addNode, afterMeasure, ancestors, askIsEmpty, asRunSummary, changeKind, connect, descendants, disconnect, freeFileName, freeId, graphProblems, isBranched, parentsOf, refsIn, renameNode, setNeeds, settingsWords, stageKind, withNeeds, stepReadsWords } from "@/lib/step-graph";
 import { AskFields, KIND_WORDS, kindIcon, NodeWires, OpFields, opLabel, RunsAfter, StepTypePicker, WhenItRuns, type StepChoice, type Upstream } from "@/components/research/StepNodePanel";
 import { limitProblem } from "@/lib/form-checks";
@@ -413,6 +413,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// The steps as ONE graph (lib/step-graph, 2026-12-09): every node of steps.workflows —
 	// services, ops, Python, step graphs, other workflows — with its links written out.
 	const [stages, setStages] = useState<Stage[]>(() => (edit ? withNeeds(readShape(edit).stages) : []));
+	// What the last move may have cost (moveWords), under the Steps list while the steps are as that move left them
+	// (Undo or any other edit takes it away).
+	const [moveNote, setMoveNote] = useState<{ text: string; of: Stage[] } | null>(null);
 	const [sel, setSel] = useState<string | null>(null);
 	const [stepsOpen, setStepsOpen] = useState(false);
 	// The type picker in the side panel: for a new step (where it goes) or to change one's type.
@@ -1164,7 +1167,17 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		if (e.t === "reorder") {
 			// The model's reorder edit (one place up or down): a chain's order is its links.
 			const a = stepOf(e.id), i = stages.findIndex((x) => x.use === a);
-			if (a && i >= 0 && e.index !== i) { const r = moveStage(stages, a, e.index < i ? -1 : 1); if (r.error) toast.error(r.error); else stepAct(r, "Moved the step"); }
+			if (a && i >= 0 && e.index !== i) {
+				const by = e.index < i ? -1 : 1;
+				const r = moveStage(stages, a, by);
+				if (r.error) { toast.error(r.error); return; }
+				// Said at the move (lib/service-steps moveWords): the new order, and what the moved step may no longer
+				// see. Moving Act above Hypothesize broke no reference, so it used to say nothing (2026-12-20).
+				const w = moveWords(stages, a, by, r, stepTitle);
+				setStages(r.stages);
+				setMoveNote(w && w.warn ? { text: `${w.text} ${w.detail}`, of: r.stages } : null);
+				if (w) (w.warn ? toast.warning : toast.message)(w.text, { description: w.detail });
+			}
 			return;
 		}
 		if (e.t === "connect") {
@@ -1275,6 +1288,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 					</li>
 				))}
 			</ol>
+			{moveNote && moveNote.of === stages && <p role="status" className="rounded-lg border border-ember-200 bg-ember-50 px-3 py-2 text-caption leading-relaxed text-ember-800" data-move-note>{moveNote.text}</p>}
 		</section>
 	);
 

@@ -118,6 +118,17 @@ export function tiedOf(e: Pick<MeExperiment, "ranked">): string[] {
 	return e.ranked && e.ranked.tied.length > 1 ? e.ranked.tied : [];
 }
 
+/** The declared version with the best mean (higher or lower is better, as the metric says); null with fewer than two
+ *  versions counted, or a tie at the top. */
+export function topByMean(e: MeExperiment): string | null {
+	const declared = new Set((e.arms || []).map((a) => String(a.id)));
+	const vs = Object.entries(e.variants || {}).filter(([k, v]) => v && v.n > 0 && Number.isFinite(v.mean) && (!declared.size || declared.has(k)));
+	if (vs.length < 2) return null;
+	const hib = !(e.higher_is_better === false || e.metric?.higher_is_better === false);
+	vs.sort((a, b) => (hib ? b[1].mean - a[1].mean : a[1].mean - b[1].mean));
+	return vs[0][1].mean === vs[1][1].mean ? null : vs[0][0];
+}
+
 /** Versions sharing the top mean (two or more = a tie), from the state's means. */
 export function tiedAtTop(e: MeExperiment): string[] {
 	const vs = Object.entries(e.variants || {}).filter(([, v]) => v && v.n > 0 && Number.isFinite(v.mean));
@@ -219,6 +230,12 @@ export function experimentStatus(e: MeExperiment): { tone: Tone; text: string } 
 		return { tone: "attention", text: `Can't compare yet — the versions ran under ${k}` };
 	}
 	const bv = bestOf(e);
+	// Counted from its runs (lib/experiment-verdict servedExperiment): no comparison was made, so neither "too close to
+	// call" nor "collecting" — the top mean is ahead, and that is all that is known (the panel's verdict says the same).
+	if (e.counted_from_runs && !bv) {
+		const top = topByMean(e);
+		if (top) return { tone: "running", text: `${versionLabel(e, top)} is ahead so far — not compared yet` };
+	}
 	if (e.ranked && !bv && !tiedOf(e).length && e.ranked.over.length) return { tone: "attention", text: "No version is within the limit yet" };
 	if (bv && e.criteria_met) return { tone: "ok", text: `Winning: ${versionLabel(e, bv)}` };
 	if (bv && e.not_separable_from?.length) return { tone: "running", text: `${versionLabel(e, bv)} leads, but can't be told apart yet` };
@@ -252,7 +269,8 @@ export function nextStepWords(e: MeExperiment, steps: string[],
 	/** The answer table itself offers "Compare" (the experiment panel): no sentence telling you to. */
 	opts: { compareInline?: boolean } = {}): string {
 	const g = e.gate_progress || {};
-	const declared = (e.arms || []).map((a) => a.id);
+	// A version saved a moment ago (lib/pending-versions) is not a next step yet: the panel says when it can run.
+	const declared = (e.arms || []).map((a) => a.id).filter((id) => !(e.pending_arms || []).includes(String(id)));
 	const all = [...new Set([...declared, ...Object.keys(g), ...Object.keys(e.variants || {})])];
 	if (!steps.length || !all.length) return "";
 	const last = steps[steps.length - 1];
@@ -346,7 +364,9 @@ export function versionsToRun(e: MeExperiment, tried?: Iterable<string>): { ids:
 	// (sharedLine: "nothing you need to run") — offering "Run each version once
 	// more" beside that sentence contradicted it (2026-11-28).
 	if (e.shared) return { ids: [], untried: false };
-	const declared = (e.arms || []).map((a) => String(a.id));
+	// A version saved a moment ago that the installed app doesn't have yet (lib/pending-versions) can't run yet.
+	const waiting = new Set(e.pending_arms || []);
+	const declared = (e.arms || []).map((a) => String(a.id)).filter((id) => !waiting.has(id));
 	const ran = new Set(Object.keys(e.variants || {}).filter((k) => (e.variants?.[k]?.n ?? 0) > 0));
 	for (const t of tried || []) ran.add(t);
 	const untried = declared.filter((id) => !ran.has(id));
@@ -795,15 +815,27 @@ export function pathTo(nodes: MapNode[], id: string): Set<string> {
 	return out;
 }
 
+/** How many workflows an app has, as the map counts them everywhere (its status line and its root dot): every
+ *  workflow but helpers. A workflow made from another IS a workflow (three words on the graph, 2026-12-06); the root
+ *  dot left those out, so after "Add a workflow" made My case the header said 6 and the root 5 (2026-12-20 pass). */
+export function workflowCount(workflows: ReadonlyArray<Pick<GraphWorkflow, "helper">>): number {
+	return workflows.filter((w) => !w.helper).length;
+}
+
+/** "6 workflows" — the root dot's line and the status line's first part. */
+export function workflowCountWords(workflows: ReadonlyArray<Pick<GraphWorkflow, "helper">>): string {
+	const k = workflowCount(workflows);
+	return `${k} workflow${k === 1 ? "" : "s"}`;
+}
+
 /** The map's status line, in words. */
 export function mapSummary(exps: MeExperiment[], proposals: Proposal[], workflows: GraphWorkflow[] = [], expsFailed = false): string {
 	if (workflows.length) {
 		// Three words on the graph (2026-12-06): workflow, experiment, run. A
 		// workflow made from another is a workflow; an experiment's versions are
 		// its settings, said on its node. Suggestions live in Needs you.
-		const main = workflows.filter((w) => !w.helper);
 		const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
-		const parts = [n(main.length, "workflow")];
+		const parts = [workflowCountWords(workflows)];
 		// A failed read is not "0 experiments".
 		if (expsFailed) parts.push("experiments didn't load");
 		else if (exps.length) parts.push(n(exps.length, "experiment"));

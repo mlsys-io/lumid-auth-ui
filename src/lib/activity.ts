@@ -363,6 +363,19 @@ function plurals(s: string): string {
 	return s.replace(/(\d+)\s+(\w+)\(s\)/g, (_m, n: string, w: string) => `${n} ${w}${n === "1" ? "" : "s"}`);
 }
 
+/** The app's own "Stopped: <why>" sentence in a raw reason, tidied for reading, or null when there is none. A
+ *  request line a Go client glues in (`Post "http://findata-primary:8088/retrieve": `) is an address, not a reason,
+ *  so it is taken out; the rest, its advice included ("Try again in a few minutes."), is the app's and is kept. */
+export function appStoppedWords(reason: string): string | null {
+	const m = /(?:^|\n)\s*Stopped:\s*([\s\S]+)$/.exec(reason);
+	if (!m) return null;
+	const t = m[1].trim()
+		.replace(/\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|Get|Post|Put|Patch|Delete|Head)\s+"https?:\/\/[^"]*":\s*/g, "")
+		.replace(/\s+/g, " ")
+		.trim();
+	return t ? sentence(t) : null;
+}
+
 /** A run's failure reason in plain words. The raw text stays available to the
  *  caller (tooltip / disclosure); this is the one line a person reads. */
 export function plainCause(reason?: string | null, maxLen = 90): string {
@@ -399,6 +412,12 @@ function plainCauseInner(reason?: string | null): string {
 	let prefix = "";
 	const every = s.match(/^every arm failed:\s*(.*)$/i);
 	if (every) { prefix = "Every version failed: "; s = every[1].replace(/^\{\s*['"][^'"]+['"]\s*:\s*['"]?/, ""); }
+
+	// "Stopped: <why>" is the app's own sentence for why it stopped (onboarding's `_stage.Stopped`, attempt.py's
+	// "exit=124\nStopped: …"): say it, not the generic class its words happen to contain. 2026-12-20 onboarding pass:
+	// "Stopped: FinData did not answer: … context deadline exceeded. Try again in a few minutes." read "Timed out".
+	const stopped = appStoppedWords(s);
+	if (stopped) return clip(withPrefix(prefix, stopped));
 
 	// "commands/x.py exited with status 2: <usage>; x: error: <msg> — <hint>"
 	// (argparse and friends): the part after "error:" is the reason.

@@ -880,3 +880,14 @@ export function placeTitles(xs: number[], widths: number[], W: number, maxRows =
 		if (fits || last) return { rows, at };
 	}
 }
+
+/** What the goal plot says when none of its experiments' runs has the number it plots. The workflow's own latest run
+ *  (`lastScore`, the words its status line carries: "Profit $14.96") is named, so the panel's head and its body read
+ *  the same runs: 2026-12-20 onboarding pass, "Profit $14.96" in the head sat over "No runs with Net realized yet",
+ *  and "Score 81.2" over "No runs with Score yet" — the head reads the workflow's own runs, the plot only its
+ *  experiments' versions. */
+export function landscapeEmptyWords(metricLabel: string, lastScore?: string | null): string {
+	const tail = `run versions of an experiment to see them here.`;
+	if (!lastScore) return `No runs with ${metricLabel} yet: ${tail}`;
+	return `This plot shows its experiments' versions, and none has a ${metricLabel} yet: ${tail} Its own latest run: ${lastScore}.`;
+}

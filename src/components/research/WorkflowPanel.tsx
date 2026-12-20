@@ -628,6 +628,7 @@ function OverviewView({ app, wf, spec, row, cycles, variants, exps, onSelect, on
 					<h3 className="eyebrow">Its experiments, against the goal</h3>
 					{glided
 						? <GoalLandscape app={app} loop={wf.id} branch={branchRoot(spec.workflows, wf)} goal={wf.goal} exps={ownExpsHere} stages={stageSources({ feedback: wf.feedback, stages: chainStages(wf.steps) })}
+							lastScore={lastScoreWords(cycles ?? [])}
 							settings={workflowSettings({ inputs: wf.inputs, steps: chainStages(wf.steps), feedback: wf.feedback })} />
 						: <div className="space-y-1.5" aria-hidden data-landscape-waiting>
 							<div className="mx-auto h-7 lumen-skeleton" />

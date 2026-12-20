@@ -2,7 +2,7 @@
 import { readAppSpec, parseNewVersions, addVersions } from "./app-spec";
 import {
 	versionSettings, settingFields, addedField, inputDefaults, readField, sameValue, changeWords, buildSettings,
-	versionIdFrom, sameSettingsAs, firstVersionSettings, nameHint, fieldChange, addsLine, sameSettingsWords, duplicateProblems, formVersion, versionsYaml, startsFromWords, showValue,
+	versionIdFrom, sameSettingsAs, firstVersionSettings, nameHint, fieldChange, addsLine, sameSettingsWords, duplicateProblems, formVersion, versionsYaml, startsFromWords, showValue, isLongText,
 } from "./version-form";
 
 type Check = { name: string; run: () => void };
@@ -140,6 +140,13 @@ check("version form: the mark under a field, and the line above Add", () => {
 check("version form: where it starts, in words", () => {
 	eq(startsFromWords("Baseline 12-1 momentum", 13), "Starts from Baseline 12-1 momentum — one of 13 versions here. Change what this one should try differently.");
 	eq(startsFromWords("Current version", 1).includes("the only version so far"), true);
+});
+
+check("a prose setting edits in a box even when it starts empty", () => {
+	eq([isLongText("style", "text", ""), isLongText("house_style", "text", ""), isLongText("system_prompt", "text", "")], [true, true, true]);
+	eq([isLongText("case", "text", "NorthSun"), isLongText("stylesheet", "text", ""), isLongText("style", "number", "3")], [false, false, false]);
+	eq([isLongText("x", "text", "a".repeat(61)), isLongText("x", "text", "a\nb")], [true, true]);
+	eq(settingFields({ style: "", case: "NorthSun" }).map((f) => [f.key, f.long]), [["style", true], ["case", false]]);
 });
 
 export const caseCount = checks.length;

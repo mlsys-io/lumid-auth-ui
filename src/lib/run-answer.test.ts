@@ -4,7 +4,7 @@ import type { MeCycleStep, MeCycleDetail } from "@/api/me";
 import { liveRunLine } from "@/lib/run-live";
 import { stageNote, firstLineOf, stepOutputLines, jobOutputs, saidParts, runSaid, runMark, runStepsShown, gateReasonWords, stepFiltered, userStopped, humanMetric, fmtMetricValue, primaryMetricKey, runMetrics, stepFailed, stepLabel, stepLine, runAnswer, vsUsual, runOutputs, runLimits, measuredOn, measuredLine, runFiles,
 	notRun, retryWords, retryAtSec, runEndSec, gateStop, gateMissing, stepHeld, runGate, gateBasis, gateWords, meetsOp, runExperiment, primaryHigherIsBetter, isMeasuredRun,
-	isFlagKey, isCountKey, beforeAfter, notApplied, sameVersionRuns } from "./run-answer";
+	isFlagKey, isCountKey, beforeAfter, notApplied, sameVersionRuns, likeRuns, argsKey, usualBasisWords } from "./run-answer";
 import { RUN_NOT_MEASURED, RUN_GPU_ENERGY, RUN_GATE_STOPPED, RUN_CALIBRATE_TOO_FEW, RUN_PAGE_CONTEXT } from "@/dev/run-page-fixtures";
 
 type Check = { name: string; run: () => void };
@@ -288,6 +288,25 @@ check("vs usual reads the same version's runs", () => {
 	const rows = [{ ts: "a", branch_label: "v1" }, { ts: "b", branch_label: "v2" }, { ts: "c" }];
 	eq(sameVersionRuns(rows, "v1").map((r) => r.ts), ["a"]);
 	eq(sameVersionRuns(rows, null).length, 3);
+});
+// 2026-12-20 onboarding pass: My case on NorthSun said "-85% vs usual" against six earlier runs on other cases.
+check("vs usual compares like with like: version, code and inputs", () => {
+	const rows = [
+		{ ts: "6", args: { case: "NorthSun", question: "Q1" } },
+		{ ts: "5", args: { question: "Q1", case: "NorthSun", style: "" } },
+		{ ts: "4", args: { case: "PremierOil", question: "Q4" } },
+		{ ts: "3" },
+		{ ts: "2", args: { case: "NorthSun", question: "Q1" }, branch_label: "terse" },
+		{ ts: "1", args: { case: "NorthSun", question: "Q1" }, git: { ref: "cc/my-first" } },
+		{ ts: "0", args: { case: "NorthSun", question: "Q1" }, git: { ref: "refs/heads/main" } },
+	];
+	// Key order and empty inputs don't matter; another case, a version or a draft branch does. The run itself is out.
+	eq(likeRuns(rows, rows[0]).map((r) => r.ts), ["5", "0"]);
+	// A run that said no inputs compares only with runs that said none (or only empty ones).
+	eq(likeRuns([...rows, { ts: "9", args: { style: "" } }], { ts: "x" }).map((r) => r.ts), ["3", "9"]);
+	eq(likeRuns(rows, { ts: "y", args: { case: "NorthSun", question: "Q1" }, branch_label: "terse" }).map((r) => r.ts), ["2"]);
+	eq([argsKey(undefined), argsKey({}), argsKey({ a: "" }), argsKey({ b: ["x", "y"], a: 1 }) === argsKey({ a: "1", b: ["x", "y"] })], [null, null, null, true]);
+	eq([usualBasisWords(6, true), usualBasisWords(1, false)], ["this run against its last 6 runs with the same inputs", "this run against its last 1 run"]);
 });
 check("a gate that said no is a stop, not a success", () => {
 	eq(gateReasonWords("filtered: sharpe_is_phase_mean 0.3349 < 0.5, trades 11 < 30"), "Sharpe is phase (average) 0.3349 < 0.5, trades 11 < 30");

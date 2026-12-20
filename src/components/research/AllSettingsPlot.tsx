@@ -9,7 +9,7 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import type { MeExperiment } from "@/api/me";
-import { dimName, goodStep, inBrushes, layoutParallel, placeTitles, rampLines, spacedTicks, tickNum, tickWords, BASE_TICK, TOGGLE_ROOM, type LandscapeGoal, type LandscapeRun, type ParBrush } from "@/lib/goal-landscape";
+import { landscapeEmptyWords, dimName, goodStep, inBrushes, layoutParallel, placeTitles, rampLines, spacedTicks, tickNum, tickWords, BASE_TICK, TOGGLE_ROOM, type LandscapeGoal, type LandscapeRun, type ParBrush } from "@/lib/goal-landscape";
 import { experimentLabel, versionLabel, humanId } from "@/lib/research-map";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
 import { dirIdToSec, fmtAgo } from "@/lib/activity";
@@ -42,7 +42,9 @@ const WORD_ROOM = TICK_UP + ASC + DESC + 2 * PAD_W - 5; // titles end (backing i
 /** Cut to `n` characters, with an ellipsis. */
 const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, Math.max(1, n - 1))}…`);
 
-export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFill, corner = null }: { app: string; loop: string; runs: LandscapeRun[]; exps: MeExperiment[]; goal: LandscapeGoal; branchFill: string | null;
+export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFill, corner = null, lastScore }: { app: string; loop: string; runs: LandscapeRun[]; exps: MeExperiment[]; goal: LandscapeGoal; branchFill: string | null;
+	/** The workflow's own latest run's number (GoalLandscape's `lastScore`), named when nothing here has the metric. */
+	lastScore?: string | null;
 	/** Floats at the plot's top-left (the 3D | All settings toggle); the axis titles start below it. */
 	corner?: ReactNode }) {
 	const navigate = useNavigate();
@@ -58,7 +60,7 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 	const { label: mLabel, unit } = humanMetric(goal.metric);
 	const fmt = (v: number) => fmtMetricValue(v, unit, goal.metric);
 	const n = P.axes.length;
-	if (n < 2 || !P.lines.length) return <p className="text-caption text-ink-600">No runs with {mLabel} yet: run versions of an experiment to see them here.</p>;
+	if (n < 2 || !P.lines.length) return <p className="text-caption text-ink-600" data-landscape-empty>{landscapeEmptyWords(mLabel, lastScore)}</p>;
 
 	// Wide enough for its axes; one unit is one pixel once it outgrows the panel, so the 11 px text stays 11 px.
 	const W = Math.max(W0, PAD.l + PAD.r + (n - 1) * AXIS_ROOM);

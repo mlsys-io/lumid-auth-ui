@@ -8,10 +8,10 @@
 //   - Esc, a click anywhere, or the ✕ closes it. The dim never takes the click: pressing the ringed control
 //     both closes the spotlight and does what the control does.
 
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import { anchorQueries, pollFor, REANCHOR_MS, type AnchorScope, type GuideTarget } from "@/lib/guide";
+import { anchorQueries, placeNote, pollFor, REANCHOR_MS, type AnchorScope, type Box, type GuideTarget } from "@/lib/guide";
 
 const onScreen = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel))
 	.find((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) ?? null;
@@ -42,8 +42,9 @@ export default function Spotlight({ target, scope, note, onClose, onMissing }: {
 
 	useEffect(() => {
 		let alive = true;
-		// A page we just navigated to (a workflow's panel, a run) mounts its controls a moment later.
-		void waitForAnchor(target, 4000, scope).then((found) => {
+		// A page we just navigated to (a workflow's panel, a run, an experiment whose answer is read after its list) mounts
+		// its controls a moment later.
+		void waitForAnchor(target, 8000, scope).then((found) => {
 			if (!alive) return;
 			if (!found) { onMissing(); return; }
 			found.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
@@ -51,7 +52,7 @@ export default function Spotlight({ target, scope, note, onClose, onMissing }: {
 		});
 		return () => { alive = false; };
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [target, scope?.workflow, scope?.stage, scope?.experiment]);
+	}, [target, scope?.workflow, scope?.stage, scope?.experiment, scope?.app]);
 
 	useLayoutEffect(() => {
 		if (!el) return;
@@ -99,26 +100,39 @@ export default function Spotlight({ target, scope, note, onClose, onMissing }: {
 		return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("pointerdown", onDown, true); };
 	}, [onClose]);
 
-	if (!el || !rect) return null;
-	const vw = window.innerWidth;
-	const vh = window.innerHeight;
-	const box = { left: rect.left - PAD, top: rect.top - PAD, width: rect.width + PAD * 2, height: rect.height + PAD * 2 };
-	// The note goes below the control, or above it when there is no room; clamped to the viewport.
-	const noteW = Math.min(300, vw - 24);
-	const below = box.top + box.height + 96 < vh;
-	const noteLeft = Math.max(12, Math.min(vw - noteW - 12, box.left + box.width / 2 - noteW / 2));
-	// Above: pinned by its bottom edge, not translateY(-100%) — the note's rise animation sets transform and wiped the
-	// translate, so a note above a control near the foot of the page sat ON it (2026-12-20, Add versions).
-	const notePlace = below ? { top: box.top + box.height + 10 } : { bottom: Math.max(12, vh - box.top + 10) };
+	// The note's own height, measured once drawn (a long first sentence wraps to three lines).
+	const noteRef = useRef<HTMLDivElement | null>(null);
+	const [noteH, setNoteH] = useState(56);
+	useLayoutEffect(() => {
+		const h = noteRef.current?.offsetHeight;
+		if (h && Math.abs(h - noteH) > 1) setNoteH(h);
+	});
+	// Where the note goes (lib/guide placeNote): never on the ring, and off the page's other controls when it can be.
+	const notePos = useMemo(() => {
+		if (!el || !rect) return null;
+		const vw = window.innerWidth, vh = window.innerHeight;
+		const box = { left: rect.left - PAD, top: rect.top - PAD, width: rect.width + PAD * 2, height: rect.height + PAD * 2 };
+		const noteW = Math.min(300, vw - 24);
+		const avoid: Box[] = [];
+		for (const c of document.querySelectorAll<HTMLElement>("button, a[href], input, textarea, select, [role='button']")) {
+			if (c === el || el.contains(c) || c.contains(el) || c.closest("[data-guide-spotlight]")) continue;
+			const r = c.getBoundingClientRect();
+			if (r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw) avoid.push({ left: r.left, top: r.top, width: r.width, height: r.height });
+		}
+		return { box, noteW, ...placeNote(box, { width: noteW, height: noteH }, { width: vw, height: vh }, avoid) };
+	}, [el, rect, noteH]);
+
+	if (!el || !rect || !notePos) return null;
+	const { box, noteW } = notePos;
 
 	return createPortal(
 		<div className="guide-surface pointer-events-none fixed inset-0 z-[95]" data-guide-spotlight={target} aria-live="polite">
 			{/* The ring: its huge box-shadow is the dim. pointer-events none, so the control stays clickable. */}
 			<div aria-hidden className="guide-spot pointer-events-none fixed rounded-lg transition-[left,top,width,height] duration-200 ease-out"
 				style={{ left: box.left, top: box.top, width: box.width, height: box.height }} />
-			<div role="note" data-guide-note
+			<div role="note" data-guide-note ref={noteRef}
 				className="pointer-events-auto fixed flex items-start gap-2 rounded-lg border border-[color:var(--g-line)] bg-[color:var(--g-card)] px-3 py-2 text-meta text-[color:var(--g-ink)] shadow-e3 animate-lumen-rise"
-				style={{ left: noteLeft, width: noteW, ...notePlace }}>
+				style={{ left: notePos.left, top: notePos.top, width: noteW }}>
 				<span className="min-w-0 flex-1 leading-snug">{note}</span>
 				<button type="button" onClick={onClose} aria-label="Close"
 					className="-mr-1 inline-flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md text-[color:var(--g-ink-3)] hover:bg-[color:var(--g-chip)] hover:text-[color:var(--g-ink)]">

@@ -59,8 +59,10 @@ export type AnswerCompare = { ids: ReadonlySet<string>; picked: readonly string[
 const ANSWER_ROWS_SHOWN = 12;
 const ANSWER_ROWS_FOUND = 40;
 
-export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFailed, lines, compare }: {
+export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFailed, lines, compare, experiment }: {
 	ev: Evidence; decided?: boolean;
+	/** The experiment's id, so the guide's "Read the verdict" rings this experiment's answer and no other. */
+	experiment?: string;
 	compare?: AnswerCompare;
 	/** Versions with a measurement in a service's line: "#2 in line for Sandbox measurement". */
 	lines?: ReadonlyMap<string, string>;
@@ -94,7 +96,7 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 	// Ticks only once two versions have something to compare.
 	const ticks = compare && a.rows.filter((r) => compare.ids.has(r.id)).length >= 2 ? compare : null;
 	return (
-		<section aria-label="The answer so far" className="space-y-2" data-answer="" data-guide="experiments.verdict">
+		<section aria-label="The answer so far" className="space-y-2" data-answer="" data-guide="experiments.verdict" data-guide-experiment={experiment}>
 			{a.lead && (
 				<div>
 					<p className="text-body font-semibold text-ink-900" data-answer-lead>{a.lead}</p>
@@ -454,7 +456,7 @@ export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion
 	if (!ev || ev.steps.every((s) => s.runs === 0)) return null;
 	const done = !!e.status && /concluded|done|archived|closed/i.test(e.status);
 	if (compact) {
-		return <AnswerTable ev={ev} decided={!!e.criteria_met && e.comparable !== false} onPick={onPickVersion} picked={pickedVersion} foot={foot} runFailed={runFailed} lines={lines} compare={compare}
+		return <AnswerTable experiment={e.id} ev={ev} decided={!!e.criteria_met && e.comparable !== false} onPick={onPickVersion} picked={pickedVersion} foot={foot} runFailed={runFailed} lines={lines} compare={compare}
 			action={done ? null : <RunReady app={app} e={e} next={ev.next[0]} rows={rows} steps={steps} />} />;
 	}
 	return (

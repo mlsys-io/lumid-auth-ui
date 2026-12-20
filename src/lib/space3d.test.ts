@@ -1,4 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
+import { mapHintWords } from "./space3d";
 import { TREE_X, TREE_Z, TURN_LANES, branchRoute3D, branchWidth, elbowRoute3D, planRoutes, roundCorners, midpointAlong, polylinePath, taperedRoute, coneDirections, layoutSpace, project, depthCue, frameCamera, mixCamera, sceneFloor, dustField, hash01, HOME, HOME_FLAT, stepCameraSpring, nearestYaw, ZERO_VEL,
 	BOB_UNITS, BoxGrid, LABEL_HIDE_MS, LABEL_KEEP, LABEL_SHOW_MS, boxesOverlap, declutterLabels, driftEnvelope, labelBox, labelRank, placeFallbacks, settleLabel, type Box, type LabelItem, type Vec3 } from "./space3d";
 import type { MapNode } from "./research-map";
@@ -530,6 +531,12 @@ check("a fan of 20 bobbing labels: once settled, no two shown names cross at any
 			ok(!(ox > 2 * LABEL_KEEP && oy > 2 * LABEL_KEEP), `labels ${i},${j} overprint at phase ${k}: ${ox.toFixed(1)}×${oy.toFixed(1)}`);
 		}
 	}
+});
+
+check("map hint: a touch screen is told touch gestures, never right-drag or click", () => {
+	const t = mapHintWords(true), m = mapHintWords(false);
+	ok(!/right-drag|click|scroll/.test(t) && /pinch/.test(t) && /tap a dot/.test(t), t);
+	ok(/right-drag to tilt/.test(m) && /click a dot/.test(m), m);
 });
 
 export function run(): number {
