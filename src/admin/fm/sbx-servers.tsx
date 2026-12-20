@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { getSbxRoster, type SbxRosterResult } from "../../api/sbxRoster";
-import { fleetTotals, gpuServers, gpuTotalLine, groupBySite, siteUsage, totalLine, unavailableNote, type ChipKind, type GpuServerView, type ServerView } from "../../lib/sbx-roster-view";
+import { fleetTotals, gpuServers, gpuTotalLine, groupBySite, siteUsage, totalUsageLine, unavailableNote, type ChipKind, type GpuServerView, type ServerView } from "../../lib/sbx-roster-view";
 
 const STATE_TONE: Record<ServerView["stateTone"], string> = {
 	ok: "border-gold-300 bg-gold-50 text-gold-700",
@@ -83,29 +83,6 @@ export function useSbxRoster(): SbxRosterResult | null {
 
 const th = "py-1.5 pr-3 font-medium";
 
-/** The headline: the whole fleet's CPU sandbox cap and use, and its GPU sandbox cap and use. */
-export function SbxTotals({ res }: { res: SbxRosterResult | null }) {
-	const tot = useMemo(() => (res?.status === "ok" ? fleetTotals(res.roster.nodes) : null), [res]);
-	if (!tot) return null;
-	const Card = ({ title, pct, lines, id }: { title: string; pct: number; lines: string[]; id: string }) => (
-		<div className="rounded-lg border border-ink-200 bg-card p-3" data-testid={id}>
-			<div className="text-micro font-semibold uppercase tracking-wide text-ink-700">{title}</div>
-			<div className="mt-1.5"><Bar pct={pct} label={lines[0]} /></div>
-			{lines.slice(1).map((l) => <div key={l} className="mt-0.5 text-caption text-ink-700">{l}</div>)}
-		</div>
-	);
-	return (
-		<div className="grid gap-3 sm:grid-cols-2" data-testid="sbx-totals">
-			<Card id="sbx-total-cpu" title={`CPU sandboxes · ${tot.cpu.servers} servers`} pct={tot.cpu.pct}
-				lines={[tot.cpu.coresText, tot.cpu.memText, tot.cpu.runningText]} />
-			{tot.gpu && (
-				<Card id="sbx-total-gpu" title={`GPU sandboxes · ${tot.gpu.servers} servers`} pct={tot.gpu.pct}
-					lines={[tot.gpu.slicesText, tot.gpu.cardsText, tot.gpu.runningText]} />
-			)}
-		</div>
-	);
-}
-
 /** CPU sandboxes: what each site offers and what is reserved, then every server by its own name. */
 export function SbxCpuPanel({ res }: { res: SbxRosterResult | null }) {
 	const nodes = res?.status === "ok" ? res.roster.nodes : null;
@@ -121,7 +98,7 @@ export function SbxCpuPanel({ res }: { res: SbxRosterResult | null }) {
 			<h4 className="text-micro font-semibold uppercase tracking-wide text-ink-700">
 				CPU sandboxes <span className="font-normal normal-case tracking-normal text-ink-600">— quota and use at every site</span>
 			</h4>
-			<p className="text-caption font-medium text-ink-800" data-testid="sbx-roster-total">{totalLine(res.roster.nodes)}</p>
+			<p className="text-caption font-medium text-ink-800" data-testid="sbx-roster-total">{totalUsageLine(res.roster.nodes)}</p>
 			<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
 				<table className="w-full min-w-[40rem] text-caption" data-testid="sbx-cpu-usage">
 					<thead className="bg-ink-50 text-left text-micro uppercase text-ink-600">
@@ -182,8 +159,8 @@ const SLICE_CLS: Record<"free" | "taken" | "down", string> = {
 };
 
 /** The GPU machines table rows for the sbx fleet: one tbody per site, one row per server, each card cut into 8 GB slices. */
-export function SbxGpuRows({ res, cols }: { res: SbxRosterResult | null; cols: number }) {
-	const views = useMemo(() => (res?.status === "ok" ? gpuServers(res.roster.nodes) : []), [res]);
+export function SbxGpuRows({ res, cols, models }: { res: SbxRosterResult | null; cols: number; models?: Map<string, string> }) {
+	const views = useMemo(() => (res?.status === "ok" ? gpuServers(res.roster.nodes, models) : []), [res, models]);
 	const bySite = useMemo(() => {
 		const m = new Map<string, GpuServerView[]>();
 		for (const v of views) m.set(v.site, [...(m.get(v.site) ?? []), v]);
@@ -206,17 +183,17 @@ export function SbxGpuRows({ res, cols }: { res: SbxRosterResult | null; cols: n
 								<span className="font-medium text-ink-900">{v.host}</span>
 								<div className="mt-0.5"><span className={cn("rounded-full border px-1.5 text-micro", STATE_TONE[v.stateTone])}>{v.stateWord}</span></div>
 							</td>
-							<td className="whitespace-nowrap py-1.5 pr-3 text-ink-700">{v.cardsText}</td>
+							<td className="py-1.5 pr-3 text-ink-700">{v.cardsText}</td>
+							<td className="whitespace-nowrap py-1.5 pr-3 text-ink-700">
+								{v.coresText}
+								<div className="text-micro text-ink-600">{v.coresUseText}</div>
+							</td>
 							<td className="py-1.5 pr-3">
 								<div className="flex flex-wrap gap-1" aria-hidden>
 									{v.cells.map((c) => <span key={c.key} title={c.title} className={cn("h-3 w-3 rounded-sm", SLICE_CLS[c.kind])} />)}
 								</div>
-								<div className="mt-1 text-micro text-ink-600">{v.splitText}</div>
-								<div className="text-micro text-ink-600">{v.vcpuText} · {v.memText}</div>
-							</td>
-							<td className="py-1.5 pr-3 text-ink-700">
-								<div>{v.slicesText}</div>
-								<div className="text-micro text-ink-600">{v.wholeText} · {v.liveText}</div>
+								<div className="mt-1 text-ink-700">{v.slicesText} · {v.wholeText}</div>
+								<div className="text-micro text-ink-600">{v.splitText} · {v.liveText}</div>
 							</td>
 						</tr>
 					))}

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { SbxCpuPanel, SbxGpuRows, SbxTotals, useSbxRoster } from "./sbx-servers";
+import { SbxCpuPanel, SbxGpuRows, useSbxRoster } from "./sbx-servers";
 import { gpuServers } from "../../lib/sbx-roster-view";
 import { getGpuMap, SANDBOX_SITES, type AdminSandbox } from "../../api/sandboxes";
 import { machineName } from "../../lib/fleet-view";
@@ -79,13 +79,13 @@ function MachineRow({ n }: { n: GpuMapNode }) {
 			<td className="whitespace-nowrap py-1.5 pr-3 text-ink-700">
 				{n.cards} × {shortCard(n.product)}{n.memory_gb ? ` · ${n.memory_gb} GB` : ""}
 			</td>
+			<td className="py-1.5 pr-3 text-ink-600" title="not reported by this site's map">—</td>
 			<td className="py-1.5 pr-3">
 				<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
 					<Cells n={n} />
 					<span className="text-ink-600">{nodeSplit(n).join(" · ")}</span>
 				</div>
 			</td>
-			<td className={cn("py-1.5 pr-3", n.ready === false ? "text-brick-700" : "text-ink-700")}>{nodeFree(n)}</td>
 		</tr>
 	);
 }
@@ -153,6 +153,12 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 	const headCls = compact ? "text-sm font-medium text-ink-800" : "text-sm font-semibold text-ink-800";
 	const [state, setState] = useState<Record<string, SiteState>>({});
 	const sbxRes = useSbxRoster();
+	// The roster names no card model; sandbox-control's GPU map does (nvidia.com/gpu.product), by machine name.
+	const gpuModels = useMemo(() => {
+		const m = new Map<string, string>();
+		for (const s of Object.values(state)) for (const n of s.map?.nodes ?? []) if (n.product) m.set(machineName(n.node).toLowerCase(), shortCard(n.product));
+		return m;
+	}, [state]);
 	const sbxGpuHosts = useMemo(
 		() => new Set(sbxRes?.status === "ok" ? gpuServers(sbxRes.roster.nodes).map((v) => v.host.toLowerCase()) : []), [sbxRes]);
 	const [loading, setLoading] = useState(true);
@@ -204,7 +210,6 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 				)}
 			</div>
 
-			<SbxTotals res={sbxRes} />
 			<SbxCpuPanel res={sbxRes} />
 
 			<h4 className={cn(headCls, "pt-1")}>GPU machines <span className="font-normal text-ink-600">— each card is rented whole or cut into 8 GB slices; what is free now</span></h4>
@@ -212,11 +217,11 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 				<table className="w-full min-w-[40rem] text-caption">
 					<thead className="bg-ink-50 text-left text-micro uppercase text-ink-600">
 						<tr>
-							<th className="py-1.5 pl-3 pr-3 font-medium">Machine</th><th className="py-1.5 pr-3 font-medium">GPUs</th>
-							<th className="py-1.5 pr-3 font-medium">Slices and cores</th><th className="py-1.5 pr-3 font-medium">Free now</th>
+							<th className="py-1.5 pl-3 pr-3 font-medium">Machine</th><th className="py-1.5 pr-3 font-medium">GPU</th>
+							<th className="py-1.5 pr-3 font-medium">CPU cores</th><th className="py-1.5 pr-3 font-medium">Slots</th>
 						</tr>
 					</thead>
-					<SbxGpuRows res={sbxRes} cols={4} />
+					<SbxGpuRows res={sbxRes} cols={4} models={gpuModels} />
 					{SANDBOX_SITES.map((site) => {
 						const st = state[site];
 						// A machine the sandbox fleet owns shows above, cut into slices; its old map row (k8s MIG/KAI) would only repeat it.
