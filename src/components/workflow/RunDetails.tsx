@@ -22,12 +22,13 @@ import { Segmented } from "@/components/ui/segmented";
 import { liveRunLine } from "@/lib/run-live";
 import { runPath } from "@/lib/run-routes";
 import { toCycleId } from "@/lib/cycle-id";
+import { useMeasureServices } from "@/hooks/useMeasureServices";
 import { fetchCycleConversation, type CycleLogRow } from "@/api/trajectory";
 import { LogRow } from "@/components/workflow/TrajectoryLogView";
 import {
 	asLiveSteps, cleanLogMessage, cycleSeconds, everyNumber, finishedRunFor, liveStepSeconds, liveGpuOf, liveStepsLine, liveStepWord,
 	stepProgressAge, stepProgressFraction, stepProgressWords,
-	logEntriesOf, logTone, measurementCostWords, measurementName, measurementsCostWords,
+	logEntriesOf, logTone, measurementCostWords, measurementName, measurementsCostWords, measurementVersionWords,
 	measurementReused, measurementState, measurementTimes, measurementWhere, mergeLog, runFacts, servedWords, stageJobs, stageTimeline, usageTotals,
 	type LiveStep, type LiveStepStatus, type StepProgress, type MeasurementState, type RunLogEntry, type RunMeasurement,
 } from "@/lib/run-details";
@@ -51,8 +52,6 @@ const clock = (iso?: string | null) => {
 	const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 	return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${t}`;
 };
-/** A version worth showing: a release number, not a content hash (those go in the tooltip). */
-const versionWords = (v?: string) => (v && !/^(sha256:|[0-9a-f]{16,})/i.test(v) ? `v${v}` : "");
 
 const STATE_WORDS: Record<MeasurementState, string> = { waiting: "Waiting", running: "Running", done: "Done", failed: "Failed", cancelled: "Cancelled" };
 const STATE_TONE: Record<MeasurementState, { dot: string; text: string }> = {
@@ -125,6 +124,9 @@ export function RunDetails({ app, loop, runId, detail, live, job, cycles }: {
 		if (done && done !== runId) navigate(runPath(app, loop, done), { replace: true });
 	}, [live, runId, cycles, app, loop, navigate]);
 
+	// The app's services by their own titles (a grader is "Consulting case grader", not "Grade case").
+	const services = useMeasureServices(app, !!ms?.length);
+	const titles = useMemo(() => new Map(services.map((x) => [x.name, x.title])), [services]);
 	const stages = (detail?.summary as Record<string, unknown> | undefined)?.stages;
 	const summary = (detail?.summary as Record<string, unknown> | undefined) ?? null;
 	const timeline = useMemo(() => stageTimeline(stages), [stages]);
@@ -139,10 +141,10 @@ export function RunDetails({ app, loop, runId, detail, live, job, cycles }: {
 		// what a Python step printed and each model turn (LumidOS #237). A run with no fleet job had nothing here.
 		if (!live) out.push({ id: "run", label: "This run", own: true });
 		if (live && job?.id) { out.push({ id: `job:${job.id}`, label: "Running now", jobId: job.id }); seen.add(job.id); }
-		for (const m of ms || []) if (m.has_log) out.push({ id: `m:${m.key}`, label: measurementName(m), key: m.key, live: measurementState(m) === "running" || measurementState(m) === "waiting" });
+		for (const m of ms || []) if (m.has_log) out.push({ id: `m:${m.key}`, label: measurementName(m, titles), key: m.key, live: measurementState(m) === "running" || measurementState(m) === "waiting" });
 		for (const j of stageJobs(stages)) if (!seen.has(j.id)) { seen.add(j.id); out.push({ id: `job:${j.id}`, label: `${j.step} · ${j.role}`, jobId: j.id }); }
 		return out;
-	}, [ms, stages, live, job?.id]);
+	}, [ms, stages, live, job?.id, titles]);
 
 	const started = cycleSeconds(runId);
 	const totals = ms ? usageTotals(ms) : null;
@@ -172,7 +174,7 @@ export function RunDetails({ app, loop, runId, detail, live, job, cycles }: {
 					{live && (
 						<div className="rounded-lg border border-lagoon-200 bg-lagoon-50 px-3 py-2 space-y-0.5" data-run-live-job>
 							{/* With steps reported, the headline is the step; the fleet job's own count is of its tasks. */}
-							<p className="text-caption text-ink-900">{liveSteps.length ? liveStepsLine(liveSteps, { gpu: liveGpuOf(ms) }) : liveRunLine({ job: job ?? null }, liveJob)}</p>
+							<p className="text-caption text-ink-900">{liveSteps.length ? liveStepsLine(liveSteps, { gpu: liveGpuOf(ms), now }) : liveRunLine({ job: job ?? null }, liveJob)}</p>
 							{job?.id && <p className="text-micro text-ink-700">Its fleet job now: <span className="font-mono">{job.id}</span>{liveSteps.length ? ` · ${liveRunLine({ job }, liveJob).replace(/ steps done$/, " tasks done")}` : liveJob?.native_status ? ` · ${liveJob.native_status}` : ""}</p>}
 							{!liveSteps.length && <p className="text-micro text-ink-700">Its steps show here as they start and end; the services it asks for and their logs too.</p>}
 						</div>
@@ -204,7 +206,7 @@ export function RunDetails({ app, loop, runId, detail, live, job, cycles }: {
 						) : ms!.length === 0 ? (
 							<p className="text-micro text-ink-600">{live ? "None yet. A step that measures with a service shows here once it asks." : "This run asked no shared service; its steps ran on its own."}</p>
 						) : (
-							<MeasurementsTable items={ms!} now={now} onLog={(key) => { setLogPick(`m:${key}`); setTab("logs"); }} />
+							<MeasurementsTable items={ms!} now={now} titles={titles} onLog={(key) => { setLogPick(`m:${key}`); setTab("logs"); }} />
 						)}
 					</div>
 
@@ -320,7 +322,7 @@ function Timeline({ bars }: { bars: ReturnType<typeof stageTimeline> }) {
 	);
 }
 
-function MeasurementsTable({ items, now, onLog }: { items: RunMeasurement[]; now: number; onLog: (key: string) => void }) {
+function MeasurementsTable({ items, now, titles, onLog }: { items: RunMeasurement[]; now: number; titles?: ReadonlyMap<string, string>; onLog: (key: string) => void }) {
 	return (
 		<div className="scrollbar-x-visible overflow-x-auto rounded-lg border border-ink-200">
 			<table className="w-full text-micro">
@@ -342,8 +344,8 @@ function MeasurementsTable({ items, now, onLog }: { items: RunMeasurement[]; now
 						return (
 							<tr key={m.key} className="border-t border-ink-100 align-top" data-run-measurement={st}>
 								<td className="px-2 py-1.5 min-w-[9rem]">
-									<div className="text-ink-900 font-medium" title={[m.instrument, m.version].filter(Boolean).join(" · ")}>{measurementName(m)}</div>
-									<div className="text-ink-600">{[versionWords(m.version), cached && ranAt ? `${served || "reused"}, ${clock(ranAt)}` : served, m.asked_at ? `asked ${clock(m.asked_at)}` : ""].filter(Boolean).join(" · ")}</div>
+									<div className="text-ink-900 font-medium" title={[m.instrument, m.version].filter(Boolean).join(" · ")}>{measurementName(m, titles)}</div>
+									<div className="text-ink-600">{[measurementVersionWords(m.version), cached && ranAt ? `${served || "reused"}, ${clock(ranAt)}` : served, m.asked_at ? `asked ${clock(m.asked_at)}` : ""].filter(Boolean).join(" · ")}</div>
 									{st === "waiting" && m.words && <div className="text-ember-700">{m.words}</div>}
 									{m.error && <div className="text-brick-700 break-words">{m.error}</div>}
 								</td>

@@ -102,12 +102,30 @@ const secs = (iso?: string | null): number | null => {
 };
 
 /** "a3f4…/mlsys-research.simulate" → "Simulate"; a title wins. */
-export function measurementName(m: Pick<RunMeasurement, "title" | "instrument" | "service">): string {
+export function measurementName(m: Pick<RunMeasurement, "title" | "instrument" | "service">, titles?: ReadonlyMap<string, string>): string {
 	if (m.title) return m.title;
+	// A command service of the app itself has no catalog row, so identity sends no title; the app's own listing
+	// (GET /me/measure/instruments?app=) has it: onboarding.grade_case → "Consulting case grader".
+	for (const k of [m.instrument, m.service]) {
+		if (!k) continue;
+		const t = titles?.get(k) ?? titles?.get(k.split("/").pop() ?? "");
+		if (t) return t;
+	}
 	const raw = (m.instrument || m.service || "").split("/").pop() || "";
 	const tail = raw.includes(".") ? raw.slice(raw.lastIndexOf(".") + 1) : raw;
 	const words = tail.replace(/[-_]+/g, " ").trim();
 	return words ? words[0].toUpperCase() + words.slice(1) : "A measurement";
+}
+
+/** A measurement's version in words: "0.2.35", "v1.4". A command service is versioned `<app>@<app version>`
+ *  ("onboarding@0.2.35" read "vonboarding@0.2.35"); the app is the service's own, so only its number is said.
+ *  Content hashes are not a version worth showing. */
+export function measurementVersionWords(v?: string | null): string {
+	if (!v) return "";
+	const at = v.lastIndexOf("@");
+	const n = (at > 0 ? v.slice(at + 1) : v).trim();
+	if (!n || /^(sha256:|[0-9a-f]{16,})/i.test(n)) return "";
+	return /^\d/.test(n) ? `v${n}` : n;
 }
 
 export type MeasurementState = "waiting" | "running" | "done" | "failed" | "cancelled";
@@ -392,14 +410,27 @@ export const PRESS_STARTING_S = 30 * 60;
 
 export function resolveRun(
 	ts: string,
-	allCycles: Array<{ ts: string; in_flight?: boolean; running?: boolean; queued?: boolean; branch_label?: string | null }> | null,
+	allCycles: Array<{ ts: string; in_flight?: boolean; running?: boolean; queued?: boolean; branch_label?: string | null; intent_id?: string }> | null,
 	nowSec: number,
 	/** The version the address is about. A batch of runs is pressed in one second, so a time alone names all of
 	 *  them (12 cards opened whichever run was listed first); with a version, only that version's runs are
 	 *  candidates, and until one is listed the press is "starting", never another version's run. */
 	version?: string | null,
+	/** What lum.id said about THIS press: the run request's id (Run's answer, `?intent=`) and, once the runner has
+	 *  named it, the run's own id (/me/runs/measurements `run_id` → its ts). Followed before any guess by time:
+	 *  the press time is the browser's or identity's clock, and the runner names the run seconds later
+	 *  (053019Z pressed, 053022Z made; the page read 053019Z and said "Couldn't read this run's steps"). */
+	follow?: { intent?: string | null; runTs?: string | null },
 ): RunResolution {
 	if (allCycles === null) return { kind: "reading" };
+	if (follow?.runTs) {
+		const own = allCycles.find((c) => c.ts === follow.runTs);
+		if (own) return own.in_flight || own.queued ? { kind: "live", ts: own.ts } : { kind: "run", ts: own.ts };
+	}
+	if (follow?.intent) {
+		const own = allCycles.find((c) => (c as { intent_id?: string }).intent_id === follow.intent);
+		if (own) return own.in_flight || own.queued || own.running ? { kind: "live", ts: own.ts } : { kind: "run", ts: own.ts };
+	}
 	const cycles = version ? allCycles.filter((c) => c.branch_label === version) : allCycles;
 	if (version && !cycles.length) {
 		const p0 = cycleSeconds(ts);
@@ -427,6 +458,13 @@ export function resolveRun(
 	if (running) return { kind: "run", ts: running };
 	if (nowSec - p >= 0 && nowSec - p < PRESS_STARTING_S) return { kind: "starting" };
 	return { kind: "lookup", ts };
+}
+
+/** The run's folder name (its ts) from a full run id: "scheduled:onboarding:solve_case:20261220T053022Z" →
+ *  "20261220T053022Z". Null for anything else (an intent uuid, a command's "cmd:<key>"). */
+export function runIdTs(runId: string | null | undefined): string | null {
+	const m = /^scheduled:[^:]+:[^:]*:(\d{8}T\d{6}Z(?:-\d+)?)$/.exec((runId || "").trim());
+	return m ? m[1] : null;
 }
 
 // ── live step progress (LumidOS run_progress.py → identity → /me/runs/measurements `steps`) ─────────
@@ -522,14 +560,30 @@ export function liveStepSeconds(s: LiveStep, now = Date.now() / 1000): number | 
 	return null;
 }
 
-/** One line for where the run is: "Step 3 of 6 · gpu, running · 12 of 40 inputs" / "5 of 6 steps done" / "" without steps. */
-export function liveStepsLine(steps: LiveStep[] | null | undefined, opts: { finished?: boolean; gpu?: string } = {}): string {
+/** A wait in words for a live line: "45 s", "7 min 30 s", "1 h 5 min". */
+export function liveWaitWords(sec: number): string {
+	const s = Math.max(0, Math.round(sec));
+	if (s < 60) return `${s} s`;
+	if (s < 3600) { const m = Math.floor(s / 60), r = s % 60; return r && m < 10 ? `${m} min ${r} s` : `${m} min`; }
+	const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+	return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+/** One line for where the run is: "Step 3 of 6 · gpu, running · 12 of 40 inputs" / "5 of 6 steps done" / "" without steps.
+ *  With `now`, the running step says how long it has run, and a progress line older than a minute says when it was
+ *  said: "Step 3 of 4 · act, running 7 min 30 s · asking lum.id for a GPU sandbox (said 7 min ago)" (2026-12-20,
+ *  onboarding pass #7: the same words sat for 7.5 min with no time, so nobody could tell a wait from a hang). */
+export function liveStepsLine(steps: LiveStep[] | null | undefined, opts: { finished?: boolean; gpu?: string; now?: number } = {}): string {
 	if (!steps?.length) return "";
 	const n = steps.length;
 	const i = steps.findIndex((s) => s.status === "running");
 	if (i >= 0) {
-		const how = stepProgressWords(steps[i].progress, { gpu: opts.gpu });
-		return `Step ${i + 1} of ${n} · ${steps[i].id}, running${how ? ` · ${how}` : ""}`;
+		const st = steps[i];
+		const how = stepProgressWords(st.progress, { gpu: opts.gpu });
+		const ran = opts.now != null ? liveStepSeconds(st, opts.now) : null;
+		const age = opts.now != null ? stepProgressAge(st.progress, opts.now) : null;
+		const said = how && age != null && age >= 60 ? ` (said ${liveWaitWords(age)} ago)` : "";
+		return `Step ${i + 1} of ${n} · ${st.id}, running${ran != null ? ` ${liveWaitWords(ran)}` : ""}${how ? ` · ${how}${said}` : ""}`;
 	}
 	const failed = steps.find((s) => s.status === "failed");
 	if (failed) return `${failed.id} failed`;
