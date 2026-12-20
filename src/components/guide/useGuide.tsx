@@ -86,25 +86,28 @@ export function useGuideFolded(): boolean {
 }
 
 /** The Studio header's guide button: "Start the guide" on the page of an app that ships one (not running here),
- *  "Resume guide" whenever the running guide's rail is hidden. */
+ *  "Resume guide" whenever the running guide's rail is hidden.
+ *  Below lg it is the compass alone (named by aria-label): at 390 px the worded pill took ~130 px of a header
+ *  whose strip cannot shrink past the app's name, so the strip's right cluster (the chat toggle) spilled under
+ *  the pill and could not be clicked; at 768-1023 the app's tabs covered its Claude Code button (2026-12-20). */
 export function GuideResumeButton() {
 	const a = useActiveGuide();
 	const { pathname } = useLocation();
 	const b = guideButton(pathname, a);
 	if (!b) return null;
-	const cls = "inline-flex h-8 flex-shrink-0 items-center gap-1.5 rounded-full border border-gold-300 bg-gold-50 px-3 text-caption font-medium text-gold-800 hover:bg-gold-100 lumen-press";
+	const cls = "inline-flex h-8 min-w-8 flex-shrink-0 items-center justify-center gap-1.5 rounded-full border border-gold-300 bg-gold-50 px-2 lg:px-3 text-caption font-medium text-gold-800 hover:bg-gold-100 lumen-press";
 	if (b.kind === "start") {
 		return (
-			<button type="button" data-guide="guide.start" onClick={() => startGuide(b.app, b.guide)} title="Open the guide: each step, ticked off as you go"
+			<button type="button" data-guide="guide.start" onClick={() => startGuide(b.app, b.guide)} aria-label="Start the guide" title="Open the guide: each step, ticked off as you go"
 				className={cls}>
-				<Compass aria-hidden className="h-3.5 w-3.5" />Start the guide
+				<Compass aria-hidden className="h-3.5 w-3.5" /><span className="hidden lg:inline">Start the guide</span>
 			</button>
 		);
 	}
 	return (
-		<button type="button" data-guide="guide.resume" onClick={() => setGuideOpen(true)} title="Open the guide where you left it"
+		<button type="button" data-guide="guide.resume" onClick={() => setGuideOpen(true)} aria-label="Resume guide" title="Open the guide where you left it"
 			className={cls}>
-			<Compass aria-hidden className="h-3.5 w-3.5" />Resume guide
+			<Compass aria-hidden className="h-3.5 w-3.5" /><span className="hidden lg:inline">Resume guide</span>
 		</button>
 	);
 }
