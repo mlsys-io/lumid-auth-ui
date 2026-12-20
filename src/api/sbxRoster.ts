@@ -6,8 +6,8 @@
 // header: it answers 403) and sends no CORS headers, so a browser cannot call it directly, and the `/sbx/*`
 // sandbox-control client (src/api/sandboxes.ts) sends a bearer, which the roster refuses. Studio reaches every other
 // backend through identity's `/me/*` (meRequest: the lm_session cookie), so the roster is read the same way, from
-// ROSTER_ME_PATH, a thin identity proxy that adds the bridge headers. THAT PROXY IS NOT BUILT YET: until it is, the
-// call fails and the panel says "sbx roster unavailable" (status "unavailable"), never an error page.
+// ROSTER_ME_PATH, a thin identity proxy that adds the bridge headers (live since identity v0.5.681). A failed call
+// makes the panel say "sbx roster unavailable" (status "unavailable"), never an error page.
 //
 // This module is pure at import time (meRequest is loaded on first fetch) so the node test bundle can import it.
 
@@ -26,12 +26,22 @@ export interface SbxGpuCard {
 	shared: boolean;
 	healthy: boolean;
 }
-export interface SbxGpu { free: number; driver: string; cards: SbxGpuCard[] }
+export interface SbxGpu {
+	free: number;
+	driver: string;
+	cards: SbxGpuCard[];
+	/** 8 GiB-class slices the cards hold and how many are still unclaimed (ADR 0056); 0/0 from a broker that predates them. */
+	slicesTotal: number;
+	slicesFree: number;
+}
 export interface SbxNode {
 	/** "home" | "office" | "nus" | "cloud" (anything else keeps its own name). */
 	site: string;
 	supplier: string;
+	/** The provider's machine id (rms-onprem-nus-01ma…). Show `host`. */
 	hostname: string;
+	/** The operator's own name for a static server (luyao-c1, luyao0); the hostname for a cloud one. */
+	host: string;
 	zone: string;
 	/** admitting | active | cordoned | draining | lost */
 	state: string;
@@ -39,8 +49,14 @@ export interface SbxNode {
 	/** "gvisor" | "firecracker" | "unknown" */
 	runtime: string;
 	vcpuTotal: number;
+	/** vcpuTotal x overbook: what may be committed. Equals vcpuTotal from a broker that predates it. */
+	vcpuCap: number;
+	/** Cores of the sandboxes running now (the warm pool is not use); falls back to vcpuCommitted from an old broker. */
+	vcpuUsed: number;
 	vcpuCommitted: number;
 	memMibTotal: number;
+	memMibCap: number;
+	memMibUsed: number;
 	memMibCommitted: number;
 	slotsFree: number;
 	liveSandboxes: number;
@@ -69,22 +85,30 @@ export function parseRoster(raw: unknown): SbxRoster | null {
 		const g = rec(n.gpu);
 		const hb = n.heartbeat_age_s;
 		nodes.push({
-			site: str(n.site).toLowerCase(),
+			// A GPU-only supplier at a site (onprem-gpu-office) reads as that site (office).
+			site: str(n.site).toLowerCase().replace(/^gpu-/, ""),
 			supplier: str(n.supplier),
 			hostname: str(n.hostname),
+			host: str(n.host) || str(n.hostname),
 			zone: str(n.zone),
 			state: str(n.state) || "active",
 			heartbeatAgeS: typeof hb === "number" ? hb : null,
 			runtime: str(n.runtime) || "unknown",
 			vcpuTotal: num(n.vcpu_total),
+			vcpuCap: num(n.vcpu_cap) || num(n.vcpu_total),
+			vcpuUsed: typeof n.vcpu_used === "number" ? n.vcpu_used : num(n.vcpu_committed),
 			vcpuCommitted: num(n.vcpu_committed),
 			memMibTotal: num(n.mem_mib_total),
+			memMibCap: num(n.mem_mib_cap) || num(n.mem_mib_total),
+			memMibUsed: typeof n.mem_mib_used === "number" ? n.mem_mib_used : num(n.mem_mib_committed),
 			memMibCommitted: num(n.mem_mib_committed),
 			slotsFree: num(n.slots_free),
 			liveSandboxes: num(n.live_sandboxes),
 			gpu: g ? {
 				free: num(g.free),
 				driver: str(g.driver),
+				slicesTotal: num(g.slices_total),
+				slicesFree: num(g.slices_free),
 				cards: (Array.isArray(g.cards) ? g.cards : []).flatMap((c) => {
 					const k = rec(c);
 					return k ? [{ index: num(k.index), memoryMib: num(k.memory_mib), inUse: k.in_use === true, shared: k.shared === true, healthy: k.healthy !== false }] : [];
@@ -95,17 +119,22 @@ export function parseRoster(raw: unknown): SbxRoster | null {
 	return { nodes };
 }
 
-/** Read the roster. Never throws: any failure is an "unavailable" result the panel says in one line. */
+/** Read the roster. Never throws: any failure is an "unavailable" result the panel says in one line.
+ *  The route answers the roster itself ({"v":1,"nodes":[...]}), NOT identity's {"data":...} envelope, and meRequest
+ *  returns `json.data ?? {}`: through it every read came back empty and the panel always said "unavailable" (found
+ *  2026-12-20). So the body is read here, and either shape is accepted. */
 export async function getSbxRoster(): Promise<SbxRosterResult> {
 	try {
-		const { meRequest } = await import("./me");
-		const raw = await meRequest<unknown>("GET", ROSTER_ME_PATH);
-		const roster = parseRoster(raw);
+		const { ME_BASE } = await import("./me");
+		const r = await fetch(`${ME_BASE}/api/v1/me${ROSTER_ME_PATH}`, { credentials: "include" });
+		if (r.status === 401 || r.status === 403) return { status: "unavailable", reason: "forbidden" };
+		if (r.status === 404) return { status: "unavailable", reason: "not-ready" };
+		if (!r.ok) return { status: "unavailable", reason: "error" };
+		const body = (await r.json()) as unknown;
+		const inner = rec(body)?.data;
+		const roster = parseRoster(rec(inner) && rec(body)?.v === undefined ? inner : body);
 		return roster ? { status: "ok", roster } : { status: "unavailable", reason: "error" };
-	} catch (e) {
-		const code = (e as { status?: number; response?: { status?: number } }).status ?? (e as { response?: { status?: number } }).response?.status;
-		if (code === 401 || code === 403) return { status: "unavailable", reason: "forbidden" };
-		if (code === 404) return { status: "unavailable", reason: "not-ready" };
+	} catch {
 		return { status: "unavailable", reason: "error" };
 	}
 }

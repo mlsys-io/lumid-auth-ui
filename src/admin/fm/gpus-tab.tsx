@@ -8,7 +8,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import SbxServers from "./sbx-servers";
+import { SbxCpuPanel, SbxGpuRows, SbxTotals, useSbxRoster } from "./sbx-servers";
+import { gpuServers } from "../../lib/sbx-roster-view";
 import { getGpuMap, SANDBOX_SITES, type AdminSandbox } from "../../api/sandboxes";
 import { machineName } from "../../lib/fleet-view";
 import { listTasksForSite, listWorkers, type FmTask, type FmWorker } from "../../api/fm";
@@ -151,6 +152,9 @@ export interface AdminBoxes { items: AdminSandbox[]; sites: { site: string; ok: 
 export default function GpusTab({ admin, show = "all", compact = false }: { admin?: AdminBoxes | null; show?: "all" | "machines" | "rentals"; compact?: boolean }) {
 	const headCls = compact ? "text-sm font-medium text-ink-800" : "text-sm font-semibold text-ink-800";
 	const [state, setState] = useState<Record<string, SiteState>>({});
+	const sbxRes = useSbxRoster();
+	const sbxGpuHosts = useMemo(
+		() => new Set(sbxRes?.status === "ok" ? gpuServers(sbxRes.roster.nodes).map((v) => v.host.toLowerCase()) : []), [sbxRes]);
 	const [loading, setLoading] = useState(true);
 	const [now, setNow] = useState(() => Date.now());
 	const load = useCallback(async () => {
@@ -200,19 +204,23 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 				)}
 			</div>
 
-			<SbxServers />
+			<SbxTotals res={sbxRes} />
+			<SbxCpuPanel res={sbxRes} />
 
-			<h4 className={cn(headCls, "pt-1")}>GPU machines <span className="font-normal text-ink-600">— how each card is split and who rents it</span></h4>
+			<h4 className={cn(headCls, "pt-1")}>GPU machines <span className="font-normal text-ink-600">— each card is rented whole or cut into 8 GB slices; what is free now</span></h4>
 			<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
 				<table className="w-full min-w-[40rem] text-caption">
 					<thead className="bg-ink-50 text-left text-micro uppercase text-ink-600">
 						<tr>
 							<th className="py-1.5 pl-3 pr-3 font-medium">Machine</th><th className="py-1.5 pr-3 font-medium">GPUs</th>
-							<th className="py-1.5 pr-3 font-medium">How it is split</th><th className="py-1.5 pr-3 font-medium">Free now</th>
+							<th className="py-1.5 pr-3 font-medium">Slices and cores</th><th className="py-1.5 pr-3 font-medium">Free now</th>
 						</tr>
 					</thead>
+					<SbxGpuRows res={sbxRes} cols={4} />
 					{SANDBOX_SITES.map((site) => {
 						const st = state[site];
+						// A machine the sandbox fleet owns shows above, cut into slices; its old map row (k8s MIG/KAI) would only repeat it.
+						const mapNodes = st?.map?.nodes.filter((n) => !sbxGpuHosts.has(machineName(n.node).toLowerCase())) ?? [];
 						return (
 							<tbody key={site} className="divide-y divide-ink-100 border-t border-ink-200" data-testid={`gpu-site-${site}`}>
 								<tr className="bg-ink-50/40">
@@ -221,10 +229,10 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 										{SITE_NOTE[site] && <span className="ml-2 font-normal normal-case tracking-normal text-ink-600">{SITE_NOTE[site]}</span>}
 										{st?.error && <span className="ml-2 font-normal normal-case tracking-normal text-brick-700">did not answer ({st.error})</span>}
 										{!st && <span className="ml-2 font-normal normal-case tracking-normal text-ink-600">loading…</span>}
-										{st?.map && !st.map.nodes.length && <span className="ml-2 font-normal normal-case tracking-normal text-ink-600">no GPU machines</span>}
+										{st?.map && !mapNodes.length && <span className="ml-2 font-normal normal-case tracking-normal text-ink-600">no GPU machines</span>}
 									</td>
 								</tr>
-								{st?.map?.nodes.map((n) => <MachineRow key={n.node} n={n} />)}
+								{mapNodes.map((n) => <MachineRow key={n.node} n={n} />)}
 							</tbody>
 						);
 					})}
