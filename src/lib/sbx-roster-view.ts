@@ -208,7 +208,7 @@ export function siteUsage(nodes: SbxNode[]): SiteUsage[] {
 			memPct: pct(memUsed, memCap),
 			memText: `${gib(memUsed)} of ${gib(memCap)} GB in use`,
 			live, liveText: live === 0 ? "none running" : `${live} running`,
-			room, roomText: room > 0 ? `room for ${room} more (${ROOM_VCPU} cores · ${ROOM_MEM_MIB / 1024} GB each)` : "no room for a new one",
+			room, roomText: !up.some((n) => !n.gpu) ? "GPU servers only (see GPU machines)" : room > 0 ? `room for ${room} more (${ROOM_VCPU} cores · ${ROOM_MEM_MIB / 1024} GB each)` : "no room for a new one",
 		};
 	});
 }
