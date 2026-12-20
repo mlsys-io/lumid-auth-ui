@@ -16,6 +16,7 @@ import type { SyncConflict } from "@/lib/git-conflict";
 import { unwrapResolve, type RefResolve } from "@/lib/claude-code";
 import { toCycleId } from "@/lib/cycle-id";
 import { notStartedReason } from "@/lib/run-skip";
+import { commitOfResult, noteSaveEnded, noteSaveStarted } from "@/lib/own-saves";
 
 export const ME_BASE =
   // Vite-inlined env. In prod (lum.id deploy) and xp.io/go deploy both
@@ -496,6 +497,7 @@ export const me = {
   updateAppConfig: (app: string, yaml: string, baseSha?: string, files?: Array<{ path: string; content: string; base_sha?: string }>) =>
     ownerWriteApplied(
       call<{ ok: boolean; bytes: number; sha?: string } & QueuedWrite>("PUT", `/apps/${encodeURIComponent(app)}/config`, { yaml, base_sha: baseSha, ...(files?.length ? { files } : {}) }),
+      app,
     ),
   // A guide's progress (contract C4, identity onboarding v0.2): GET → {steps: {<step>: {done_at, via}}}; PUT one
   // step → the same shape. Callers treat any failure (an identity without C4 answers 404) as "keep it on this device".
@@ -539,10 +541,12 @@ export const me = {
         `/apps/${encodeURIComponent(app)}/ui${surface ? "/" + encodeURIComponent(surface) : ""}`,
         { markdown: payload.markdown, spec: payload.spec, base_sha: payload.baseSha, surface },
       ),
+      app,
     ),
   generateAppUI: (app: string) =>
     ownerWriteApplied(
       call<{ markdown: string; path: string } & QueuedWrite>("POST", `/apps/${encodeURIComponent(app)}/ui/generate`),
+      app,
     ),
 
   // ── App prompts (Tune / WS-7) ───────────────────────────────────────
@@ -567,6 +571,7 @@ export const me = {
         `/apps/${encodeURIComponent(app)}/prompts/${encodeURIComponent(name)}`,
         { content, base_sha: baseSha },
       ),
+      app,
     ),
   // Revert a local override back to the shared copy.
   resetAppPrompt: (app: string, name: string) =>
@@ -575,6 +580,7 @@ export const me = {
         "DELETE",
         `/apps/${encodeURIComponent(app)}/prompts/${encodeURIComponent(name)}`,
       ),
+      app,
     ),
 
   // ── Run-log search (Run log / Stages, WS-6) ─────────────────────────
@@ -591,6 +597,7 @@ export const me = {
     ownerWriteApplied(
       call<{ app: string; removed_loop: string; remaining: number; note: string } & QueuedWrite>(
         "DELETE", `/agents/${encodeURIComponent(app)}/workflows/${encodeURIComponent(loop)}${force ? "?force=1" : ""}`),
+      app,
     ),
   getIntent: (id: string) =>
     call<MeIntentResult>("GET", `/intents/${encodeURIComponent(id)}`),
@@ -1999,19 +2006,29 @@ type QueuedWrite = { queued?: boolean; intent_id?: string; status?: string };
  * the same 409/1409 the direct path raises, so the editors' reload-and-reapply
  * handling needs no change.
  */
-async function ownerWriteApplied<T extends QueuedWrite & { sha?: string }>(req: Promise<T>): Promise<T> {
-  const r = await req;
-  if (!r.intent_id) return r;
-  const done = await waitForIntent(r.intent_id, { timeoutMs: 90_000 });
-  const env = (done.result ?? {}) as { ok?: boolean; error?: string; data?: Record<string, unknown> };
-  const data = (env.data ?? {}) as { conflict?: boolean; error?: string; sha?: string };
-  if (data.conflict) {
-    throw new MeApiError(409, 1409, data.error || "this file changed since you loaded it — reload, then reapply your edit");
+// `app`: the app the write commits to. While it is in flight, and for the commit it answers with
+// (`data.git.sha`), that app's git push is the person's own save, not "newer version on git"
+// (lib/own-saves, read by useAppGit).
+async function ownerWriteApplied<T extends QueuedWrite & { sha?: string }>(req: Promise<T>, app?: string): Promise<T> {
+  noteSaveStarted(app);
+  let commit: string | null = null;
+  try {
+    const r = await req;
+    if (!r.intent_id) return r;
+    const done = await waitForIntent(r.intent_id, { timeoutMs: 90_000 });
+    const env = (done.result ?? {}) as { ok?: boolean; error?: string; data?: Record<string, unknown> };
+    const data = (env.data ?? {}) as { conflict?: boolean; error?: string; sha?: string };
+    commit = commitOfResult(env.data);
+    if (data.conflict) {
+      throw new MeApiError(409, 1409, data.error || "this file changed since you loaded it — reload, then reapply your edit");
+    }
+    if (env.ok === false || env.error || data.error) {
+      throw new MeApiError(0, 1500, env.error || data.error || "the scheduler could not apply the change");
+    }
+    return { ...r, sha: data.sha ?? r.sha, status: "applied" };
+  } finally {
+    noteSaveEnded(app, commit);
   }
-  if (env.ok === false || env.error || data.error) {
-    throw new MeApiError(0, 1500, env.error || data.error || "the scheduler could not apply the change");
-  }
-  return { ...r, sha: data.sha ?? r.sha, status: "applied" };
 }
 
 // Poll helper — convenience for intent completion.
