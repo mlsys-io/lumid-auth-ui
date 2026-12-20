@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { parse } from "yaml";
 import { readAppSpec } from "./app-spec";
-import { emptyStepGraph, readShape, setWorkflowShape, setWorkflowTitle, shapeChanged, shapeProblems, shapeSavedWords, stepsFile, type WorkflowShape } from "./workflow-shape";
+import { OWN_FILE_WORDS, emptyStepGraph, isWorkflowFile, readShape, setWorkflowShape, setWorkflowTitle, shapeChanged, shapeProblems, shapeSavedWords, stepsFile, type WorkflowShape } from "./workflow-shape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -154,6 +154,48 @@ check("setWorkflowTitle sets, keeps and clears one workflow's title", () => {
 	eq(setWorkflowTitle(a, "umbrella", "Umbrella check"), a, "unchanged title → same text");
 	eq((parse(setWorkflowTitle(a, "umbrella", " ")) as { workflows: Array<{ title?: string }> }).workflows[0].title, undefined, "blank clears it");
 	throws(() => setWorkflowTitle(t, "nope", "x"), /No workflow "nope"/);
+});
+
+// Layout v2 (2026-12-20): workflows/<id>.yaml can be the workflow itself, not its step graph.
+// Edit read that path as the step graph of a chain, and Save would write a graph over the file.
+const OWN_FILE = `# yaml-language-server: $schema=https://xp.io/schemas/app.v2.json
+id: solve_case
+title: "1. Solve a consulting case"
+run: manual
+inputs: {case: PremierOil, style: ""}
+steps:
+  workflows:
+  - id: observe
+    python: case_observe
+    inputs: {case: "{{ args.case }}"}
+  - id: act
+    python: case_act
+    timeout_s: 900
+`;
+check("isWorkflowFile: a layout-v2 workflow's own file, never a step graph", () => {
+	ok(isWorkflowFile(OWN_FILE), "the v2 workflow file");
+	ok(isWorkflowFile("title: Check\nrun: manual\n"), "a run and no steps");
+	ok(isWorkflowFile("steps: {python: check}\n"), "steps as a mapping");
+	ok(!isWorkflowFile("# The steps of this workflow. Add one with + Add.\nops: []\n"), "the blank step graph");
+	ok(!isWorkflowFile("steps:\n- id: a\n  op: echo\n"), "a step graph's steps are a list");
+	ok(!isWorkflowFile("apiVersion: lumid/v1\nkind: Workflow\nspec: {stages: {}}\n"), "a FlowMesh graph");
+	ok(!isWorkflowFile("nodes: []\nrun: manual\n"), "graph keys win");
+	ok(!isWorkflowFile("x: [unclosed\n") && !isWorkflowFile("") && !isWorkflowFile("- a\n"), "not a mapping");
+	ok(/own file/.test(OWN_FILE_WORDS) && /Claude Code or git/.test(OWN_FILE_WORDS), "the reason in words");
+});
+check("setWorkflowShape steps:false saves inputs and data but leaves the steps as written", () => {
+	// The merged spec Studio edits: the workflow inline, as the scheduler echoes it.
+	const merged = "name: onboarding\nworkflows:\n- id: solve_case\n  title: Solve\n  run: manual\n  inputs: {case: PremierOil, style: ''}\n  steps:\n    workflows:\n    - id: observe\n      python: case_observe\n    - id: act\n      python: case_act\n      timeout_s: 900\n";
+	const w = readAppSpec(merged).workflows[0];
+	const before = readShape(w);
+	const shape: WorkflowShape = { ...before, kind: "dag", dag: "solve_case", stages: [], inputs: [{ name: "case", value: "DieselTruck" }, { name: "style", value: "" }], data: ["seed"] };
+	const out = setWorkflowShape(merged, "solve_case", shape, { steps: false });
+	const o = parse(out) as { workflows: Array<Record<string, unknown>> };
+	eq(o.workflows[0].steps, (parse(merged) as { workflows: Array<Record<string, unknown>> }).workflows[0].steps, "steps untouched");
+	eq((o.workflows[0].inputs as Record<string, unknown>).case, "DieselTruck", "inputs saved");
+	eq(o.workflows[0].data, ["seed"], "data saved");
+	// Without the option the same shape would point the workflow's steps at a graph of its own name.
+	eq(((parse(setWorkflowShape(merged, "solve_case", shape)) as { workflows: Array<{ steps: Record<string, unknown> }> }).workflows[0].steps).dag, "solve_case");
 });
 
 export function run(): number {

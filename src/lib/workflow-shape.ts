@@ -85,6 +85,29 @@ export function emptyStepGraph(text: string): boolean {
 	return ["ops", "tasks", "nodes", "steps"].every((k) => r[k] == null || (Array.isArray(r[k]) && (r[k] as unknown[]).length === 0));
 }
 
+// Keys only a step-graph file has (LumidOS sdk/apps/layout.py _GRAPH_KEYS, plus `tasks`).
+const GRAPH_KEYS = ["nodes", "graphs", "apiVersion", "stages", "edges", "ops", "tasks"];
+
+/** Why a layout-v2 workflow's steps can't be edited here, in words. */
+export const OWN_FILE_WORDS = "This workflow's steps live in its own file; change them in Claude Code or git.";
+
+/**
+ * True when `workflows/<id>.yaml` holds the WORKFLOW itself (a layout-v2 app: its title, run and
+ * steps), not a step graph. Edit used to read that path as the workflow's step graph when the
+ * workflow named none, and Save would then write a graph over the workflow's own file (2026-12-20).
+ * Mirrors LumidOS sdk/apps/layout.is_workflow_doc: `steps` as a mapping or a `run`, and no graph keys
+ * (a step graph's `steps` is a list).
+ */
+export function isWorkflowFile(text: string): boolean {
+	let o: unknown;
+	try { o = parseYaml(text); } catch { return false; }
+	if (!o || typeof o !== "object" || Array.isArray(o)) return false;
+	const r = o as Record<string, unknown>;
+	if (GRAPH_KEYS.some((k) => k in r)) return false;
+	const steps = r.steps;
+	return (steps != null && typeof steps === "object" && !Array.isArray(steps)) || typeof r.run === "string";
+}
+
 /** The file a workflow's steps live in, or null (a chain or skills list lives in the spec). */
 export function stepsFile(shape: Pick<WorkflowShape, "kind" | "python" | "dag">): string | null {
 	if (shape.kind === "python" && shape.python.trim()) return `commands/${shape.python.trim()}.py`;
@@ -152,20 +175,7 @@ function setOrDelete(m: YAMLMap, key: string, value: unknown, d: Document.Parsed
 	m.set(key, d.createNode(value));
 }
 
-/**
- * Write the form back onto the one workflow entry. Only the keys the form owns
- * change: steps (its one kind), data, inputs, compute.site, compute.memory, run.
- * Legacy `loops:` entries keep their own engine block, so this refuses them
- * rather than half-write a mixed shape.
- */
-export function setWorkflowShape(text: string, wfId: string, shape: WorkflowShape): string {
-	const d = specDocument(text);
-	const w = findWorkflow(d, wfId);
-	if (!w) throw new Error(`No workflow "${wfId}" in this app's spec`);
-	if (w.has("engine") || (!w.has("id") && w.has("name"))) throw new Error(`"${wfId}" is written in the older format; change it in Manage → Spec.`);
-	const before = JSON.stringify(d.toJS());
-
-	// steps: only the declared kind's key changes; others it may carry are kept.
+function setSteps(w: YAMLMap, shape: WorkflowShape, d: Document.Parsed) {
 	let steps: unknown = w.get("steps", true);
 	if (!isMap(steps)) { w.set("steps", d.createNode({})); steps = w.get("steps", true); }
 	const sm = steps as YAMLMap;
@@ -196,6 +206,24 @@ export function setWorkflowShape(text: string, wfId: string, shape: WorkflowShap
 		}
 		setOrDelete(sm, "inputs", mi, d);
 	}
+}
+
+/**
+ * Write the form back onto the one workflow entry. Only the keys the form owns
+ * change: steps (its one kind), data, inputs, compute.site, compute.memory, run.
+ * Legacy `loops:` entries keep their own engine block, so this refuses them
+ * rather than half-write a mixed shape.
+ */
+export function setWorkflowShape(text: string, wfId: string, shape: WorkflowShape, opts: { steps?: boolean } = {}): string {
+	const d = specDocument(text);
+	const w = findWorkflow(d, wfId);
+	if (!w) throw new Error(`No workflow "${wfId}" in this app's spec`);
+	if (w.has("engine") || (!w.has("id") && w.has("name"))) throw new Error(`"${wfId}" is written in the older format; change it in Manage → Spec.`);
+	const before = JSON.stringify(d.toJS());
+
+	// steps: only the declared kind's key changes; others it may carry are kept.
+	// `steps: false` leaves them alone entirely (a layout-v2 workflow's own file, OWN_FILE_WORDS).
+	if (opts.steps !== false) setSteps(w, shape, d);
 
 	setOrDelete(w, "data", shape.data.map((x) => x.trim()).filter(Boolean), d);
 

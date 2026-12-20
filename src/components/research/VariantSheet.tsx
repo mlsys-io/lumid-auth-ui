@@ -43,7 +43,7 @@ import { DRAFT_APPLY_EVENT, WORKFLOW_DRAFT_EVENT, classifyDraftPiece, markDraftO
 import { AskChatLink, Field, FormFooter, FormTabs, fieldCls } from "@/components/ui/form-dialog";
 import { ComputePicker } from "@/components/compute/ComputePicker";
 import { addWorkflows, measureStepId, nodeIdFrom, setFeedback, setWorkflowGoal, type AppGoal, type AppSpec, type FeedbackStep, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
-import { readShape, setWorkflowShape, setWorkflowTitle, stepsFile } from "@/lib/workflow-shape";
+import { OWN_FILE_WORDS, isWorkflowFile, readShape, setWorkflowShape, setWorkflowTitle, stepsFile } from "@/lib/workflow-shape";
 import { plainCause } from "@/lib/activity";
 import { innerKnobs, inputChoices, inputOrigin, reportsChips, serviceRefWords, type MeasureService } from "@/lib/measure-service";
 import { ServiceChooser } from "@/components/research/ServiceChooser";
@@ -184,16 +184,24 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 
 	// The edited workflow's file version, sent back as base_sha so a concurrent change isn't overwritten.
 	const fileSha = useRef("");
+	// Edit of a layout-v2 workflow: the path read as its step graph is the workflow's OWN file
+	// (workflows/<id>.yaml). Its steps are not edited here, and nothing is written over that file.
+	const [ownFile, setOwnFile] = useState(false);
 	// Load the parent's definition the first time its card opens.
 	useEffect(() => {
 		if (change === "steps" && dag.state === "idle") {
 			// Only fills an empty form: a chat draft applied in the same mount must win (functional updates).
 			if (edit) {
 				// Edit: the workflow's own steps file; one that isn't there yet starts blank and Save creates it.
-				const path = stepsFile(readShape(edit)) ?? `workflows/${edit.id}.yaml`;
+				const named = stepsFile(readShape(edit));
+				const path = named ?? `workflows/${edit.id}.yaml`;
 				setDag({ state: "loading" });
 				me.appFile(app, path)
-					.then((r) => { fileSha.current = r.sha; setDag({ state: "ok", text: r.content }); setDagText(r.content); setStepsVersion((v) => v + 1); })
+					.then((r) => {
+						if (!named && isWorkflowFile(r.content)) {
+							setOwnFile(true); setDag({ state: "ok", text: BLANK_DAG }); setDagText(BLANK_DAG); setStepsVersion((v) => v + 1); return;
+						}
+						fileSha.current = r.sha; setDag({ state: "ok", text: r.content }); setDagText(r.content); setStepsVersion((v) => v + 1); })
 					.catch((e) => {
 						if ((e as { status?: number }).status === 404) { setDag({ state: "ok", text: BLANK_DAG }); setDagText(BLANK_DAG); setStepsVersion((v) => v + 1); return; }
 						setDag({ state: "error", why: `Couldn't read ${path}: ${plainCause((e as Error)?.message)}` });
@@ -318,10 +326,12 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		setBusy(true);
 		try {
 			const before = readShape(edit);
+			// A layout-v2 workflow's steps stay as its own file has them: only the rest is saved.
+			if (ownFile && JSON.stringify(stages) !== initialStages) { setError(OWN_FILE_WORDS); return; }
 			// An empty step graph is never saved as the steps (2026-12-06): with a
 			// measurement the workflow has no steps; without one, say what's missing.
 			const empty = change !== "code" && dagIsEmpty(dagText);
-			if (empty && !measured && !stages.length) { setError(`${EMPTY_STEPS_WORDS}.`); return; }
+			if (!ownFile && empty && !measured && !stages.length) { setError(`${EMPTY_STEPS_WORDS}.`); return; }
 			const kind = stages.length && change !== "code" && empty ? "chain" as const : change === "code" ? "python" as const : empty ? "none" as const : "dag" as const;
 			const shape = {
 				...before, kind, stages: kind === "chain" ? finalNodes(edit.id).stages : before.stages,
@@ -332,8 +342,8 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			};
 			const base = JSON.parse(editBase ?? "[]") as unknown[];
 			const stepsText = change === "code" ? codeText : dagText;
-			const path = empty || kind === "chain" ? null : stepsFile(shape);
-			const files = [...(path && (change === "code" ? stepsText : stepsMeaning(stepsText)) !== base[0] ? [{ path, content: stepsText, base_sha: fileSha.current }] : []), ...nodeFileWrites()];
+			const path = ownFile || empty || kind === "chain" ? null : stepsFile(shape);
+			const files = ownFile ? [] : [...(path && (change === "code" ? stepsText : stepsMeaning(stepsText)) !== base[0] ? [{ path, content: stepsText, base_sha: fileSha.current }] : []), ...nodeFileWrites()];
 			if ((kind === "python" || files.some((f) => f.path.startsWith("commands/"))) && files.length && !isAdmin) {
 				setError("Only admins can change Python code, because it runs on the machines as written. Ask in the chat to have it changed.");
 				return;
@@ -346,7 +356,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			const fbChanged = JSON.stringify(feedback) !== JSON.stringify(base[3]);
 			const title = (rows[0]?.title ?? "").trim();
 			await save((t) => {
-				let x = setWorkflowShape(t, edit.id, shape);
+				let x = setWorkflowShape(t, edit.id, ownFile ? { ...shape, kind: before.kind, stages: before.stages, dag: before.dag, python: before.python } : shape, { steps: !ownFile });
 				if (goalChanged) x = setWorkflowGoal(x, edit.id, goal);
 				if (fbChanged) x = setFeedback(x, edit.id, feedback);
 				if (title !== (edit.title ?? "")) x = setWorkflowTitle(x, edit.id, title);
@@ -393,6 +403,8 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// The steps as ONE graph (lib/step-graph, 2026-12-09): every node of steps.workflows —
 	// services, ops, Python, step graphs, other workflows — with its links written out.
 	const [stages, setStages] = useState<Stage[]>(() => (edit ? withNeeds(readShape(edit).stages) : []));
+	// What Edit opened with: a layout-v2 workflow (ownFile) may not change its steps.
+	const [initialStages] = useState(() => JSON.stringify(stages));
 	const [sel, setSel] = useState<string | null>(null);
 	const [stepsOpen, setStepsOpen] = useState(false);
 	// The type picker in the side panel: for a new step (where it goes) or to change one's type.
@@ -603,7 +615,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const [dataAdded, setDataAdded] = useState<string[]>([]);
 	const dataRowsCache = useRef(new Map<string, Record<string, unknown>[]>());
 	useEffect(() => {
-		if (parent || change !== "steps" || dag.state !== "ok") return;
+		if (parent || ownFile || change !== "steps" || dag.state !== "ok") return; // ownFile: no step is added to its file
 		let live = true;
 		(async () => {
 			const picked: DataStepSource[] = [];
@@ -1119,6 +1131,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// The canvas's own edits (edit mode): drag a link, delete a link or a step, + on a link or a step.
 	const stepOf = (nodeId: string) => (nodeId.startsWith("lumid:service:") ? nodeId.slice("lumid:service:".length) : null);
 	const onCanvasEdit = (e: WfEdit) => {
+		if (ownFile) { toast.info(OWN_FILE_WORDS); return; }
 		if (e.t === "connect") {
 			const a = stepOf(e.source), b = stepOf(e.target);
 			if (a && b) { const r = connect(stages, a, b); if (r.error) toast.error(r.error); else setStages(r.stages); return; }
@@ -1137,10 +1150,11 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		}
 	};
 	const onInsertBetween = (edgeId: string) => {
+		if (ownFile) { toast.info(OWN_FILE_WORDS); return; }
 		const [x, y] = edgeId.split("->");
 		setPicking({ mode: "add", at: { parent: stepOf(x ?? ""), before: stepOf(y ?? "") } });
 	};
-	const onAppend = (nodeId: string) => { const a = stepOf(nodeId); if (a) setPicking({ mode: "add", at: { parent: a } }); };
+	const onAppend = (nodeId: string) => { if (ownFile) { toast.info(OWN_FILE_WORDS); return; } const a = stepOf(nodeId); if (a) setPicking({ mode: "add", at: { parent: a } }); };
 	const openFile = (path: string) => {
 		setFileOpen(path);
 		if (nodeFiles[path]) return;
@@ -1191,7 +1205,10 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	}));
 	const stepAct = (r: { stages: Stage[]; dropped: string[] }, what: string) => { setStages(r.stages); said(what, r.dropped); };
 
+	const ownFileNote = ownFile ? <p className="mb-3 rounded-lg border border-ink-200 bg-ink-50 px-3 py-2 text-caption text-ink-700" role="note" data-own-file>{OWN_FILE_WORDS}</p> : null;
 	const sidePanel = (() => {
+		// A layout-v2 workflow: its steps are read-only here; data, inputs, goal, compute and name still edit.
+		if (ownFile && (picking || (picked && ["add", "service", "own", "op"].includes(picked.k)))) return <p className="text-caption text-ink-600" data-dag-panel="own-file">Click Data, Inputs or the measurement to change them, or the background for the goal, compute and name.</p>;
 		if (picking) {
 			const ch = picking.mode === "change" ? stages.find((x) => x.use === picking.id) : undefined;
 			const at = picking.mode === "add" ? picking.at : undefined;
@@ -1410,6 +1427,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 					</div>
 					<aside ref={sideRef} aria-label={picked ? "The selected node" : "The workflow"} className="min-h-0 w-full shrink-0 overflow-y-auto px-5 py-4 md:w-[24rem]" data-dag-side>
 						{chatNotes && <p className="mb-3 rounded-lg border border-plum-200 bg-plum-50 px-3 py-2 text-caption text-plum-800" data-chat-notes>Drafted in the chat: {chatNotes.title}. Check each node, then Create.</p>}
+						{ownFileNote}
 						{sidePanel}
 					</aside>
 					{fileOpen && (() => {
