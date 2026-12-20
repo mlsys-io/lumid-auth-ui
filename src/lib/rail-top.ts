@@ -67,3 +67,43 @@ export function setRailSummaryShown(v: boolean) {
 export function useRailSummaryShown(): boolean {
 	return useSyncExternalStore(subscribeTab, () => summaryShown, () => false);
 }
+
+// The guide's place in the chat rail (2026-12-20, operator: "the guide rail can go top to the chatbox like in the
+// running job panel, not another side panel"). The guide keeps running in the shell (GuideHost), so its reads and
+// its Spotlight survive moving between pages; a visible chat rail lends it this slot at the top of its column, above
+// Running. With no slot (no rail on the page, or the rail hidden) the guide folds to a small bar instead.
+let guideSlot: HTMLElement | null = null;
+const slotSubs = new Set<() => void>();
+export function setGuideSlot(el: HTMLElement | null) {
+	if (el === guideSlot) return;
+	guideSlot = el;
+	slotSubs.forEach((f) => f());
+}
+export function useGuideSlot(): HTMLElement | null {
+	return useSyncExternalStore(
+		(f) => { slotSubs.add(f); return () => slotSubs.delete(f); },
+		() => guideSlot,
+		() => null,
+	);
+}
+
+// How many chat rails are mounted, shown or hidden: the guide's bar opens the rail when this page has one.
+let rails = 0;
+const railSubs = new Set<() => void>();
+export function markRailPresent(): () => void {
+	rails += 1;
+	railSubs.forEach((f) => f());
+	return () => { rails = Math.max(0, rails - 1); railSubs.forEach((f) => f()); };
+}
+export function useRailPresent(): boolean {
+	return useSyncExternalStore(
+		(f) => { railSubs.add(f); return () => railSubs.delete(f); },
+		() => rails > 0,
+		() => false,
+	);
+}
+
+/** Ask the page's chat rail to show itself (the guide was started, resumed, or its bar pressed). */
+export const GUIDE_OPEN_CHAT = "lumid:guide-open-chat";
+/** On a phone the rail covers the page: Show me asks it to step aside so the ring can be seen. */
+export const GUIDE_STEP_ASIDE = "lumid:guide-step-aside";

@@ -33,6 +33,9 @@ import { useCollapse } from "@/hooks/useCollapse";
 import { useRunContext, versionWords } from "@/hooks/useRunContext";
 import { fmtAgo, fmtDuration, dirIdToSec } from "@/lib/activity";
 import { stepsFromCycle } from "@/lib/progress-dots";
+import { stageOfStepId, stageOutput } from "@/lib/run-stage";
+import { StageOutputCard } from "@/components/research/StageOutputCard";
+import { guideSignal } from "@/components/guide/useGuide";
 import { asLiveSteps, cycleSeconds, liveGpuOf, liveStepsLine, resolveRun } from "@/lib/run-details";
 import { liveRunLine, siteWords, type LiveJob } from "@/lib/run-live";
 import { runAnswer, runFiles, runFitWarning, runMark, runOutputs, runSaid } from "@/lib/run-answer";
@@ -218,9 +221,15 @@ function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }
 	const [acting, setActing] = useState<null | "again" | "keep" | "discard">(null);
 	const [marked, setMarked] = useState<"kept" | "discarded" | null>(null);
 	const [confirmDiscard, setConfirmDiscard] = useState(false);
-	useEffect(() => { setMarked(null); setConfirmDiscard(false); }, [ts]);
+	const [pickedStep, setPickedStep] = useState<string | null>(null);
+	useEffect(() => { setMarked(null); setConfirmDiscard(false); setPickedStep(null); }, [ts]);
 	const d = detail || null;
 	const steps = useMemo(() => (d ? stepsFromCycle(d, { app }) : []), [d, app]);
+	const picked = pickedStep ? steps.find((s) => s.id === pickedStep) ?? null : null;
+	const pickStep = (id: string) => {
+		setPickedStep((cur) => (cur === id ? null : id));
+		guideSignal({ kind: "stage_seen", app, workflow: loop });
+	};
 	const said = runSaid(d);
 	const fit = useMemo(() => runFitWarning(d), [d]);
 	const mark = marked ?? runMark(d);
@@ -247,7 +256,10 @@ function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }
 	// comes — it can take a while, so the answer never waits on it.
 	return (
 		<div className="space-y-3" data-run-done data-run-record={detail === null ? "reading" : detail === false ? "none" : "read"}>
-			{steps.length > 1 && <StepProgress steps={steps} />}
+			{steps.length > 1 && <StepProgress steps={steps} onPick={pickStep} pickedId={pickedStep} />}
+			{picked && (
+				<StageOutputCard title={picked.label} out={stageOutput(d, stageOfStepId(picked.id))} onClose={() => setPickedStep(null)} />
+			)}
 			{fit && (
 				<p className="flex items-start gap-1.5 rounded-lg border border-ember-300 bg-ember-50 px-2 py-1.5 text-caption text-ember-700" role="alert" data-fit-warning>
 					<AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" aria-hidden />

@@ -98,6 +98,17 @@ export function parseDoneWhen(raw: unknown): DoneWhen | string {
 }
 
 /** Parse a guide/<id>.yaml (text, or an already-parsed object). Never throws. */
+/** The text of a guide file read (GET /me/apps/:app/files), or null when there is none yet: an empty body (the API
+ *  maps one to {}), no `content`, or blank content. Null is "not loaded yet" and is retried; only real text is
+ *  parsed, so "has problems" is said only about a file that was read (2026-12-20: an empty answer said the guide
+ *  "is not a YAML mapping"). */
+export function guideFileText(f: unknown): string | null {
+	const c = f && typeof f === "object" ? (f as { content?: unknown }).content : undefined;
+	return typeof c === "string" && c.trim() ? c : null;
+}
+/** How long to wait before each re-read of a guide file that came back with no text. */
+export const GUIDE_READ_RETRY_MS = [1500, 4000, 10000] as const;
+
 export function parseGuide(src: string | unknown): GuideParse {
 	const errors: string[] = [];
 	const warnings: string[] = [];

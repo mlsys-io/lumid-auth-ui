@@ -149,10 +149,13 @@ const QUIET = ["text-ink-900", "text-ink-700", "text-ink-600"] as const;
  * view; hovering a row reports it (`onHover`) so the caller can outline its
  * dot. Failures show their cause; other notes fold behind a ▸.
  */
-export function StepList({ steps, activeId, onHover, className }: {
+export function StepList({ steps, activeId, onHover, onPick, pickedId, className }: {
 	steps: StepDot[];
 	activeId?: string | null;
 	onHover?: (id: string | null) => void;
+	/** Makes each row's name a button (a finished run: show what that step produced). */
+	onPick?: (id: string) => void;
+	pickedId?: string | null;
 	className?: string;
 }) {
 	const rows = stepRows(steps);
@@ -173,14 +176,23 @@ export function StepList({ steps, activeId, onHover, className }: {
 						onMouseEnter={onHover ? () => onHover(r.id) : undefined}
 						onMouseLeave={onHover ? () => onHover(null) : undefined}
 						className={cn("grid grid-cols-[3.25rem_1rem_1fr_auto] items-baseline gap-x-2 rounded-md px-1.5 py-1 transition-colors duration-300",
-							activeId === r.id ? (r.state === "failed" ? "bg-brick-50" : "bg-ink-100") : "bg-transparent")}>
+							activeId === r.id || pickedId === r.id ? (r.state === "failed" ? "bg-brick-50" : "bg-ink-100") : "bg-transparent")}>
 						<span className="font-mono text-nano text-ink-600 tabular-nums">{r.offset}</span>
 						<span className="self-start pt-0.5" aria-hidden><StateGlyph state={r.state} /></span>
 						<span className="min-w-0">
-							<span className="sr-only">{r.words}</span>
-							<span aria-hidden className={cn("text-caption", r.state === "running" ? "lumen-shine font-medium" : cn(QUIET[r.quiet], r.quiet === 0 && "font-medium"))}>
-								{r.label}
-							</span>
+							{!onPick && <span className="sr-only">{r.words}</span>}
+							{onPick ? (
+								<button type="button" data-step-pick={r.id} aria-pressed={pickedId === r.id}
+									aria-label={`${r.words}. Show what it produced`} onClick={() => onPick(r.id)}
+									className={cn("text-left text-caption underline decoration-ink-300 underline-offset-2 hover:decoration-ink-700",
+										pickedId === r.id ? "font-medium text-ink-900 decoration-ink-700" : cn(QUIET[r.quiet], r.quiet === 0 && "font-medium"))}>
+									{r.label}
+								</button>
+							) : (
+								<span aria-hidden className={cn("text-caption", r.state === "running" ? "lumen-shine font-medium" : cn(QUIET[r.quiet], r.quiet === 0 && "font-medium"))}>
+									{r.label}
+								</span>
+							)}
 							{r.state === "waiting" && <span aria-hidden className="ml-1.5 text-nano text-ink-600">not started yet</span>}
 							{r.state === "skipped" && <span aria-hidden className="ml-1.5 text-nano text-ink-600">skipped</span>}
 							{foldable && (
@@ -203,10 +215,12 @@ export function StepList({ steps, activeId, onHover, className }: {
 }
 
 /** Step dots over the step list, linked both ways. */
-export function StepProgress({ steps, label = "Steps", onPick, className }: {
+export function StepProgress({ steps, label = "Steps", onPick, pickedId, className }: {
 	steps: StepDot[];
 	label?: string;
+	/** Given, the rows' names are buttons too, and the picked row stays tinted (`pickedId`). */
 	onPick?: (id: string) => void;
+	pickedId?: string | null;
 	className?: string;
 }) {
 	const [picked, setPicked] = useState<string | null>(null);
@@ -224,7 +238,7 @@ export function StepProgress({ steps, label = "Steps", onPick, className }: {
 	return (
 		<section aria-label={label} className={cn("space-y-1.5 min-w-0", className)}>
 			<StepDots steps={steps} label={label} onPick={pick} onHover={setHover} activeId={active} />
-			<StepList steps={steps} activeId={active} onHover={setHover} />
+			<StepList steps={steps} activeId={active} onHover={setHover} onPick={onPick ? pick : undefined} pickedId={pickedId} />
 		</section>
 	);
 }

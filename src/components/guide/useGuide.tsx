@@ -8,7 +8,7 @@
 //   live      /me/apps, /me/runs (+ the runs stream), Claude Code tokens, experiments, app_git pushes,
 //             and "stage opened" signals from the canvas
 //
-// The active guide is a tiny external store (no context) so the shell's resume control, the rail and the
+// The active guide is a tiny external store (no context) so the shell's resume control, the guide and the
 // onboarding wizard read the same value without a provider.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -17,8 +17,10 @@ import { useLocation } from "react-router-dom";
 import { me, streamAppGit, streamGuide, streamRuns, type MeRunRow } from "@/api/me";
 import { listPATs } from "@/api/identity";
 import { connectedTokens, shortRef } from "@/lib/claude-code";
+import { GUIDE_OPEN_CHAT } from "@/lib/rail-top";
 import {
-	applyTick, cycleScored, emptyLive, frameVia, guideButton, guideStatus, parseActive, parseGuide, parseProgress, runIsOf, ticksToStore,
+	applyTick, cycleScored, emptyLive, frameVia, guideButton, guideFileText, guideStatus, parseActive, parseGuide, parseProgress, runIsOf, ticksToStore,
+	GUIDE_READ_RETRY_MS,
 	ONBOARDING_APP, type ActiveGuide, type Guide, type GuideLive, type GuideProgress, type GuideRun, type TickVia,
 } from "@/lib/guide";
 
@@ -49,10 +51,39 @@ const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f
 export function useActiveGuide(): Active {
 	return useSyncExternalStore(subscribe, readActive, () => null);
 }
-/** Start (or resume) a guide and open the rail. `slug` lets "Install it for me" install the right repo. */
-export function startGuide(app: string, guide: string, slug?: string) { writeActive({ app, guide, open: true, ...(slug ? { slug } : {}) }); }
-export function setGuideOpen(open: boolean) { const a = readActive(); if (a) writeActive({ ...a, open }); }
+/** Start (or resume) a guide: it opens unfolded at the top of the chat rail. `slug` lets "Install it for me"
+ *  install the right repo. */
+export function startGuide(app: string, guide: string, slug?: string) {
+	writeActive({ app, guide, open: true, ...(slug ? { slug } : {}) });
+	showGuide();
+}
+export function setGuideOpen(open: boolean) {
+	const a = readActive();
+	if (!a) return;
+	writeActive({ ...a, open });
+	if (open) showGuide();
+}
 export function stopGuide() { writeActive(null); }
+function showGuide() {
+	setGuideFolded(false);
+	window.dispatchEvent(new CustomEvent(GUIDE_OPEN_CHAT));
+}
+
+// ── folded or not (the guide's section of the chat rail) ──────────────────────
+
+const FOLDED_KEY = "lumid_guide_folded_v1";
+const foldSubs = new Set<() => void>();
+let folded: boolean = (() => { try { return localStorage.getItem(FOLDED_KEY) === "1"; } catch { return false; } })();
+export function setGuideFolded(v: boolean) {
+	if (v === folded) return;
+	folded = v;
+	try { localStorage.setItem(FOLDED_KEY, v ? "1" : "0"); } catch { /* private mode */ }
+	foldSubs.forEach((f) => f());
+}
+/** Folded = only its one-line heading shows (progress and the current step), like a folded Running. */
+export function useGuideFolded(): boolean {
+	return useSyncExternalStore((f) => { foldSubs.add(f); return () => { foldSubs.delete(f); }; }, () => folded, () => false);
+}
 
 /** The Studio header's guide button: "Start the guide" on the page of an app that ships one (not running here),
  *  "Resume guide" whenever the running guide's rail is hidden. */
@@ -151,15 +182,28 @@ export function useGuide(active: ActiveGuide | null, fixtureYaml?: string): UseG
 			}
 			setSpecError(why);
 		};
-		me.appFile(app, `guide/${gid}.yaml`)
-			.then((f) => {
-				if (!alive) return;
-				const p = parseGuide(f.content);
-				if (p.guide) { setGuide(p.guide); setSpecSource("app"); }
-				else setSpecError(`guide/${gid}.yaml has problems: ${p.errors.slice(0, 3).join("; ")}`);
-			})
-			.catch((e) => { if (alive) fallback(`Couldn't read guide/${gid}.yaml from ${app}: ${(e as Error)?.message || "unknown error"}`); });
-		return () => { alive = false; };
+		// An answer with no text is "not loaded yet", never a bad file: read again, a little later each time, and
+		// only then fall back (the built-in copy, or words saying it couldn't be read).
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const read = (attempt: number) => {
+			me.appFile(app, `guide/${gid}.yaml`)
+				.then((f) => {
+					if (!alive) return;
+					const text = guideFileText(f);
+					if (text === null) {
+						const wait = GUIDE_READ_RETRY_MS[attempt];
+						if (wait !== undefined) { timer = setTimeout(() => { if (alive) read(attempt + 1); }, wait); return; }
+						fallback(`Couldn't read guide/${gid}.yaml from ${app}: it came back empty. Try again in a minute.`);
+						return;
+					}
+					const p = parseGuide(text);
+					if (p.guide) { setGuide(p.guide); setSpecSource("app"); }
+					else setSpecError(`guide/${gid}.yaml has problems: ${p.errors.slice(0, 3).join("; ")}`);
+				})
+				.catch((e) => { if (alive) fallback(`Couldn't read guide/${gid}.yaml from ${app}: ${(e as Error)?.message || "unknown error"}`); });
+		};
+		read(0);
+		return () => { alive = false; if (timer) clearTimeout(timer); };
 	}, [app, gid, fixtureYaml]);
 
 	// Progress.

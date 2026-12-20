@@ -10,7 +10,8 @@
 // cluster (`topstrip-ws-right`) so the surface keeps a single header row.
 
 import { markRailMounted } from "@/components/chat/askBus";
-import { setRailTopVisible } from "@/lib/rail-top";
+import { GUIDE_OPEN_CHAT, GUIDE_STEP_ASIDE, markRailPresent, setGuideSlot, setRailTopVisible } from "@/lib/rail-top";
+import { useActiveGuide } from "@/components/guide/useGuide";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { PanelRightClose, MessageSquare, X } from "lucide-react";
@@ -91,6 +92,23 @@ export default function ChatRail({
 	const [narrowChatOpen, setNarrowChatOpen] = useState(arrivingWithThread);
 	useEffect(() => { if (!isNarrow) setNarrowChatOpen(false); }, [isNarrow]);
 	const chatVisible = enabled && (isNarrow ? narrowChatOpen : chatOpen);
+
+	// The guide sits at the top of this column (GuideHost portals into the slot below). Starting or resuming it,
+	// or pressing its bar, shows the rail; on a desktop a guide already open shows it too, so the guide is never
+	// left behind a hidden rail. On a phone the rail covers the page, so it opens only when asked, and steps
+	// aside for Show me so the ring can be seen.
+	const guideOpen = !!useActiveGuide()?.open;
+	useEffect(() => {
+		if (!enabled) return;
+		const unmark = markRailPresent();
+		const open = () => { if (isNarrow) setNarrowChatOpen(true); else setChatOpen(true); };
+		const aside = () => { if (isNarrow) setNarrowChatOpen(false); };
+		window.addEventListener(GUIDE_OPEN_CHAT, open);
+		window.addEventListener(GUIDE_STEP_ASIDE, aside);
+		return () => { unmark(); window.removeEventListener(GUIDE_OPEN_CHAT, open); window.removeEventListener(GUIDE_STEP_ASIDE, aside); };
+	}, [enabled, isNarrow]);
+	useEffect(() => { if (enabled && guideOpen && !isNarrow) setChatOpen(true); }, [enabled, guideOpen, isNarrow]);
+	const guideSlotRef = useCallback((el: HTMLDivElement | null) => setGuideSlot(el), []);
 	// Tell the page whether the rail's top panel is on screen (see lib/rail-top).
 	useEffect(() => { setRailTopVisible(chatVisible && !!top); return () => setRailTopVisible(false); }, [chatVisible, top]);
 	const toggleChat = () => { if (isNarrow) setNarrowChatOpen((v) => !v); else setChatOpen((v) => !v); };
@@ -228,8 +246,13 @@ export default function ChatRail({
 						    edge to edge of the rail (2026-11-27). */}
 						{/* `empty:hidden`: when the panel renders nothing (nothing running) the
 						    wrapper and its separator go too. */}
-						{top && <div data-rail-top className="flex-shrink-0 -mx-3 px-3 mb-3 border-b border-ink-200 empty:hidden">{top}</div>}
-						<StudioChat docked groundApp={groundApp} noGreeting={greetingInTop} />
+						{/* The guide first, then Running and the app's tiles, then the chat (2026-12-20). The two panels above
+						    give way (each scrolls inside itself) before the chat drops under its floor. */}
+						<div ref={guideSlotRef} data-rail-guide className="-mx-3 mb-3 flex min-h-0 flex-shrink flex-col border-b border-ink-200 px-3 empty:hidden" />
+						{top && <div data-rail-top className="-mx-3 mb-3 flex min-h-0 flex-shrink flex-col overflow-hidden border-b border-ink-200 px-3 empty:hidden">{top}</div>}
+						<div className="flex min-h-[min(40dvh,22rem)] flex-1 flex-col">
+							<StudioChat docked groundApp={groundApp} noGreeting={greetingInTop} />
+						</div>
 					</div>
 				</div>
 			)}

@@ -4,6 +4,7 @@ import {
 	emptyLive, globMatch, isDraftRef, cycleScored, runIsOf, positionWords, narrateRun, targetRoute, doWords,
 	sentenceCount, titleFromSay, parseActive, anchorSelector, stageSelector, GUIDE_TARGETS, DONE_KINDS, type GuideLive,
 	guideStageOf, anchorQueries, latestRunOf, frameVia, canUndo, viaWords, guideButton, pollFor, REANCHOR_MS, type PollClock,
+	guideFileText, GUIDE_READ_RETRY_MS,
 } from "./guide";
 import { experimentHref } from "./selection-url";
 import { parse as parseYaml } from "yaml";
@@ -106,13 +107,13 @@ check("guide: the built-in guide parses into the five chapters, with no content-
 	eq(install.title, "Install this app", "a step with no title takes its first sentence");
 	eq(operate.steps[0].do, { run: "solve_case", inputs: { case: "PremierOil", question: "Q4" } });
 	eq(operate.steps[1].show, { target: "workflow.stage", workflow: "solve_case", stage: "act" });
-	eq(G.chapters[0].steps[0].show, { page: "idea" }, "read-idea shows a page, no control to ring");
-	eq(G.chapters[0].steps[0].link, "ui/idea.md", "show.page doubles as the step's read-more link");
+	eq(G.chapters[0].steps[0].show, { page: "start" }, "read-idea shows a page (the app's one page, since v0.2.28), no control to ring");
+	eq(G.chapters[0].steps[0].link, "ui/start.md", "show.page doubles as the step's read-more link");
 });
 
 check("guide: the contract's example step parses exactly", () => {
 	const p = parseGuide(`id: lumid-101
-title: Your first AI scientist
+title: "Learn Lumid: your first AI research"
 chapters:
 - id: setup
   title: Set up
@@ -150,6 +151,16 @@ check("guide: bad specs are refused in words, never thrown", () => {
 	const r = parseGuide({ id: "x", title: "X", chapters: [{ id: "c", title: "C", steps: [{ id: "a", say: "Read it.", show: { page: "idea" } }] }] });
 	eq(r.guide!.chapters[0].steps[0].show, { page: "idea" }, "a page-only show parses, with no target");
 	eq(r.guide!.chapters[0].steps[0].link, "ui/idea.md");
+});
+
+check("guide: a guide file read with no text is not loaded yet, never a bad file", () => {
+	// The API maps an empty body to {}: that, a missing or blank content, or nothing at all is null (retried).
+	for (const f of [{}, null, undefined, { content: "" }, { content: "  \n" }, { content: 7 }, "text"]) eq(guideFileText(f), null, JSON.stringify(f));
+	eq(guideFileText({ content: LUMID_101_YAML }), LUMID_101_YAML, "real text is handed on");
+	// Real text that is not a mapping is still a bad file, in words.
+	const p = parseGuide(guideFileText({ content: "- just\n- a list\n" }) as string);
+	ok(!p.guide && /YAML mapping/.test(p.errors[0] ?? ""), "a parsed non-mapping says so");
+	ok(GUIDE_READ_RETRY_MS.length >= 2 && GUIDE_READ_RETRY_MS.every((ms, i) => i === 0 || ms > GUIDE_READ_RETRY_MS[i - 1]), "it waits longer each time");
 });
 
 check("guide: content rules warn (more than two sentences); then is the app's to word", () => {
