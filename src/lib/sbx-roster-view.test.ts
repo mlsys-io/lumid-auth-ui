@@ -105,6 +105,10 @@ check("siteUsage: a broker without cap/use fields falls back to total and reserv
 	const u = siteUsage(nodesOf(rawNode({ vcpu_total: 4, vcpu_committed: 4, slots_free: 0 })))[0];
 	eq(u.vcpuText, "4 of 4 cores in use"); eq(u.room, 0); eq(u.roomText, "no room for a new one");
 });
+check("siteUsage: a site of GPU servers only points at the GPU table, not 'no room'", () => {
+	const u = siteUsage(nodesOf(rawNode({ host: "mini1", gpu: { free: 1, driver: "615", cards: [bigCard(0)] } })))[0];
+	eq(u.roomText, "GPU servers only (see GPU machines)");
+});
 check("fleetTotals: CPU cap/use over CPU servers taking work; GPU slices and cards over GPU servers", () => {
 	const ns = nodesOf(rawNode({ vcpu_total: 32, vcpu_cap: 160, vcpu_used: 6, mem_mib_cap: 65536, mem_mib_used: 4096, live_sandboxes: 3 }),
 		rawNode({ host: "luyao0", site: "office", live_sandboxes: 2, gpu: { free: 1, driver: "615", slices_total: 12, slices_free: 9, cards: [bigCard(0, true, true), bigCard(1)] } }));
