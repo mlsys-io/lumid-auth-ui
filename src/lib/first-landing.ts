@@ -1,7 +1,7 @@
 // First landing (operator 12-20: "make the wizard the default first landing").
 //
 // A person who opens Studio for the first time, with nothing in it yet, is sent to
-// the start page (/onboarding/domain: the Learn Lumid card) instead of an empty chat.
+// the start page (/onboard: the Learn Lumid card) instead of an empty chat.
 //
 // "First time" has no server field (the user record carries no creation date), so it
 // is read from what the person has: no installed app AND no saved chat. Either one
@@ -10,7 +10,7 @@
 // person who skips the start page is not sent back. A failed read decides nothing:
 // unknown is not empty.
 
-export const FIRST_LANDING_PATH = "/onboarding/domain";
+export const FIRST_LANDING_PATH = "/onboard";
 const KEY = "lumid.firstLanding.v1.";
 
 export type Landing = "wizard" | "stay";

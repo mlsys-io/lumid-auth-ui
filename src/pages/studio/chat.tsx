@@ -3,7 +3,7 @@
 // Thin route wrapper; all behavior lives in StudioChat.
 //
 // First landing (lib/first-landing, 2026-12-20): a person with no app and no saved chat who opens
-// /studio for the first time in this browser is sent to the start page (/onboarding/domain) instead.
+// /studio for the first time in this browser is sent to the start page (/onboard) instead.
 // The chat renders meanwhile; the check never blocks it, and a failed read sends no one anywhere.
 
 import { useEffect } from "react";

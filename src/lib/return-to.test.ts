@@ -21,7 +21,7 @@ check("open redirects and other server paths stay refused", () => {
 	}
 });
 check("SPA prefixes unchanged, and they are not server navigations", () => {
-	for (const ok of ["/studio", "/studio/apps/x", "/app", "/account", "/dashboard", "/onboarding/ready", "/"]) {
+	for (const ok of ["/studio", "/studio/apps/x", "/app", "/account", "/dashboard", "/onboarding/ready", "/onboard", "/"]) {
 		eq(isSafeReturnTo(ok), true, ok);
 		eq(isOAuthContinuation(ok), false, ok);
 	}
@@ -47,6 +47,10 @@ check("top-level SPA routes nginx proxies to lumid-ui survive the sign-in round 
 	// `window.location.origin` does not exist.
 	eq(isSafeReturnTo("https://lum.id/code", "https://lum.id"), true, "absolute /code");
 	eq(isSafeReturnTo("https://evil.example/code", "https://lum.id"), false, "cross-origin /code");
+});
+check("the start page /onboard survives sign-in; a look-alike prefix does not", () => {
+	eq(isSafeReturnTo("/onboard"), true, "/onboard");
+	eq(isSafeReturnTo("/onboardx"), false, "/onboardx");
 });
 
 check("/quota is NOT a return_to — nginx 301s it to /code, so it would loop", () => {
