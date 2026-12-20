@@ -67,14 +67,14 @@ function Swatch({ cls, label }: { cls: string; label: string }) {
 function MachineCard({ n, site }: { n: GpuMapNode; site: string }) {
 	const off = n.ready === false;
 	return (
-		<div className="rounded-lg border border-ink-200 bg-card p-2.5 text-caption" data-testid={`gpu-node-${n.node}`}>
+		<div className="rounded-md border border-ink-200 bg-card p-2 text-micro" data-testid={`gpu-node-${n.node}`}>
 			<div className="flex items-center gap-1.5">
 				<span className={cn("h-2 w-2 shrink-0 rounded-full", off ? "bg-brick-500" : n.cordoned || n.reslice?.changing ? "bg-ember-500" : "bg-gold-500")} />
 				<span className="min-w-0 truncate font-medium text-ink-900">{machineName(n.node)}</span>
 				<span className="ml-auto text-micro text-ink-600">{site}</span>
 			</div>
 			<div className="mt-0.5 truncate text-ink-700">{n.cards} × {shortCard(n.product)}{n.memory_gb ? ` · ${n.memory_gb} GB` : ""}</div>
-			<div className="mt-1.5"><Cells n={n} /></div>
+			<div className="mt-1"><Cells n={n} /></div>
 			<div className="mt-0.5 text-ink-700">
 				{off ? "offline" : n.reslice?.changing ? "re-slicing now" : n.cordoned ? "not taking new work" : nodeSplit(n).join(" · ")}
 			</div>
@@ -213,7 +213,7 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 					return (
 						<div data-testid="gpu-other-machines">
 							<div className="mb-1 text-micro text-ink-600">Not in sandbox control</div>
-							<div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2">
+							<div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-1.5">
 								{rest.map(({ site, n }) => <MachineCard key={`${site}/${n.node}`} n={n} site={site} />)}
 							</div>
 							{bad.map((site) => <p key={site} className="mt-1 text-micro text-brick-700">{site}: did not answer ({state[site]?.error})</p>)}

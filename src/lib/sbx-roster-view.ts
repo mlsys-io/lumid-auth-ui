@@ -93,7 +93,7 @@ export function serverView(n: SbxNode): ServerView {
 		slotsTotal,
 		slotsText: `${n.liveSandboxes} of ${slotsTotal} in use${up ? ` · ${n.slotsFree} free` : ""}`,
 		vcpuPct: pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal),
-		vcpuText: `${n.vcpuUsed} of ${n.vcpuCap || n.vcpuTotal} cores in use`,
+		vcpuText: `${n.vcpuUsed} of ${n.vcpuCap || n.vcpuTotal} vCPU in use`,
 		memPct: pct(n.memMibUsed, n.memMibCap || n.memMibTotal),
 		memText: `${gib(n.memMibUsed)} of ${gib(n.memMibCap || n.memMibTotal)} GB in use`,
 		liveText: n.liveSandboxes === 0 ? "no sandboxes" : countOf(n.liveSandboxes, "sandbox", "sandboxes") + " running",
@@ -204,18 +204,18 @@ export function siteUsage(nodes: SbxNode[]): SiteUsage[] {
 		return {
 			site: g.site, label: g.label, servers: g.nodes.length, active: up.length,
 			vcpuTotal: cpuCap, vcpuCommitted: cpuUsed, vcpuPct: pct(cpuUsed, cpuCap),
-			vcpuText: `${cpuUsed} of ${cpuCap} cores in use`,
+			vcpuText: `${cpuUsed} of ${cpuCap} vCPU in use`,
 			memPct: pct(memUsed, memCap),
 			memText: `${gib(memUsed)} of ${gib(memCap)} GB in use`,
 			live, liveText: live === 0 ? "none running" : `${live} running`,
-			room, roomText: !up.some((n) => !n.gpu) ? "GPU servers only (see GPU machines)" : room > 0 ? `room for ${room} more (${ROOM_VCPU} cores · ${ROOM_MEM_MIB / 1024} GB each)` : "no room for a new one",
+			room, roomText: !up.some((n) => !n.gpu) ? "GPU servers only (see GPU machines)" : room > 0 ? `room for ${room} more (${ROOM_VCPU} vCPU · ${ROOM_MEM_MIB / 1024} GB each)` : "no room for a new one",
 		};
 	});
 }
 
 /** The whole fleet in one line each: the CPU sandbox cap and use, and the GPU sandbox cap and use. */
 export interface FleetTotals {
-	cpu: { servers: number; capCores: number; usedCores: number; capGb: number; usedGb: number; running: number; coresText: string; memText: string; runningText: string; pct: number };
+	cpu: { servers: number; capCores: number; physCores: number; usedCores: number; capGb: number; usedGb: number; running: number; coresText: string; memText: string; runningText: string; pct: number };
 	gpu: { servers: number; slicesTotal: number; slicesUsed: number; cardsTotal: number; cardsUsed: number; running: number; slicesText: string; cardsText: string; runningText: string; pct: number } | null;
 }
 export function fleetTotals(nodes: SbxNode[]): FleetTotals {
@@ -242,8 +242,8 @@ export function fleetTotals(nodes: SbxNode[]): FleetTotals {
 	}
 	return {
 		cpu: {
-			servers: cpuNodes.length, capCores, usedCores, capGb: Math.round(capMem / 1024), usedGb: Math.round(usedMem / 1024), running: cpuRunning,
-			coresText: `${usedCores} of ${capCores} cores in use`, memText: `${gib(usedMem)} of ${gib(capMem)} GB in use`,
+			servers: cpuNodes.length, capCores, physCores: cpuNodes.reduce((a, n) => a + n.vcpuTotal, 0), usedCores, capGb: Math.round(capMem / 1024), usedGb: Math.round(usedMem / 1024), running: cpuRunning,
+			coresText: `${usedCores} of ${capCores} vCPU in use`, memText: `${gib(usedMem)} of ${gib(capMem)} GB in use`,
 			runningText: cpuRunning === 0 ? "none running" : `${cpuRunning} running`, pct: pct(usedCores, capCores),
 		},
 		gpu,
@@ -332,7 +332,7 @@ export function gpuServerView(n: SbxNode, model = ""): GpuServerView | null {
 		host: n.host || n.hostname, site: n.site, siteLabel: siteName(n.site) || "Other",
 		stateWord: st.word, stateTone: st.tone,
 		cardsText: `${cards.length} × ${model ? `${model} · ` : ""}${gbs.length === 1 ? `${gbs[0]} GB` : gbs.join("/") + " GB"}`,
-		coresText: `${n.vcpuTotal} cores`,
+		coresText: `${n.vcpuTotal} vCPU`,
 		coresUseText: `${n.vcpuUsed} in use`,
 		coresPct: pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal),
 		splitText: `${per.length === 1 ? per[0] : per.join("/")} slices of 8 GB per card, or a whole card`,
@@ -340,7 +340,7 @@ export function gpuServerView(n: SbxNode, model = ""): GpuServerView | null {
 		slicesText: `${free} of ${total} slices free`,
 		wholeFree, wholeTotal: healthy.length,
 		wholeText: `${wholeFree} of ${countOf(healthy.length, "card")} free whole`,
-		vcpuPct: pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal), vcpuText: `${n.vcpuUsed} of ${n.vcpuCap || n.vcpuTotal} cores in use`,
+		vcpuPct: pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal), vcpuText: `${n.vcpuUsed} of ${n.vcpuCap || n.vcpuTotal} vCPU in use`,
 		memPct: pct(n.memMibUsed, n.memMibCap || n.memMibTotal), memText: `${gib(n.memMibUsed)} of ${gib(n.memMibCap || n.memMibTotal)} GB in use`,
 		liveText: n.liveSandboxes === 0 ? "no sandboxes" : countOf(n.liveSandboxes, "sandbox", "sandboxes") + " running",
 	};
@@ -361,10 +361,10 @@ export function gpuTotalLine(vs: GpuServerView[]): string {
 	return `${f} of ${t} slices free · ${wf} of ${countOf(wt, "whole card")} free`;
 }
 
-/** The one line under "CPU sandboxes": cap and use, CPU first, then GPU slices. "CPU 2 of 3215 cores · 2 of 1355 GB in use · 1 running  |  GPU 0 of 27 slices in use · none running". */
+/** The one line under "CPU sandboxes": cap and use, CPU first, then GPU slices. "CPU 2 of 3215 vCPU (643 real cores) · 2 of 1355 GB in use · 1 running  |  GPU 0 of 27 slices in use · none running". */
 export function totalUsageLine(nodes: SbxNode[]): string {
 	if (!nodes.length) return "No sandbox servers reported.";
 	const t = fleetTotals(nodes);
-	const cpu = `CPU ${t.cpu.usedCores} of ${t.cpu.capCores} cores · ${t.cpu.memText} · ${t.cpu.runningText}`;
+	const cpu = `CPU ${t.cpu.usedCores} of ${t.cpu.capCores} vCPU${t.cpu.physCores && t.cpu.physCores !== t.cpu.capCores ? ` (${t.cpu.physCores} real cores)` : ""} · ${t.cpu.memText} · ${t.cpu.runningText}`;
 	return t.gpu ? `${cpu}  |  GPU ${t.gpu.slicesText} · ${t.gpu.runningText}` : cpu;
 }
