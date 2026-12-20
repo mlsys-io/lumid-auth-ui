@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { SbxCpuPanel, SbxGpuRows, useSbxRoster } from "./sbx-servers";
+import { SbxCpuPanel, SbxServerCards, useSbxRoster } from "./sbx-servers";
 import { gpuServers } from "../../lib/sbx-roster-view";
 import { getGpuMap, SANDBOX_SITES, type AdminSandbox } from "../../api/sandboxes";
 import { machineName } from "../../lib/fleet-view";
@@ -32,9 +32,6 @@ const KIND_WORD: Record<RentalRow["kind"], string> = { ...RENTAL_KIND_WORD, cpu:
 /** A site whose machines rent differently says so on its own row. AMD (2026-12-15): each box is one Radeon 8060S APU
  *  rented whole -- the card, the machine's memory (GPU and CPU share it) and its cores -- and its FlowMesh worker stops
  *  while a sandbox holds it. */
-const SITE_NOTE: Record<string, string> = {
-	amd: "AMD lab · each box rented whole: GPU and CPU share its memory",
-};
 
 /** One cell per unit of the machine: whole cards, then the shares or slices they are cut into. Legend in the header. */
 function Cells({ n }: { n: GpuMapNode }) {
@@ -67,26 +64,21 @@ function Swatch({ cls, label }: { cls: string; label: string }) {
 	return <span className="whitespace-nowrap"><span className={cn("mr-1 inline-block h-2.5 w-2.5 rounded-sm align-middle", cls)} />{label}</span>;
 }
 
-function MachineRow({ n }: { n: GpuMapNode }) {
+function MachineCard({ n, site }: { n: GpuMapNode; site: string }) {
+	const off = n.ready === false;
 	return (
-		<tr className="align-top" data-testid={`gpu-node-${n.node}`}>
-			<td className="py-1.5 pl-3 pr-3">
-				<span className="font-medium text-ink-900">{machineName(n.node)}</span>
-				{n.ready === false && <span className="ml-1.5 rounded-full border border-brick-300 px-1.5 text-micro text-brick-700">offline</span>}
-				{n.ready !== false && n.cordoned && <span className="ml-1.5 rounded-full border border-ember-300 px-1.5 text-micro text-ember-700">not taking new work</span>}
-				{n.reslice?.changing && <span className="ml-1.5 rounded-full border border-ember-300 px-1.5 text-micro text-ember-700">re-slicing now</span>}
-			</td>
-			<td className="whitespace-nowrap py-1.5 pr-3 text-ink-700">
-				{n.cards} × {shortCard(n.product)}{n.memory_gb ? ` · ${n.memory_gb} GB` : ""}
-			</td>
-			<td className="py-1.5 pr-3 text-ink-600" title="not reported by this site's map">—</td>
-			<td className="py-1.5 pr-3">
-				<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-					<Cells n={n} />
-					<span className="text-ink-600">{nodeSplit(n).join(" · ")}</span>
-				</div>
-			</td>
-		</tr>
+		<div className="rounded-lg border border-ink-200 bg-card p-2.5 text-caption" data-testid={`gpu-node-${n.node}`}>
+			<div className="flex items-center gap-1.5">
+				<span className={cn("h-2 w-2 shrink-0 rounded-full", off ? "bg-brick-500" : n.cordoned || n.reslice?.changing ? "bg-ember-500" : "bg-gold-500")} />
+				<span className="min-w-0 truncate font-medium text-ink-900">{machineName(n.node)}</span>
+				<span className="ml-auto text-micro text-ink-600">{site}</span>
+			</div>
+			<div className="mt-0.5 truncate text-ink-700">{n.cards} × {shortCard(n.product)}{n.memory_gb ? ` · ${n.memory_gb} GB` : ""}</div>
+			<div className="mt-1.5"><Cells n={n} /></div>
+			<div className="mt-0.5 text-ink-700">
+				{off ? "offline" : n.reslice?.changing ? "re-slicing now" : n.cordoned ? "not taking new work" : nodeSplit(n).join(" · ")}
+			</div>
+		</div>
 	);
 }
 
@@ -212,37 +204,22 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 
 			<SbxCpuPanel res={sbxRes} />
 
-			<h4 className={cn(headCls, "pt-1")}>GPU machines <span className="font-normal text-ink-600">— each card is rented whole or cut into 8 GB slices; what is free now</span></h4>
-			<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
-				<table className="w-full min-w-[40rem] text-caption">
-					<thead className="bg-ink-50 text-left text-micro uppercase text-ink-600">
-						<tr>
-							<th className="py-1.5 pl-3 pr-3 font-medium">Machine</th><th className="py-1.5 pr-3 font-medium">GPU</th>
-							<th className="py-1.5 pr-3 font-medium">CPU cores</th><th className="py-1.5 pr-3 font-medium">Slots</th>
-						</tr>
-					</thead>
-					<SbxGpuRows res={sbxRes} cols={4} models={gpuModels} />
-					{SANDBOX_SITES.map((site) => {
-						const st = state[site];
-						// A machine the sandbox fleet owns shows above, cut into slices; its old map row (k8s MIG/KAI) would only repeat it.
-						const mapNodes = st?.map?.nodes.filter((n) => !sbxGpuHosts.has(machineName(n.node).toLowerCase())) ?? [];
-						return (
-							<tbody key={site} className="divide-y divide-ink-100 border-t border-ink-200" data-testid={`gpu-site-${site}`}>
-								<tr className="bg-ink-50/40">
-									<td colSpan={4} className="py-1 pl-3 pr-3 text-micro font-semibold uppercase tracking-wide text-ink-700">
-										{site}
-										{SITE_NOTE[site] && <span className="ml-2 font-normal normal-case tracking-normal text-ink-600">{SITE_NOTE[site]}</span>}
-										{st?.error && <span className="ml-2 font-normal normal-case tracking-normal text-brick-700">did not answer ({st.error})</span>}
-										{!st && <span className="ml-2 font-normal normal-case tracking-normal text-ink-600">loading…</span>}
-										{st?.map && !mapNodes.length && <span className="ml-2 font-normal normal-case tracking-normal text-ink-600">no GPU machines</span>}
-									</td>
-								</tr>
-								{mapNodes.map((n) => <MachineRow key={n.node} n={n} />)}
-							</tbody>
-						);
-					})}
-				</table>
-			</div>
+				<SbxServerCards res={sbxRes} models={gpuModels} others={(() => {
+					// Machines sandbox control doesn't run (old k8s MIG / KAI maps): listed apart, same card shape.
+					const rest = SANDBOX_SITES.flatMap((site) => (state[site]?.map?.nodes ?? [])
+						.filter((n) => !sbxGpuHosts.has(machineName(n.node).toLowerCase())).map((n) => ({ site, n })));
+					const bad = SANDBOX_SITES.filter((site) => state[site]?.error);
+					if (!rest.length && !bad.length) return null;
+					return (
+						<div data-testid="gpu-other-machines">
+							<div className="mb-1 text-micro text-ink-600">Not in sandbox control</div>
+							<div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2">
+								{rest.map(({ site, n }) => <MachineCard key={`${site}/${n.node}`} n={n} site={site} />)}
+							</div>
+							{bad.map((site) => <p key={site} className="mt-1 text-micro text-brick-700">{site}: did not answer ({state[site]?.error})</p>)}
+						</div>
+					);
+				})()} />
 
 			</>}
 

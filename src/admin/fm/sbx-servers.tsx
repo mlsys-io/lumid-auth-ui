@@ -1,11 +1,11 @@
-// The sbx fleet in two views, one roster read: SbxCpuPanel (CPU quota and use per site, then every server by name) and
-// SbxGpuRows (the GPU machines table rows: each card cut into 8 GB slices, free and taken). Data: api/sbxRoster.ts
+// The sbx fleet in two views, one roster read: SbxCpuPanel (CPU quota and use per site) and SbxServerCards (every server
+// as a card; a GPU box also shows its 8 GB slices). Data: api/sbxRoster.ts
 // (read-only roster). Words and grouping: lib/sbx-roster-view.ts (tested).
 // Until the roster is connected the CPU panel says so in one line and the GPU table carries on with the old map alone.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { getSbxRoster, type SbxRosterResult } from "../../api/sbxRoster";
-import { fleetTotals, gpuServers, gpuTotalLine, groupBySite, siteUsage, totalUsageLine, unavailableNote, type ChipKind, type GpuServerView, type ServerView } from "../../lib/sbx-roster-view";
+import { gpuServers, groupBySite, siteUsage, totalUsageLine, unavailableNote, type ChipKind, type GpuServerView, type ServerView } from "../../lib/sbx-roster-view";
 
 const STATE_TONE: Record<ServerView["stateTone"], string> = {
 	ok: "border-gold-300 bg-gold-50 text-gold-700",
@@ -31,31 +31,33 @@ function Bar({ pct, label }: { pct: number; label: string }) {
 	);
 }
 
-function ServerRow({ v }: { v: ServerView }) {
+const SLICE_CLS: Record<"free" | "taken" | "down", string> = {
+	free: "border border-lagoon-300 bg-lagoon-50",
+	taken: "bg-lagoon-500",
+	down: "bg-brick-300",
+};
+const DOT_CLS: Record<ServerView["stateTone"], string> = { ok: "bg-gold-500", warn: "bg-ember-500", bad: "bg-brick-500" };
+
+/** One server, as little text as fits: name, what it is, cores in use, and for a GPU box its slices. */
+export function ServerCard({ v, g }: { v: ServerView; g?: GpuServerView }) {
 	return (
-		<tr className="align-top" data-testid={`sbx-server-${v.hostname}`}>
-			<td className="py-1.5 pl-3 pr-3">
-				<span className="font-medium text-ink-900">{v.hostname}</span>
-				<span className={cn("ml-1.5 rounded-full border px-1.5 text-micro", v.kind === "GPU" ? "border-plum-300 bg-plum-50 text-plum-700" : "border-ink-300 bg-card text-ink-700")}>{v.kind}</span>
-				<div className="mt-0.5">
-					<span className={cn("rounded-full border px-1.5 text-micro", STATE_TONE[v.stateTone])}>{v.stateWord}</span>
-					{v.runtime && <span className="ml-1.5 text-micro text-ink-600">{v.runtime}</span>}
-				</div>
-			</td>
-			<td className="whitespace-nowrap py-1.5 pr-3 text-ink-700">{v.liveText}</td>
-			<td className="py-1.5 pr-3"><Bar pct={v.vcpuPct} label={v.vcpuText} /></td>
-			<td className="py-1.5 pr-3"><Bar pct={v.memPct} label={v.memText} /></td>
-			<td className="py-1.5 pr-3">
-				{v.chips.length > 0 && (
-					<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-						<span className="flex flex-wrap gap-1" aria-hidden>
-							{v.chips.map((c) => <span key={c.key} title={c.title} className={cn("h-3 w-3 rounded-sm", CHIP_CLS[c.kind])} />)}
-						</span>
-						<span className="text-ink-700">{v.cardsText}</span>
+		<div className="rounded-lg border border-ink-200 bg-card p-2.5 text-caption" data-testid={`sbx-server-${v.hostname}`}>
+			<div className="flex items-center gap-1.5">
+				<span className={cn("h-2 w-2 shrink-0 rounded-full", DOT_CLS[v.stateTone])} title={v.stateWord} />
+				<span className="min-w-0 truncate font-medium text-ink-900">{v.hostname}</span>
+				{v.stateTone !== "ok" && <span className="ml-auto whitespace-nowrap text-micro text-ember-700">{v.stateWord}</span>}
+			</div>
+			<div className="mt-0.5 truncate text-ink-700" title={g?.cardsText}>{g ? g.cardsText : "CPU"}</div>
+			<div className="mt-1.5"><Bar pct={v.vcpuPct} label={v.vcpuText.replace(" in use", "")} /></div>
+			{g && (
+				<div className="mt-1.5" data-testid={`sbx-gpu-${g.host}`}>
+					<div className="flex flex-wrap gap-1" aria-hidden>
+						{g.cells.map((c) => <span key={c.key} title={c.title} className={cn("h-3 w-3 rounded-sm", SLICE_CLS[c.kind])} />)}
 					</div>
-				)}
-			</td>
-		</tr>
+					<div className="mt-0.5 text-ink-700" title={g.splitText}>{g.slicesText}</div>
+				</div>
+			)}
+		</div>
 	);
 }
 
@@ -86,7 +88,6 @@ const th = "py-1.5 pr-3 font-medium";
 /** CPU sandboxes: what each site offers and what is reserved, then every server by its own name. */
 export function SbxCpuPanel({ res }: { res: SbxRosterResult | null }) {
 	const nodes = res?.status === "ok" ? res.roster.nodes : null;
-	const groups = useMemo(() => (nodes ? groupBySite(nodes) : []), [nodes]);
 	const usage = useMemo(() => (nodes ? siteUsage(nodes) : []), [nodes]);
 
 	if (!res) return <p className="text-caption text-ink-600" data-testid="sbx-roster-loading">Loading sandbox servers…</p>;
@@ -124,81 +125,29 @@ export function SbxCpuPanel({ res }: { res: SbxRosterResult | null }) {
 					</tbody>
 				</table>
 			</div>
-			<details className="group" open={groups.reduce((a, g) => a + g.servers.length, 0) <= 12}>
-				<summary className="cursor-pointer text-caption text-ink-700">Every server ({groups.reduce((a, g) => a + g.servers.length, 0)})</summary>
-				<div className="mt-2 overflow-x-auto rounded-lg border border-ink-200 bg-card">
-					<table className="w-full min-w-[44rem] text-caption">
-						<thead className="bg-ink-50 text-left text-micro uppercase text-ink-600">
-							<tr>
-								<th className="py-1.5 pl-3 pr-3 font-medium">Server</th><th className={th}>Sandboxes</th>
-								<th className={th}>Cores</th><th className={th}>Memory</th><th className={th}>GPU cards</th>
-							</tr>
-						</thead>
-						{groups.map((g) => (
-							<tbody key={g.site} className="divide-y divide-ink-100 border-t border-ink-200" data-testid={`sbx-site-${g.site}`}>
-								<tr className="bg-ink-50/40">
-									<td colSpan={5} className="py-1 pl-3 pr-3 text-micro font-semibold uppercase tracking-wide text-ink-700">
-										{g.label}
-										<span className="ml-2 font-normal normal-case tracking-normal text-ink-600">{g.nodes.length} {g.nodes.length === 1 ? "server" : "servers"}</span>
-									</td>
-								</tr>
-								{g.servers.map((v) => <ServerRow key={v.key} v={v} />)}
-							</tbody>
-						))}
-					</table>
-				</div>
-			</details>
 		</div>
 	);
 }
 
-const SLICE_CLS: Record<"free" | "taken" | "down", string> = {
-	free: "border border-lagoon-300 bg-lagoon-50",
-	taken: "bg-lagoon-500",
-	down: "bg-brick-300",
-};
-
-/** The GPU machines table rows for the sbx fleet: one tbody per site, one row per server, each card cut into 8 GB slices. */
-export function SbxGpuRows({ res, cols, models }: { res: SbxRosterResult | null; cols: number; models?: Map<string, string> }) {
-	const views = useMemo(() => (res?.status === "ok" ? gpuServers(res.roster.nodes, models) : []), [res, models]);
-	const bySite = useMemo(() => {
-		const m = new Map<string, GpuServerView[]>();
-		for (const v of views) m.set(v.site, [...(m.get(v.site) ?? []), v]);
-		return [...m.entries()];
-	}, [views]);
-	if (!views.length) return null;
+/** Every sandbox server in cards, site by site; `others` = machines outside sandbox control, listed apart. */
+export function SbxServerCards({ res, models, others }: { res: SbxRosterResult | null; models?: Map<string, string>; others?: ReactNode }) {
+	const nodes = res?.status === "ok" ? res.roster.nodes : null;
+	const groups = useMemo(() => (nodes ? groupBySite(nodes) : []), [nodes]);
+	const gpus = useMemo(() => new Map(gpuServers(nodes ?? [], models).map((g) => [g.key, g])), [nodes, models]);
+	const count = groups.reduce((a, g) => a + g.servers.length, 0);
+	if (!nodes) return null;
 	return (
-		<>
-			{bySite.map(([site, list]) => (
-				<tbody key={`sbx-${site}`} className="divide-y divide-ink-100 border-t border-ink-200" data-testid={`sbx-gpu-site-${site}`}>
-					<tr className="bg-ink-50/40">
-						<td colSpan={cols} className="py-1 pl-3 pr-3 text-micro font-semibold uppercase tracking-wide text-ink-700">
-							{list[0].siteLabel}
-							<span className="ml-2 font-normal normal-case tracking-normal text-ink-600">{gpuTotalLine(list)}</span>
-						</td>
-					</tr>
-					{list.map((v) => (
-						<tr key={v.key} className="align-top" data-testid={`sbx-gpu-${v.host}`}>
-							<td className="py-1.5 pl-3 pr-3">
-								<span className="font-medium text-ink-900">{v.host}</span>
-								<div className="mt-0.5"><span className={cn("rounded-full border px-1.5 text-micro", STATE_TONE[v.stateTone])}>{v.stateWord}</span></div>
-							</td>
-							<td className="py-1.5 pr-3 text-ink-700">{v.cardsText}</td>
-							<td className="whitespace-nowrap py-1.5 pr-3 text-ink-700">
-								{v.coresText}
-								<div className="text-micro text-ink-600">{v.coresUseText}</div>
-							</td>
-							<td className="py-1.5 pr-3">
-								<div className="flex flex-wrap gap-1" aria-hidden>
-									{v.cells.map((c) => <span key={c.key} title={c.title} className={cn("h-3 w-3 rounded-sm", SLICE_CLS[c.kind])} />)}
-								</div>
-								<div className="mt-1 text-ink-700">{v.slicesText} · {v.wholeText}</div>
-								<div className="text-micro text-ink-600">{v.splitText} · {v.liveText}</div>
-							</td>
-						</tr>
-					))}
-				</tbody>
+		<div className="space-y-3" data-testid="sbx-every-server">
+			<h4 className="text-micro font-semibold uppercase tracking-wide text-ink-700">Every server <span className="font-normal normal-case tracking-normal text-ink-600">({count})</span></h4>
+			{groups.map((g) => (
+				<div key={g.site} data-testid={`sbx-site-${g.site}`}>
+					<div className="mb-1 text-micro text-ink-600">{g.label}</div>
+					<div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2">
+						{g.servers.map((v) => <ServerCard key={v.key} v={v} g={gpus.get(v.key)} />)}
+					</div>
+				</div>
 			))}
-		</>
+			{others}
+		</div>
 	);
 }
