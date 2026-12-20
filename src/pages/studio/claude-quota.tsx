@@ -8,6 +8,8 @@
 // The page auto-refreshes every 2 minutes. Stale/errored accounts show
 // the last known snapshot with a warning badge.
 
+import { useSbxRoster } from "../../admin/fm/sbx-servers";
+import { fleetTotals } from "../../lib/sbx-roster-view";
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { vastCreditLine, type VastBalance } from "../../lib/vast-credit";
 import { SANDBOX_SITES, listAllSandboxesForSite } from "../../api/sandboxes";
@@ -2930,6 +2932,36 @@ function TokenTotalsBar({ pub = false }: { pub?: boolean }) {
 	);
 }
 
+// SandboxSummaryBar: the sandbox fleet at a glance, beside the token totals: what is running and how much of the cap is
+// in use, CPU then GPU. Same roster read as the Sandboxes page; renders nothing until it answers.
+function SandboxSummaryBar() {
+	const res = useSbxRoster();
+	if (res?.status !== 'ok' || !res.roster.nodes.length) return null;
+	const t = fleetTotals(res.roster.nodes);
+	const running = t.cpu.running + (t.gpu?.running ?? 0);
+	return (
+		<div className="h-full rounded-lg border border-border bg-card px-4 py-3" data-testid="sandbox-summary">
+			<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+				<span className="eyebrow text-ink-600">Sandboxes running now</span>
+				<span className="font-display text-h2 tabular-nums text-ink-900">{running}</span>
+				<span className="ml-auto text-caption text-ink-600">{t.cpu.servers + (t.gpu?.servers ?? 0)} servers</span>
+			</div>
+			<div className="mt-0.5 text-meta tabular-nums text-ink-700">
+				CPU {t.cpu.running} running · {t.cpu.usedCores} of {t.cpu.capCores} vCPU · {t.cpu.usedGb} of {t.cpu.capGb} GB
+			</div>
+			{t.gpu && (
+				<div className="mt-2">
+					<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+						<span className="eyebrow text-ink-600">GPU slices in use</span>
+						<span className="font-display text-h3 tabular-nums text-ink-900">{t.gpu.slicesUsed} of {t.gpu.slicesTotal}</span>
+					</div>
+					<div className="mt-0.5 text-meta tabular-nums text-ink-700">GPU {t.gpu.running} running · {t.gpu.cardsUsed} of {t.gpu.cardsTotal} cards touched</div>
+				</div>
+			)}
+		</div>
+	);
+}
+
 function OpenRouterBalancePanel() {
 	const [data, setData] = useState<OpenRouterBalanceResp | null>(null);
 
@@ -3233,7 +3265,7 @@ export default function StudioClaudeQuota() {
 			)}
 			<PageHeader
 				className="pb-0"
-				title="Token dashboard"
+				title="Lumid Resource Dashboard"
 				subtitle={isAdmin ? 'Claude pool quota, model throughput, credit and GPUs — live.' : 'Claude pool quota and model throughput — live.'}
 				actions={
 					<>
@@ -3258,7 +3290,7 @@ export default function StudioClaudeQuota() {
 
 			<div className="mt-3 mb-1 grid grid-cols-1 gap-3 lg:grid-cols-2 lg:[&>*:only-child]:col-span-2">
 				<TokenTotalsBar pub={!isAdmin} />
-				{isAdmin && <ClaudeApiKeysPanel />}
+				{isAdmin && <SandboxSummaryBar />}
 			</div>
 
 			{/* Two tabs: what the serving paths are doing (Overview) vs who/what is
@@ -3390,6 +3422,7 @@ export default function StudioClaudeQuota() {
 
 			{isAdmin && tab === 'users' && (
 				<>
+					<ClaudeApiKeysPanel />
 
 					{/* Pooled NUS SoC LLM gateway keys (management; throughput is on Overview). */}
 					<SocKeysPanel />

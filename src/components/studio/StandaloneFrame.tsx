@@ -16,7 +16,7 @@ export function StandaloneFrame({ children }: { children: React.ReactNode }) {
 	const { user } = useAuth();
 	const isAdmin = user?.role === 'admin' || user?.role === 'super_admin';
 	const links = [
-		...(isAdmin ? [{ to: '/code', label: 'Token dashboard' }] : []),
+		...(isAdmin ? [{ to: '/code', label: 'Lumid Resource Dashboard' }] : []),
 		{ to: '/claude-sessions', label: 'Sessions' },
 	];
 	return (
