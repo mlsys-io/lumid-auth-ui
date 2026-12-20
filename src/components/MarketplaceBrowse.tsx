@@ -165,7 +165,8 @@ const CATALOG_TTL = 60_000;
 export default function MarketplaceBrowse() {
 	const navigate = useNavigate();
 	const [tab, setTab] = useState<Tab>("apps");
-	const [query, setQuery] = useState("");
+	// ?q= opens it searched (the guide's Show me on "Install this app" lands on that app's card alone).
+	const [query, setQuery] = useState(() => { try { return new URLSearchParams(window.location.search).get("q") ?? ""; } catch { return ""; } });
 	const [sort, setSort] = useState<SortKey>("updated");
 	const [activeTag, setActiveTag] = useState<string | null>(null);
 	const [statuses, setStatuses] = useState<Record<string, InstallStatus>>({});
@@ -669,7 +670,8 @@ function RepoCardView({
 			)}
 
 			{/* Full-width primary CTA — verb depends on the kind */}
-			<div className="mt-3" data-guide={act === "install" && ctaState !== "installed" ? "app.install" : undefined}>
+			{/* data-guide-app / -slug: a guide's "Install this app" rings ITS card's button, never another app's (lib/guide anchorQueries). */}
+			<div className="mt-3" data-guide={act === "install" && ctaState !== "installed" ? "app.install" : undefined} data-guide-app={repo.name} data-guide-slug={slug}>
 				{act === "install" && (
 					<StateAwareCTA
 						state={ctaState}
@@ -1200,7 +1202,7 @@ function AppDetailDrawer({
 					) : (
 						<>
 							{svcProblem && <p className="mb-2 text-caption text-brick-700" role="alert" data-install-problem>{svcProblem}</p>}
-							<button onClick={doInstall} disabled={isInstalling} data-guide="app.install" className={`w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${isInstalling ? "bg-ink-100 text-ink-600 cursor-not-allowed" : "bg-ink-900 text-white hover:bg-ink-700 active:scale-[0.98]"}`}>
+							<button onClick={doInstall} disabled={isInstalling} data-guide="app.install" data-guide-app={app.name} data-guide-slug={slug} className={`w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${isInstalling ? "bg-ink-100 text-ink-600 cursor-not-allowed" : "bg-ink-900 text-white hover:bg-ink-700 active:scale-[0.98]"}`}>
 								{isInstalling ? <><Loader2 className="w-4 h-4 animate-spin" /> Installing…</> : <><Plus className="w-4 h-4" /> Install {title}</>}
 							</button>
 							<div className="mt-2 space-y-0.5 text-center text-micro text-ink-600" data-install-words>

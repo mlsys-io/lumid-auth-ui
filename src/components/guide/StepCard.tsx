@@ -10,7 +10,7 @@ import { ArrowRight, Check, Copy, CornerDownRight, Eye, Loader2, MousePointerCli
 import { toast } from "sonner";
 import { copyText } from "@/lib/save-text";
 import { refForApp } from "@/lib/claude-code";
-import { canUndo, doWords, sayAfterTitle, viaWords, type StepState } from "@/lib/guide";
+import { canUndo, doWords, offersIDidIt, sayAfterTitle, viaWords, type StepState } from "@/lib/guide";
 import { cn } from "@/lib/utils";
 
 const ClaudeCodeDialog = lazy(() => import("@/components/claude-code/ClaudeCodeDialog"));
@@ -40,7 +40,7 @@ export default function StepCard({ app, state, chapterTitle, busy, running, narr
 	const rest = sayAfterTitle(step);
 	const [cc, setCc] = useState(false);
 	const doLabel = doWords(step.do);
-	const manual = step.done_when.kind === "manual";
+	const manual = offersIDidIt(step);
 	const surface = step.link?.match(/^ui\/([A-Za-z0-9_-]+)\.md$/)?.[1];
 
 	const copyCli = async () => {

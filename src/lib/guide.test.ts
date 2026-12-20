@@ -5,6 +5,8 @@ import {
 	sentenceCount, titleFromSay, parseActive, anchorSelector, stageSelector, GUIDE_TARGETS, DONE_KINDS, type GuideLive,
 	guideStageOf, anchorQueries, latestRunOf, frameVia, canUndo, viaWords, guideButton, pollFor, REANCHOR_MS, type PollClock,
 	guideFileText, GUIDE_READ_RETRY_MS, sayAfterTitle, stepAfter, stepAfterSkip, applySkip, parseSkipped,
+	guideAnchor, needsStartedRow, rowInTake, skippedOnAccount, skipRowId, isRetake, rowsOfEarlierTake, runsInTake, runStartedAt,
+	verdictsInTake, missingWords, hasSavedProgress, offersIDidIt, placeNote, STARTED_ROW, ANCHOR_SLACK_MS, type GuideProgress, type Box,
 } from "./guide";
 import { experimentHref } from "./selection-url";
 import { parse as parseYaml } from "yaml";
@@ -31,7 +33,8 @@ const g = () => {
 	if (!p.guide) throw new Error(`fixture does not parse: ${p.errors.join("; ")}`);
 	return p.guide;
 };
-const live = (o: Partial<GuideLive> = {}): GuideLive => ({ ...emptyLive(), ...o });
+// No anchor applies unless a check names one (since: a time, or null for "not known yet").
+const live = (o: Partial<GuideLive> = {}): GuideLive => ({ ...emptyLive(), since: undefined, ...o });
 
 // Rawly-typed steps of a guide file, read with the yaml package alone (not with parseGuide).
 type RawStep = { id: string; say: string; then?: string; show?: { target?: string; [k: string]: unknown }; done_when: Record<string, unknown>; do?: Record<string, unknown> };
@@ -551,6 +554,135 @@ check("guide: the new anchors route and resolve", () => {
 	eq(anchorQueries("graph.add_workflow"), ['[data-guide="graph.add_workflow"]']);
 	eq(anchorQueries("experiments.add_versions", { experiment: 'e"v' }), ['[data-guide="experiments.add_versions"][data-guide-experiment="ev"]', '[data-guide-experiment="ev"] [data-guide="experiments.add_versions"]']);
 	eq(anchorQueries("experiments.add_versions", { workflow: "a" }), ['[data-guide="experiments.add_versions"]'], "an experiment anchor ignores a workflow scope");
+});
+
+
+// ── 2026-12-20 pass (v0.3.7): old runs, skips on the account, scoped Show me, the phone ──────────────────────────
+
+const T = (iso: string) => Date.parse(iso);
+const mkRun = (wf: string, iso: string, state = "succeeded") => ({ workflow: `onboarding:${wf}`, state, id: `scheduled:onboarding:${wf}:${iso.replace(/[-:]/g, "").replace(/\.\d+/, "")}` });
+
+check("guide take: runs from before this take never tick a step (the anchor), and none tick before it is known", () => {
+	const gd = g();
+	const old = mkRun("check_setup", "2026-12-19T10:00:00Z");
+	const fresh = mkRun("check_setup", "2026-12-20T12:00:05Z");
+	eq(runStartedAt(old), T("2026-12-19T10:00:00Z") / 1000, "a run's start from its id when it has no started_at");
+	eq(runStartedAt({ at: 1766232005, id: "x" }), 1766232005);
+	const since = T("2026-12-20T12:00:00Z");
+	ok(!liveDone({ kind: "run_succeeded", arg: "check_setup" }, live({ runs: [old], since })), "an earlier pass's run does not count");
+	ok(liveDone({ kind: "run_succeeded", arg: "check_setup" }, live({ runs: [old, fresh], since })), "a run of this take does");
+	ok(!liveDone({ kind: "run_succeeded", arg: "check_setup" }, live({ runs: [fresh], since: null })), "no anchor known yet: no run counts");
+	ok(!liveDone({ kind: "draft_run", arg: "my_case" }, live({ runs: [{ ...mkRun("my_case", "2026-12-19T10:00:00Z"), ref: "cc/x" }], since })), "nor an old draft run");
+	eq(runsInTake({ runs: [{ workflow: "a", state: "succeeded" }], since }).length, 0, "a run of unknown start does not count once there is an anchor");
+	// The pass: seconds after install, eight steps ticked from old runs. Now: only install (and the token, which is
+	// the account's, not the take's).
+	const oldRuns = ["check_setup", "solve_case", "tweet_signal", "speed_up_polar", "reaction_mechanism", "my_case"].map((w) => ({ ...mkRun(w, "2026-12-19T22:00:00Z"), scored: true }));
+	const st = guideStatus(gd, live({ installed: true, runs: oldRuns, ccTokens: 1, since: T("2026-12-20T11:30:00Z") }), { [STARTED_ROW]: { done_at: "2026-12-20T11:30:00Z", via: "auto" } });
+	eq(st.steps.filter((x) => x.done).map((x) => x.step.id), ["install", "claude-code-machine"], "only what this take did");
+	eq(ticksToStore(gd, live({ installed: true, runs: oldRuns, since: T("2026-12-20T11:30:00Z") }), {}), ["install"], "and only that is saved");
+});
+
+check("guide take: the anchor is the install time, else lumid-started or the oldest row; written only on a first start", () => {
+	const p: GuideProgress = { "read-idea": { done_at: "2026-12-19T09:58:00Z", via: "ui" }, [STARTED_ROW]: { done_at: "2026-12-20T08:00:00Z", via: "auto" } };
+	eq(guideAnchor(p), T("2026-12-19T09:58:00Z"), "a learner part-way through keeps every tick: the oldest row anchors");
+	eq(guideAnchor({ [STARTED_ROW]: { done_at: "2026-12-20T08:00:00Z", via: "auto" } }), T("2026-12-20T08:00:00Z"));
+	eq(guideAnchor(p, "2026-12-20T09:00:00Z"), T("2026-12-20T09:00:00Z"), "identity's installed_at wins when sent");
+	eq(guideAnchor(p, 1766221200), 1766221200 * 1000, "epoch seconds too");
+	eq(guideAnchor({}), null);
+	eq(guideAnchor({ "lumid-skip-run-chem": { done_at: "2026-12-01T00:00:00Z", via: "ui" } }), null, "a skip row is not a start");
+	ok(needsStartedRow({}), "a first start writes lumid-started");
+	ok(needsStartedRow({ "lumid-skip-run-chem": { done_at: "2026-12-01T00:00:00Z", via: "ui" } }), "skips alone are not a start");
+	ok(!needsStartedRow(p) && !needsStartedRow({ "read-idea": p["read-idea"] }), "never over rows the learner has");
+	// Rows of an earlier take (before the install time) do not count.
+	const anchor = T("2026-12-20T09:00:00Z");
+	ok(!rowInTake(p["read-idea"], anchor) && rowInTake(p["read-idea"], null) && rowInTake({ done_at: "2026-12-20T08:59:30Z", via: "ui" }, anchor), "slack of a minute");
+	ok(ANCHOR_SLACK_MS === 60_000, "slack");
+	const st = guideStatus(g(), live({ since: anchor }), p);
+	ok(!st.steps.find((x) => x.step.id === "read-idea")!.done, "an earlier take's tick is not this take's");
+});
+
+check("guide take: a re-take (uninstalled, installed again) clears the earlier take's rows; a first take keeps its own", () => {
+	const gd = g();
+	const earlier: GuideProgress = { install: { done_at: "2026-12-19T10:00:00Z", via: "auto" }, "read-idea": { done_at: "2026-12-19T09:58:00Z", via: "ui" } };
+	ok(isRetake(gd, earlier, true, true), "seen missing, installed again, and an install was saved before: a new take");
+	ok(!isRetake(gd, earlier, false, true) && !isRetake(gd, earlier, true, false), "not without both");
+	ok(!isRetake(gd, { "read-idea": earlier["read-idea"] }, true, true), "first take: the idea read before installing stays");
+	eq(rowsOfEarlierTake({ ...earlier, "lumid-skip-run-chem": { done_at: "2026-12-19T11:00:00Z", via: "ui" } }, T("2026-12-20T12:00:00Z")).sort(), ["install", "lumid-skip-run-chem", "read-idea"]);
+});
+
+check("guide take: a verdict counts only when worked out in this take", () => {
+	const since = T("2026-12-20T12:00:00Z");
+	const exps = [
+		{ id: "evolve_case", verdict: "structured", state_updated_at: "2026-12-19T22:00:00Z" },
+		{ id: "evolve_signal", criteria_met: true, state_updated_at: "2026-12-20T12:30:00Z" },
+		{ id: "e3", verdict: "x" },
+		{ id: "e4", state_updated_at: "2026-12-20T13:00:00Z" },
+	];
+	eq(verdictsInTake(exps, since), ["evolve_signal"]);
+	eq(verdictsInTake(exps, undefined), ["evolve_case", "evolve_signal", "e3"]);
+	eq(verdictsInTake(exps, null), []);
+});
+
+check("guide skips: kept on the account too, so a second browser honours them", () => {
+	eq(skipRowId("claude-code-machine"), "lumid-skip-claude-code-machine");
+	eq(skipRowId("x".repeat(60)), null, "too long for a row id: this browser only");
+	const p: GuideProgress = { "lumid-skip-claude-code-machine": { done_at: "2026-12-20T12:01:00Z", via: "ui" }, install: { done_at: "2026-12-20T12:00:00Z", via: "auto" } };
+	eq(skippedOnAccount(p), ["claude-code-machine"]);
+	eq(skippedOnAccount(p, T("2026-12-21T00:00:00Z")), [], "an earlier take's skip is not this one's");
+	// A fresh browser (no local list): the account's skip keeps the learner off the skipped step.
+	const st = guideStatus(g(), live({ installed: true, since: T("2026-12-20T12:00:00Z") }), p, skippedOnAccount(p));
+	ok(st.current?.step.id !== "claude-code-machine" && st.steps.find((x) => x.step.id === "claude-code-machine")!.skipped, `current is ${st.current?.step.id}`);
+	ok(hasSavedProgress(p) && !hasSavedProgress({}) && !hasSavedProgress({ [STARTED_ROW]: { done_at: "2026-12-20T12:00:00Z", via: "auto" } }), "saved progress = a tick or skip, not just a start");
+	const parsed = parseGuide("id: g\ntitle: G\nchapters:\n- id: c\n  steps:\n  - id: lumid-started\n    say: Hi.\n");
+	ok(!parsed.guide && parsed.errors.some((e) => e.includes("kept for Studio")), "a guide may not use lumid- ids");
+});
+
+check("guide button: Resume, not Start, when the account has saved progress", () => {
+	const known = { onboarding: "lumid-101" };
+	eq(guideButton("/studio/apps/onboarding", null, known, true), { kind: "resume-saved", app: "onboarding", guide: "lumid-101" });
+	eq(guideButton("/studio/apps/onboarding", null, known, false)?.kind, "start");
+	eq(guideButton("/studio/apps/onboarding", { app: "onboarding", guide: "lumid-101", open: true }, known, true), { kind: "show" });
+});
+
+check("guide show me: app.install rings the guide's own app only; the verdict is scoped to its experiment", () => {
+	eq(anchorQueries("app.install", { app: "onboarding", appSlug: "4886/onboarding" }),
+		['[data-guide="app.install"][data-guide-slug="4886/onboarding"]', '[data-guide="app.install"][data-guide-app="onboarding"]'], "no unscoped fallback");
+	eq(anchorQueries("app.install", { app: "onboarding" }), ['[data-guide="app.install"][data-guide-app="onboarding"]']);
+	eq(anchorQueries("app.install"), ['[data-guide="app.install"]'], "no app known: any");
+	eq(anchorQueries("experiments.verdict", { experiment: "evolve_case", app: "onboarding" }),
+		['[data-guide="experiments.verdict"][data-guide-experiment="evolve_case"]', '[data-guide-experiment="evolve_case"] [data-guide="experiments.verdict"]']);
+	eq(anchorQueries("workflow.run", { workflow: "solve_case", app: "onboarding" })[0], '[data-guide="workflow.run"][data-guide-workflow="solve_case"]', "app scope only for app anchors");
+	eq(targetRoute("app.install", { app: "onboarding" }), "/studio/library/marketplace?q=onboarding", "the Marketplace, searched for the app");
+	ok(/evolve case/.test(missingWords("experiments.verdict", { experiment: "evolve_case" })) && !/app's page/.test(missingWords("experiments.verdict", { experiment: "evolve_case" })), "the verdict's words name it");
+	ok(/Marketplace/.test(missingWords("app.install")), "install");
+	ok(!missingWords("workflow.run").includes("or on the app's page"), "the old sentence is gone");
+});
+
+check("guide card: a fork step offers Make my copy once, no I did it beside it", () => {
+	const gd = g();
+	const own = gd.chapters.flatMap((c) => c.steps).find((s) => s.do?.fork)!;
+	ok(!offersIDidIt(own), "fork: no I did it");
+	ok(offersIDidIt(gd.chapters[0].steps[0]), "a plain manual step has it");
+	ok(!offersIDidIt({ done_when: { kind: "run_succeeded", arg: "x" } }), "a derived step doesn't");
+});
+
+check("guide show me: the note never covers the ring, and steps off the controls around it", () => {
+	const view = { width: 1500, height: 940 };
+	const note = { width: 300, height: 52 };
+	const hit = (a: Box, b: Box) => a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+	// Shot 85: Add versions ringed at the foot of the panel, "Run each version once more" just above it.
+	const ring = { left: 858, top: 854, width: 148, height: 58 };
+	const runEach = { left: 668, top: 832, width: 270, height: 30 };
+	const at = placeNote(ring, note, view, [runEach]);
+	const b = { ...at, ...note };
+	ok(!hit(b, ring) && !hit(b, runEach), `note at ${JSON.stringify(at)} covers something`);
+	ok(at.top + note.height <= view.height - 12 && at.left >= 12 && at.left + note.width <= view.width - 12, "inside the screen");
+	// Room below and nothing around: below, centred.
+	const plain = placeNote({ left: 100, top: 100, width: 80, height: 30 }, note, view, []);
+	eq(plain, { left: 12, top: 140 });
+	// Nowhere clear of every control: the fewest covered, never the ring.
+	const busy = placeNote(ring, note, view, [runEach, { left: 0, top: 0, width: 1500, height: 940 }]);
+	ok(!hit({ ...busy, ...note }, ring), "never on the ring");
 });
 
 export function run(): number {

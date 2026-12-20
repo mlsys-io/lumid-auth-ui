@@ -28,7 +28,8 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter basename={ROUTER_BASE || undefined}>
       <App />
-      <Toaster richColors position="top-right" />
+      {/* Under the 56 px header, not on it: a toast covered the header's Guide button (2026-12-20 pass). */}
+      <Toaster richColors position="top-right" offset={{ top: 68, right: 16 }} mobileOffset={{ top: 64 }} />
     </BrowserRouter>
   </StrictMode>
 );
