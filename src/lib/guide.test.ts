@@ -3,8 +3,9 @@ import {
 	parseGuide, parseDoneWhen, parseProgress, applyTick, guideStatus, evaluateStep, liveDone, ticksToStore,
 	emptyLive, globMatch, isDraftRef, cycleScored, runIsOf, positionWords, narrateRun, targetRoute, doWords,
 	sentenceCount, titleFromSay, parseActive, anchorSelector, stageSelector, GUIDE_TARGETS, DONE_KINDS, type GuideLive,
-	guideStageOf, anchorQueries, latestRunOf, frameVia, canUndo, viaWords, guideButton,
+	guideStageOf, anchorQueries, latestRunOf, frameVia, canUndo, viaWords, guideButton, pollFor, REANCHOR_MS, type PollClock,
 } from "./guide";
+import { experimentHref } from "./selection-url";
 import { parse as parseYaml } from "yaml";
 import { forkInstallError, forkPhaseWords, forkWhatHappens } from "./app-fork";
 import { LUMID_101_YAML } from "./guide-fixture";
@@ -297,9 +298,65 @@ check("guide: routes to a target's page; anchors; button words", () => {
 	eq(targetRoute("services.page", { app: "onboarding" }), "/studio/research-fleet/services");
 	eq(targetRoute("app.credentials", { app: "onboarding" }), "/studio/a/onboarding/manage");
 	eq(targetRoute("guide.resume", { app: "onboarding" }), null);
+	// The verdict is drawn only on its experiment's own page; the bare app page has no answer to ring (Spec 36).
+	eq(targetRoute("experiments.verdict", { app: "onboarding", experiment: "evolve_case" }), "/studio/apps/onboarding?exp=evolve_case");
+	eq(targetRoute("experiments.verdict", { app: "onboarding", experiment: "evolve_case" }), experimentHref("onboarding", "evolve_case"), "the same address selection-url builds");
+	eq(targetRoute("experiments.verdict", { app: "my app", experiment: "a&b" }), "/studio/apps/my%20app?exp=a%26b");
+	eq(targetRoute("experiments.verdict", { app: "onboarding" }), "/studio/apps/onboarding", "no experiment named: the app page");
 	eq(anchorSelector("workflow.run"), '[data-guide="workflow.run"]');
 	eq(stageSelector("act"), '[data-guide="workflow.stage"][data-guide-stage="act"]');
 	eq(stageSelector('a"]x'), '[data-guide="workflow.stage"][data-guide-stage="a]x"]', "quotes can't break out");
+});
+
+// A fake clock: `later` queues, `tick` runs what is due.
+function fakeClock(): PollClock & { t: number; run: (until: number) => void } {
+	const q: { at: number; fn: () => void }[] = [];
+	const c = {
+		t: 0,
+		now: () => c.t,
+		later: (fn: () => void, ms: number) => { q.push({ at: c.t + ms, fn }); },
+		run: (until: number) => {
+			for (;;) {
+				q.sort((a, b) => a.at - b.at);
+				const next = q[0];
+				if (!next || next.at > until) { c.t = until; return; }
+				q.shift(); c.t = next.at; next.fn();
+			}
+		},
+	};
+	return c;
+}
+
+check("guide: a ringed control that re-renders is looked for again (Run → Running…)", () => {
+	// Found at once: done straight away, no timer left.
+	let got: unknown = "unset";
+	let c = fakeClock();
+	pollFor(() => "el", 2500, (v) => { got = v; }, 120, c);
+	eq(got, "el", "already there");
+
+	// The replacement mounts a moment later: found on the third look, at 240 ms, and done is called once.
+	c = fakeClock();
+	let looks = 0; let calls = 0; got = "unset";
+	pollFor(() => (++looks >= 3 ? "new el" : null), REANCHOR_MS, (v) => { got = v; calls++; }, 120, c);
+	c.run(10_000);
+	eq([got, looks, calls, c.t >= 240], ["new el", 3, 1, true], "re-found");
+
+	// Truly gone: done(null) once, only after the whole wait (the rail then says it isn't on this page).
+	c = fakeClock();
+	let at = -1; got = "unset"; calls = 0;
+	pollFor(() => null, REANCHOR_MS, (v) => { got = v; at = c.now(); calls++; }, 120, c);
+	c.run(REANCHOR_MS - 1);
+	eq(calls, 0, "still looking before the wait is over");
+	c.run(10_000);
+	eq([got, calls, at > REANCHOR_MS], [null, 1, true], "gone");
+
+	// Cancelled (the spotlight closed or moved on): done is never called.
+	c = fakeClock();
+	calls = 0;
+	const cancel = pollFor(() => null, REANCHOR_MS, () => { calls++; }, 120, c);
+	c.run(500); cancel(); c.run(10_000);
+	eq(calls, 0, "cancelled");
+	eq(REANCHOR_MS >= 1000 && REANCHOR_MS <= 5000, true, "a short while, not forever");
 });
 
 check("guide: which canvas nodes are stages, and which control a scoped Show me may ring", () => {

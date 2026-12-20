@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeRunRow } from "@/api/me";
-import { normalizeRun, groupActivity, plainCause, fmtDuration, fmtTypical, progressOf, isOverdue, loopOfRun, workflowStatusLine, nextFireSec, dirIdToSec, fmtAgo, fmtSince, failingSentence, didntRun, runCountWords, plural, runListGroups, runGroupDetail, runGroupLabel, isRemovedApp, removedAppsToggleLabel, onlyRemovedAppsWords, REMOVED_APP } from "./activity";
+import { normalizeRun, groupActivity, plainCause, fmtDuration, fmtTypical, progressOf, isOverdue, loopOfRun, workflowStatusLine, nextFireSec, dirIdToSec, fmtAgo, fmtSince, failingSentence, didntRun, runCountWords, plural, runListGroups, runGroupDetail, runGroupLabel, isRemovedApp, removedAppsToggleLabel, onlyRemovedAppsWords, REMOVED_APP, windowSince, WINDOW_SHARE_MS } from "./activity";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -19,6 +19,18 @@ const mk = (app: string, loop: string, state: MeRunRow["state"], extra: Partial<
 };
 
 // ── plainCause: the real reasons seen on lum.id (2026-11-24) ──
+check("runs feeds mounted together read one window (no duplicate /me/runs per page load)", () => {
+	const t0 = 1_797_000_000_000;
+	const a = windowSince(7, t0);
+	eq(a, new Date(t0 - 7 * 86_400_000).toISOString(), "a 7-day window");
+	eq(windowSince(7, t0 + 3), a, "a second feed 3 ms later: the same address");
+	eq(windowSince(7, t0 + WINDOW_SHARE_MS - 1), a, "still together");
+	eq(windowSince(1, t0 + 5) === a, false, "another window is its own");
+	const later = windowSince(7, t0 + 60_000);
+	eq(later, new Date(t0 + 60_000 - 7 * 86_400_000).toISOString(), "a read a minute later moves the window on");
+	eq(windowSince(7, t0 + 60_001), later);
+});
+
 check("HTTP 500 with a JSON body", () =>
 	eq(plainCause('HTTP 500: {"detail":"internal server error","request_id":"22c5bdde-4d3a"}'), "Server error (HTTP 500)"));
 check("context + HTTP Error 503", () =>

@@ -558,3 +558,23 @@ export function failingSentence(f: FailingStreak, span: string): string {
 		? `Every run ${span} failed (${f.count})`
 		: `Failing since ${fmtSince(f.sinceSec)} · ${f.count} run${f.count === 1 ? "" : "s"} in a row`;
 }
+
+// ── one window start for the whole page ──────────────────────────────────────
+
+/** How long a window's start is shared between feeds that mount together. */
+export const WINDOW_SHARE_MS = 2000;
+const windowStarts = new Map<number, { at: number; iso: string }>();
+
+/** The `since` of a `days` window for /me/runs. An app page mounts several runs feeds of the same window at once
+ *  (the map, the dashboard tiles, the activity band, the list). Each used to stamp its own `since` to the
+ *  millisecond, so their reads were all different addresses: the shared in-flight read in api/me never matched
+ *  and the same 500 rows were fetched 2-3 times per page load, 1-3 ms apart (identity log, 2026-12-20, the
+ *  minute the 429 tripped). Feeds that ask within WINDOW_SHARE_MS of each other now get the same start, so the
+ *  page reads each window once. A later read gets a new start, as before. */
+export function windowSince(days: number, now = Date.now()): string {
+	const hit = windowStarts.get(days);
+	if (hit && now >= hit.at && now - hit.at < WINDOW_SHARE_MS) return hit.iso;
+	const iso = new Date(now - days * 86_400_000).toISOString();
+	windowStarts.set(days, { at: now, iso });
+	return iso;
+}

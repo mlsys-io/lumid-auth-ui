@@ -89,6 +89,12 @@ export default function GuideRail() {
 			// first). With no run yet, its workflow panel, where the rail then says the control isn't there yet.
 			const r = latestRunOf(g.live, wf);
 			route = r?.id ? runRowHref(r.id) : targetRoute(t, { app: active.app, workflow: wf });
+		} else if (t === "experiments.verdict" && step.show.experiment) {
+			// The answer is drawn only on its experiment's own page (?exp=…); another experiment's answer on
+			// screen is not this one. Already there (perhaps with a version open): stay.
+			const exp = step.show.experiment;
+			const onIt = new URLSearchParams(location.search).get("exp") === exp && findAnchor(t, scope);
+			if (!onIt) route = targetRoute(t, { app: active.app, experiment: exp });
 		} else if (!findAnchor(t, scope)) {
 			route = targetRoute(t, { app: active.app, workflow: wf });
 		}

@@ -390,10 +390,12 @@ export function narrateRun(rows: unknown, stageIds: string[]): string | null {
 
 // ── where a target lives ──────────────────────────────────────────────────────
 
-export interface RouteCtx { app: string; workflow?: string; runId?: string }
+export interface RouteCtx { app: string; workflow?: string; runId?: string; experiment?: string }
 
 /** The page that carries a target, for when its anchor is not on the current page. Null when it has no
- *  page of its own (the resume control is in the header of every Studio page). */
+ *  page of its own (the resume control is in the header of every Studio page). A verdict step that names its
+ *  experiment goes to that experiment's own address (selection-url's experimentHref): the answer is drawn only
+ *  there, not on the bare app page. */
 export function targetRoute(t: GuideTarget, ctx: RouteCtx): string | null {
 	const app = encodeURIComponent(ctx.app);
 	const wf = ctx.workflow ? encodeURIComponent(ctx.workflow) : "";
@@ -407,6 +409,7 @@ export function targetRoute(t: GuideTarget, ctx: RouteCtx): string | null {
 		// Experiments across every app: the Library's Experiments tab.
 		case "experiments.tab": return `/studio/library/experiments`;
 		case "experiments.verdict":
+			return ctx.experiment ? `/studio/apps/${app}?exp=${encodeURIComponent(ctx.experiment)}` : `/studio/apps/${app}`;
 		case "claude_code.button": return `/studio/apps/${app}`;
 		case "workflow.run":
 		case "workflow.canvas":
@@ -437,6 +440,33 @@ export const stageSelector = (stage: string) => `[data-guide="workflow.stage"][d
 
 /** What a Show me points at, beyond the anchor: the workflow it is about and one stage of it. */
 export interface AnchorScope { workflow?: string; stage?: string }
+
+// ── looking for a control for a while ─────────────────────────────────────────
+
+/** How long a ringed control that left the page is looked for again before the rail says it isn't there. A
+ *  Run button re-renders as "Running…" (WorkflowPanel swaps its plain button for its menu button when the
+ *  workflow's schedule or versions load), so the ringed element can disconnect while its replacement, with the
+ *  same data-guide anchor, mounts a moment later. */
+export const REANCHOR_MS = 2500;
+
+export interface PollClock { now: () => number; later: (fn: () => void, ms: number) => void }
+const realClock: PollClock = { now: () => Date.now(), later: (fn, ms) => { globalThis.setTimeout(fn, ms); } };
+
+/** Calls `find` now and every `every` ms until it returns something or `ms` have passed, then calls `done` once
+ *  (with null when it never found anything). Returns a cancel: after it, `done` is never called. The clock is
+ *  injectable so the node tests can drive it. */
+export function pollFor<T>(find: () => T | null, ms: number, done: (found: T | null) => void, every = 120, clock: PollClock = realClock): () => void {
+	let live = true;
+	const t0 = clock.now();
+	const look = () => {
+		if (!live) return;
+		const v = find();
+		if (v != null || clock.now() - t0 > ms) { live = false; done(v ?? null); return; }
+		clock.later(look, every);
+	};
+	look();
+	return () => { live = false; };
+}
 
 const WORKFLOW_SCOPED: ReadonlySet<GuideTarget> = new Set(["workflow.run", "workflow.canvas", "workflow.stage", "run.why", "run.result"]);
 

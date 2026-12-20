@@ -3,13 +3,15 @@
 // The control is found by its `data-guide="<target>"` anchor. Rules (plan 1b):
 //   - no anchor on screen means NO overlay, never a ring round nothing: the caller is told (onMissing);
 //   - it follows the control while the page scrolls or resizes;
+//   - a control that re-renders under the ring (Run → "Running…") is looked for again by its anchor for
+//     REANCHOR_MS; only when it is truly gone is the caller told (onMissing), never a silent close;
 //   - Esc, a click anywhere, or the ✕ closes it. The dim never takes the click: pressing the ringed control
 //     both closes the spotlight and does what the control does.
 
 import { useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import { anchorQueries, type AnchorScope, type GuideTarget } from "@/lib/guide";
+import { anchorQueries, pollFor, REANCHOR_MS, type AnchorScope, type GuideTarget } from "@/lib/guide";
 
 const onScreen = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel))
 	.find((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) ?? null;
@@ -23,15 +25,7 @@ export function findAnchor(target: GuideTarget, scope: AnchorScope = {}): HTMLEl
 
 /** Wait up to `ms` for an anchor (a page we just navigated to is still mounting). */
 export function waitForAnchor(target: GuideTarget, ms = 2500, scope: AnchorScope = {}): Promise<HTMLElement | null> {
-	return new Promise((resolve) => {
-		const t0 = Date.now();
-		const look = () => {
-			const el = findAnchor(target, scope);
-			if (el || Date.now() - t0 > ms) { resolve(el); return; }
-			window.setTimeout(look, 120);
-		};
-		look();
-	});
+	return new Promise((resolve) => { pollFor(() => findAnchor(target, scope), ms, resolve); });
 }
 
 const PAD = 6;
@@ -62,10 +56,19 @@ export default function Spotlight({ target, scope, note, onClose, onMissing }: {
 	useLayoutEffect(() => {
 		if (!el) return;
 		let raf = 0;
+		let cancelSeek: (() => void) | null = null;
 		const measure = () => {
 			cancelAnimationFrame(raf);
 			raf = requestAnimationFrame(() => {
-				if (!el.isConnected) { onClose(); return; }
+				if (cancelSeek) return;
+				if (!el.isConnected) {
+					// The control re-rendered (Run → "Running…"): hide the ring and look for its anchor again.
+					setRect(null);
+					cancelSeek = pollFor(() => findAnchor(target, scope), REANCHOR_MS, (found) => {
+						if (found) setEl(found); else onMissing();
+					});
+					return;
+				}
 				setRect(el.getBoundingClientRect());
 			});
 		};
@@ -77,8 +80,11 @@ export default function Spotlight({ target, scope, note, onClose, onMissing }: {
 		// A smooth scroll moves it for a while: keep measuring for the first second.
 		const settle = window.setInterval(measure, 100);
 		const stop = window.setTimeout(() => window.clearInterval(settle), 1000);
+		// A ResizeObserver says nothing when its element leaves the page: check that it is still there.
+		const still = window.setInterval(() => { if (!el.isConnected) measure(); }, 250);
 		return () => {
-			cancelAnimationFrame(raf); ro.disconnect(); window.clearInterval(settle); window.clearTimeout(stop);
+			cancelAnimationFrame(raf); ro.disconnect(); window.clearInterval(settle); window.clearTimeout(stop); window.clearInterval(still);
+			cancelSeek?.();
 			window.removeEventListener("scroll", measure, true); window.removeEventListener("resize", measure);
 		};
 	// eslint-disable-next-line react-hooks/exhaustive-deps

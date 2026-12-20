@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { me, streamRuns, MeApiError, type MeRunRow } from "@/api/me";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
-import { normalizeRun } from "@/lib/activity";
+import { normalizeRun, windowSince } from "@/lib/activity";
 import { anyInFlight, kickStudioData, runChanged, runChangedKick } from "@/lib/run-bridge";
 
 /** One /me/runs page. Since identity v0.5.477 the response carries a
@@ -48,7 +48,8 @@ export function useRunsFeed(days: number, state = "", workflow = "") {
 	const load = useCallback(async () => {
 		const mine = ++reqId.current;
 		try {
-			const since = new Date(Date.now() - days * 86_400_000).toISOString();
+			// Feeds of the same window mounting together share one read (lib/activity windowSince).
+			const since = windowSince(days);
 			// A state filter goes to the SERVER: filtering the newest 500 runs of
 			// every state in the browser drops older matches past the cap.
 			let r = await me.listRuns({ since, limit: RUNS_CAP, ...(state ? { state } : {}), ...(workflow ? { workflow } : {}) });
