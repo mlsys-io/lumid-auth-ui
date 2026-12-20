@@ -20,6 +20,8 @@ check("parse: wire names map once, junk is refused", () => {
 	eq(node("mini4").gpu?.cards[1], { index: 1, memoryMib: 24576, inUse: false, shared: false, healthy: true });
 	eq(parseRoster({ v: 2, nodes: [] }), null, "wrong version");
 	eq(parseRoster(null), null, "null");
+	eq(parseRoster({ v: 1, nodes: [], sessions: { total: 9, last_30d: 4, gpu_total: 3, gpu_last_30d: 2 } })?.sessions, { total: 9, last30d: 4, gpuTotal: 3, gpuLast30d: 2 });
+	eq(parseRoster({ v: 1, nodes: [] })?.sessions, undefined);
 	eq(parseRoster({ v: 1, nodes: [{ hostname: "" }, { hostname: "a", site: "Home" }] })?.nodes.map((n) => [n.hostname, n.site, n.gpu]), [["a", "home", null]], "empty hostname dropped, site lower-cased");
 	eq(parseRoster(ROSTER_FIXTURE_RAW)?.nodes.length, 7);
 });
