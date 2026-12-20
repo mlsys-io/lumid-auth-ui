@@ -146,3 +146,10 @@ export function lastScoreWords(rows: ReadonlyArray<{ ok?: boolean; running?: boo
 	const h = humanMetric(name);
 	return `${h.label} ${fmtMetricValue(value, h.unit, name)}`.trim();
 }
+
+/** A number that says what a run SPENT, not what it found: `llm` (the onboarding graders' model dollars), `cost`,
+ *  `*_usd`, tokens, calls. Kept out of the result tiles (a bare "LLM 0.0074" had no unit or meaning); the run's
+ *  cost line and Details → Every number still say it. */
+export function isSpendKey(key: string): boolean {
+	return /^(llm|cost|model_cost|spend|tokens|tokens_in|tokens_out|calls|llm_calls)$|_(usd|tokens|calls)$/i.test(key.trim());
+}

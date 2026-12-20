@@ -119,7 +119,7 @@ const baselineOf = (e: MeExperiment): string | undefined => {
  * - one version with results → "Only X has results so far";
  * - a pair with a range → "Winning: X" / "X is ahead" (range clear of zero) or "Can't tell apart yet" (it includes
  *   zero), with "X scores +3.2 over Y (95% range −1.0 to +7.4, 6 paired results)";
- * - two or more with no range yet → "X leads Y", both means, and that the range comes with more results.
+ * - two or more with no range yet → "X is ahead of Y", both means, and that the range comes with more results.
  * Null when nothing has results.
  */
 export function experimentVerdict(e: MeExperiment, opts: { label: (id: string) => string; fmt: (v: number) => string; metricLabel?: string }): VerdictWords | null {
@@ -148,7 +148,7 @@ export function experimentVerdict(e: MeExperiment, opts: { label: (id: string) =
 	const signed = (x: number) => `${x < 0 ? "−" : "+"}${fmt(Math.abs(x))}`;
 	if (!pair || !pair.ci95) {
 		return {
-			tone: "running", head: `${label(leader)} leads ${label(rival)}`, leader, rival, diff: vs[leader].mean - vs[rival].mean, range: null, separated: null,
+			tone: "running", head: `${label(leader)} is ahead of ${label(rival)}`, leader, rival, diff: vs[leader].mean - vs[rival].mean, range: null, separated: null,
 			detail: `${fmt(vs[leader].mean)} against ${fmt(vs[rival].mean)}${what} (${vs[leader].n} and ${vs[rival].n} results). lum.id hasn't worked out how sure that is yet; it does once each version has results it can compare.`,
 		};
 	}
@@ -168,4 +168,13 @@ export function experimentVerdict(e: MeExperiment, opts: { label: (id: string) =
 		tone: "running", head: "Can't tell apart yet", leader, rival, diff: pair.delta, range: [lo, hi], separated,
 		detail: `${diffWords} The range includes zero: the difference is smaller than the noise.${power && power > (pair.n_pairs || 0) ? ` About ${Math.ceil(power)} paired results would settle a difference this size.` : ""}`,
 	};
+}
+
+/** What "Its runs" says when it lists none. The run boxes come from the workflow's runs, the answer table from the
+ *  experiment's results; the two must never disagree, so with results counted it points at the table instead of
+ *  claiming there are none (2026-12-20: "No runs of this experiment yet" under "3 results · 3 results"). */
+export function experimentRunsEmptyWords(o: { results: number; scanned?: number | null; more?: boolean }): string {
+	if (o.results > 0) return `Its ${o.results} result${o.results === 1 ? " is" : "s are"} listed in the table above.`;
+	if (o.more) return `None of the workflow's latest ${o.scanned ?? 0} runs are of this experiment.`;
+	return "No runs of this experiment yet.";
 }

@@ -75,7 +75,7 @@ import {
 	buildResearchTree, comparabilityNote, experimentStatus, humanId, mapSummary, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
 	type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
 	shortStatus, rowStatus, experimentLoop, runsOfExperiment, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver, bestOf} from "@/lib/research-map";
-import { experimentVerdict, servedExperiment, triedFromDetail, type VerdictWords } from "@/lib/experiment-verdict";
+import { experimentRunsEmptyWords, experimentVerdict, servedExperiment, triedFromDetail, type VerdictWords } from "@/lib/experiment-verdict";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
 import { loopLabel } from "@/lib/workflow-names";
 import { appTitle } from "@/components/workflow/AppCard";
@@ -1020,7 +1020,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 						{/* The step-by-step grid only says more than the answer when there are steps to tell apart. */}
 						{steps.length > 1 && <Fold id="steps" title="Each step" hint={`${steps.length} steps`}>{evidence}</Fold>}
 					</div>
-					{spec && glided && <ExperimentRuns app={app} e={e} spec={spec} siblings={siblings} />}
+					{spec && glided && <ExperimentRuns app={app} e={e} spec={spec} siblings={siblings} results={ex.n_results || 0} />}
 				</div>
 				<div className="space-y-1 border-t border-ink-100 bg-muted/30 px-3 py-2">
 					<RunVersions app={app} e={e} tried={seriesData?.tried} selected={picked} compact />
@@ -1055,7 +1055,9 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
  *  (2026-12-13, operator: "workflow panel don't show runs, but move them to the experiment panel"). */
 /** How many of a workflow's runs the experiment panel reads while looking for this experiment's first. */
 const EXPERIMENT_RUNS_SEARCH_MAX = 1000;
-function ExperimentRuns({ app, e, spec, siblings }: { app: string; e: MeExperiment; spec: import("@/lib/app-spec").AppSpec; siblings?: MeExperiment[] }) {
+function ExperimentRuns({ app, e, spec, siblings, results = 0 }: { app: string; e: MeExperiment; spec: import("@/lib/app-spec").AppSpec; siblings?: MeExperiment[];
+	/** The results the panel's table counts (the richer of the list and detail reads): never contradicted here. */
+	results?: number }) {
 	const loop = experimentLoop(e);
 	const wf = spec.workflows.find((w) => w.id === loop);
 	const [limit, setLimit] = useState(100);
@@ -1091,7 +1093,7 @@ function ExperimentRuns({ app, e, spec, siblings }: { app: string; e: MeExperime
 			<h3 className="eyebrow">Its runs{runs?.length ? ` · ${runs.length}` : ""}</h3>
 			<RunsView app={app} wf={wf} cycles={searching ? null : runs} canMore={canMore} onMore={() => setLimit((l) => l + 100)}
 				onChanged={() => void reload()}
-				empty={canMore ? `None of the workflow's latest ${cycles?.length ?? limit} runs are of this experiment.` : "No runs of this experiment yet."} />
+				empty={experimentRunsEmptyWords({ results, scanned: cycles?.length ?? limit, more: canMore })} />
 		</section>
 	);
 }

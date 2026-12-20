@@ -2,9 +2,9 @@
 // The run-page and experiment-panel batch of 2026-12-20 (onboarding fresh-user pass #5–#9, #14 and the network errors).
 import type { MeCycleDetail, MeExperiment } from "@/api/me";
 import { activityLakes, type LakeInstance } from "@/api/dataLake";
-import { experimentVerdict, servedExperiment, triedFromDetail, variantsFromSeries } from "./experiment-verdict";
+import { experimentRunsEmptyWords, experimentVerdict, servedExperiment, triedFromDetail, variantsFromSeries } from "./experiment-verdict";
 import { versionsOf, experimentStatus } from "./research-map";
-import { checklistWords, lastScoreWords, runChecklist, runMetricLabels, runReason, splitTiles } from "./run-lead";
+import { checklistWords, isSpendKey, lastScoreWords, runChecklist, runMetricLabels, runReason, splitTiles } from "./run-lead";
 import { liveStepsLine, liveWaitWords, measurementName, measurementVersionWords, resolveRun, runIdTs, type LiveStep } from "./run-details";
 import { humanMetric } from "./run-answer";
 import { stagesAgreement } from "./run-agreement";
@@ -193,6 +193,7 @@ check("verdict: the range clears zero → ahead, and winning once the rule is me
 check("verdict: lower is better flips who leads", () => {
 	const v = experimentVerdict(exp({ n_results: 4, higher_is_better: false, metric: { name: "ttft_ms", higher_is_better: false }, variants: { current: { n: 2, mean: 700 }, structured: { n: 2, mean: 650 } } }), { label, fmt })!;
 	eq(v.leader, "structured", "650 ms leads 700 ms");
+	eq(v.head, "Strict structure is ahead of As it is", "a sentence, not \"X leads Y\"");
 	eq(v.separated, null, "no range yet");
 	ok(v.detail.includes("hasn't worked out how sure"), v.detail);
 });
@@ -201,6 +202,17 @@ check("verdict: one version, measured differently, nothing", () => {
 	eq(experimentVerdict(exp({ n_results: 4, comparable: false, variants: twoArms }), { label, fmt })?.head, "Can't compare yet", "incomparable");
 	eq(experimentVerdict(exp(), { label, fmt }), null, "nothing ran");
 	eq(experimentVerdict(exp({ n_results: 4, variants: { ...twoArms, undeclared: { n: 9, mean: 99 } } }), { label, fmt })?.leader, "structured", "an undeclared group never leads");
+});
+
+check("Its runs never contradicts the table's results", () => {
+	eq(experimentRunsEmptyWords({ results: 6, more: false }), "Its 6 results are listed in the table above.", "results counted");
+	eq(experimentRunsEmptyWords({ results: 1 }), "Its 1 result is listed in the table above.", "one");
+	eq(experimentRunsEmptyWords({ results: 0, scanned: 100, more: true }), "None of the workflow's latest 100 runs are of this experiment.", "older runs to read");
+	eq(experimentRunsEmptyWords({ results: 0 }), "No runs of this experiment yet.", "truly none");
+});
+check("spend is not a result tile", () => {
+	for (const k of ["llm", "LLM", "llm_usd", "cost_usd", "cost", "tokens", "llm_calls", "prompt_tokens"]) ok(isSpendKey(k), `${k} is spend`);
+	for (const k of ["score", "keypoint_score", "pa1", "net_realized_ticks", "llm_judge_score", "calls_correct"]) ok(!isSpendKey(k), `${k} is a result`);
 });
 
 export function run(): number {

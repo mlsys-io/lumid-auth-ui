@@ -28,7 +28,7 @@ import MetricReveal from "@/components/workflow/MetricReveal";
 import { triageFailure } from "@/lib/failure-triage";
 import { runAgreement, runUsage, nothingMeasured } from "@/lib/run-agreement";
 import { runDiscardTarget } from "@/lib/discard";
-import { checklistWords, runChecklist, runMetricLabels, runReason, splitTiles } from "@/lib/run-lead";
+import { isSpendKey, checklistWords, runChecklist, runMetricLabels, runReason, splitTiles } from "@/lib/run-lead";
 import { DiscardRun } from "@/components/research/DiscardResults";
 import { useRunContext, type RunContext } from "@/hooks/useRunContext";
 import { cn } from "@/lib/utils";
@@ -116,7 +116,11 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 	const exercise = exerciseOfRun(detail?.summary);
 	// Every number the run reports, the first six shown and the rest one press away: a cap of 6 dropped a
 	// grader's sixth check (PA6) without a word (2026-12-20, onboarding pass).
-	const allMetrics = done ? runMetrics(detail, 200, experiment, goalKeys) : a.tone === "failed" || a.tone === "not_run" ? runMetrics(detail, 200, experiment).filter((m) => m.value !== 0) : [];
+	// Spend (`llm` = model dollars, `*_usd`, tokens, calls) is not a result: it is said in "What it cost" and listed in
+	// Details → Every number, never as a bare "LLM 0.0074" tile — unless it IS what the run is scored on.
+	const scoredOn = primaryMetricKey(detail, experiment);
+	const allMetrics = (done ? runMetrics(detail, 200, experiment, goalKeys) : a.tone === "failed" || a.tone === "not_run" ? runMetrics(detail, 200, experiment).filter((m) => m.value !== 0) : [])
+		.filter((m) => m.key === scoredOn || !isSpendKey(m.key));
 	const tiles = splitTiles(allMetrics);
 	const metrics = allTiles ? allMetrics : tiles.shown;
 	const readable = runMetricLabels(detail);
