@@ -83,8 +83,8 @@ export function serverView(n: SbxNode): ServerView {
 	const slotsTotal = n.slotsFree + n.liveSandboxes;
 	const up = takesWork(n);
 	return {
-		key: `${n.supplier || n.site}/${n.hostname}`,
-		hostname: n.hostname,
+		key: `${n.supplier || n.site}/${n.host || n.hostname}`,
+		hostname: n.host || n.hostname,
 		kind: n.gpu ? "GPU" : "CPU",
 		stateWord: st.word,
 		stateTone: st.tone,
@@ -92,10 +92,10 @@ export function serverView(n: SbxNode): ServerView {
 		slotsUsed: n.liveSandboxes,
 		slotsTotal,
 		slotsText: `${n.liveSandboxes} of ${slotsTotal} in use${up ? ` · ${n.slotsFree} free` : ""}`,
-		vcpuPct: pct(n.vcpuCommitted, n.vcpuTotal),
-		vcpuText: `${n.vcpuCommitted} of ${n.vcpuTotal} cores reserved`,
-		memPct: pct(n.memMibCommitted, n.memMibTotal),
-		memText: `${gib(n.memMibCommitted)} of ${gib(n.memMibTotal)} GB reserved`,
+		vcpuPct: pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal),
+		vcpuText: `${n.vcpuUsed} of ${n.vcpuCap || n.vcpuTotal} cores in use`,
+		memPct: pct(n.memMibUsed, n.memMibCap || n.memMibTotal),
+		memText: `${gib(n.memMibUsed)} of ${gib(n.memMibCap || n.memMibTotal)} GB in use`,
 		liveText: n.liveSandboxes === 0 ? "no sandboxes" : countOf(n.liveSandboxes, "sandbox", "sandboxes") + " running",
 		chips: cardChips(n),
 		cardsText: cardsText(n),
@@ -133,7 +133,7 @@ export function groupBySite(nodes: SbxNode[]): SiteGroup[] {
 	for (const n of nodes) by.set(n.site, [...(by.get(n.site) ?? []), n]);
 	const rank = (s: string) => { const i = SITE_ORDER.indexOf(s); return i < 0 ? SITE_ORDER.length : i; };
 	return [...by.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).map((site) => {
-		const list = [...(by.get(site) ?? [])].sort((a, b) => a.hostname.localeCompare(b.hostname, undefined, { numeric: true }));
+		const list = [...(by.get(site) ?? [])].sort((a, b) => (a.host || a.hostname).localeCompare(b.host || b.hostname, undefined, { numeric: true }));
 		const capacity = capacityOf(list);
 		return {
 			site, label: siteName(site) || "Other", nodes: list, servers: list.map(serverView), capacity,
@@ -155,4 +155,199 @@ export function totalLine(nodes: SbxNode[]): string {
 export function unavailableNote(reason: "forbidden" | "not-ready" | "error"): string {
 	return reason === "forbidden" ? "sbx roster unavailable: CPU server details are shown to admins"
 		: "sbx roster unavailable: CPU and GPU server slots will appear here once it is connected";
+}
+
+
+// ---- CPU quota and use, per site -------------------------------------------------------------------------------
+
+/** The sandbox the "room for" line counts, the dialog's default size: 2 vCPU, 4 GiB. */
+export const ROOM_VCPU = 2;
+export const ROOM_MEM_MIB = 4096;
+
+export interface SiteUsage {
+	site: string;
+	label: string;
+	servers: number;
+	/** Servers taking new work; the numbers below count only these (a draining or lost one offers nothing). */
+	active: number;
+	vcpuTotal: number;
+	vcpuCommitted: number;
+	vcpuPct: number;
+	vcpuText: string;
+	memPct: number;
+	memText: string;
+	live: number;
+	liveText: string;
+	/** How many more 2 vCPU / 4 GB sandboxes the site's CPU servers take now; GPU servers keep their own reserve and are not counted. */
+	room: number;
+	roomText: string;
+}
+
+/** What a site offers and uses: cap = cores x overbook of the servers taking work; used = cores of sandboxes running now. */
+const capOf = (n: SbxNode) => ({ cpu: n.vcpuCap || n.vcpuTotal, mem: n.memMibCap || n.memMibTotal });
+const roomOf = (n: SbxNode) => {
+	const c = capOf(n);
+	const headroom = Math.max(0, Math.min(Math.floor((c.cpu - n.vcpuCommitted) / ROOM_VCPU), Math.floor((c.mem - n.memMibCommitted) / ROOM_MEM_MIB)));
+	return n.slotsFree + headroom;   // warm slots are ready this second; the headroom is what the placer can still add
+};
+
+/** CPU cores, memory and running sandboxes per site: what is in use of what the active servers can take. */
+export function siteUsage(nodes: SbxNode[]): SiteUsage[] {
+	return groupBySite(nodes).map((g) => {
+		const up = g.nodes.filter(takesWork);
+		const cpuCap = up.reduce((a, n) => a + capOf(n).cpu, 0);
+		const cpuUsed = up.reduce((a, n) => a + n.vcpuUsed, 0);
+		const memCap = up.reduce((a, n) => a + capOf(n).mem, 0);
+		const memUsed = up.reduce((a, n) => a + n.memMibUsed, 0);
+		const live = g.nodes.reduce((a, n) => a + n.liveSandboxes, 0);
+		const room = up.filter((n) => !n.gpu).reduce((a, n) => a + roomOf(n), 0);
+		return {
+			site: g.site, label: g.label, servers: g.nodes.length, active: up.length,
+			vcpuTotal: cpuCap, vcpuCommitted: cpuUsed, vcpuPct: pct(cpuUsed, cpuCap),
+			vcpuText: `${cpuUsed} of ${cpuCap} cores in use`,
+			memPct: pct(memUsed, memCap),
+			memText: `${gib(memUsed)} of ${gib(memCap)} GB in use`,
+			live, liveText: live === 0 ? "none running" : `${live} running`,
+			room, roomText: room > 0 ? `room for ${room} more (${ROOM_VCPU} cores · ${ROOM_MEM_MIB / 1024} GB each)` : "no room for a new one",
+		};
+	});
+}
+
+/** The whole fleet in one line each: the CPU sandbox cap and use, and the GPU sandbox cap and use. */
+export interface FleetTotals {
+	cpu: { servers: number; capCores: number; usedCores: number; capGb: number; usedGb: number; running: number; coresText: string; memText: string; runningText: string; pct: number };
+	gpu: { servers: number; slicesTotal: number; slicesUsed: number; cardsTotal: number; cardsUsed: number; running: number; slicesText: string; cardsText: string; runningText: string; pct: number } | null;
+}
+export function fleetTotals(nodes: SbxNode[]): FleetTotals {
+	const up = nodes.filter(takesWork);
+	const cpuNodes = up.filter((n) => !n.gpu);
+	const capCores = cpuNodes.reduce((a, n) => a + capOf(n).cpu, 0), usedCores = cpuNodes.reduce((a, n) => a + n.vcpuUsed, 0);
+	const capMem = cpuNodes.reduce((a, n) => a + capOf(n).mem, 0), usedMem = cpuNodes.reduce((a, n) => a + n.memMibUsed, 0);
+	const cpuRunning = nodes.filter((n) => !n.gpu).reduce((a, n) => a + n.liveSandboxes, 0);
+	const gpuNodes = nodes.filter((n) => n.gpu);
+	let gpu: FleetTotals["gpu"] = null;
+	if (gpuNodes.length) {
+		let sT = 0, sF = 0, cT = 0, cU = 0;
+		for (const n of gpuNodes.filter(takesWork)) {
+			const c = sliceCounts(n); sT += c.total; sF += c.free;
+			const healthy = (n.gpu?.cards ?? []).filter((x) => x.healthy);
+			cT += healthy.length; cU += healthy.filter((x) => x.inUse || x.shared).length;
+		}
+		const running = gpuNodes.reduce((a, n) => a + n.liveSandboxes, 0);
+		gpu = {
+			servers: gpuNodes.length, slicesTotal: sT, slicesUsed: sT - sF, cardsTotal: cT, cardsUsed: cU, running,
+			slicesText: `${sT - sF} of ${sT} slices in use`, cardsText: `${cU} of ${countOf(cT, "card")} touched (whole or sliced)`,
+			runningText: running === 0 ? "none running" : `${running} running`, pct: pct(sT - sF, sT),
+		};
+	}
+	return {
+		cpu: {
+			servers: cpuNodes.length, capCores, usedCores, capGb: Math.round(capMem / 1024), usedGb: Math.round(usedMem / 1024), running: cpuRunning,
+			coresText: `${usedCores} of ${capCores} cores in use`, memText: `${gib(usedMem)} of ${gib(capMem)} GB in use`,
+			runningText: cpuRunning === 0 ? "none running" : `${cpuRunning} running`, pct: pct(usedCores, capCores),
+		},
+		gpu,
+	};
+}
+
+// ---- GPU servers: cards cut into 8 GB slices --------------------------------------------------------------------
+
+/** A slice is one 8 GiB-class share of a card (the broker's ADR 0056 rule: the nearest whole number of 8 GiB). */
+export const SLICE_MIB = 8192;
+export const sliceUnits = (cardMib: number) => Math.max(Math.round(cardMib / SLICE_MIB), 1);
+
+export interface SliceCell { key: string; kind: "free" | "taken" | "down"; title: string }
+export interface GpuServerView {
+	key: string;
+	host: string;
+	site: string;
+	siteLabel: string;
+	stateWord: string;
+	stateTone: ServerView["stateTone"];
+	/** "2 × 48 GB" */
+	cardsText: string;
+	/** "6 slices of 8 GB on each card, or a whole card" */
+	splitText: string;
+	cells: SliceCell[];
+	slicesTotal: number;
+	slicesFree: number;
+	slicesText: string;
+	wholeFree: number;
+	wholeTotal: number;
+	wholeText: string;
+	vcpuPct: number;
+	vcpuText: string;
+	memPct: number;
+	memText: string;
+	liveText: string;
+}
+
+/** Slice counts: the broker's own when it sends them, else worked out from the cards (a card in use counts none free). */
+export function sliceCounts(n: SbxNode): { total: number; free: number } {
+	const g = n.gpu;
+	if (!g) return { total: 0, free: 0 };
+	const healthy = g.cards.filter((c) => c.healthy);
+	const total = g.slicesTotal > 0 ? g.slicesTotal : healthy.reduce((a, c) => a + sliceUnits(c.memoryMib), 0);
+	const est = healthy.filter((c) => !c.inUse && !c.shared).reduce((a, c) => a + sliceUnits(c.memoryMib), 0);
+	const free = takesWork(n) ? Math.min(g.slicesTotal > 0 ? g.slicesFree : est, total) : 0;
+	return { total, free };
+}
+
+export function gpuServerView(n: SbxNode): GpuServerView | null {
+	const g = n.gpu;
+	if (!g) return null;
+	const st = stateWord(n.state);
+	const { total, free } = sliceCounts(n);
+	const cards = g.cards;
+	const healthy = cards.filter((c) => c.healthy);
+	const wholeFree = takesWork(n) ? healthy.filter((c) => !c.inUse && !c.shared).length : 0;
+	// Cells: one per slice, card by card. Whole-rented cards are all taken, free cards all free; the taken slices left over
+	// (total - free) land on the shared cards in order.
+	let taken = Math.max(total - free, 0);
+	for (const c of healthy) if (c.inUse && !c.shared) taken -= sliceUnits(c.memoryMib);
+	taken = Math.max(taken, 0);
+	const cells: SliceCell[] = [];
+	for (const c of cards) {
+		const u = sliceUnits(c.memoryMib);
+		for (let i = 0; i < u; i++) {
+			const key = `c${c.index}s${i}`;
+			if (!c.healthy) { cells.push({ key, kind: "down", title: `card ${c.index}, not healthy` }); continue; }
+			let kind: SliceCell["kind"] = "free";
+			if (!takesWork(n)) kind = "down";
+			else if (c.inUse && !c.shared) kind = "taken";
+			else if (c.shared && taken > 0) { kind = "taken"; taken--; }
+			cells.push({ key, kind, title: `card ${c.index} · slice ${i + 1} of ${u} · ${kind === "free" ? "free" : kind === "taken" ? "in use" : "not available"}` });
+		}
+	}
+	const gbs = [...new Set(cards.map((c) => Math.round(c.memoryMib / 1024)))];
+	const per = [...new Set(cards.map((c) => sliceUnits(c.memoryMib)))];
+	return {
+		key: `${n.supplier || n.site}/${n.host || n.hostname}`,
+		host: n.host || n.hostname, site: n.site, siteLabel: siteName(n.site) || "Other",
+		stateWord: st.word, stateTone: st.tone,
+		cardsText: `${cards.length} × ${gbs.length === 1 ? `${gbs[0]} GB` : gbs.join("/") + " GB"}`,
+		splitText: `${per.length === 1 ? per[0] : per.join("/")} slices of 8 GB per card, or a whole card`,
+		cells, slicesTotal: total, slicesFree: free,
+		slicesText: `${free} of ${total} slices free`,
+		wholeFree, wholeTotal: healthy.length,
+		wholeText: `${wholeFree} of ${countOf(healthy.length, "card")} free whole`,
+		vcpuPct: pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal), vcpuText: `${n.vcpuUsed} of ${n.vcpuCap || n.vcpuTotal} cores in use`,
+		memPct: pct(n.memMibUsed, n.memMibCap || n.memMibTotal), memText: `${gib(n.memMibUsed)} of ${gib(n.memMibCap || n.memMibTotal)} GB in use`,
+		liveText: n.liveSandboxes === 0 ? "no sandboxes" : countOf(n.liveSandboxes, "sandbox", "sandboxes") + " running",
+	};
+}
+
+/** GPU servers by site order, then name. */
+export function gpuServers(nodes: SbxNode[]): GpuServerView[] {
+	const rank = (s: string) => { const i = SITE_ORDER.indexOf(s); return i < 0 ? SITE_ORDER.length : i; };
+	return nodes.filter((n) => n.gpu).sort((a, b) => rank(a.site) - rank(b.site) || (a.host || a.hostname).localeCompare(b.host || b.hostname, undefined, { numeric: true }))
+		.flatMap((n) => { const v = gpuServerView(n); return v ? [v] : []; });
+}
+
+/** The line over the GPU table: "12 of 27 slices free · 5 of 7 whole cards free". */
+export function gpuTotalLine(vs: GpuServerView[]): string {
+	if (!vs.length) return "";
+	const f = vs.reduce((a, v) => a + v.slicesFree, 0), t = vs.reduce((a, v) => a + v.slicesTotal, 0);
+	const wf = vs.reduce((a, v) => a + v.wholeFree, 0), wt = vs.reduce((a, v) => a + v.wholeTotal, 0);
+	return `${f} of ${t} slices free · ${wf} of ${countOf(wt, "whole card")} free`;
 }

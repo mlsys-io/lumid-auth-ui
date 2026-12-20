@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { parseRoster } from "../api/sbxRoster";
 import { ROSTER_FIXTURE, ROSTER_FIXTURE_RAW } from "./sbx-roster.fixtures";
-import { cardChips, cardsText, groupBySite, serverView, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
+import { cardChips, cardsText, fleetTotals, gpuServers, gpuTotalLine, groupBySite, serverView, siteUsage, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -49,11 +49,11 @@ check("total line", () => {
 check("server row: slots, bars, live sandboxes", () => {
 	const v = serverView(node("mini2"));
 	eq([v.kind, v.runtime, v.slotsText, v.vcpuPct, v.vcpuText, v.memPct, v.memText, v.liveText],
-		["CPU", "Firecracker", "4 of 5 in use · 1 free", 75, "9 of 12 cores reserved", 63, "20 of 32 GB reserved", "4 sandboxes running"]);
+		["CPU", "Firecracker", "4 of 5 in use · 1 free", 75, "9 of 12 cores in use", 63, "20 of 32 GB in use", "4 sandboxes running"]);
 	eq(serverView(node("luyao2")).liveText, "no sandboxes");
 	eq(serverView(node("luyao2")).slotsText, "0 of 8 in use", "a cordoned server does not advertise free slots");
 	eq(serverView(node("s0")).runtime, "", "unknown runtime is left out");
-	eq(serverView({ ...node("c1"), vcpuTotal: 0 }).vcpuPct, 0, "no divide by zero");
+	eq(serverView({ ...node("c1"), vcpuTotal: 0, vcpuCap: 0 }).vcpuPct, 0, "no divide by zero");
 });
 
 check("states in plain words", () => {
@@ -75,6 +75,61 @@ check("GPU cards: chips and counts", () => {
 check("unavailable note says what it is", () => {
 	eq(unavailableNote("not-ready").startsWith("sbx roster unavailable"), true);
 	eq(unavailableNote("forbidden").includes("admins"), true);
+});
+
+// ---- 12-20: host names, CPU quota per site, GPU slices ----
+const rawNode = (o: Record<string, unknown>) => ({ supplier: "onprem-nus", site: "nus", hostname: "rms-onprem-nus-01ma6x", host: "luyao-c1", zone: "z", state: "active",
+	heartbeat_age_s: 3, runtime: "gvisor", vcpu_total: 32, vcpu_committed: 8, mem_mib_total: 49152, mem_mib_committed: 8192, slots_free: 16, live_sandboxes: 2, gpu: null, ...o });
+const nodesOf = (...n: Record<string, unknown>[]) => parseRoster({ v: 1, nodes: n })?.nodes ?? [];
+const bigCard = (i: number, in_use = false, shared = false) => ({ index: i, memory_mib: 49140, in_use, shared, healthy: true });
+
+check("host: the operator's name is shown, the machine id is kept apart; a broker without host falls back", () => {
+	const [a, b] = nodesOf(rawNode({}), rawNode({ host: undefined, hostname: "mini9" }));
+	eq(a.host, "luyao-c1"); eq(a.hostname, "rms-onprem-nus-01ma6x"); eq(serverView(a).hostname, "luyao-c1"); eq(b.host, "mini9");
+});
+check("c-fleet: 19 servers sort luyao-c1..c19 by number, not text", () => {
+	const ns = nodesOf(...[10, 2, 19, 1, 3].map((i) => rawNode({ host: `luyao-c${i}`, hostname: `rms-${i}` })));
+	eq(groupBySite(ns)[0].servers.map((s) => s.hostname), ["luyao-c1", "luyao-c2", "luyao-c3", "luyao-c10", "luyao-c19"]);
+});
+check("gpu-office reads as office", () => { eq(nodesOf(rawNode({ supplier: "onprem-gpu-office", site: "gpu-office" }))[0].site, "office"); });
+check("siteUsage: cap and use over active servers only (use = running sandboxes, cap = cores x overbook), room = warm + headroom", () => {
+	const ns = nodesOf(rawNode({ vcpu_total: 32, vcpu_cap: 160, vcpu_used: 8, vcpu_committed: 100, mem_mib_total: 49152, mem_mib_cap: 49152, mem_mib_used: 8192, mem_mib_committed: 20480, slots_free: 16 }),
+		rawNode({ host: "c2", vcpu_total: 16, vcpu_cap: 80, vcpu_used: 0, vcpu_committed: 0, mem_mib_total: 16384, mem_mib_cap: 16384, mem_mib_used: 0, mem_mib_committed: 0, slots_free: 0 }),
+		rawNode({ host: "c19", state: "draining", vcpu_total: 32, vcpu_cap: 160 }));
+	const u = siteUsage(ns)[0];
+	eq([u.servers, u.active, u.vcpuTotal, u.vcpuCommitted, u.vcpuPct], [3, 2, 240, 8, 3]);
+	eq(u.vcpuText, "8 of 240 cores in use"); eq(u.memText, "8 of 64 GB in use"); eq(u.live, 6);
+	eq(u.room, (16 + Math.min(30, 7)) + (0 + Math.min(40, 4)), "16 warm + min((160-100)/2, 28672/4096=7), then min(80/2, 16384/4096=4)");
+});
+check("siteUsage: a broker without cap/use fields falls back to total and reserved", () => {
+	const u = siteUsage(nodesOf(rawNode({ vcpu_total: 4, vcpu_committed: 4, slots_free: 0 })))[0];
+	eq(u.vcpuText, "4 of 4 cores in use"); eq(u.room, 0); eq(u.roomText, "no room for a new one");
+});
+check("fleetTotals: CPU cap/use over CPU servers taking work; GPU slices and cards over GPU servers", () => {
+	const ns = nodesOf(rawNode({ vcpu_total: 32, vcpu_cap: 160, vcpu_used: 6, mem_mib_cap: 65536, mem_mib_used: 4096, live_sandboxes: 3 }),
+		rawNode({ host: "luyao0", site: "office", live_sandboxes: 2, gpu: { free: 1, driver: "615", slices_total: 12, slices_free: 9, cards: [bigCard(0, true, true), bigCard(1)] } }));
+	const t = fleetTotals(ns);
+	eq([t.cpu.servers, t.cpu.capCores, t.cpu.usedCores, t.cpu.running, t.cpu.coresText], [1, 160, 6, 3, "6 of 160 cores in use"]);
+	eq(t.gpu?.slicesText, "3 of 12 slices in use"); eq(t.gpu?.cardsText, "1 of 2 cards touched (whole or sliced)"); eq(t.gpu?.running, 2);
+	eq(fleetTotals(nodesOf(rawNode({}))).gpu, null);
+});
+check("gpu slices: luyao0 = 2 cards x 6 slices, the broker's own free count is drawn", () => {
+	const ns = nodesOf(rawNode({ site: "office", supplier: "onprem-gpu-office", host: "luyao0", vcpu_total: 22, vcpu_committed: 4,
+		gpu: { free: 1, driver: "615", slices_total: 12, slices_free: 9, cards: [bigCard(0, true, true), bigCard(1)] } }));
+	const v = gpuServers(ns)[0];
+	eq([v.host, v.cardsText, v.slicesTotal, v.slicesFree, v.slicesText], ["luyao0", "2 × 48 GB", 12, 9, "9 of 12 slices free"]);
+	eq(v.cells.length, 12); eq(v.cells.filter((c) => c.kind === "taken").length, 3); eq(v.cells.slice(6).every((c) => c.kind === "free"), true);
+	eq(v.splitText, "6 slices of 8 GB per card, or a whole card"); eq(v.wholeText, "1 of 2 cards free whole");
+	eq(gpuTotalLine([v]), "9 of 12 slices free · 1 of 2 whole cards free");
+});
+check("gpu slices: a whole-rented card is all taken; a broker without slice counts is worked out from the cards", () => {
+	const ns = nodesOf(rawNode({ gpu: { free: 1, driver: "615", cards: [{ index: 0, memory_mib: 24467, in_use: true, shared: false, healthy: true }, { index: 1, memory_mib: 24467, in_use: false, shared: false, healthy: true }] } }));
+	const v = gpuServers(ns)[0];
+	eq([v.slicesTotal, v.slicesFree], [6, 3]); eq(v.cells.map((c) => c.kind), ["taken", "taken", "taken", "free", "free", "free"]);
+});
+check("gpu slices: a server not taking work offers none", () => {
+	const v = gpuServers(nodesOf(rawNode({ state: "draining", gpu: { free: 2, driver: "615", slices_total: 12, slices_free: 12, cards: [bigCard(0), bigCard(1)] } })))[0];
+	eq([v.slicesFree, v.wholeFree], [0, 0]); eq(v.cells.every((c) => c.kind === "down"), true);
 });
 
 export function run(): number {
