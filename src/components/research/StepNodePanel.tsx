@@ -56,7 +56,7 @@ export function StepTypePicker({ services, near, suggestion, isAdmin, workflows,
 	suggestion?: ReactNode;
 	isAdmin: boolean;
 	/** Other workflows of this app a step can run. */
-	workflows: Array<{ id: string; title: string }>;
+	workflows: Array<{ id: string; title: string; helper?: boolean }>;
 	onPick: (c: StepChoice) => void;
 	onChat?: () => void;
 	/** Changing a step's type: what it is now, marked — "op:LLMChatOp", "python", "graph", "workflow:<id>". */
@@ -132,7 +132,7 @@ export function StepTypePicker({ services, near, suggestion, isAdmin, workflows,
 				<section className="space-y-0.5" aria-label="Advanced">
 					<h4 className="eyebrow px-2 pb-1">Advanced</h4>
 					{hit("step graph", "graph", "draw") && kindRow("graph", WorkflowIcon, "Step graph", "Many steps drawn and connected on their own canvas, run as one step.", () => onPick({ k: "graph" }), undefined, current === "graph")}
-					{wfs.map((w) => kindRow(`workflow:${w.id}`, Repeat, `Run ${w.title}`, "Another workflow of this app, as one step.", () => onPick({ k: "workflow", id: w.id }), undefined, current === `workflow:${w.id}`))}
+					{wfs.map((w) => kindRow(`workflow:${w.id}`, Repeat, `Run ${w.title}`, w.helper ? "A helper workflow of this app, as one step." : "Another workflow of this app, as one step.", () => onPick({ k: "workflow", id: w.id }), undefined, current === `workflow:${w.id}`))}
 				</section>
 			)}
 			{onChat && <div className="px-2"><button type="button" className="inline-flex items-center gap-1 text-caption font-medium text-gold-700 hover:underline" onClick={onChat} data-build-from-plan><Sparkles className="h-3.5 w-3.5" />Let the chat build them</button></div>}

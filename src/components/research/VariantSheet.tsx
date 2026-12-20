@@ -22,7 +22,7 @@ import { historyKeys, useEditHistory } from "@/lib/use-edit-history";
 import { lazy, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { clearFormMemo, formMemoKey, readFormMemo, writeFormMemo } from "@/lib/form-memo";
 import { InputValueField, OverridesField } from "@/components/research/InputValueField";
-import { ArrowLeft, Check, Code2, Gauge, GitBranch, Loader2, MessagesSquare, Plus, Redo2, Shuffle, Sparkles, Trash2, Undo2, Workflow as WorkflowIcon } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Check, Code2, Gauge, GitBranch, Loader2, MessagesSquare, Plus, Redo2, Shuffle, Sparkles, Trash2, Undo2, Workflow as WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { me } from "@/api/me";
@@ -43,7 +43,7 @@ import { DRAFT_APPLY_EVENT, WORKFLOW_DRAFT_EVENT, classifyDraftPiece, markDraftO
 import { AskChatLink, Field, FormFooter, FormTabs, fieldCls } from "@/components/ui/form-dialog";
 import { ComputePicker } from "@/components/compute/ComputePicker";
 import { addWorkflows, measureStepId, nodeIdFrom, setFeedback, setWorkflowGoal, type AppGoal, type AppSpec, type FeedbackStep, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
-import { OWN_FILE_WORDS, isWorkflowFile, readShape, setWorkflowShape, setWorkflowTitle, stepsFile } from "@/lib/workflow-shape";
+import { OWN_FILE_WORDS, isWorkflowFile, ownFileRefusal, readShape, setWorkflowShape, setWorkflowTitle, stepsFile } from "@/lib/workflow-shape";
 import { plainCause } from "@/lib/activity";
 import { innerKnobs, inputChoices, inputOrigin, reportsChips, serviceRefWords, type MeasureService } from "@/lib/measure-service";
 import { ServiceChooser } from "@/components/research/ServiceChooser";
@@ -54,8 +54,8 @@ import { parseLumilake } from "@/workflow/adapters/lumilake";
 import type { WfInput } from "@/lib/workflow-inputs";
 import type { Stage } from "@/lib/service-steps";
 const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
-import { addServiceSteps, andWords, dropArg, removeStage, renameArg, serviceOf, stepsStillNeeded, suggestedSteps, wireOf, wireValue, type StepPlace } from "@/lib/service-steps";
-import { readParentsIfEmpty, addNode, afterMeasure, ancestors, askIsEmpty, asRunSummary, changeKind, connect, descendants, disconnect, freeFileName, freeId, graphProblems, parentsOf, refsIn, renameNode, setNeeds, settingsWords, stageKind, withNeeds, stepReadsWords } from "@/lib/step-graph";
+import { addServiceSteps, andWords, dropArg, moveStage, removeStage, renameArg, serviceOf, stepsStillNeeded, suggestedSteps, wireOf, wireValue, type StepPlace } from "@/lib/service-steps";
+import { readParentsIfEmpty, addNode, afterMeasure, ancestors, askIsEmpty, asRunSummary, changeKind, connect, descendants, disconnect, freeFileName, freeId, graphProblems, isBranched, parentsOf, refsIn, renameNode, setNeeds, settingsWords, stageKind, withNeeds, stepReadsWords } from "@/lib/step-graph";
 import { AskFields, KIND_WORDS, kindIcon, NodeWires, OpFields, opLabel, RunsAfter, StepTypePicker, WhenItRuns, type StepChoice, type Upstream } from "@/components/research/StepNodePanel";
 import { limitProblem } from "@/lib/form-checks";
 import { LUMILAKE_REGISTRY, seedParams } from "@/workflow/registry/lumilake";
@@ -185,7 +185,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// The edited workflow's file version, sent back as base_sha so a concurrent change isn't overwritten.
 	const fileSha = useRef("");
 	// Edit of a layout-v2 workflow: the path read as its step graph is the workflow's OWN file
-	// (workflows/<id>.yaml). Its steps are not edited here, and nothing is written over that file.
+	// (workflows/<id>.yaml), so it has no separate step graph. Its steps (a chain's stages) are edited
+	// here and saved in the merged spec, which the scheduler writes back into that file; nothing is
+	// ever written over it directly (lib/workflow-shape ownFileRefusal).
 	const [ownFile, setOwnFile] = useState(false);
 	// Load the parent's definition the first time its card opens.
 	useEffect(() => {
@@ -326,13 +328,13 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		setBusy(true);
 		try {
 			const before = readShape(edit);
-			// A layout-v2 workflow's steps stay as its own file has them: only the rest is saved.
-			if (ownFile && JSON.stringify(stages) !== initialStages) { setError(OWN_FILE_WORDS); return; }
 			// An empty step graph is never saved as the steps (2026-12-06): with a
 			// measurement the workflow has no steps; without one, say what's missing.
 			const empty = change !== "code" && dagIsEmpty(dagText);
-			if (!ownFile && empty && !measured && !stages.length) { setError(`${EMPTY_STEPS_WORDS}.`); return; }
 			const kind = stages.length && change !== "code" && empty ? "chain" as const : change === "code" ? "python" as const : empty ? "none" as const : "dag" as const;
+			// A layout-v2 workflow whose steps the editor doesn't draw (a service, a skills list): they stay as written.
+			const keepSteps = ownFile && kind === "none" && before.kind !== "chain";
+			if (!keepSteps && empty && !measured && !stages.length) { setError(`${EMPTY_STEPS_WORDS}.`); return; }
 			const shape = {
 				...before, kind, stages: kind === "chain" ? finalNodes(edit.id).stages : before.stages,
 				dag: kind === "dag" ? before.dag || edit.id : before.dag,
@@ -342,8 +344,11 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			};
 			const base = JSON.parse(editBase ?? "[]") as unknown[];
 			const stepsText = change === "code" ? codeText : dagText;
-			const path = ownFile || empty || kind === "chain" ? null : stepsFile(shape);
-			const files = ownFile ? [] : [...(path && (change === "code" ? stepsText : stepsMeaning(stepsText)) !== base[0] ? [{ path, content: stepsText, base_sha: fileSha.current }] : []), ...nodeFileWrites()];
+			const path = empty || kind === "chain" ? null : stepsFile(shape);
+			const files = [...(path && (change === "code" ? stepsText : stepsMeaning(stepsText)) !== base[0] ? [{ path, content: stepsText, base_sha: fileSha.current }] : []), ...nodeFileWrites()];
+			// A layout-v2 workflow: only what the merged spec can say (never a file over a workflow's own).
+			const refused = ownFile ? ownFileRefusal({ wfId: edit.id, kind, files, workflowIds: spec.workflows.map((w) => w.id) }) : null;
+			if (refused) { setError(refused); return; }
 			if ((kind === "python" || files.some((f) => f.path.startsWith("commands/"))) && files.length && !isAdmin) {
 				setError("Only admins can change Python code, because it runs on the machines as written. Ask in the chat to have it changed.");
 				return;
@@ -356,7 +361,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			const fbChanged = JSON.stringify(feedback) !== JSON.stringify(base[3]);
 			const title = (rows[0]?.title ?? "").trim();
 			await save((t) => {
-				let x = setWorkflowShape(t, edit.id, ownFile ? { ...shape, kind: before.kind, stages: before.stages, dag: before.dag, python: before.python } : shape, { steps: !ownFile });
+				let x = setWorkflowShape(t, edit.id, shape, { steps: !keepSteps });
 				if (goalChanged) x = setWorkflowGoal(x, edit.id, goal);
 				if (fbChanged) x = setFeedback(x, edit.id, feedback);
 				if (title !== (edit.title ?? "")) x = setWorkflowTitle(x, edit.id, title);
@@ -403,8 +408,6 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// The steps as ONE graph (lib/step-graph, 2026-12-09): every node of steps.workflows —
 	// services, ops, Python, step graphs, other workflows — with its links written out.
 	const [stages, setStages] = useState<Stage[]>(() => (edit ? withNeeds(readShape(edit).stages) : []));
-	// What Edit opened with: a layout-v2 workflow (ownFile) may not change its steps.
-	const [initialStages] = useState(() => JSON.stringify(stages));
 	const [sel, setSel] = useState<string | null>(null);
 	const [stepsOpen, setStepsOpen] = useState(false);
 	// The type picker in the side panel: for a new step (where it goes) or to change one's type.
@@ -615,7 +618,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const [dataAdded, setDataAdded] = useState<string[]>([]);
 	const dataRowsCache = useRef(new Map<string, Record<string, unknown>[]>());
 	useEffect(() => {
-		if (parent || ownFile || change !== "steps" || dag.state !== "ok") return; // ownFile: no step is added to its file
+		if (parent || ownFile || change !== "steps" || dag.state !== "ok") return; // ownFile: it has no step graph to add a data step to
 		let live = true;
 		(async () => {
 			const picked: DataStepSource[] = [];
@@ -1118,7 +1121,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const selfId = edit?.id ?? rows[0]?.id ?? "";
 	const stepPicker = (
 		<StepTypePicker services={services} near={near} suggestion={suggestedCard} isAdmin={isAdmin}
-			workflows={spec.workflows.filter((w) => w.id !== selfId && !w.helper && !stages.some((x) => x.use === w.id)).map((w) => ({ id: w.id, title: wfName(w) }))}
+			workflows={spec.workflows.filter((w) => w.id !== selfId && !stages.some((x) => x.use === w.id)
+				// A layout-v2 chain may take a helper workflow as a stage; never a chain (a stage is a plain workflow).
+				&& (ownFile ? !w.steps.workflows?.length : !w.helper)).map((w) => ({ id: w.id, title: wfName(w), ...(w.helper ? { helper: true } : {}) }))}
 			onPick={pickStep} onChat={picking?.mode === "change" ? undefined : buildFromPlan}
 			summary={picking?.mode !== "change" && measureSteps.length ? measureSteps[0].title : undefined}
 			current={(() => {
@@ -1131,7 +1136,12 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// The canvas's own edits (edit mode): drag a link, delete a link or a step, + on a link or a step.
 	const stepOf = (nodeId: string) => (nodeId.startsWith("lumid:service:") ? nodeId.slice("lumid:service:".length) : null);
 	const onCanvasEdit = (e: WfEdit) => {
-		if (ownFile) { toast.info(OWN_FILE_WORDS); return; }
+		if (e.t === "reorder") {
+			// The model's reorder edit (one place up or down): a chain's order is its links.
+			const a = stepOf(e.id), i = stages.findIndex((x) => x.use === a);
+			if (a && i >= 0 && e.index !== i) { const r = moveStage(stages, a, e.index < i ? -1 : 1); if (r.error) toast.error(r.error); else stepAct(r, "Moved the step"); }
+			return;
+		}
 		if (e.t === "connect") {
 			const a = stepOf(e.source), b = stepOf(e.target);
 			if (a && b) { const r = connect(stages, a, b); if (r.error) toast.error(r.error); else setStages(r.stages); return; }
@@ -1150,11 +1160,10 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		}
 	};
 	const onInsertBetween = (edgeId: string) => {
-		if (ownFile) { toast.info(OWN_FILE_WORDS); return; }
 		const [x, y] = edgeId.split("->");
 		setPicking({ mode: "add", at: { parent: stepOf(x ?? ""), before: stepOf(y ?? "") } });
 	};
-	const onAppend = (nodeId: string) => { if (ownFile) { toast.info(OWN_FILE_WORDS); return; } const a = stepOf(nodeId); if (a) setPicking({ mode: "add", at: { parent: a } }); };
+	const onAppend = (nodeId: string) => { const a = stepOf(nodeId); if (a) setPicking({ mode: "add", at: { parent: a } }); };
 	const openFile = (path: string) => {
 		setFileOpen(path);
 		if (nodeFiles[path]) return;
@@ -1204,11 +1213,12 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		return { ...x, inputs };
 	}));
 	const stepAct = (r: { stages: Stage[]; dropped: string[] }, what: string) => { setStages(r.stages); said(what, r.dropped); };
+	// A layout-v2 chain's stages move up and down (a plain line only; one that branches says what to do instead).
+	const canMove = ownFile && stages.length > 1 && !isBranched(stages);
 
-	const ownFileNote = ownFile ? <p className="mb-3 rounded-lg border border-ink-200 bg-ink-50 px-3 py-2 text-caption text-ink-700" role="note" data-own-file>{OWN_FILE_WORDS}</p> : null;
 	const sidePanel = (() => {
-		// A layout-v2 workflow: its steps are read-only here; data, inputs, goal, compute and name still edit.
-		if (ownFile && (picking || (picked && ["add", "service", "own", "op"].includes(picked.k)))) return <p className="text-caption text-ink-600" data-dag-panel="own-file">Click Data, Inputs or the measurement to change them, or the background for the goal, compute and name.</p>;
+		// A layout-v2 workflow has no step graph of its own to open: its file is the workflow (OWN_FILE_WORDS).
+		if (ownFile && !picking && picked && (picked.k === "own" || picked.k === "op") && change !== "code") return <p className="rounded-lg border border-ink-200 bg-ink-50 px-3 py-2 text-caption text-ink-700" role="note" data-own-file data-dag-panel="own-file">{OWN_FILE_WORDS}</p>;
 		if (picking) {
 			const ch = picking.mode === "change" ? stages.find((x) => x.use === picking.id) : undefined;
 			const at = picking.mode === "add" ? picking.at : undefined;
@@ -1383,6 +1393,16 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 					<WhenItRuns key={st.use} st={st} onChange={(p) => setStage(st.use, p)} />
 					<div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-ink-100 pt-3" data-step-actions>
 						<button type="button" onClick={() => setPicking({ mode: "add", at: { parent: st.use } })} className={sideLink} data-add-after><Plus className="h-3.5 w-3.5" />Add a step after it</button>
+						{canMove && (() => {
+							const i = stages.findIndex((x) => x.use === st.use);
+							const move = (by: -1 | 1) => onCanvasEdit({ t: "reorder", id: dagServiceId(st.use), index: i + by });
+							return (
+								<span className="inline-flex items-center gap-3" role="group" aria-label="Its place in the order">
+									<button type="button" onClick={() => move(-1)} disabled={i <= 0} className={cn(sideLink, "disabled:pointer-events-none disabled:text-ink-400")} data-move-step="up"><ArrowUp className="h-3.5 w-3.5" />Run earlier</button>
+									<button type="button" onClick={() => move(1)} disabled={i >= stages.length - 1} className={cn(sideLink, "disabled:pointer-events-none disabled:text-ink-400")} data-move-step="down"><ArrowDown className="h-3.5 w-3.5" />Run later</button>
+								</span>
+							);
+						})()}
 						<button type="button" onClick={() => { stepAct(removeStage(stages, st.use), "Removed the step"); setSel(null); }} className="ml-auto inline-flex items-center gap-1 text-caption text-ink-600 hover:text-brick-700" data-remove-step><Trash2 className="h-3.5 w-3.5" />Remove</button>
 					</div>
 				</div>
@@ -1427,7 +1447,6 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 					</div>
 					<aside ref={sideRef} aria-label={picked ? "The selected node" : "The workflow"} className="min-h-0 w-full shrink-0 overflow-y-auto px-5 py-4 md:w-[24rem]" data-dag-side>
 						{chatNotes && <p className="mb-3 rounded-lg border border-plum-200 bg-plum-50 px-3 py-2 text-caption text-plum-800" data-chat-notes>Drafted in the chat: {chatNotes.title}. Check each node, then Create.</p>}
-						{ownFileNote}
 						{sidePanel}
 					</aside>
 					{fileOpen && (() => {

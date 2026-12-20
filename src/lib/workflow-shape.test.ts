@@ -1,7 +1,9 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { parse } from "yaml";
 import { readAppSpec } from "./app-spec";
-import { OWN_FILE_WORDS, emptyStepGraph, isWorkflowFile, readShape, setWorkflowShape, setWorkflowTitle, shapeChanged, shapeProblems, shapeSavedWords, stepsFile, type WorkflowShape } from "./workflow-shape";
+import { addNode, withNeeds, type Stage } from "./step-graph";
+import { moveStage, removeStage } from "./service-steps";
+import { OWN_FILE_WORDS, emptyStepGraph, isWorkflowFile, ownFileRefusal, readShape, setWorkflowShape, setWorkflowTitle, shapeChanged, shapeProblems, shapeSavedWords, stepsFile, type WorkflowShape } from "./workflow-shape";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -196,6 +198,136 @@ check("setWorkflowShape steps:false saves inputs and data but leaves the steps a
 	eq(o.workflows[0].data, ["seed"], "data saved");
 	// Without the option the same shape would point the workflow's steps at a graph of its own name.
 	eq(((parse(setWorkflowShape(merged, "solve_case", shape)) as { workflows: Array<{ steps: Record<string, unknown> }> }).workflows[0].steps).dag, "solve_case");
+});
+
+// Layout v2, editable (2026-12-20, after #716 made it read-only): a v2 chain's stages are edited on the canvas and
+// saved INSIDE the merged spec the scheduler echoes (yaml.safe_dump of header + workflows/*.yaml, as onboarding's is);
+// the scheduler writes the changed workflow back into its own file (LumidOS #289). Stages here are onboarding's real
+// shapes: Python nodes with ids, a measurement {module} last, flow-style inputs, a helper workflow beside them.
+const MERGED = `name: onboarding
+kind: agent
+version: 0.2.34
+modules:
+- id: grade_case
+  command: commands/grade_case.py:run
+workflows:
+- id: check_setup
+  title: 0. Check my setup
+  run: manual
+  steps:
+    python: check_setup
+- id: solve_case
+  title: 1. Solve a consulting case
+  run: manual
+  inputs:
+    case: PremierOil
+    question: Q4
+    style: ''
+  steps:
+    workflows:
+    - id: observe
+      python: case_observe
+      inputs: {case: '{{ args.case }}', question: '{{ args.question }}'}
+    - id: hypothesize
+      python: case_hypothesize
+      inputs:
+        work: '{{ steps.observe.work }}'
+        style: '{{ args.style }}'
+    - id: act
+      python: case_act
+      inputs:
+        work: '{{ steps.observe.work }}'
+      timeout_s: 900
+    - id: analyze
+      module: grade_case
+      inputs:
+        case: '{{ steps.observe.case }}'
+        answer: '{{ steps.act.answer }}'
+  feedback:
+  - step: analyze
+    metrics:
+    - name: score
+      better: higher
+- id: bring_your_task
+  title: Check a task of your own
+  helper: true
+  inputs:
+    spec_json: ''
+  steps:
+    python: bring_your_task
+workflow_order:
+- check_setup
+- solve_case
+`;
+type Doc = { workflows: Array<Record<string, unknown> & { id: string; steps: { workflows?: unknown[] } }> } & Record<string, unknown>;
+const solve = () => readAppSpec(MERGED).workflows.find((w) => w.id === "solve_case")!;
+// What Edit holds (stages with explicit needs, VariantSheet) and what Save sends (setWorkflowShape on the merged spec).
+const editorStages = () => withNeeds(readShape(solve()).stages);
+const saveStages = (stages: Stage[]) => setWorkflowShape(MERGED, "solve_case", { ...readShape(solve()), kind: "chain", stages });
+const ids = (t: string) => ((parse(t) as Doc).workflows.find((w) => w.id === "solve_case")!.steps.workflows ?? []).map((x) => (typeof x === "string" ? x : (x as { id?: string; use?: string }).id ?? (x as { use?: string }).use));
+// Every part of the spec but workflows[solve_case].steps is as it was.
+function onlyStepsChanged(out: string) {
+	const a = parse(MERGED) as Doc, b = parse(out) as Doc;
+	const strip = (d: Doc) => ({ ...d, workflows: d.workflows.map((w) => (w.id === "solve_case" ? { ...w, steps: null } : w)) });
+	eq(strip(b), strip(a), "everything but solve_case.steps");
+}
+
+check("v2 chain: unedited, Edit → spec hands the merged text back byte for byte", () => {
+	const shape = readShape(solve());
+	eq(shape.kind, "chain");
+	eq(shape.stages.map((x) => x.use), ["observe", "hypothesize", "act", "analyze"]);
+	eq(setWorkflowShape(MERGED, "solve_case", shape), MERGED, "as read");
+	eq(saveStages(editorStages()), MERGED, "through the editor's form (explicit needs)");
+	eq(stepsFile(shape), null, "a chain names no steps file, so Save writes none");
+});
+check("v2 chain: reorder changes only steps.workflows, and only by moving nodes", () => {
+	const r = moveStage(editorStages(), "hypothesize", 1);
+	eq(r.error, undefined); eq(r.dropped, [], "act reads observe only, so nothing is dropped");
+	const out = saveStages(r.stages);
+	eq(ids(out), ["observe", "act", "hypothesize", "analyze"]);
+	onlyStepsChanged(out);
+	ok(/inputs: \{ ?case: '\{\{ args\.case \}\}', question: '\{\{ args\.question \}\}' ?\}/.test(out), "an unmoved node keeps its flow style");
+	ok(!/needs:/.test(out), "a line writes no needs");
+	// Moved back: the same text again.
+	eq(saveStages(moveStage(r.stages, "hypothesize", -1).stages), MERGED, "moved back = untouched");
+});
+check("v2 chain: remove a stage, add a helper workflow as a stage, change a stage's inputs", () => {
+	const rm = removeStage(editorStages(), "hypothesize");
+	eq(rm.dropped, []);
+	const out1 = saveStages(rm.stages);
+	eq(ids(out1), ["observe", "act", "analyze"]); onlyStepsChanged(out1);
+
+	const added = addNode(editorStages(), { use: "bring_your_task", inputs: {} }, { parent: "act", before: "analyze" });
+	const out2 = saveStages(added);
+	eq(ids(out2), ["observe", "hypothesize", "act", "bring_your_task", "analyze"]); onlyStepsChanged(out2);
+	const nodes = (parse(out2) as Doc).workflows.find((w) => w.id === "solve_case")!.steps.workflows!;
+	eq(nodes[3], "bring_your_task", "an existing workflow as a stage is its id");
+	eq((nodes[4] as { needs?: unknown }).needs, undefined, "the line stays a line: no needs written");
+
+	const wired = editorStages().map((x) => (x.use === "act" ? { ...x, inputs: { ...x.inputs, style: "{{ args.style }}" } } : x));
+	const out3 = saveStages(wired);
+	onlyStepsChanged(out3);
+	eq(((parse(out3) as Doc).workflows.find((w) => w.id === "solve_case")!.steps.workflows![2] as { inputs: unknown }).inputs,
+		{ work: "{{ steps.observe.work }}", style: "{{ args.style }}" });
+	eq(ids(out3), ["observe", "hypothesize", "act", "analyze"]);
+});
+check("v2 chain: a move that would break a read drops it and says so; a branched graph refuses in words", () => {
+	const r = moveStage(editorStages(), "observe", 1);
+	eq(r.stages.map((x) => x.use), ["hypothesize", "observe", "act", "analyze"]);
+	eq(r.dropped, ["hypothesize.work"]);
+	const branched = editorStages().map((x) => (x.use === "act" ? { ...x, needs: ["observe"] } : x));
+	const b = moveStage(branched, "analyze", -1);
+	ok(!!b.error && /runs after/.test(b.error), "refused, in words");
+	eq(b.stages, branched, "unchanged");
+});
+check("v2: Save never writes a file over a workflow's own file (ownFileRefusal)", () => {
+	const wfIds = readAppSpec(MERGED).workflows.map((w) => w.id);
+	const go = (kind: Parameters<typeof ownFileRefusal>[0]["kind"], paths: string[]) => ownFileRefusal({ wfId: "solve_case", kind, files: paths.map((path) => ({ path })), workflowIds: wfIds });
+	eq(go("chain", []), null, "a chain's stages go in the spec");
+	eq(go("chain", ["commands/solve_case_code.py", "workflows/solve_case_graph.yaml"]), null, "a new node's own files may go");
+	eq(go("dag", []), OWN_FILE_WORDS, "a whole-workflow step graph would be workflows/solve_case.yaml");
+	for (const p of ["workflows/solve_case.yaml", "./workflows/solve_case.yml", "workflows/check_setup.yaml", "workflows/bring_your_task.yaml"]) eq(go("chain", [p]), OWN_FILE_WORDS, p);
+	ok(/^[^.]*\.$/.test(OWN_FILE_WORDS) || OWN_FILE_WORDS.split(". ").length === 1, "one sentence");
 });
 
 export function run(): number {
