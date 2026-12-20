@@ -81,6 +81,7 @@ import { guideSignal } from "@/components/guide/useGuide";
 import { StageOutputCard } from "@/components/research/StageOutputCard";
 import { stageOutput } from "@/lib/run-stage";
 import { guideStageOf } from "@/lib/guide";
+import { CONTROLS_ROOM, verticalPaneHeight } from "@/lib/canvas-frame";
 
 /** Compare takes this many runs (the experiment Compare's MAX_SIDES is the same). */
 const RUN_PICK_MAX = 5;
@@ -731,7 +732,9 @@ export function StepStrip({ app, wf, detail, onEdit, waitForGlide }: { app: stri
 							return { step: f.id, title: f.title, said: f.said, metrics: fb?.metrics.map((m) => mLabel(m.name)), gate: fb?.gate || undefined };
 						}),
 					}, "TB");
-	const builtHeight = 24 + dagRanks(builtGraph) * 92; // a step card is 78 tall, a rank gap 34 — fitView shrinks it a little
+	// The whole graph at zoom 1 (a rank is about 94 px: a 78 px card or a pill, and its gap), above the zoom pill
+	// (2026-12-20: the pill covered the last stage, and the bottom card was cut).
+	const builtHeight = verticalPaneHeight(dagRanks(builtGraph) * 94, CONTROLS_ROOM);
 	// A stage picked on the graph shows what it produced in the latest finished run (2026-12-20, newcomer pass: the
 	// guide says "Open the Act box. It shows the answer", and the box showed nothing).
 	const pickedStage = pickedNode ? guideStageOf(pickedNode) : null;

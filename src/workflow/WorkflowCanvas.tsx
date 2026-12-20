@@ -28,6 +28,7 @@ import { WfNodeCard, type WfCardData } from "./nodes/WfNodeCard";
 import { WfEdge } from "./nodes/WfEdge";
 import { StageBand, StageLabel } from "./nodes/StageBand";
 import { CanvasControls, DiagnosticsStrip } from "./nodes/CanvasChrome";
+import { CONTROLS_ROOM, READABLE_ZOOM, TOP_PIN, verticalZoom } from "@/lib/canvas-frame";
 import { NodeHoverCard, type HoverAt } from "./nodes/NodeHoverCard";
 import { isPill, layoutGraph, layoutKey, LAYOUT_GEOMETRY } from "./layout";
 import { applyOverlay, type WfEdit, type WfNode, type WfOverlay, type WfRun, type WorkflowGraph } from "./model";
@@ -114,6 +115,9 @@ function WorkflowCanvasInner({
 	const runShown = g.nodes.some((n) => n.status && n.status !== "pending" && n.status !== "declared");
 	const hasOutgoing = useMemo(() => new Set(g.edges.filter((e) => e.rel === "data").map((e) => e.source)), [g.edges]);
 	const vertical = g.direction === "TB";
+	// The zoom pill sits over the canvas's bottom-left corner: a top-down graph is framed to end above it
+	// (2026-12-20: it covered the onboarding chains' last stage, Analyze, at 1500 and 390 px).
+	const bottomRoom = (chrome?.controls ?? !showcase) ? CONTROLS_ROOM : 0;
 
 	// The memo key MUST be structural. Keying on the graph object re-runs dagre
 	// whenever a parameter changes and slides nodes out from under the cursor.
@@ -238,12 +242,12 @@ function WorkflowCanvasInner({
 			if (first) { first = false; return; }
 			if (t) clearTimeout(t);
 			t = setTimeout(() => {
-				if (rf.current && wrap.current) frameGraph(rf.current, wrap.current, vertical, selectionRef.current, 200);
+				if (rf.current && wrap.current) frameGraph(rf.current, wrap.current, vertical, selectionRef.current, 200, bottomRoom);
 			}, 120);
 		});
 		obs.observe(el);
 		return () => { if (t) clearTimeout(t); obs.disconnect(); };
-	}, [showcase, vertical]);
+	}, [showcase, vertical, bottomRoom]);
 
 	// Editing: a step added or removed re-frames the graph, so a new branch is
 	// never left outside a narrow pane (2026-12-09, the step-graph editor).
@@ -252,9 +256,9 @@ function WorkflowCanvasInner({
 	useEffect(() => {
 		if (!editing || counted.current === stepCount) return;
 		counted.current = stepCount;
-		const t = setTimeout(() => { if (rf.current && wrap.current) frameGraph(rf.current, wrap.current, vertical, selectionRef.current, 200); }, 150);
+		const t = setTimeout(() => { if (rf.current && wrap.current) frameGraph(rf.current, wrap.current, vertical, selectionRef.current, 200, bottomRoom); }, 150);
 		return () => clearTimeout(t);
-	}, [editing, stepCount, vertical]);
+	}, [editing, stepCount, vertical, bottomRoom]);
 
 	// The selected step stays in view: a step added at the end, or picked in a
 	// narrow pane beside the panel, is panned to (zoom kept) when it is off-screen.
@@ -299,7 +303,7 @@ function WorkflowCanvasInner({
 						// A tall pipeline must be pinned to the TOP: fitView centres
 						// both axes, which hides the first steps. Fit for the
 						// horizontal centring and zoom, then override y.
-						if (wrap.current) frameGraph(i, wrap.current, vertical, selectionRef.current);
+						if (wrap.current) frameGraph(i, wrap.current, vertical, selectionRef.current, undefined, bottomRoom);
 					});
 				}}
 				fitView={showcase}
@@ -403,8 +407,7 @@ function WorkflowCanvasInner({
  * pan — a map you move, not a picture you squint at. Vertical graphs keep
  * zoom 1 pinned to the top, as before.
  */
-const READABLE_ZOOM = 0.75;
-function frameGraph(inst: ReactFlowInstance, el: HTMLElement, vertical: boolean, selection: string | null | undefined, duration?: number) {
+function frameGraph(inst: ReactFlowInstance, el: HTMLElement, vertical: boolean, selection: string | null | undefined, duration?: number, bottom = 0) {
 	const opts = duration ? { duration } : undefined;
 	if (vertical) {
 		// Pinned to the TOP, centred, at the zoom that fits its width (never
@@ -415,8 +418,8 @@ function frameGraph(inst: ReactFlowInstance, el: HTMLElement, vertical: boolean,
 		if (!all.length) return;
 		const b = inst.getNodesBounds(all);
 		const W = el.clientWidth;
-		const z = Math.max(0.6, Math.min(1, (W - 32) / Math.max(1, b.width)));
-		inst.setViewport({ x: W / 2 - (b.x + b.width / 2) * z, y: 44 - b.y * z, zoom: z }, opts);
+		const z = verticalZoom(W, el.clientHeight, b, bottom);
+		inst.setViewport({ x: W / 2 - (b.x + b.width / 2) * z, y: TOP_PIN - b.y * z, zoom: z }, opts);
 		return;
 	}
 	const all = inst.getNodes();
