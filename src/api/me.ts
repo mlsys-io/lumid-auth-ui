@@ -404,6 +404,8 @@ export const me = {
     const r = await call<{ conflict?: SyncConflict | null }>("GET", `/apps/${encodeURIComponent(app)}/git`);
     return r?.conflict ?? null;
   },
+  // The same read's head and its live sync state (identity liveAppSync), for a "syncing" badge no event will settle.
+  appGitHead: (app: string) => call<unknown>("GET", `/apps/${encodeURIComponent(app)}/git`),
   appGitSync: (app: string, dropLocal: boolean) =>
     call<{ queued?: boolean; intent_id?: string }>("POST", `/apps/${encodeURIComponent(app)}/git/sync`, { drop_local: dropLocal }),
   // An app's repo, read-only (the folder pop-up). Identity asks xp.io as the caller.
@@ -1530,6 +1532,11 @@ export interface MeExperiment {
   // because the badge labels n_zero_reason "metric mismatch" by default, and
   // here the declared name is right — the loop just does not record.
   unrecorded?: boolean;
+  /** Set by the UI (lib/experiment-verdict servedExperiment), never served: the list counted no results, so each
+   *  version's count and mean were read from the detail's curve (its runs). No comparison was made over them. */
+  counted_from_runs?: boolean;
+  /** Set by the UI (lib/pending-versions), never served: versions Add versions saved that the list doesn't carry yet. */
+  pending_arms?: string[];
   best_variant?: string | null; baseline_value?: number | null;
   /** Set by the UI (lib/rankings), never served: the ranking the experiment's own
    *  evidence gives — ties listed, over-limit versions out. Every surface reads

@@ -8,14 +8,16 @@
 //     experiments, config and pages already listens), plus a one-line toast;
 //   - "newer version on git — reload" INSTEAD of a refresh while a form has unsaved edits;
 //   - nothing for a push that is the person's own Studio save (lib/own-saves);
-//   - the "syncing…" / "conflict" state from the scheduler's sync_install result.
+//   - the "updating your app…" / "conflict" state from the scheduler's sync_install result. identity sends that once,
+//     at push time ("pending"), and never when the sync finishes, so while main is pending the badge asks
+//     GET /me/apps/:app/git again (lib/claude-code settleSync) and, once synced, re-reads what comes from the copy.
 // Words and decisions are pure (lib/claude-code.ts, tested).
 
 import { useEffect, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { me, streamAppGit, type MeAppGitEvent } from "@/api/me";
 import {
-	emptyGit, reduceGit, refreshAction, refreshToast, shortRef,
+	emptyGit, headFromGitRead, reduceGit, refreshAction, refreshToast, settleSync, shortRef, SYNC_POLL_MAX_MS, SYNC_POLL_MS,
 	type AppGitState,
 } from "@/lib/claude-code";
 import { isFormDirty, trackFormEdits } from "@/lib/form-dirty";
@@ -35,10 +37,35 @@ let version = 0;
 
 const emit = () => { version++; listeners.forEach((l) => l()); };
 
+/** Apps whose pending sync is being asked about (one loop each). */
+const syncPolls = new Map<string, number>();
+
+function pollSync(app: string, started = Date.now()) {
+	if (syncPolls.has(app)) return;
+	const step = () => {
+		const s = states.get(app);
+		if (!s || s.sync !== "pending" || !users.has(app) || Date.now() - started > SYNC_POLL_MAX_MS) { syncPolls.delete(app); return; }
+		me.appGitHead(app).then((raw) => {
+			const cur = states.get(app);
+			if (!cur) return;
+			const { state, refresh } = settleSync(cur, headFromGitRead(raw));
+			if (state !== cur) { states.set(app, state); emit(); }
+			// The installed copy now has the commit: what the page read from it (workflows, experiments, versions) is read
+			// again, without a toast (it is the change already on screen, usually the person's own save).
+			if (refresh) window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: [...GIT_SCOPES], tool: "app-git-sync", app } }));
+		}).catch(() => { /* asked again below */ }).finally(() => {
+			if (states.get(app)?.sync === "pending") syncPolls.set(app, window.setTimeout(step, SYNC_POLL_MS));
+			else syncPolls.delete(app);
+		});
+	};
+	syncPolls.set(app, window.setTimeout(step, SYNC_POLL_MS));
+}
+
 function onEvent(ev: MeAppGitEvent) {
 	const prev = states.get(ev.app) ?? emptyGit();
 	states.set(ev.app, reduceGit(prev, ev));
 	emit();
+	if (states.get(ev.app)?.sync === "pending" && users.has(ev.app)) pollSync(ev.app);
 	if (!users.has(ev.app)) return;
 	// The person's own save (in flight, or the commit it answered with): the save refreshes what it
 	// changed itself, and "newer version on git — reload" would be about their own edit.
@@ -62,6 +89,7 @@ function acquire(app: string) {
 	trackFormEdits();
 	if (!unsub) unsub = streamAppGit(onEvent);
 	listenForInstalls();
+	if (states.get(app)?.sync === "pending") pollSync(app);
 	if (!cloneUrls.has(app)) {
 		cloneUrls.set(app, null);
 		resolveApp(app);
@@ -109,7 +137,7 @@ function listenForInstalls() {
 
 function release(app: string) {
 	const n = (users.get(app) ?? 1) - 1;
-	if (n > 0) users.set(app, n); else { users.delete(app); window.clearTimeout(retries.get(app)); retries.delete(app); }
+	if (n > 0) users.set(app, n); else { users.delete(app); window.clearTimeout(retries.get(app)); retries.delete(app); window.clearTimeout(syncPolls.get(app)); syncPolls.delete(app); }
 	if (users.size === 0 && unsub) { unsub(); unsub = null; }
 }
 

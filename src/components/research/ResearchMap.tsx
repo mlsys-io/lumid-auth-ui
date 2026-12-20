@@ -25,7 +25,7 @@ import { toast } from "sonner";
 import { useCollapse } from "@/hooks/useCollapse";
 import { openNewWorkflow, useEditWorkflowRequests, useNewWorkflowParam, useNewWorkflowRequests, type EditTab } from "@/components/research/new-workflow";
 import apiClient from "@/api/client";
-import { me, type MeExperiment, type MeExperimentDetail } from "@/api/me";
+import { me, type MeExperiment } from "@/api/me";
 import EvolutionChart, { type EvoSeries } from "@/components/research/EvolutionChart";
 import BestScoreChart from "@/components/research/BestScoreChart";
 import VersionChain from "@/components/research/VersionChain";
@@ -63,6 +63,9 @@ import WorkflowPanel, { NodePanel, CompareView, RunsView, useCycles, wfLabel, ty
 import TrySetups from "@/components/research/TrySetups";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { useRankedExperiments } from "@/hooks/useRankings";
+import { useExperimentDetail, useServedExperiments } from "@/hooks/useExperimentDetail";
+import { usePendingVersions } from "@/hooks/usePendingVersions";
+import { pendingVersionsWords } from "@/lib/pending-versions";
 import { MAX_SIDES } from "@/lib/compare-sides";
 import { picksFromQuery, selectionFromQuery, selectionQuery } from "@/lib/selection-url";
 import { savePicks, startPicks } from "@/lib/compare-picks";
@@ -72,10 +75,10 @@ import type { MeWorkflowRow } from "@/api/me";
 import { experimentsAtWork, experimentWorkWords, type QueueRow } from "@/lib/compute";
 import { dirIdToSec, fmtAgo } from "@/lib/activity";
 import {
-	buildResearchTree, comparabilityNote, experimentStatus, humanId, mapSummary, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
+	buildResearchTree, comparabilityNote, experimentStatus, humanId, mapSummary, workflowCountWords, versionLabel, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
 	type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
 	shortStatus, rowStatus, experimentLoop, runsOfExperiment, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver, bestOf} from "@/lib/research-map";
-import { experimentRunsEmptyWords, experimentVerdict, servedExperiment, triedFromDetail, type VerdictWords } from "@/lib/experiment-verdict";
+import { experimentRunsEmptyWords, experimentVerdict, servedExperiment, type VerdictWords } from "@/lib/experiment-verdict";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
 import { loopLabel } from "@/lib/workflow-names";
 import { appTitle } from "@/components/workflow/AppCard";
@@ -352,8 +355,9 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		onSelect(id, shift);
 	}, [onSelect, onAdd]);
 	const groupById = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups]);
-	// Versions (workflows made from another) are counted as versions, not here.
-	const mainCount = workflows.filter((w) => !w.helper && !w.parent).length;
+	// The same count as the status line above the map (lib/research-map workflowCount): a workflow made from another
+	// is a workflow. The root left those out, so it said 5 under a header saying 6 (2026-12-20 pass).
+	const countWords = workflowCountWords(workflows);
 	const versionOf = useCallback((id: string) => {
 		const [, a, b] = id.split(":");
 		const e = expById.get(a);
@@ -375,7 +379,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	};
 	const describe = useCallback((n: MapNode): string => {
 		if (n.kind === "add") { const w = addWords(n.ref); return `${w.label} ${w.sub}`; }
-		if (n.kind === "app") return `${appTitle(app)}: ${mainCount} workflow${mainCount === 1 ? "" : "s"}${running ? ", running now" : ""}`;
+		if (n.kind === "app") return `${appTitle(app)}: ${countWords}${running ? ", running now" : ""}`;
 		if (n.kind === "workflow") { const w = wfById.get(n.ref); const p = w?.parent ? wfById.get(w.parent) : undefined; return `${w ? wfLabel(w) : n.ref}${w?.parent ? ` (made from ${p ? wfLabel(p) : humanId(w.parent)})` : ""}: ${rowStatus(rows.get(n.ref)).text}`; }
 		if (n.kind === "node") return `${nodeTitle(n.ref)}: holds ${childCount(n.id)}`;
 		if (n.kind === "experiment") {
@@ -390,7 +394,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		if (n.kind === "family") { const f = tree.families.get(n.id); return f ? `${f.name}: ${f.sub} — ${familyStatus(f).text}` : n.ref; }
 		return `Suggested: ${humanId(n.ref)}`;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [app, mainCount, running, expById, versionOf, wfById, rows, childCount, groupById, tree, runDotsBy]);
+	}, [app, countWords, running, expById, versionOf, wfById, rows, childCount, groupById, tree, runDotsBy]);
 	// Each workflow's colour (sidebar bar = map branch = running box).
 	const colorOf = useWorkflowColors();
 	// ONE colour per branch (2026-11-27: "the balls and lines are inconsistent in
@@ -435,7 +439,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	const renderDot = useCallback((n: MapNode) => {
 		const mark = shownMarks.get(n.id);
 		if (n.kind === "app") return <Dot size={DOT_SIZE.app} rings={running ? "live" : true} className="bg-plum-600" label={appTitle(app)} labelClass="text-meta font-semibold text-ink-900"
-			sub={`${mainCount} workflow${mainCount === 1 ? "" : "s"}${running ? " · running now" : ""}`} mark={mark} />;
+			sub={`${countWords}${running ? " · running now" : ""}`} mark={mark} />;
 		if (n.kind === "workflow") {
 			const w = wfById.get(n.ref);
 			const st = rowStatus(rows.get(n.ref));
@@ -561,7 +565,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		}
 		return <Dot size={DOT_SIZE.suggested} orb={false} className="bg-card border border-dashed border-gold-600" label={`Suggested: ${humanId(n.ref)}`} labelClass="text-micro font-medium text-gold-700" mark={mark} />;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [app, running, mainCount, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf, atWork, expShade]);
+	}, [app, running, countWords, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf, atWork, expShade]);
 	// One stage size for every app, set by the screen alone (window height less
 	// where the stage starts) — never by what's in it, whether suggestions wait, or a panel is open (two apps side by
 	// side read as two sizes otherwise; user 2026-11-25). The approval card
@@ -619,32 +623,8 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 // serves cloud apps from the run store). Cached per experiment.
 // `tried`: every version with a ledger row at ANY step. A version a gate
 // stopped at its first step has no row for the experiment's metric, yet it ran.
-type SeriesData = { series: MeExperimentDetail["series"]; runningMean: boolean; tried: string[]; state: Record<string, unknown> | null };
-const seriesCache = new Map<string, SeriesData>();
-function useSeries(app: string, id: string) {
-	const key = `${app}:${id}`;
-	const [s, setS] = useState<SeriesData | null>(() => seriesCache.get(key) ?? null);
-	useEffect(() => {
-		let live = true;
-		setS(seriesCache.get(key) ?? null);
-		me.experiment(app, id)
-			.then((d) => {
-				const v = {
-					series: d.series || [],
-					runningMean: (d as { series_kind?: string }).series_kind === "running_mean",
-					// A version with a point on its own curve ran too (the curve is rebuilt from the run store when the
-					// ledger can't be read, and then `results` is empty).
-					tried: triedFromDetail(d),
-					state: d.state && typeof d.state === "object" ? d.state : null,
-				};
-				seriesCache.set(key, v);
-				if (live) setS(v);
-			})
-			.catch(() => { if (live) setS((cur) => cur ?? { series: [], runningMean: false, tried: [], state: null }); });
-		return () => { live = false; };
-	}, [app, id, key]);
-	return s;
-}
+// The detail read is shared with the map's own list (hooks/useExperimentDetail): one read, one answer on every surface.
+const useSeries = useExperimentDetail;
 
 /** The workflow's failed runs that named a version, newest first, as version → reason:
  *  one small server-filtered read (state=failed, this workflow, 7 days), only for the
@@ -843,6 +823,9 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 	const spark = !(evolution && metric && e.comparable !== false) && evo.some((x) => x.points.length > 1) && !!metric;
 	const tagOf = (id: string) => { const v = versions.find((x) => x.id === id); return v ? { text: v.tag, className: TAG_CLS[v.tag] ?? TAG_CLS.current } : null; };
 	const note = comparabilityNote(e);
+	// Versions saved a moment ago that the installed app doesn't have yet (lib/pending-versions): listed already, and why
+	// they can't run yet in words (2026-12-20: the new version showed only after ~90 s of "syncing…").
+	const pendingNote = pendingVersionsWords((e.pending_arms || []).map((id) => versionLabel(e, id)));
 	// Its workflow's failed runs (the runs feed, newest first): a version whose
 	// latest run failed before any result is said as such, with the reason.
 	const runFailed = useFailedVersionRuns(app, panel && !e.shared ? experimentLoop(e) : "");
@@ -1014,6 +997,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 				{/* The answer open, the rest folded in one list (2026-12-09). */}
 				<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3.5 py-3">
 					{note && <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{note}</p>}
+					{pendingNote && <p role="status" data-exp-pending-versions className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{pendingNote}</p>}
 					{verdict && <VerdictBox v={verdict} experiment={e.id} />}
 					{answer}
 					{/* The answer table is drawn from ledger rows; with none, every declared version is still listed. */}
@@ -1048,6 +1032,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 		<div className="rounded-xl border border-ink-200 bg-card p-3 space-y-2.5 animate-lumen-rise">
 			{head}
 			{note && <div className="text-caption text-ink-700">{note}</div>}
+			{pendingNote && <div role="status" data-exp-pending-versions className="text-caption text-ink-700">{pendingNote}</div>}
 			{chart}
 			{grid}
 			{chain}
@@ -1436,7 +1421,11 @@ export default function ResearchMap({ app }: { app: string }) {
 	const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
 	useEffect(() => { setGone(new Set()); }, [app]);
 	const served = useMemo(() => (gone.size && data ? data.exps.filter((e) => !gone.has(e.id)) : data?.exps ?? EMPTY_EXPS), [data, gone]);
-	const exps = useRankedExperiments(app, served, graph?.spec, graph?.text);
+	// Each row as its detail says it when the list counts nothing for it (lib/experiment-verdict servedExperiment): the
+	// map node, the List and the panel read the same experiment (2026-12-20: "None of its versions has run yet" on the
+	// node beside a panel saying "Strict structure is ahead, 85.4 vs 77.07").
+	const withDetails = usePendingVersions(app, useServedExperiments(app, served));
+	const exps = useRankedExperiments(app, withDetails, graph?.spec, graph?.text);
 	const proposals = data?.proposals ?? [];
 	// A new experiment is written by an intent the scheduler applies a moment
 	// later, so the one refetch on create usually misses it — and the panel

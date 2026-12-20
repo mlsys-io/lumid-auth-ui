@@ -1,5 +1,11 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { OWN_PUSH_TTL_MS, commitOfResult, emptyOwnSaves, isOwnPush, sameCommit, saveEnded, saveStarted } from "./own-saves";
+// What follows a Studio save on a git-backed install (2026-12-20 onboarding pass, item 6): the sync nobody announces,
+// and the versions listed before the experiments list catches up.
+import { emptyGit, headFromGitRead, reduceGit, settleSync, syncDetail, syncWords } from "./claude-code";
+import { PENDING_VERSION_TTL_MS, notePending, pendingVersionsWords, prunePending, savedVersionsToast, withPendingVersions, type PendingStore } from "./pending-versions";
+import { versionsOf, versionsToRun } from "./research-map";
+import type { MeExperiment } from "@/api/me";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -55,6 +61,49 @@ check("commitOfResult reads data.git.sha only", () => {
 	ok(commitOfResult({ ok: true, split: ["workflows/x.yaml"], sha: "merged", git: { sha: SHA, pushed: true } }) === SHA, "the pushed commit");
 	ok(commitOfResult({ ok: true, sha: "merged" }) === null, "a spec sha is not a commit");
 	ok(commitOfResult(undefined) === null, "no result");
+});
+
+const push = { app: "onboarding", ref: "refs/heads/main", sha: SHA, pushed_at: "2026-12-20T12:10:00Z", client: "git", sync: "pending" as const };
+check("a pending sync settles from GET /me/apps/:app/git, and only then re-reads", () => {
+	const pending = reduceGit(emptyGit(), push);
+	ok(pending.sync === "pending", "the push frame says pending");
+	ok(syncWords("pending") === "updating your app…", "the badge says what is going on");
+	ok(/saved in git/.test(syncDetail("pending") || "") && /installed app/.test(syncDetail("pending") || ""), "the tooltip says what is saved and what is still copying");
+	const still = settleSync(pending, headFromGitRead({ ...push, sync: "pending" }));
+	ok(still.state === pending && !still.refresh, "still pending: nothing changes");
+	const done = settleSync(pending, headFromGitRead({ ...push, sync: "synced", tag: null }));
+	ok(done.state.sync === "synced" && done.refresh, "synced: the badge clears and the page reads the copy again");
+	ok(done.state.heads.main.sha === SHA && done.state.heads.main.client === "git", "the head kept");
+	const conflict = settleSync(pending, headFromGitRead({ ...push, sync: "conflict" }));
+	ok(conflict.state.sync === "conflict" && !conflict.refresh, "a conflict is said, nothing re-read");
+	const older = settleSync(pending, headFromGitRead({ ...push, sha: OTHER, pushed_at: "2026-12-20T11:00:00Z", sync: "synced" }));
+	ok(older.state === pending, "an older head never settles a newer push");
+	ok(settleSync(reduceGit(emptyGit(), { ...push, sync: "synced" }), headFromGitRead(push)).refresh === false, "nothing pending: nothing to do");
+	ok(headFromGitRead(null) === null && headFromGitRead({ app: "x" }) === null, "junk is no head");
+});
+
+const evolve = (over: Partial<MeExperiment> = {}): MeExperiment => ({
+	id: "evolve_case", hypothesis: "", kind: "arms", status: "active", criteria_met: false, n_results: 6,
+	arms: [{ id: "current", title: "As it is" }, { id: "structured", title: "Strict structure" }],
+	variants: { current: { n: 3, mean: 77.07 }, structured: { n: 3, mean: 85.4 } }, ...over,
+} as MeExperiment);
+check("a saved version is listed at once, can't be run until the copy lands, and leaves when the list has it", () => {
+	const store: PendingStore = new Map();
+	notePending(store, "onboarding", "evolve_case", [{ id: "answer_first", title: "Answer first", inputs: { style: "Lead with the answer." } }], 1000);
+	const e = withPendingVersions(evolve(), store, "onboarding", 2000);
+	ok(JSON.stringify(e.pending_arms) === JSON.stringify(["answer_first"]), "named as pending");
+	ok(versionsOf(e).some((v) => v.id === "answer_first" && v.tag === "not run yet"), "listed with the others at once");
+	ok(!versionsToRun(e).ids.includes("answer_first"), "not offered to run before the install has it");
+	ok(withPendingVersions(evolve(), store, "other", 2000).pending_arms === undefined, "another app's experiment is untouched");
+	ok(/Saved: Answer first\. .*copying the change from git into your installed app/.test(pendingVersionsWords(["Answer first"]) || ""), pendingVersionsWords(["Answer first"]) || "");
+	ok(pendingVersionsWords([]) === null, "nothing pending, nothing said");
+	ok(/once lum\.id has copied the change/.test(savedVersionsToast(1)), "the toast says when it can run");
+	const listed = evolve({ arms: [...(evolve().arms || []), { id: "answer_first" }] });
+	ok(withPendingVersions(listed, store, "onboarding", 3000) === listed, "the list has it: the same object");
+	ok(prunePending(store, "onboarding", [listed], 3000) && store.size === 0, "and it is forgotten");
+	notePending(store, "onboarding", "evolve_case", [{ id: "late" }], 0);
+	ok(withPendingVersions(evolve(), store, "onboarding", PENDING_VERSION_TTL_MS + 1).pending_arms === undefined, "too old: not listed");
+	ok(prunePending(store, "onboarding", [], PENDING_VERSION_TTL_MS + 1) && store.size === 0, "too old: forgotten");
 });
 
 export function run(): number {

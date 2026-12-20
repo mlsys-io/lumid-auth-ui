@@ -154,7 +154,7 @@ test('badge words: sha, version, pushed ago, via client', () => {
 });
 
 test('sync words and commit link', () => {
-	assert.equal(C.syncWords('pending'), 'syncing…');
+	assert.equal(C.syncWords('pending'), 'updating your app…');
 	assert.match(C.syncWords('conflict'), /^conflict/);
 	assert.equal(C.syncWords('synced'), null);
 	assert.equal(C.commitUrl('https://xp.io/demo/demo-app.git', 'abc'), 'https://xp.io/demo/demo-app/commit/abc');
