@@ -74,11 +74,11 @@ export default function AppHome() {
               </button>
             ))}
             <Link
-              to="/onboarding/welcome"
+              to="/onboarding/domain"
               className="inline-flex items-center gap-1.5 text-xs text-white/80 hover:text-white hover:underline ml-1"
             >
               <GraduationCap className="w-3 h-3" />
-              welcome tour
+              learn Lumid
             </Link>
           </div>
         </div>

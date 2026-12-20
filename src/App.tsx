@@ -21,7 +21,6 @@ import { SuperAdminGuard } from "./components/super-admin-guard";
 // those re-exported the moved pages/dashboard/* files, which would otherwise
 // drag the deprecated files back into the build graph.) UserLayout likewise
 // has no route.
-const OnboardingWelcome = lazy(() => import("./pages/onboarding/welcome"));
 const OnboardingDomain  = lazy(() => import("./pages/onboarding/domain"));
 const OnboardingReady   = lazy(() => import("./pages/onboarding/ready"));
 // /go-composer — Phase A1's xp.io/go composer. Lives in lumid_ui so
@@ -676,14 +675,8 @@ export default function App() {
               because BrowserRouter basename strips the prefix at runtime.
               Replaces /dashboard/{marketplace,loops,knowledge,results}
               for the user persona; admins keep the /dashboard/* shell. */}
-          <Route
-            path="/onboarding/welcome"
-            element={
-              <AuthGuard requireAuth={true}>
-                <OnboardingWelcome />
-              </AuthGuard>
-            }
-          />
+          {/* The welcome page's one button led to the start page; since that page has one card (2026-12-20) it is the welcome. */}
+          <Route path="/onboarding/welcome" element={<Navigate to="/onboarding/domain" replace />} />
           <Route
             path="/onboarding/domain"
             element={
