@@ -1,5 +1,5 @@
 // Research Fleet API reference. Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { FLEET_API, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls } from "./fleet-api";
+import { SBX_QUICKSTART, FLEET_API, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls } from "./fleet-api";
 import { headingId } from "./heading-id";
 
 type Check = { name: string; run: () => void };
@@ -49,7 +49,7 @@ check("audit 2026-11-29: what the live sites actually do", () => {
 	// nginx gates /sbx/nus/ to admins (fleet admin check) except GET /gpu-map.
 	eq(agentGuide("nus").includes("NUS is admin+") && !agentGuide("office").includes("admin+:"), true);
 	eq(agentGuide("nus").includes("scope `*`"), true);
-	eq(agentGuide("home").includes("share at home and office"), true);
+	eq(agentGuide("home").includes("8 GB share at home"), true);
 	eq(agentGuide("nus").includes("nvidia.com/gpu=0") && !agentGuide("office").includes("nvidia.com/gpu=0"), true);
 });
 
@@ -83,3 +83,11 @@ export function run(): number {
 	return failed;
 }
 export const caseCount = checks.length;
+
+check("runmesh sbx: the roster is listed, the quickstart names the E2B domain, and the low-use GPU stop is gone", () => {
+	const all = FLEET_API.flatMap((g) => g.endpoints.map((e) => `${e.method} ${e.path}`));
+	eq(all.includes("GET /api/v1/me/fleet/sbx-roster"), true);
+	eq(SBX_QUICKSTART.code.includes("E2B_DOMAIN=sbx.runmesh.ai") && SBX_QUICKSTART.code.includes("\n"), true);
+	for (const site of ["home", "office", "nus"] as const) eq(agentGuide(site).includes("under 10%"), false, site);
+	eq(agentGuide("office").includes("sbx-roster"), true);
+});

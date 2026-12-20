@@ -99,6 +99,13 @@ export const FLEET_API: FleetApiGroup[] = [
 			{ method: "DELETE", path: "/api/v1/identity/personal-access-tokens/{id}", does: "revoke one" },
 		],
 	},
+	{
+		id: "sbx", title: "runmesh sandboxes (sbx): the fleet's servers and your usage", service: "identity",
+		intro: "CPU and GPU sandboxes on runmesh.ai are created with the E2B SDK (see the box above), not with these routes. This one read tells you what the fleet has right now.",
+		endpoints: [
+			{ method: "GET", path: "/api/v1/me/fleet/sbx-roster", does: "every sandbox server (CPU vCPU in use of total; GPU cards and 8 GB slices free), per supplier, plus sandbox sessions started all time and in the last 30 days" },
+		],
+	},
 ];
 
 /** The machine-readable specs (OpenAPI) for one site — give these to an agent instead of a hand-written list. */
@@ -121,6 +128,26 @@ export function curlFor(g: FleetApiGroup, e: FleetEndpoint, site: FleetSite): st
 	return parts.join(" ");
 }
 
+/** How to create a runmesh sandbox (CPU or GPU) with the E2B SDK. Domain and key shape as in the runmesh quickstart. */
+export const SBX_QUICKSTART = {
+	intro:
+		"CPU and GPU sandboxes on runmesh.ai speak the E2B API, so the E2B SDK works unchanged: point it at " +
+		"sbx.runmesh.ai and use a runmesh API key (bk_live_…, from the runmesh.ai console). They are billed per second " +
+		"from your runmesh balance. GPU sandboxes (a whole card or an ~8 GB slice of one) are limited to internal accounts for now. The " +
+		"servers and what is free are in the last list below.",
+	code: [
+		"pip install e2b",
+		"export E2B_DOMAIN=sbx.runmesh.ai",
+		"export E2B_API_KEY=bk_live_…        # a runmesh key, not a lum.id token",
+		"python - <<'PY'",
+		"from e2b import Sandbox",
+		"sbx = Sandbox.create()               # CPU sandbox",
+		"print(sbx.commands.run('uname -a').stdout)",
+		"sbx.kill()",
+		"PY",
+	].join("\n"),
+};
+
 /** The SSH front door answers on 8443 for every site (the old per-site ports still work as a fallback). */
 const GATEWAY: Record<FleetSite, number> = { home: 8443, office: 8443, nus: 8443 };
 const SANDBOX_HOME: Record<FleetSite, string> = {
@@ -131,7 +158,7 @@ const SANDBOX_HOME: Record<FleetSite, string> = {
 /** Who may rent which cards (GPU_ADMIN_PRODUCTS per site; checked live 2026-11-29). */
 const GPU_ACCESS: Record<FleetSite, string> = {
 	home: "every card (RTX PRO 4000, whole or as ~8 GB shares) is open to everyone",
-	office: "RTX 6000 Ada and RTX 5090 cards (whole or shared) are admin-only — with a token,\n  only one with scope `*`; the RTX 5080 is open to everyone",
+	office: "the office GPU machines (luyao0–luyao4: RTX 6000 Ada, RTX 5090, RTX 5080) are run as runmesh sandboxes (GPU there is internal accounts only for now), not\n  through this site; it keeps only its older boxes",
 	nus: "whole H100/H200 cards need an admin session or a token with scope `*`\n  (a narrower admin token sees only the MIG slices of an H100)",
 };
 const LIMITS: Record<FleetSite, string> = {
@@ -241,6 +268,11 @@ ${site === "nus" ? "- NUS is admin+: other accounts get 403 from every call exce
   \`ctl quota ${site}\` (the site is always written out; options are optional and the site's defaults apply). At home and
   office the first sandbox is created via the API/Studio, which sets up the namespace.
 
+## runmesh sandboxes (CPU and GPU, E2B-compatible)
+- runmesh.ai also runs CPU sandboxes (and GPU ones for internal accounts) behind the E2B SDK: E2B_DOMAIN=sbx.runmesh.ai,
+  a runmesh key in E2B_API_KEY. What the fleet has free right now: GET https://lum.id/api/v1/me/fleet/sbx-roster.
+  The rest of this brief is for this site's sandbox-control API.
+
 ## Where files go (same paths on every cluster)
 Inside a sandbox:
 - \`/home/<you>\` — KEEP WORK HERE. ${SANDBOX_HOME[site]}. Survives deleting the sandbox; per site.
@@ -277,9 +309,8 @@ and pulls from docker.io, nvcr.io, ghcr.io and quay.io go through the NUS mirror
 - ${LIMITS[site]}; lifetime ≤ 48 h (CPU) / 24 h (GPU).
 - 2 public ports per sandbox from ONE pool of 48 shared by all sites; port 22 is refused.
 - Dataset upload: 1 GB per file.
-- GPUs: DEDICATED ("gpu":N) = whole cards, yours alone — stopped if GPU use averages under 10% over an hour, so keep
-  the card busy or use a shared piece. SHARED ("gpu_slice":"<id>" from \`gpu.slices\` in GET /sandboxes: a MIG slice
-  at NUS, a ~8 GB share at home and office) is never stopped for low use. \`GET ${sbx}/gpu-map\` shows what is free.
+- GPUs: a whole card ("gpu":N) is yours alone. A piece of one ("gpu_slice":"<id>" from \`gpu.slices\` in GET /sandboxes:
+  a MIG slice at NUS, a ~8 GB share at home) is cheaper. \`GET ${sbx}/gpu-map\` shows what is free.
 
 ## Keeping a box, and when something is wrong
 - Running out of time? POST ${sbx}/sandboxes/<name>/extend {"hours":8} (a GPU box: not while others wait for a GPU).

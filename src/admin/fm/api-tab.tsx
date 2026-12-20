@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Bot, Copy, KeyRound } from "lucide-react";
-import { AMD_ACCESS, AMD_FLEET_BASE, FLEET_API, FLEET_SITES, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls, type FleetSite } from "../../lib/fleet-api";
+import { AMD_ACCESS, AMD_FLEET_BASE, FLEET_API, SBX_QUICKSTART, FLEET_SITES, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls, type FleetSite } from "../../lib/fleet-api";
 
 const METHOD_TONE: Record<string, string> = {
 	GET: "bg-lagoon-50 text-lagoon-700", POST: "bg-gold-50 text-gold-700",
@@ -49,6 +49,18 @@ export default function ApiTab() {
 					{" · "}
 					<a className="font-mono text-plum-700 underline" href={specUrls(site).fleet} target="_blank" rel="noreferrer">FlowMesh</a>
 					<span className="text-ink-600"> (send your token; every route there, including ones not listed below)</span>
+				</div>
+			</section>
+
+			<section className="rounded-lg border border-lagoon-200 bg-card p-4" data-testid="api-sbx-quickstart">
+				<h3 className="text-title font-medium text-ink-900">runmesh sandboxes — create one with the E2B SDK</h3>
+				<p className="mt-1 max-w-3xl text-caption text-ink-700">{SBX_QUICKSTART.intro}</p>
+				<div className="mt-2 flex min-w-0 items-start gap-2">
+					<pre className="min-w-0 flex-1 overflow-x-auto rounded bg-ink-50 px-2 py-1.5 font-mono text-caption text-ink-800">{SBX_QUICKSTART.code}</pre>
+					<button type="button" onClick={() => void copy(SBX_QUICKSTART.code)} aria-label="copy E2B quickstart"
+						className="mt-1 shrink-0 rounded p-1 text-ink-600 hover:bg-ink-100 hover:text-ink-900">
+						<Copy className="h-3.5 w-3.5" aria-hidden />
+					</button>
 				</div>
 			</section>
 
