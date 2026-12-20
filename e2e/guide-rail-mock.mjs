@@ -277,6 +277,33 @@ for (const dark of [false, true]) {
 		assert(await page.locator('[data-guide="workflow.run"][data-guide-workflow="solve_case"]').count() > 0
 			&& await page.locator('[data-guide="workflow.run"][data-guide-workflow="check_setup"]').count() === 0, `${theme} map: Show me went to solve_case's panel`);
 		assert(runRing, `${theme} map: the ring is on solve_case's Run, not another workflow's`);
+		// Spec 36: the Run button re-renders under the ring (Run → "Running…", or WorkflowPanel swaps its plain button
+		// for its menu button). Stand a copy in its place, as a re-render would, then put the original back: the ring
+		// must follow the anchor both times, never close silently.
+		const RUN = '[data-guide="workflow.run"][data-guide-workflow="solve_case"]';
+		await page.evaluate((sel) => {
+			const orig = document.querySelector(sel);
+			const copy = orig.cloneNode(true);
+			copy.setAttribute('data-test-copy', '');
+			orig.replaceWith(copy);
+			window.__guideRun = orig;
+		}, RUN);
+		assert(await ringOn(`${RUN}[data-test-copy]`), `${theme} map: the ring finds the re-rendered Run (no silent close)`);
+		await page.evaluate(() => { document.querySelector('[data-test-copy]').replaceWith(window.__guideRun); });
+		assert(await ringOn(RUN) && await page.locator('[data-guide-missing]').count() === 0, `${theme} map: …and follows it back`);
+		// Truly gone: after the short re-find the rail says the control isn't on this page.
+		await page.evaluate((sel) => {
+			const orig = document.querySelector(sel);
+			window.__guideRunAt = [orig.parentNode, orig.nextSibling];
+			orig.remove();
+		}, RUN);
+		await page.locator('[data-guide-missing]').waitFor({ timeout: 6000 }).catch(() => {});
+		assert(await page.locator('[data-guide-missing]').count() === 1 && await page.locator('[data-guide-spotlight]').count() === 0,
+			`${theme} map: a Run that is gone says "not on this page", never a silent close`);
+		await page.evaluate(() => { const [p, next] = window.__guideRunAt; p.insertBefore(window.__guideRun, next); });
+		// Ring it again for the screenshot below (its Esc closes the ring, not the panel).
+		await page.locator('[data-guide-show]').click();
+		await ringOn(RUN);
 		await page.screenshot({ path: `${OUT}/map-desktop-1500-${theme}-run.png` });
 		await closeSpot();
 		// Item 4: the panel's graph carries the stage ids and titles; only stages count; analyze is the measurement.
