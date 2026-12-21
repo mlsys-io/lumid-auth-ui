@@ -114,15 +114,15 @@ check("siteUsage: a site of GPU servers only points at the GPU table, not 'no ro
 check("fleetTotals: CPU cap/use over CPU servers taking work; GPU slices and cards over GPU servers", () => {
 	const ns = nodesOf(rawNode({ vcpu_total: 32, vcpu_cap: 160, vcpu_used: 6, mem_mib_cap: 65536, mem_mib_used: 4096, live_sandboxes: 3 }),
 		rawNode({ host: "luyao0", site: "office", live_sandboxes: 2, gpu: { free: 1, driver: "615", slices_total: 12, slices_free: 9, cards: [bigCard(0, true, true), bigCard(1)] } }));
-	const t = fleetTotals(ns);
-	eq([t.cpu.servers, t.cpu.capCores, t.cpu.usedCores, t.cpu.running, t.cpu.coresText], [1, 160, 6, 3, "6 of 160 vCPU in use"]);
+	const t = fleetTotals(ns); // a GPU server's cores are in the CPU pool too (2026-12-22)
+	eq([t.cpu.servers, t.cpu.capCores, t.cpu.usedCores, t.cpu.running, t.cpu.coresText], [2, 192, 14, 3, "14 of 192 vCPU in use"]);
 	eq(t.gpu?.slicesText, "3 of 12 slices in use"); eq(t.gpu?.cardsText, "1 of 2 cards touched (whole or sliced)"); eq(t.gpu?.running, 2);
 	eq(fleetTotals(nodesOf(rawNode({}))).gpu, null);
 });
 check("totalUsageLine: one line, CPU then GPU", () => {
 	const ns = nodesOf(rawNode({ vcpu_cap: 160, vcpu_used: 6, mem_mib_cap: 65536, mem_mib_used: 4096, live_sandboxes: 3 }),
 		rawNode({ host: "luyao0", site: "office", gpu: { free: 1, driver: "615", slices_total: 12, slices_free: 9, cards: [bigCard(0, true, true), bigCard(1)] } }));
-	eq(totalUsageLine(ns), "CPU 6 of 160 vCPU (32 real cores) · 4 of 64 GB in use · 3 running  |  GPU 3 of 12 slices in use · 2 running");
+	eq(totalUsageLine(ns), "CPU 14 of 192 vCPU (64 real cores) · 12 of 112 GB in use · 3 running  |  GPU 3 of 12 slices in use · 2 running");
 	eq(totalUsageLine(nodesOf(rawNode({ vcpu_cap: 10, vcpu_used: 1 }))).includes("GPU"), false);
 	eq(totalUsageLine([]), "No sandbox servers reported.");
 });
