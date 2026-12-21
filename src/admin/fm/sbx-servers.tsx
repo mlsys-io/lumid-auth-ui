@@ -100,7 +100,11 @@ export function useSbxRoster(): SbxRosterResult | null {
 /** Sandbox servers, one section: a summary line (all sites, CPU and GPU together), a legend of site colours, then every
  *  server in ONE grid, ordered by site then name, each tile tagged top-right with its site. `others` = machines outside
  *  sandbox control, listed apart in the same tile shape. */
-export function SbxSection({ res, models, others }: { res: SbxRosterResult | null; models?: Map<string, string>; others?: ReactNode }) {
+export function SbxSection({ res, models, others, extras, extraCount = 0 }: {
+	res: SbxRosterResult | null; models?: Map<string, string>; others?: ReactNode;
+	/** Servers a site runs but sbx rents out (GB10, Radeon 8060S): tiles in the same grid as every server, no heading of their own. */
+	extras?: ReactNode; extraCount?: number;
+}) {
 	const nodes = res?.status === "ok" ? res.roster.nodes : null;
 	const flat = useMemo(() => (nodes ? flatServers(nodes) : []), [nodes]);
 	const legend = useMemo(() => (nodes ? siteLegend(nodes) : []), [nodes]);
@@ -110,7 +114,7 @@ export function SbxSection({ res, models, others }: { res: SbxRosterResult | nul
 	if (res.status === "unavailable") {
 		return <p className="text-caption text-ink-600" data-testid="sbx-roster-unavailable">{unavailableNote(res.reason)}</p>;
 	}
-	const count = flat.length;
+	const count = flat.length + extraCount;
 	return (
 		<div className="space-y-2" data-testid="sbx-roster">
 			<p className="text-caption font-medium text-ink-800" data-testid="sbx-roster-total">
@@ -129,7 +133,8 @@ export function SbxSection({ res, models, others }: { res: SbxRosterResult | nul
 			)}
 			<div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-1" data-testid="sbx-every-server">
 				{flat.map((f) => <ServerCard key={f.view.key} v={f.view} g={gpus.get(f.view.key)} site={f.site} siteLabel={f.label} />)}
-				{!flat.length && <p className="col-span-full text-caption text-ink-600">No sandbox servers reported.</p>}
+				{extras}
+				{!count && <p className="col-span-full text-caption text-ink-600">No sandbox servers reported.</p>}
 			</div>
 			{others}
 		</div>

@@ -178,6 +178,10 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 	const directory = useUserDirectory(!!admin && show !== "machines");
 	const jobs = useMemo(() => (fmJobs ? workerJobRows(fmJobs.tasks, fmJobs.workers, SANDBOX_SITES) : null), [fmJobs]);
 	const unreadable = (admin?.sites ?? []).filter((x) => !x.ok);
+	const rest = useMemo(() => SANDBOX_SITES.flatMap((site) => (state[site]?.map?.nodes ?? [])
+		.filter((n) => !sbxGpuHosts.has(machineName(n.node).toLowerCase())).map((n) => ({ site, n }))), [state, sbxGpuHosts]);
+	const viaApi = useMemo(() => rest.filter(({ n }) => /GB10|8060S/i.test(n.product ?? "")), [rest]);
+	const outside = useMemo(() => rest.filter((x) => !viaApi.includes(x)), [rest, viaApi]);
 
 	return (
 		<div className="space-y-4" data-testid="fleet-gpus">
@@ -201,25 +205,17 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 				)}
 			</div>
 
-				<SbxSection res={sbxRes} models={gpuModels} others={(() => {
+				<SbxSection res={sbxRes} models={gpuModels}
+					// GB10 and Radeon 8060S machines are created, billed and killed through the sandbox API now (their own site runs the box):
+					// they sit in the same grid as every other server, no heading of their own (operator 2026-12-22).
+					extraCount={viaApi.length}
+					extras={viaApi.map(({ site, n }) => <MachineCard key={`${site}/${n.node}`} n={n} site={site} />)}
+					others={(() => {
 					// Machines sandbox control doesn't run (old k8s MIG / KAI maps): listed apart, same card shape.
-					const rest = SANDBOX_SITES.flatMap((site) => (state[site]?.map?.nodes ?? [])
-						.filter((n) => !sbxGpuHosts.has(machineName(n.node).toLowerCase())).map((n) => ({ site, n })));
 					const bad = SANDBOX_SITES.filter((site) => state[site]?.error);
-					if (!rest.length && !bad.length) return null;
-					// GB10 and Radeon 8060S machines are created, billed and killed through the sandbox API now (their own site runs the box).
-					const viaApi = rest.filter(({ n }) => /GB10|8060S/i.test(n.product ?? ""));
-					const outside = rest.filter((x) => !viaApi.includes(x));
+					if (!outside.length && !bad.length) return null;
 					return (
 						<div data-testid="gpu-other-machines">
-							{viaApi.length > 0 && (
-								<div data-testid="gpu-via-sandbox-api" className="mb-2">
-									<div className="mb-1 text-micro text-ink-600">Rented through the sandbox API, run by their site</div>
-									<div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-1">
-										{viaApi.map(({ site, n }) => <MachineCard key={`${site}/${n.node}`} n={n} site={site} />)}
-									</div>
-								</div>
-							)}
 							{outside.length > 0 && (<>
 							<div className="mb-1 text-micro text-ink-600">Not in sandbox control</div>
 							<div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-1">
