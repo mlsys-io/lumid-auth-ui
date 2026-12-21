@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { parseRoster } from "../api/sbxRoster";
 import { ROSTER_FIXTURE, ROSTER_FIXTURE_RAW } from "./sbx-roster.fixtures";
-import { cardChips, cardsText, fleetTotals, gpuServers, totalUsageLine, gpuTotalLine, groupBySite, serverView, siteUsage, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
+import { flatServers, fleetWorkLine, siteLegend, siteSlot, cardChips, cardsText, fleetTotals, gpuServers, totalUsageLine, gpuTotalLine, groupBySite, serverView, siteUsage, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -145,6 +145,28 @@ check("gpu slices: a whole-rented card is all taken; a broker without slice coun
 check("gpu slices: a server not taking work offers none", () => {
 	const v = gpuServers(nodesOf(rawNode({ state: "draining", gpu: { free: 2, driver: "615", slices_total: 12, slices_free: 12, cards: [bigCard(0), bigCard(1)] } })))[0];
 	eq([v.slicesFree, v.wholeFree], [0, 0]); eq(v.cells.every((c) => c.kind === "down"), true);
+});
+
+check("flat list: one list, sites in order then hostname; same count as the nodes", () => {
+	const f = flatServers(ROSTER_FIXTURE);
+	eq(f.length, ROSTER_FIXTURE.length);
+	const sites = f.map((x) => x.site);
+	const order = ["home", "office", "nus", "cloud"];
+	const rank = sites.map((s) => { const i = order.indexOf(s); return i < 0 ? 9 : i; });
+	eq(rank, [...rank].sort((a, b) => a - b), "site order");
+	eq(f.every((x) => x.view.hostname === x.node.hostname || x.view.key === x.node.hostname || !!x.view.key), true);
+});
+check("site colour: fixed for known sites, stable and in range for any other, case-insensitive", () => {
+	eq([siteSlot("home"), siteSlot("office"), siteSlot("nus"), siteSlot("cloud")], [0, 1, 2, 3]);
+	eq(siteSlot("Home"), siteSlot("home"));
+	eq(siteSlot("lab-x"), siteSlot("lab-x"));
+	for (const s of ["a", "lab-x", "zzz", "", "weird site"]) eq(siteSlot(s) >= 0 && siteSlot(s) < 8, true, s);
+});
+check("legend: one chip per site, tooltip carries the per-site numbers; summary adds servers taking work", () => {
+	const l = siteLegend(ROSTER_FIXTURE);
+	eq(l.map((x) => x.site), groupBySite(ROSTER_FIXTURE).map((g) => g.site));
+	for (const x of l) eq(/taking work/.test(x.title) && /vCPU/.test(x.title) && /GB/.test(x.title) && /running/.test(x.title), true, x.site);
+	eq(/^\d+ taking work · /.test(fleetWorkLine(ROSTER_FIXTURE)), true);
 });
 
 export function run(): number {

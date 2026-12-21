@@ -8,10 +8,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { SbxSection, useSbxRoster } from "./sbx-servers";
+import { SbxSection, SiteTag, siteTileCls, useSbxRoster } from "./sbx-servers";
 import { gpuServers } from "../../lib/sbx-roster-view";
 import { getGpuMap, SANDBOX_SITES, type AdminSandbox } from "../../api/sandboxes";
-import { machineName } from "../../lib/fleet-view";
+import { machineName, siteName } from "../../lib/fleet-view";
 import { listTasksForSite, listWorkers, type FmTask, type FmWorker } from "../../api/fm";
 import { onWorkerFor, whoIs, workerJobRows } from "../../lib/worker-jobs";
 import { fetchAdminUsers } from "../../api/super-admin";
@@ -67,11 +67,11 @@ function Swatch({ cls, label }: { cls: string; label: string }) {
 function MachineCard({ n, site }: { n: GpuMapNode; site: string }) {
 	const off = n.ready === false;
 	return (
-		<div className="rounded-md border border-ink-200 bg-card p-1.5 text-micro" data-testid={`gpu-node-${n.node}`}>
+		<div className={cn("rounded-md border p-1.5 text-micro", siteTileCls(site))} data-testid={`gpu-node-${n.node}`}>
 			<div className="flex items-center gap-1.5">
 				<span className={cn("h-2 w-2 shrink-0 rounded-full", off ? "bg-brick-500" : n.cordoned || n.reslice?.changing ? "bg-ember-500" : "bg-gold-500")} />
 				<span className="min-w-0 truncate font-medium text-ink-900">{machineName(n.node)}</span>
-				<span className="ml-auto text-micro text-ink-600">{site}</span>
+				<SiteTag site={site} label={siteName(site) || site} />
 			</div>
 			<div className="mt-0.5 truncate text-ink-700">{n.cards} × {shortCard(n.product)}{n.memory_gb ? ` · ${n.memory_gb} GB` : ""}</div>
 			<div className="mt-1"><Cells n={n} /></div>

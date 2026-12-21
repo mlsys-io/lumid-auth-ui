@@ -368,3 +368,41 @@ export function totalUsageLine(nodes: SbxNode[]): string {
 	const cpu = `CPU ${t.cpu.usedCores} of ${t.cpu.capCores} vCPU${t.cpu.physCores && t.cpu.physCores !== t.cpu.capCores ? ` (${t.cpu.physCores} real cores)` : ""} · ${t.cpu.memText} · ${t.cpu.runningText}`;
 	return t.gpu ? `${cpu}  |  GPU ${t.gpu.slicesText} · ${t.gpu.runningText}` : cpu;
 }
+
+// ---- one flat list, colour-coded by site -----------------------------------------------------------------------------
+
+/** Known sites keep a fixed chart slot (0..7 = chart-1..8) so a colour never moves when another site appears or goes away. */
+const SITE_SLOT: Record<string, number> = { home: 0, office: 1, nus: 2, cloud: 3, amd: 4, vast: 5 };
+export const SITE_SLOTS = 8;
+
+/** The chart slot (0..7) of a site: fixed for the known ones, a stable hash of the name for any other. Same site, same colour. */
+export function siteSlot(site: string): number {
+	const s = site.trim().toLowerCase();
+	if (s in SITE_SLOT) return SITE_SLOT[s];
+	let h = 0;
+	for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+	return h % SITE_SLOTS;
+}
+
+/** Every server of every site in one list: by site (Home, Office, NUS, Cloud, then others by name), then hostname.
+ *  Sorted by site so each colour forms a run and the list stays steady between refreshes (load order would reshuffle it). */
+export function flatServers(nodes: SbxNode[]): { site: string; label: string; node: SbxNode; view: ServerView }[] {
+	return groupBySite(nodes).flatMap((g) => g.nodes.map((node, i) => ({ site: g.site, label: g.label, node, view: g.servers[i] })));
+}
+
+/** One legend chip per site that has servers: its name, colour slot and the per-site numbers (for the tooltip). */
+export function siteLegend(nodes: SbxNode[]): { site: string; label: string; slot: number; servers: number; title: string }[] {
+	return siteUsage(nodes).map((u) => ({
+		site: u.site, label: u.label, slot: siteSlot(u.site), servers: u.servers,
+		title: `${u.label}: ${u.active} of ${u.servers} ${u.servers === 1 ? "server" : "servers"} taking work · ${u.vcpuText} · ${u.memText} · ${u.liveText} · ${u.roomText}`,
+	}));
+}
+
+/** The summary's extra part: servers taking work, and room for new CPU sandboxes across all sites. */
+export function fleetWorkLine(nodes: SbxNode[]): string {
+	const up = nodes.filter(takesWork).length;
+	const room = siteUsage(nodes).reduce((a, s) => a + s.room, 0);
+	const cpuUp = nodes.some((n) => takesWork(n) && !n.gpu);
+	const roomText = !cpuUp ? "GPU servers only" : room > 0 ? `room for ${room} more (${ROOM_VCPU} vCPU · ${ROOM_MEM_MIB / 1024} GB each)` : "no room for a new one";
+	return `${up} taking work · ${roomText}`;
+}
