@@ -9,8 +9,8 @@
 // the last known snapshot with a warning badge.
 
 import { useSbxRoster } from "../../admin/fm/sbx-servers";
-import { fleetTotals } from "../../lib/sbx-roster-view";
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { modelSlots } from "../../lib/model-colors";
 import { vastCreditLine, type VastBalance } from "../../lib/vast-credit";
 import { SANDBOX_SITES, listAllSandboxesForSite } from "../../api/sandboxes";
 import GpusTab, { type AdminBoxes } from "../../admin/fm/gpus-tab";
@@ -728,13 +728,17 @@ function ThroughputSource({ sources }: { sources: ThroughputEntry[] }) {
 		...rows.map((c) => modelKey(c.srcId, c.model)),
 	])).sort();
 	const srcName = new Map(sources.map((s) => [s.id, s.name]));
+	const modelOf = (k: string) => k.slice(k.indexOf(':', THROUGHPUT_KEY_PREFIX.length) + 1);
 	const keyLabel = (k: string) => {
 		const i = k.indexOf(':', THROUGHPUT_KEY_PREFIX.length);
 		const srcId = k.slice(THROUGHPUT_KEY_PREFIX.length, i);
 		const model = k.slice(i + 1);
 		return multi ? `${model} · ${srcName.get(srcId) ?? srcId}` : model;
 	};
-	const color = (k: string) => chart[Math.max(0, keys.indexOf(k)) % chart.length];
+	// Colour by MODEL NAME from a registry that never reassigns (lib/model-colors.ts), not by position in `keys`:
+	// the old index rule moved every later model whenever one appeared or went idle, and differed per source.
+	const slotOf = modelSlots(keys.map(modelOf), chart.length);
+	const color = (k: string) => chart[slotOf[modelOf(k)] ?? 0];
 	const byMinute = new Map<number, Map<string, number>>();
 	for (const { id, usage } of sources) {
 		for (const p of usage.series ?? []) {
@@ -2933,22 +2937,16 @@ function TokenTotalsBar({ pub = false }: { pub?: boolean }) {
 }
 
 // SandboxSummaryBar: the sandbox fleet at a glance, beside the token totals: what is running and how much of the cap is
-// in use, CPU then GPU. Same roster read as the Sandboxes page; renders nothing until it answers.
+// in use, CPU then GPU. (Running now / servers / vCPU / GB / slices are in the Sandbox servers section below, once.) Same roster read as the Sandboxes page; renders nothing until it answers.
 function SandboxSummaryBar() {
 	const res = useSbxRoster();
 	if (res?.status !== 'ok' || !res.roster.nodes.length) return null;
-	const nodes = res.roster.nodes;
-	const t = fleetTotals(nodes);
 	const ss = res.roster.sessions;
-	const running = t.cpu.running + (t.gpu?.running ?? 0);
-	const servers = t.cpu.servers + (t.gpu?.servers ?? 0);
-	const detail = `CPU ${t.cpu.usedCores} of ${t.cpu.capCores} vCPU · ${t.cpu.usedGb} of ${t.cpu.capGb} GB${t.gpu ? ` · GPU ${t.gpu.slicesUsed} of ${t.gpu.slicesTotal} slices` : ''}`;
 	return (
-		<div className="h-full rounded-lg border border-border bg-card px-4 py-3" data-testid="sandbox-summary" title={detail}>
+		<div className="h-full rounded-lg border border-border bg-card px-4 py-3" data-testid="sandbox-summary">
 			<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
 				<span className="eyebrow text-ink-600">Sandbox sessions, all time</span>
 				<span className="font-display text-h2 tabular-nums text-ink-900" title={ss ? `${ss.total.toLocaleString()} sessions` : undefined}>{ss ? fmtBig(ss.total) : '—'}</span>
-				<span className="ml-auto text-caption text-ink-600">{running} running now · {servers} servers</span>
 			</div>
 			{ss && (
 				<div className="mt-0.5 text-meta tabular-nums text-ink-700">{fmtBig(ss.total - ss.gpuTotal)} CPU · {fmtBig(ss.gpuTotal)} GPU</div>
@@ -3370,11 +3368,6 @@ export default function StudioClaudeQuota() {
 
 			{isAdmin && tab === 'overview' && (
 				<>
-					{/* One-glance status: the two metered balances side by side -- OpenRouter (pay per use) and Vast (prepaid GPUs). */}
-					<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-						<OpenRouterBalancePanel />
-						<VastBalancePanel />
-					</div>
 					<section className="space-y-2">
 						<h2 className="text-sm font-medium text-ink-800">
 							Claude pool accounts
@@ -3427,6 +3420,11 @@ export default function StudioClaudeQuota() {
 
 			{isAdmin && tab === 'users' && (
 				<>
+					{/* Moved here from Overview (operator 2026-12-22, "move openrouter and vast cards to user keys tab"): the two metered balances side by side -- OpenRouter (pay per use) and Vast (prepaid GPUs). */}
+					<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+						<OpenRouterBalancePanel />
+						<VastBalancePanel />
+					</div>
 					<ClaudeApiKeysPanel />
 
 					{/* Pooled NUS SoC LLM gateway keys (management; throughput is on Overview). */}
