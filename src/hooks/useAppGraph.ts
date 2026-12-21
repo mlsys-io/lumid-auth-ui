@@ -14,6 +14,8 @@ import { readAppSpec, type AppSpec } from "@/lib/app-spec";
 import { loopOfRow } from "@/hooks/useWorkflowColors";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
 import { APP_CHANGED_EVENT, type AppChanged } from "@/lib/app-refresh";
+import { rowSinceInstall } from "@/lib/this-install";
+import { installedAtOf } from "@/hooks/useInstalledAt";
 
 export interface AppGraph {
 	text: string;
@@ -53,13 +55,15 @@ export function useAppGraph(app: string) {
 	onScreen.current = app;
 
 	const load = useCallback(async () => {
-		const [cfg, wf] = await Promise.allSettled([me.appConfig(app), me.listWorkflows("scheduled")]);
+		const [cfg, wf, inst] = await Promise.allSettled([me.appConfig(app), me.listWorkflows("scheduled"), installedAtOf(app)]);
+		// A last run from before this install (a deleted copy's) is not this workflow's last run (lib/this-install).
+		const installed = inst.status === "fulfilled" ? inst.value : null;
 		const prev = cache.get(app);
 		const text = cfg.status === "fulfilled" ? cfg.value.yaml ?? "" : prev?.text ?? "";
 		const sha = cfg.status === "fulfilled" ? cfg.value.sha : prev?.sha;
 		const rows = new Map<string, MeWorkflowRow>();
 		if (wf.status === "fulfilled") {
-			for (const r of wf.value.workflows || []) if ((r.app || "") === app) rows.set(loopOfRow(r), r);
+			for (const r of wf.value.workflows || []) if ((r.app || "") === app) rows.set(loopOfRow(r), rowSinceInstall(r, installed));
 		} else if (prev) {
 			for (const [k, v] of prev.rows) rows.set(k, v);
 		}

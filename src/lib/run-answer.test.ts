@@ -159,6 +159,15 @@ check("vs usual", () => {
 	eq(vsUsual(22.4, [20, 20, 20]), { text: "+12% vs usual", better: true });
 	eq(vsUsual(700, [800, 800, 800], false), { text: "-12% vs usual", better: true });
 	eq(vsUsual(1, [1, 2]), null);
+	// 2026-12-21 pass: a profit of $7.22 against a usual −$17.04 read "+142% vs usual". Against a negative or zero
+	// baseline, or a change over five times it, the difference is said in the metric's own unit.
+	const usd = (v: number) => `$${v.toFixed(2)}`;
+	eq(vsUsual(7.22, [-17.04, -17.04, -17.04], true, usd), { text: "+$24.26 vs usual", better: true });
+	eq(vsUsual(-20, [-17.04, -17.04, -17.04], true, usd), { text: "−$2.96 vs usual", better: false });
+	eq(vsUsual(5, [0, 0, 0], true, usd), { text: "+$5.00 vs usual", better: true });
+	eq(vsUsual(70, [10, 10, 10], true, usd), { text: "+$60.00 vs usual", better: true }, "over 500%");
+	eq(vsUsual(4, [0.5, 0.5, 0.5]), { text: "+3.5 vs usual", better: true }, "no unit: the plain number");
+	eq(vsUsual(-17.04, [-17.04, -17.04, -17.04], true, usd), { text: "same as usual", better: true });
 });
 check("files: inlined documents and sidecars become files; results.json always", () => {
 	const design = '{\n "schema": "mlab.v1",\n "id": "baseline",\n "infra": "rtx5080_x1",\n "rationale": "Explicit Qwen3/BF16 baseline on one card, nothing tuned yet."\n}';
@@ -305,6 +314,12 @@ check("vs usual compares like with like: version, code and inputs", () => {
 	// A run that said no inputs compares only with runs that said none (or only empty ones).
 	eq(likeRuns([...rows, { ts: "9", args: { style: "" } }], { ts: "x" }).map((r) => r.ts), ["3", "9"]);
 	eq(likeRuns(rows, { ts: "y", args: { case: "NorthSun", question: "Q1" }, branch_label: "terse" }).map((r) => r.ts), ["2"]);
+	// A run that said no inputs ran its file's own values: with its commit known, only runs of that commit compare
+	// (2026-12-21 pass: a re-take's My case against the earlier copy's My case, made with another case).
+	const noInputs = [{ ts: "a", git: { sha: "1111111aaaa" } }, { ts: "b", git: { sha: "2222222bbbb" } }, { ts: "c", git: { sha: "1111111" } }, { ts: "d" }];
+	eq(likeRuns(noInputs, { ts: "x", git: { sha: "1111111aaaa" } }).map((r) => r.ts), ["a", "c"]);
+	eq(likeRuns(noInputs, { ts: "x" }).map((r) => r.ts), ["a", "b", "c", "d"], "commit unknown: as before");
+	eq(likeRuns([{ ts: "a", args: { case: "X" }, git: { sha: "2222222" } }], { ts: "x", args: { case: "X" }, git: { sha: "1111111" } }).map((r) => r.ts), ["a"], "with inputs, the inputs decide");
 	eq([argsKey(undefined), argsKey({}), argsKey({ a: "" }), argsKey({ b: ["x", "y"], a: 1 }) === argsKey({ a: "1", b: ["x", "y"] })], [null, null, null, true]);
 	eq([usualBasisWords(6, true), usualBasisWords(1, false)], ["this run against its last 6 runs with the same inputs", "this run against its last 1 run"]);
 });

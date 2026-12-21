@@ -165,7 +165,8 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 	return (
 		<FormDialog size="lg" title="Open in Claude Code" label="Open in Claude Code" onClose={onClose}
 			description={<>Move your own terminal to {refWords(claudeRef)}. Files go through git; actions (runs, feedback, results) go through the Lumid tools.</>}
-			footer={<FormFooter cancelLabel="Close" onCancel={onClose} action="Copy commands" actionIcon={<Copy className="h-3.5 w-3.5" />}
+			// One way to close: the ✕ (a footer "Close" beside it was a second, 2026-12-21 fresh-user pass).
+			footer={<FormFooter action="Copy commands" actionIcon={<Copy className="h-3.5 w-3.5" />}
 				actionDisabled={!blocks || !showBlocks} onAction={copyAll}
 				note={pushWords(res)} />}>
 			{err && <p role="alert" className="rounded-lg border border-brick-200 bg-brick-50 px-3 py-2 text-caption text-brick-700">{err}</p>}

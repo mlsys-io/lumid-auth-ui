@@ -765,7 +765,10 @@ const liveRef = (git?: { ref?: string } | null) => {
 	return !r || r === "main" || r === "master" ? "main" : r;
 };
 
-type LikeRun = { ts: string; branch_label?: string; args?: Record<string, unknown> | null; git?: { ref?: string } | null };
+type LikeRun = { ts: string; branch_label?: string; args?: Record<string, unknown> | null; git?: { ref?: string; sha?: string } | null };
+
+/** Two commits are the same (a short sha is a prefix of the long one). */
+const sameSha = (a?: string, b?: string) => !!a && !!b && a.length >= 7 && b.length >= 7 && (a.startsWith(b) || b.startsWith(a));
 
 /** The runs "vs usual" may compare a run against: like with like. The same version (a run with no version only
  *  against runs with none), the same code (main, or the same draft branch) and the same inputs. A run whose inputs
@@ -776,7 +779,13 @@ export function likeRuns<T extends LikeRun>(cycles: T[], run: LikeRun): T[] {
 	const label = run.branch_label || "";
 	const key = argsKey(run.args);
 	const ref = liveRef(run.git);
-	return cycles.filter((c) => c.ts !== run.ts && (c.branch_label || "") === label && liveRef(c.git) === ref && argsKey(c.args) === key);
+	// A run that said no inputs ran on the workflow's own values, which are whatever its file said at that commit: with
+	// the commit known, only runs of the same commit share them (2026-12-21 pass: a re-take's My case, made with
+	// another case, read "-85% vs usual 68.8" against runs of the earlier copy's My case, whose file named a different
+	// case). Without a commit to tell, the old reading stands.
+	const sha = key == null ? run.git?.sha : undefined;
+	return cycles.filter((c) => c.ts !== run.ts && (c.branch_label || "") === label && liveRef(c.git) === ref && argsKey(c.args) === key
+		&& (!sha || sameSha(sha, c.git?.sha)));
 }
 
 /** The words beside the "vs usual" line: what the run is compared with. */
@@ -786,15 +795,23 @@ export function usualBasisWords(n: number, withInputs: boolean): string {
 }
 
 /** "+12% vs usual" — this run's value against the median of the workflow's
- *  other recorded values (needs 3+), in the direction that is better. */
-export function vsUsual(value: number, others: number[], higherIsBetter = true): { text: string; better: boolean } | null {
+ *  other recorded values (needs 3+), in the direction that is better. A percentage means something only against a
+ *  positive baseline that isn't near zero: against −$17.04 a profit of $7.22 read "+142% vs usual" (2026-12-21 pass),
+ *  so there, and whenever the change is more than five times the baseline, the difference is said in the metric's own
+ *  unit ("+$24.26 vs usual", `fmt` writes a value without its sign). */
+export function vsUsual(value: number, others: number[], higherIsBetter = true, fmt?: (v: number) => string): { text: string; better: boolean } | null {
 	const xs = others.filter((x) => isFinite(x)).sort((a, b) => a - b);
-	if (xs.length < 3) return null;
+	if (xs.length < 3 || !isFinite(value)) return null;
 	const med = xs[Math.floor(xs.length / 2)];
-	if (med === 0) return null;
-	const pct = Math.round(((value - med) / Math.abs(med)) * 100);
-	if (pct === 0) return { text: "same as usual", better: true };
-	return { text: `${pct > 0 ? "+" : ""}${pct}% vs usual`, better: higherIsBetter ? pct > 0 : pct < 0 };
+	const diff = value - med;
+	const pct = med > 0 ? Math.round((diff / med) * 100) : NaN;
+	if (Number.isFinite(pct) && Math.abs(pct) <= 500) {
+		if (pct === 0) return { text: "same as usual", better: true };
+		return { text: `${pct > 0 ? "+" : ""}${pct}% vs usual`, better: higherIsBetter ? pct > 0 : pct < 0 };
+	}
+	if (diff === 0) return { text: "same as usual", better: true };
+	const write = fmt ?? ((v: number) => String(Math.round(v * 100) / 100));
+	return { text: `${diff > 0 ? "+" : "−"}${write(Math.abs(diff))} vs usual`, better: higherIsBetter ? diff > 0 : diff < 0 };
 }
 
 // ── what the run produced (the outputs column) ────────────────────────────

@@ -576,7 +576,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		st.lastInput = performance.now();
 		kick.current();
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [litKey, pos, reduced, selected, insetRight, height, hullPts]);
+	}, [litKey, pos, reduced, selected, insetRight, insetBottom, height, hullPts]);
 
 	// The frame loop.
 	useEffect(() => {

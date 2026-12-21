@@ -6,7 +6,7 @@ import {
 	guideStageOf, anchorQueries, latestRunOf, frameVia, canUndo, viaWords, guideButton, pollFor, REANCHOR_MS, type PollClock,
 	guideFileText, GUIDE_READ_RETRY_MS, sayAfterTitle, stepAfter, stepAfterSkip, applySkip, parseSkipped,
 	guideAnchor, needsStartedRow, rowInTake, skippedOnAccount, skipRowId, isRetake, rowsOfEarlierTake, runsInTake, runStartedAt,
-	verdictsInTake, missingWords, hasSavedProgress, offersIDidIt, placeNote, STARTED_ROW, ANCHOR_SLACK_MS, type GuideProgress, type Box,
+	verdictsInTake, missingWords, hasSavedProgress, guideProbeApp, showOf, offersIDidIt, placeNote, STARTED_ROW, ANCHOR_SLACK_MS, type GuideProgress, type Box,
 } from "./guide";
 import { experimentHref } from "./selection-url";
 import { parse as parseYaml } from "yaml";
@@ -458,7 +458,7 @@ check("guide: run.why opens the workflow's newest run, succeeded first", () => {
 	eq(latestRunOf(L, "solve_case")!.id, "scheduled:onboarding:solve_case:B");
 	eq(latestRunOf(live({ runs: [L.runs[1]] }), "solve_case")!.id, "scheduled:onboarding:solve_case:C", "only a failed run: that one");
 	eq(latestRunOf(L, "tweet_signal"), null);
-	eq(GUIDE_TARGETS.length, 18);
+	eq(GUIDE_TARGETS.length, 19);
 	for (const t of ["graph.add_workflow", "workflow.edit", "workflow.steps", "experiments.add_versions"]) ok((GUIDE_TARGETS as readonly string[]).includes(t), `${t} is an anchor`);
 	ok((GUIDE_TARGETS as readonly string[]).includes("app.fork"), "app.fork is an anchor");
 	eq(doWords({ run: "x" }), "Run it for me");
@@ -479,6 +479,33 @@ check("guide: the stored active guide tolerates junk", () => {
 	eq(parseActive('{"app":"../x","guide":"a"}'), null);
 	eq(parseActive("nope"), null);
 	eq(parseActive(null), null);
+});
+
+check("guide: a browser with no guide running, for an account part-way through, is offered Resume everywhere", () => {
+	const known = { onboarding: "lumid-101" };
+	// /studio and the start page (2026-12-21 pass: /studio had no guide button in a second browser).
+	eq(guideButton("/studio", null, known, true, "onboarding"), { kind: "resume-saved", app: "onboarding", guide: "lumid-101" });
+	eq(guideButton("/studio/library/marketplace", null, known, true, "onboarding")?.kind, "resume-saved");
+	eq(guideButton("/studio", null, known, false, "onboarding"), null, "nothing saved: nothing to resume");
+	eq(guideButton("/studio", null, known, true, "unknown-app"), null, "only a guide Studio knows");
+	eq(guideButton("/studio/apps/onboarding", null, known, true, "onboarding"), { kind: "resume-saved", app: "onboarding", guide: "lumid-101" }, "its own page: Resume, never Start");
+	eq(guideButton("/studio", { app: "onboarding", guide: "lumid-101", open: false }, known, true, "onboarding"), { kind: "resume" }, "running here, hidden");
+	eq(guideButton("/studio", { app: "onboarding", guide: "lumid-101", open: true }, known, true, "onboarding"), { kind: "show" }, "running here, open");
+	// Which app's saved progress the header asks about.
+	eq(guideProbeApp("/studio/apps/onboarding", null, known), "onboarding");
+	eq(guideProbeApp("/studio", null, known), "onboarding", "no guide running: the first guide Studio knows");
+	eq(guideProbeApp("/studio", { app: "onboarding", guide: "lumid-101" }, known), "", "a guide running here needs no read");
+});
+
+check("guide: Run the experiment rings that experiment's run button, never the Library tab", () => {
+	const step = { show: { target: "experiments.tab" as const }, done_when: { kind: "experiment_verdict" as const, arg: "evolve_case" } };
+	eq(showOf(step), { target: "experiments.run", experiment: "evolve_case" });
+	eq(showOf({ show: { target: "experiments.tab" as const }, done_when: { kind: "manual" as const, arg: "" } }), { target: "experiments.tab" }, "a step about the tab keeps it");
+	eq(showOf({ show: undefined, done_when: { kind: "manual" as const, arg: "" } }), undefined);
+	eq(anchorQueries("experiments.run", { experiment: "evolve_case" }), ['[data-guide="experiments.run"][data-guide-experiment="evolve_case"]', '[data-guide-experiment="evolve_case"] [data-guide="experiments.run"]']);
+	eq(targetRoute("experiments.run", { app: "onboarding", experiment: "evolve_case" }), "/studio/apps/onboarding?exp=evolve_case");
+	ok(/run button for evolve case/.test(missingWords("experiments.run", { experiment: "evolve_case" })), "its own words when missing");
+	ok(!/nothing to press/.test(missingWords("app.install")), "an installed app's card is ringed now");
 });
 
 check("guide: the header offers Start on a guided app's page, else Resume when hidden", () => {

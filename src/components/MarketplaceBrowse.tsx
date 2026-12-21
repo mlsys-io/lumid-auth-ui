@@ -670,8 +670,10 @@ function RepoCardView({
 			)}
 
 			{/* Full-width primary CTA — verb depends on the kind */}
-			{/* data-guide-app / -slug: a guide's "Install this app" rings ITS card's button, never another app's (lib/guide anchorQueries). */}
-			<div className="mt-3" data-guide={act === "install" && ctaState !== "installed" ? "app.install" : undefined} data-guide-app={repo.name} data-guide-slug={slug}>
+			{/* data-guide-app / -slug: a guide's "Install this app" rings ITS card's button, never another app's (lib/guide anchorQueries).
+			    Installed already, the ring lands on "Added · Open" (the place the install shows): a re-take's "Show me" said
+			    "That control isn't on this page yet" over the very card (2026-12-21 fresh-user pass, shot 07). */}
+			<div className="mt-3" data-guide={act === "install" ? "app.install" : undefined} data-guide-app={repo.name} data-guide-slug={slug}>
 				{act === "install" && (
 					<StateAwareCTA
 						state={ctaState}
@@ -1196,7 +1198,7 @@ function AppDetailDrawer({
 				{/* Action footer — the verb depends on the kind */}
 				<div className="p-4 border-t border-ink-100 bg-card">
 					{act === "install" && (isInstalled ? (
-						<button onClick={() => { onOpen(app.name); onClose(); }} className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-gold-50 text-gold-700 border border-gold-200 hover:bg-gold-100 text-sm font-medium transition-all">
+						<button onClick={() => { onOpen(app.name); onClose(); }} data-guide="app.install" data-guide-app={app.name} data-guide-slug={slug} className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-gold-50 text-gold-700 border border-gold-200 hover:bg-gold-100 text-sm font-medium transition-all">
 							<Check className="w-4 h-4" /> Open {title} <ArrowRight className="w-4 h-4" />
 						</button>
 					) : (

@@ -889,5 +889,8 @@ export function placeTitles(xs: number[], widths: number[], W: number, maxRows =
 export function landscapeEmptyWords(metricLabel: string, lastScore?: string | null): string {
 	const tail = `run versions of an experiment to see them here.`;
 	if (!lastScore) return `No runs with ${metricLabel} yet: ${tail}`;
+	// The run's own number is named only when it is the number the plot shows: "none has a Net realized yet… Its own
+	// latest run: Profit $7.22" named two metrics in one breath (2026-12-21 pass).
+	if (!lastScore.toLowerCase().startsWith(`${metricLabel.toLowerCase()} `)) return `This plot shows its experiments' versions, and none has a ${metricLabel} yet: ${tail}`;
 	return `This plot shows its experiments' versions, and none has a ${metricLabel} yet: ${tail} Its own latest run: ${lastScore}.`;
 }

@@ -83,6 +83,8 @@ import { StageOutputCard } from "@/components/research/StageOutputCard";
 import { stageOutput } from "@/lib/run-stage";
 import { guideStageOf } from "@/lib/guide";
 import { CONTROLS_ROOM, verticalPaneHeight } from "@/lib/canvas-frame";
+import { earlierRunsWords, splitByInstall } from "@/lib/this-install";
+import { useInstalledAt } from "@/hooks/useInstalledAt";
 
 /** Compare takes this many runs (the experiment Compare's MAX_SIDES is the same). */
 const RUN_PICK_MAX = 5;
@@ -133,7 +135,11 @@ export function useCycles(app: string, loop: string | null, limit = 40, study?: 
 		return () => window.clearInterval(t);
 	}, [watching, running, watchUntil, load]);
 	const watch = useCallback(() => { setWatchUntil(Date.now() + 90_000); void load(); }, [load]);
-	return { cycles, reload: load, watch };
+	// Only this install's runs are the workflow's (a deleted copy's runs keep its name; lib/this-install). The earlier
+	// ones stay reachable: RunsView folds them under "N runs from before you installed it again".
+	const installed = useInstalledAt(app);
+	const split = useMemo(() => (cycles ? splitByInstall(cycles, installed) : null), [cycles, installed]);
+	return { cycles: split ? split.current : null, earlier: split?.earlier ?? [], reload: load, watch };
 }
 
 /** The run's value for `metric` from the list row (its headline metric). */
@@ -850,11 +856,36 @@ function InFlightRun({ app, workflow, row, onCancel, cancelling, lineWords, href
 // What tells a run apart: its version, else the inputs it ran with ("city=Singapore").
 const runWhat = (c: MeCycleListItem): string => c.branch_label || (c.args ? inputsWords(c.args) : "");
 
-export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }: {
+/** One run of an earlier install, as a plain box (it opens its run; it is never picked for Compare with this install's). */
+function EarlierRunBox({ app, wf, c }: { app: string; wf: SpecWorkflow; c: MeCycleListItem }) {
+	const sec = dirIdToSec(c.ts);
+	const v = keyValue(c);
+	const when = sec ? fmtAgo(sec) : c.ts;
+	const label = c.ok ? "Succeeded" : c.ok === false ? "Failed" : "Ended";
+	return (
+		<li className="min-w-0">
+			<Link to={runPath(app, wf.id, c.ts)} title={`${label} · ${when}\nA run of the copy you had before`} data-run-earlier
+				className="flex h-full w-full min-w-0 flex-col gap-px rounded-md border border-dashed border-ink-200 px-1.5 py-1 text-left hover:border-ink-300 hover:bg-ink-50">
+				<span className="flex min-w-0 items-center gap-1">
+					<span className={cn("h-2 w-2 flex-shrink-0 rounded-[2px]", c.ok ? "bg-gold-300" : c.ok === false ? "bg-brick-300" : "bg-ink-300")} aria-hidden />
+					<span className="min-w-0 truncate text-caption text-ink-700">{runWhat(c) || label}</span>
+				</span>
+				<span className="flex min-w-0 items-baseline gap-1 text-micro text-ink-600">
+					{v != null && <span className="flex-shrink-0 font-mono tabular-nums">{mVal(typeof c.key_metric === "object" ? c.key_metric?.name ?? "" : "", v)}</span>}
+					<span className="min-w-0 truncate">{when}</span>
+				</span>
+			</Link>
+		</li>
+	);
+}
+
+export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty, earlier = [] }: {
 	app: string; wf: SpecWorkflow; cycles: MeCycleListItem[] | null;
 	canMore: boolean; onMore: () => void; onChanged: () => void;
 	/** What to say with no runs (default "No runs yet. Press Run to start one."). */
 	empty?: string;
+	/** Runs of an earlier install of the app (lib/this-install): folded under the list, never counted as its runs. */
+	earlier?: MeCycleListItem[];
 }) {
 	// Where this workflow's in-flight runs wait in a service's line.
 	const lineItems = useRunLine(app, wf.id, !!cycles?.some((c) => c.in_flight));
@@ -866,8 +897,19 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 	const [branch, setBranch] = useState("");
 	const { state: gitState } = useAppGit(app);
 	const branches = useMemo(() => branchChoices(gitState, cycles ?? []), [gitState, cycles]);
+	const [showEarlier, setShowEarlier] = useState(false);
 	if (cycles === null) return <p className="text-caption text-ink-600" role="status">Reading its runs…</p>;
-	if (!cycles.length) return <p className="text-caption text-ink-600">{empty ?? "No runs yet. Press Run to start one."}</p>;
+	const earlierFold = earlier.length > 0 && (
+		<div className="space-y-1" data-earlier-runs={earlier.length}>
+			<button type="button" onClick={() => setShowEarlier((v) => !v)} aria-expanded={showEarlier}
+				title="Runs of the copy of this app you had before. They are kept, but they are not this workflow's runs."
+				className="inline-flex items-center gap-1 text-caption text-ink-600 hover:text-ink-900">
+				<ChevronDown className={cn("h-3 w-3 transition-transform", !showEarlier && "-rotate-90")} aria-hidden />{earlierRunsWords(earlier.length)}
+			</button>
+			{showEarlier && <ul className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-1 opacity-80" aria-label="Runs from before you installed it again">{earlier.map((c) => <EarlierRunBox key={c.ts} app={app} wf={wf} c={c} />)}</ul>}
+		</div>
+	);
+	if (!cycles.length) return <div className="space-y-2"><p className="text-caption text-ink-600">{empty ?? "No runs yet. Press Run to start one."}</p>{earlierFold}</div>;
 	const shown = branch ? cycles.filter((c) => matchesBranch(c.git, branch)) : cycles;
 	const ordered = [...shown.filter((c) => c.running), ...shown.filter((c) => !c.running)];
 	const inFlight = ordered.filter((c) => c.in_flight);
@@ -882,30 +924,7 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 		catch (e) { toast.error("Couldn't cancel it", { description: String((e as Error).message || e) }); }
 		finally { setBusy(null); }
 	};
-	return (
-		<div className="space-y-2">
-			{branches.length > 0 && (
-				<label className="flex items-center gap-2 text-caption text-ink-700" data-branch-picker>
-					<GitBranch className="h-3.5 w-3.5 flex-shrink-0 text-ink-600" aria-hidden />
-					<span className="flex-shrink-0">Runs of</span>
-					<select value={branch} onChange={(e) => setBranch(e.target.value)} aria-label="Show runs of which branch"
-						className="min-w-0 flex-1 rounded-md border border-ink-200 bg-card px-2 py-1 text-caption text-ink-900 focus:outline-none focus:ring-2 focus:ring-gold-400/30">
-						<option value="">every branch</option>
-						<option value="live">main and published (live)</option>
-						{branches.map((b) => <option key={b} value={b}>{b} (draft)</option>)}
-					</select>
-				</label>
-			)}
-			{branch && ordered.length === 0 && <p className="text-caption text-ink-600">No runs on this branch yet.</p>}
-			{inFlight.length > 0 && <ul className="space-y-1" aria-label="Pressed, not finished">
-				{inFlight.map((c, i) => <InFlightRun key={`live-${c.ts}`} app={app} workflow={wf.id} row={c} onCancel={cancel} cancelling={busy === "cancel"} lineWords={i === 0 ? lineWords : null} href={runPath(app, wf.id, c.ts, { live: "1", intent: c.intent_id })} />)}
-			</ul>}
-			{/* Small boxes, one per run (2026-12-12, operator: "the workflow panel, runs section, can
-			    consolidate — maybe into small boxes"): status, what it ran with, its number, when. A box
-			    opens its run's panel on the map (2026-12-13, operator: "boxes are not clickable" — the
-			    open run used to show under ALL the boxes, 17 rows down, so a click seemed to do nothing). */}
-			<ul className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-1" aria-label={`Runs of ${wfLabel(wf)}`}>
-				{done.map((c) => {
+	const box = (c: MeCycleListItem) => {
 					const sec = dirIdToSec(c.ts);
 					const v = keyValue(c);
 					const label = c.running ? "Running" : c.ok ? "Succeeded" : c.ok === false ? "Failed" : "Ended";
@@ -941,9 +960,34 @@ export function RunsView({ app, wf, cycles, canMore, onMore, onChanged, empty }:
 							)}
 						</li>
 					);
-				})}
+	};
+	return (
+		<div className="space-y-2">
+			{branches.length > 0 && (
+				<label className="flex items-center gap-2 text-caption text-ink-700" data-branch-picker>
+					<GitBranch className="h-3.5 w-3.5 flex-shrink-0 text-ink-600" aria-hidden />
+					<span className="flex-shrink-0">Runs of</span>
+					<select value={branch} onChange={(e) => setBranch(e.target.value)} aria-label="Show runs of which branch"
+						className="min-w-0 flex-1 rounded-md border border-ink-200 bg-card px-2 py-1 text-caption text-ink-900 focus:outline-none focus:ring-2 focus:ring-gold-400/30">
+						<option value="">every branch</option>
+						<option value="live">main and published (live)</option>
+						{branches.map((b) => <option key={b} value={b}>{b} (draft)</option>)}
+					</select>
+				</label>
+			)}
+			{branch && ordered.length === 0 && <p className="text-caption text-ink-600">No runs on this branch yet.</p>}
+			{inFlight.length > 0 && <ul className="space-y-1" aria-label="Pressed, not finished">
+				{inFlight.map((c, i) => <InFlightRun key={`live-${c.ts}`} app={app} workflow={wf.id} row={c} onCancel={cancel} cancelling={busy === "cancel"} lineWords={i === 0 ? lineWords : null} href={runPath(app, wf.id, c.ts, { live: "1", intent: c.intent_id })} />)}
+			</ul>}
+			{/* Small boxes, one per run (2026-12-12, operator: "the workflow panel, runs section, can
+			    consolidate — maybe into small boxes"): status, what it ran with, its number, when. A box
+			    opens its run's panel on the map (2026-12-13, operator: "boxes are not clickable" — the
+			    open run used to show under ALL the boxes, 17 rows down, so a click seemed to do nothing). */}
+			<ul className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-1" aria-label={`Runs of ${wfLabel(wf)}`}>
+				{done.map(box)}
 			</ul>
 			{canMore && <button type="button" onClick={onMore} className="w-full rounded-lg border border-dashed border-ink-200 py-1.5 text-caption text-ink-700 hover:bg-ink-50">Load 40 more</button>}
+			{earlierFold}
 			{picked.length > 0 && (
 				<div className="sticky bottom-0 flex items-center gap-2 rounded-lg border border-plum-200 bg-plum-50 px-2.5 py-1.5 text-caption text-plum-900">
 					<Scale className="h-3.5 w-3.5" aria-hidden />

@@ -446,8 +446,11 @@ check("hover card placement: beside the point, flipped at an edge, always inside
 
 check("an empty plot names the workflow's own latest run, so head and body agree", () => {
 	eq(landscapeEmptyWords("Score"), "No runs with Score yet: run versions of an experiment to see them here.");
+	eq(landscapeEmptyWords("Score", "Score 68.8"),
+		"This plot shows its experiments' versions, and none has a Score yet: run versions of an experiment to see them here. Its own latest run: Score 68.8.");
+	// 2026-12-21 pass: "none has a Net realized yet… Profit $7.22" named two metrics; another metric's number is left out.
 	eq(landscapeEmptyWords("Net realized", "Profit $14.96"),
-		"This plot shows its experiments' versions, and none has a Net realized yet: run versions of an experiment to see them here. Its own latest run: Profit $14.96.");
+		"This plot shows its experiments' versions, and none has a Net realized yet: run versions of an experiment to see them here.");
 });
 check("a setting a version left alone stands at the workflow's own value", () => {
 	// My Serving Lab's shape: inputs, chain steps reading {{ args.x }}, a measurement with overrides as a JSON string.

@@ -1174,6 +1174,26 @@ with no workflow at all.
   `data-guide-experiment`. A miss says `missingWords(target, scope)`. The note beside the ring is placed by `placeNote`:
   never on the ring, off the page's other controls when any place allows. Check: `e2e/guide-take-mock.mjs` (1500 and
   390 px: old runs, the account's skip in a second browser, scoped install and verdict, the phone sheet and header).
+- **Second fresh-user pass (2026-12-21, v0.3.8)**:
+  - *Sync conflict*: the badge reads `GET /me/apps/:app/git` as the page opens (`useAppGit seed`), so a conflict
+    survives a reload. A `sync: "conflict"` whose report is only the person's own save seen early (`isSaveEcho`: no
+    local commits, no file changed on both sides, every `local_files` entry written by that save, from
+    `own-saves ownCommitFiles` or the commit's file list) is asked again once (`POST …/git/sync`, `drop_local: false`)
+    while the badge keeps "updating your app…"; a second report is believed. Words: `conflictDetail`.
+  - *This install*: identity #387's `installed_at` on `/me/apps` (`hooks/useInstalledAt`) splits a workflow's runs
+    (`lib/this-install`): only runs since it are the workflow's or the experiment's (latest line, cards, curve,
+    baselines); older ones fold under "N runs from before you installed it again". `vsUsual` says a difference in
+    the metric's unit against a baseline ≤ 0 or a change over 500%; `likeRuns` needs the same commit for runs with
+    no inputs. The experiment panel counts its own runs list when no read counts anything (`servedFromRuns`).
+  - *Guide*: the step being read is kept per app and guide (`lumid_guide_view:<app>:<guide>`); `/onboard` and
+    `/studio` say Resume from the account's saved rows; the Show me note takes Esc before anything under it
+    (`Spotlight` stops it; `EditorPopup` defers while `[data-guide-note]` is up). `showOf` turns an
+    `experiments.tab` step that is done on one experiment's verdict into that experiment's `experiments.run` (its
+    run button, `RunVersions`). `app.install` stays on an installed card ("Added · Open"). A phone's sheet publishes
+    its top (`rail-top useGuideSheetTop`) and the map frames above it (`insetBottom`).
+  - *Get updates* never shows the scheduler's `next` text or a host path: `updateResultWords(plan)` names
+    `kept_user_edit` as "your changes, kept" and `removed_upstream` as "your own files, kept".
+  - Check: `e2e/onboarding-pass2-mock.mjs` (1500 and 390 px).
 - **Chain stages on the canvas**: `projectXpio` draws `engine.stages` one node each (`stage:<id>`; parents come from
   `needs`, else the stage before). A `{module}` stage wears a "measurement" pill. Status comes from the latest
   cycle's `summary.stages` via `run-graph stageRowWords`.

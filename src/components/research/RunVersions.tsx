@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import { loopLabel } from "@/lib/workflow-names";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { experimentSteps, runningVersions, versionProgress } from "@/lib/evidence";
-import { estimateThrough, pastGate, runPressLabel, throughChoices } from "@/lib/run-through";
+import { estimateThrough, pastGate, runPressLabel, throughChoices, throughWords } from "@/lib/run-through";
 import { pressWords, specServices } from "@/lib/spend";
 import { useGpuToday } from "@/components/research/PressCost";
 import { useAppUsage } from "@/components/research/SpendLine";
@@ -219,25 +219,28 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 	};
 
 	const running = !!sent && "intents" in sent && !over;
-	// How far a run goes, for a chain with gated steps ("Through Simulate (holds Sandbox)").
+	// How far a run goes, for a chain with gated steps ("How far: Simulate now, Sandbox later").
 	const howFar = choice ? (
 		<label className="flex min-w-0 flex-wrap items-center gap-1.5 text-micro text-ink-700">
-			<span>Through</span>
+			<span>How far</span>
 			<select
 				aria-label="How far to run"
 				value={choices.indexOf(choice)}
 				onChange={(ev) => setPick(Number(ev.target.value))}
 				className="min-w-0 max-w-full rounded-md border border-ink-200 bg-card px-1 py-0.5 text-micro text-ink-800"
 			>
-				{choices.map((c, i) => <option key={i} value={i}>{c.until ? `${c.through} (${c.holds})` : `all the way (${c.through})`}</option>)}
+				{choices.map((c, i) => <option key={i} value={i}>{throughWords(c)}</option>)}
 			</select>
 		</label>
 	) : null;
 	return (
 		<div className="min-w-0 space-y-1">
 			<div className={cn("flex items-center gap-2", compact && "flex-wrap")}>
+				{/* The guide's "Run the experiment" rings this (experiments.run, scoped to the experiment); a version's own
+				    Run (only) is not the experiment's. */}
 				<Button size="sm" variant={untried || only || sel ? "accent" : "secondary"} onClick={go} disabled={busy || running || (!!sent && "chat" in sent) || !!press?.blocked}
-					className="min-w-0 max-w-full" title={label}>
+					className="min-w-0 max-w-full" title={label}
+					data-guide={only ? undefined : "experiments.run"} data-guide-experiment={only ? undefined : e.id}>
 					<Play className="h-3.5 w-3.5 flex-shrink-0" /> <span className="min-w-0 truncate">{busy ? "Queuing…" : running ? "Running…" : over ? "Run again" : label}</span>
 				</Button>
 				{/* One dot per queued run: hollow waiting, breathing running, gold finished, brick failed, grey cancelled. */}

@@ -67,8 +67,9 @@ export default function ForkAppDialog({ app, onClose }: { app: string; onClose: 
 
 	const owner = isOwner === true && phase === "confirm";
 	const status = forkPhaseWords(phase, app);
+	// Nothing left to choose: the ✕ closes it (a footer "Close" beside the ✕ was a second way, 2026-12-21 fresh-user pass).
 	const footer = owner || phase === "done" || phase === "slow"
-		? <FormFooter onCancel={onClose} cancelLabel="Close" />
+		? undefined
 		: (
 			<FormFooter busy={working} onCancel={onClose} error={phase === "failed" ? error : null}
 				action={phase === "failed" ? "Try again" : "Make my copy"} busyAction={phase === "copying" ? "Copying…" : "Installing…"}

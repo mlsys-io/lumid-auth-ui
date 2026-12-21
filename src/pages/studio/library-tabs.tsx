@@ -17,7 +17,9 @@
 //
 // The heading says "Marketplace", the sidebar row's name (operator's naming,
 // 2026-09-13), and the first tab is "Apps" (Apps · Skills · Experiments). URLs
-// keep their /studio/library/* shape so old links still work.
+// keep their /studio/library/* shape so old links still work. The Experiments tab is
+// headed "Experiments": they are the person's own questions, nothing published, and
+// "Marketplace" over them read as a store (2026-12-21 fresh-user pass, shot 69).
 
 import { Outlet, useLocation } from "react-router-dom";
 import { PageHeader } from "@/components/ui/page-header";
@@ -35,6 +37,8 @@ const SUBTITLE: Record<string, string> = {
 	experiments: "Questions your apps are answering, across every app.",
 };
 
+const TITLE: Record<string, string> = { experiments: "Experiments" };
+
 export default function StudioLibraryTabs() {
 	const { pathname } = useLocation();
 	const section = pathname.split("/")[3] || "marketplace";
@@ -42,7 +46,7 @@ export default function StudioLibraryTabs() {
 		<div className="flex flex-1 min-h-0 h-full">
 			<div className="flex-1 min-w-0 overflow-y-auto">
 				<PageContainer>
-					<PageHeader title="Marketplace" subtitle={SUBTITLE[section] ?? SUBTITLE.marketplace} tabs={TABS} />
+					<PageHeader title={TITLE[section] ?? "Marketplace"} subtitle={SUBTITLE[section] ?? SUBTITLE.marketplace} tabs={TABS} />
 					<div className="pt-6">
 						<Outlet />
 					</div>

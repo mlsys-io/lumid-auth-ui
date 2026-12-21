@@ -20,6 +20,8 @@ export const GUIDE_TARGETS = [
 	//   workflow.steps           the editor's Steps list (each step, Run earlier / Run later)
 	//   experiments.add_versions an experiment panel's Add versions
 	"graph.add_workflow", "workflow.edit", "workflow.steps", "experiments.add_versions",
+	// 2026-12-21 (second pass): an experiment panel's run button (RunVersions), scoped by data-guide-experiment.
+	"experiments.run",
 ] as const;
 export type GuideTarget = (typeof GUIDE_TARGETS)[number];
 
@@ -36,6 +38,18 @@ export interface DoneWhen { kind: DoneKind; arg: string }
  *  graph; `page` names the app's own page (ui/<page>.md) that says more. A show with only a `page` has no
  *  control to ring: the step links to the page instead (no Show me button). */
 export interface GuideShow { target?: GuideTarget; workflow?: string; experiment?: string; stage?: string; page?: string }
+
+/** Where Show me points for a step, as Studio reads it. A step that says "Run the experiment" and is done when
+ *  ONE experiment has an answer (`done_when: {experiment_verdict: X}`) but shows the Library's Experiments tab
+ *  rings X's own run button instead (`experiments.run`, on X's panel): the tab lists experiments and runs none
+ *  (2026-12-21 fresh-user pass, shot 76). Every other step's show is its own. */
+export function showOf(step: Pick<GuideStep, "show" | "done_when">): GuideShow | undefined {
+	const sh = step.show;
+	if (sh?.target === "experiments.tab" && step.done_when.kind === "experiment_verdict" && step.done_when.arg) {
+		return { ...sh, target: "experiments.run", experiment: sh.experiment || step.done_when.arg };
+	}
+	return sh;
+}
 
 /** What "Do it for me" does. Only one of these is set. `fork` opens the "Make your own copy" confirm (the same
  *  pop-up as the app page's control): nothing is copied until the person confirms. */
@@ -632,6 +646,7 @@ export function targetRoute(t: GuideTarget, ctx: RouteCtx): string | null {
 		// The editor opens from the address once, as the map mounts (?edit=<id>); on the map already, GuideHost asks
 		// for it with openEditWorkflow instead.
 		case "workflow.steps": return wf ? `/studio/apps/${app}?wf=${wf}&edit=${wf}` : `/studio/apps/${app}`;
+		case "experiments.run":
 		case "experiments.add_versions":
 			return ctx.experiment ? `/studio/apps/${app}?exp=${encodeURIComponent(ctx.experiment)}` : `/studio/apps/${app}`;
 		case "run.result":
@@ -672,8 +687,10 @@ export function missingWords(t: GuideTarget, scope: AnchorScope = {}): string {
 			return exp ? `The answer for ${exp} isn't drawn yet: it shows on its panel once its versions have results.` : "The answer isn't drawn yet: it shows once the experiment's versions have results.";
 		case "experiments.add_versions":
 			return exp ? `Add versions for ${exp} isn't on screen. Open ${exp} on the app's map; it sits at the foot of its panel.` : "Add versions isn't on screen. Open the experiment on the app's map; it sits at the foot of its panel.";
+		case "experiments.run":
+			return exp ? `The run button for ${exp} isn't on screen. Open ${exp} on the app's map; it sits at the foot of its panel.` : "The run button isn't on screen. Open the experiment on the app's map; it sits at the foot of its panel.";
 		case "app.install":
-			return "This app's install button isn't on screen. It is on its card in the Marketplace; once the app is installed there is nothing to press.";
+			return "This app's install button isn't on screen. It is on the app's card in the Marketplace.";
 		case "run.why": case "run.result":
 			return "This workflow has no finished run yet. Run it first; the answer and Why show on the run.";
 		default:
@@ -747,7 +764,7 @@ export function pollFor<T>(find: () => T | null, ms: number, done: (found: T | n
 const WORKFLOW_SCOPED: ReadonlySet<GuideTarget> = new Set(["workflow.run", "workflow.canvas", "workflow.stage", "run.why", "run.result",
 	"workflow.edit", "workflow.steps", "graph.add_workflow"]);
 /** Anchors that belong to one experiment (data-guide-experiment): a step naming its experiment rings only that one's. */
-const EXPERIMENT_SCOPED: ReadonlySet<GuideTarget> = new Set(["experiments.add_versions", "experiments.verdict"]);
+const EXPERIMENT_SCOPED: ReadonlySet<GuideTarget> = new Set(["experiments.add_versions", "experiments.verdict", "experiments.run"]);
 /** Anchors that belong to one app (data-guide-app, data-guide-slug): a marketplace lists many apps' install buttons. */
 const APP_SCOPED: ReadonlySet<GuideTarget> = new Set(["app.install"]);
 
@@ -799,7 +816,7 @@ export const KNOWN_GUIDES: Record<string, string> = { [ONBOARDING_APP.appName]: 
  *  (2026-12-20). Before 12-19, a guide could only be started from the signup wizard, so an existing account (or
  *  another browser) never saw the rail. */
 export function guideButton(pathname: string, active: (ActiveGuide & { open: boolean }) | null,
-	known: Record<string, string> = KNOWN_GUIDES, saved = false): { kind: "start" | "resume-saved"; app: string; guide: string } | { kind: "resume" } | { kind: "show" } | null {
+	known: Record<string, string> = KNOWN_GUIDES, saved = false, savedApp = ""): { kind: "start" | "resume-saved"; app: string; guide: string } | { kind: "resume" } | { kind: "show" } | null {
 	const m = /^\/studio\/(?:apps|a)\/([^/?#]+)/.exec(pathname); // the app's research page or one of its own pages
 	let app = "";
 	try { app = m ? decodeURIComponent(m[1]) : ""; } catch { app = ""; }
@@ -808,7 +825,19 @@ export function guideButton(pathname: string, active: (ActiveGuide & { open: boo
 	// learner is not told to begin what they are part-way through (2026-12-20: "Start the guide" over chapter 5).
 	if (guide && !(active && active.app === app && active.guide === guide)) return { kind: saved ? "resume-saved" : "start", app, guide };
 	if (active) return active.open ? { kind: "show" } : { kind: "resume" };
+	// Any other Studio page, in a browser with no guide running, for an account part-way through one: Resume, which opens
+	// the guide on its app (2026-12-21 pass: /studio had no guide button in a second browser).
+	if (!app && saved && savedApp && known[savedApp]) return { kind: "resume-saved", app: savedApp, guide: known[savedApp] };
 	return null;
+}
+
+/** The app whose saved guide progress the header asks about on a page: the page's own app when it ships a guide, else
+ *  (no guide running here) the first app Studio knows a guide for. */
+export function guideProbeApp(pathname: string, active: ActiveGuide | null, known: Record<string, string> = KNOWN_GUIDES): string {
+	const b = guideButton(pathname, active ? { ...active, open: true } : null, known);
+	if (b && b.kind === "start") return b.app;
+	if (active) return "";
+	return Object.keys(known)[0] ?? "";
 }
 
 /** Has the account saved progress on this guide (any step ticked or skipped)? Decides Start vs Resume in a browser

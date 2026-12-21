@@ -68,8 +68,12 @@ export function pendingVersionsWords(labels: string[]): string | null {
 }
 
 /** The toast after a save: what is done now and what follows. */
+/** The toast after Add versions. It names the run button as the button reads (lib/run-through runPressLabel:
+ *  "Run the untried version (X)" for one, "Run the 3 untried versions" for several); it said "Run the untried
+ *  versions" over a button reading "Run the untried version (Answer first)" (2026-12-21 fresh-user pass). */
 export function savedVersionsToast(n: number): string {
-	return `${n === 1 ? "It is" : "They are"} listed now. Nothing has run yet: press “Run the untried versions” once lum.id has copied the change into your installed app (usually within two minutes).`;
+	const press = n === 1 ? "“Run the untried version”" : `“Run the ${n} untried versions”`;
+	return `${n === 1 ? "It is" : "They are"} listed now. Nothing has run yet: press ${press} once lum.id has copied the change into your installed app (usually within two minutes).`;
 }
 
 // ── the app-wide instance ──
