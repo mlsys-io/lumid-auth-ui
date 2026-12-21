@@ -207,12 +207,24 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 						.filter((n) => !sbxGpuHosts.has(machineName(n.node).toLowerCase())).map((n) => ({ site, n })));
 					const bad = SANDBOX_SITES.filter((site) => state[site]?.error);
 					if (!rest.length && !bad.length) return null;
+					// GB10 and Radeon 8060S machines are created, billed and killed through the sandbox API now (their own site runs the box).
+					const viaApi = rest.filter(({ n }) => /GB10|8060S/i.test(n.product ?? ""));
+					const outside = rest.filter((x) => !viaApi.includes(x));
 					return (
 						<div data-testid="gpu-other-machines">
+							{viaApi.length > 0 && (
+								<div data-testid="gpu-via-sandbox-api" className="mb-2">
+									<div className="mb-1 text-micro text-ink-600">Rented through the sandbox API, run by their site</div>
+									<div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-1">
+										{viaApi.map(({ site, n }) => <MachineCard key={`${site}/${n.node}`} n={n} site={site} />)}
+									</div>
+								</div>
+							)}
+							{outside.length > 0 && (<>
 							<div className="mb-1 text-micro text-ink-600">Not in sandbox control</div>
 							<div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-1">
-								{rest.map(({ site, n }) => <MachineCard key={`${site}/${n.node}`} n={n} site={site} />)}
-							</div>
+								{outside.map(({ site, n }) => <MachineCard key={`${site}/${n.node}`} n={n} site={site} />)}
+							</div></>)}
 							{bad.map((site) => <p key={site} className="mt-1 text-micro text-brick-700">{site}: did not answer ({state[site]?.error})</p>)}
 						</div>
 					);
