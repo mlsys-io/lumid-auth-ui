@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { SbxCpuPanel, SbxServerCards, useSbxRoster } from "./sbx-servers";
+import { SbxSection, useSbxRoster } from "./sbx-servers";
 import { gpuServers } from "../../lib/sbx-roster-view";
 import { getGpuMap, SANDBOX_SITES, type AdminSandbox } from "../../api/sandboxes";
 import { machineName } from "../../lib/fleet-view";
@@ -67,7 +67,7 @@ function Swatch({ cls, label }: { cls: string; label: string }) {
 function MachineCard({ n, site }: { n: GpuMapNode; site: string }) {
 	const off = n.ready === false;
 	return (
-		<div className="rounded-md border border-ink-200 bg-card p-2 text-micro" data-testid={`gpu-node-${n.node}`}>
+		<div className="rounded-md border border-ink-200 bg-card p-1.5 text-micro" data-testid={`gpu-node-${n.node}`}>
 			<div className="flex items-center gap-1.5">
 				<span className={cn("h-2 w-2 shrink-0 rounded-full", off ? "bg-brick-500" : n.cordoned || n.reslice?.changing ? "bg-ember-500" : "bg-gold-500")} />
 				<span className="min-w-0 truncate font-medium text-ink-900">{machineName(n.node)}</span>
@@ -184,7 +184,7 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 			{show !== "rentals" && <>
 			<div className="flex flex-wrap items-start justify-between gap-3">
 				<div className="min-w-0 max-w-3xl space-y-1">
-					<h3 className={headCls}>Sandbox servers at every site</h3>
+					<h3 className={headCls}>Sandbox servers at every site <span className="font-normal text-ink-600">— CPU and GPU, quota and use</span></h3>
 					<p className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-ink-700">
 						<span className="font-medium text-ink-800">vGPU instances</span>
 						<Swatch cls="bg-plum-500" label="rented whole" />
@@ -201,9 +201,7 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 				)}
 			</div>
 
-			<SbxCpuPanel res={sbxRes} />
-
-				<SbxServerCards res={sbxRes} models={gpuModels} others={(() => {
+				<SbxSection res={sbxRes} models={gpuModels} others={(() => {
 					// Machines sandbox control doesn't run (old k8s MIG / KAI maps): listed apart, same card shape.
 					const rest = SANDBOX_SITES.flatMap((site) => (state[site]?.map?.nodes ?? [])
 						.filter((n) => !sbxGpuHosts.has(machineName(n.node).toLowerCase())).map((n) => ({ site, n })));
@@ -212,7 +210,7 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 					return (
 						<div data-testid="gpu-other-machines">
 							<div className="mb-1 text-micro text-ink-600">Not in sandbox control</div>
-							<div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-1.5">
+							<div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-1">
 								{rest.map(({ site, n }) => <MachineCard key={`${site}/${n.node}`} n={n} site={site} />)}
 							</div>
 							{bad.map((site) => <p key={site} className="mt-1 text-micro text-brick-700">{site}: did not answer ({state[site]?.error})</p>)}

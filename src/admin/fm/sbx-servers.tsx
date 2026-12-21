@@ -1,7 +1,7 @@
-// The sbx fleet in two views, one roster read: SbxCpuPanel (CPU quota and use per site) and SbxServerCards (every server
-// as a card; a GPU box also shows its 8 GB slices). Data: api/sbxRoster.ts
+// The sbx fleet in one section, one roster read: SbxSection (summary line, per-site quota and use, every server as a tile;
+// a GPU box also shows its 8 GB slices). Data: api/sbxRoster.ts
 // (read-only roster). Words and grouping: lib/sbx-roster-view.ts (tested).
-// Until the roster is connected the CPU panel says so in one line and the GPU table carries on with the old map alone.
+// Until the roster is connected the section says so in one line and the GPU table carries on with the old map alone.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { getSbxRoster, type SbxRosterResult } from "../../api/sbxRoster";
@@ -39,14 +39,14 @@ const SLICE_CLS: Record<"free" | "taken" | "down", string> = {
 const DOT_CLS: Record<ServerView["stateTone"], string> = { ok: "bg-gold-500", warn: "bg-ember-500", bad: "bg-brick-500" };
 
 /** One server, as little text as fits: name and cluster, what it is, cores in use, and for a GPU box its slices. */
-export function ServerCard({ v, g, site }: { v: ServerView; g?: GpuServerView; site: string }) {
+export function ServerCard({ v, g }: { v: ServerView; g?: GpuServerView }) {
 	const vcpu = v.vcpuText.replace(" in use", "");
 	return (
-		<div className="rounded-md border border-ink-200 bg-card p-2 text-micro" data-testid={`sbx-server-${v.hostname}`}>
+		<div className="rounded-md border border-ink-200 bg-card p-1.5 text-micro" data-testid={`sbx-server-${v.hostname}`}>
 			<div className="flex items-center gap-1.5">
 				<span className={cn("h-2 w-2 shrink-0 rounded-full", DOT_CLS[v.stateTone])} title={v.stateWord} />
 				<span className="min-w-0 truncate font-medium text-ink-900">{v.hostname}</span>
-				<span className={cn("ml-auto shrink-0 whitespace-nowrap", v.stateTone === "ok" ? "text-ink-600" : "text-ember-700")}>{v.stateTone === "ok" ? site : `${site} · ${v.stateWord}`}</span>
+				{v.stateTone !== "ok" && <span className="ml-auto shrink-0 whitespace-nowrap text-ember-700">{v.stateWord}</span>}
 			</div>
 			<div className="mt-0.5 truncate text-ink-700" title={g?.cardsText}>{g ? g.cardsText : `CPU · ${vcpu}`}</div>
 			<div className="mt-1"><Bar pct={v.vcpuPct} label={g ? vcpu : ""} /></div>
@@ -83,64 +83,47 @@ export function useSbxRoster(): SbxRosterResult | null {
 	return res;
 }
 
-const th = "py-1.5 pr-3 font-medium";
-
-/** CPU sandboxes: what each site offers and what is reserved, then every server by its own name. */
-export function SbxCpuPanel({ res }: { res: SbxRosterResult | null }) {
+/** Sandbox servers, one section: a summary line (CPU and GPU together), then each site with its own cores, memory,
+ *  running count and room for new ones, then that site's servers as tiles. `others` = machines outside sandbox
+ *  control, listed apart in the same tile shape. */
+export function SbxSection({ res, models, others }: { res: SbxRosterResult | null; models?: Map<string, string>; others?: ReactNode }) {
 	const nodes = res?.status === "ok" ? res.roster.nodes : null;
-	const usage = useMemo(() => (nodes ? siteUsage(nodes) : []), [nodes]);
+	const groups = useMemo(() => (nodes ? groupBySite(nodes) : []), [nodes]);
+	const usage = useMemo(() => new Map((nodes ? siteUsage(nodes) : []).map((u) => [u.site, u])), [nodes]);
+	const gpus = useMemo(() => new Map(gpuServers(nodes ?? [], models).map((g) => [g.key, g])), [nodes, models]);
 
 	if (!res) return <p className="text-caption text-ink-600" data-testid="sbx-roster-loading">Loading sandbox servers…</p>;
 	if (res.status === "unavailable") {
 		return <p className="text-caption text-ink-600" data-testid="sbx-roster-unavailable">{unavailableNote(res.reason)}</p>;
 	}
+	const count = groups.reduce((a, g) => a + g.servers.length, 0);
 	return (
 		<div className="space-y-2" data-testid="sbx-roster">
-			<h4 className="text-micro font-semibold uppercase tracking-wide text-ink-700">
-				CPU sandboxes <span className="font-normal normal-case tracking-normal text-ink-600">— quota and use at every site</span>
-			</h4>
-			<p className="text-caption font-medium text-ink-800" data-testid="sbx-roster-total">{totalUsageLine(res.roster.nodes)}</p>
-			<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
-				<table className="w-full min-w-[40rem] text-caption" data-testid="sbx-cpu-usage">
-					<thead className="bg-ink-50 text-left text-micro uppercase text-ink-600">
-						<tr>
-							<th className="py-1.5 pl-3 pr-3 font-medium">Site</th><th className={th}>Cores</th><th className={th}>Memory</th>
-							<th className={th}>Sandboxes</th><th className={th}>Room for new ones</th>
-						</tr>
-					</thead>
-					<tbody className="divide-y divide-ink-100 border-t border-ink-200">
-						{usage.map((u) => (
-							<tr key={u.site} className="align-top" data-testid={`sbx-usage-${u.site}`}>
-								<td className="py-1.5 pl-3 pr-3">
+			<p className="text-caption font-medium text-ink-800" data-testid="sbx-roster-total">
+				{count} {count === 1 ? "server" : "servers"} · {totalUsageLine(res.roster.nodes)}
+			</p>
+			<div className="space-y-2.5" data-testid="sbx-every-server">
+				{groups.map((g) => {
+					const u = usage.get(g.site);
+					return (
+						<div key={g.site} data-testid={`sbx-usage-${g.site}`}>
+							{u && (
+								<div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-micro">
 									<span className="font-medium text-ink-900">{u.label}</span>
-									<div className="text-micro text-ink-600">{u.active} of {u.servers} {u.servers === 1 ? "server" : "servers"} taking work</div>
-								</td>
-								<td className="py-1.5 pr-3"><Bar pct={u.vcpuPct} label={u.vcpuText} /></td>
-								<td className="py-1.5 pr-3"><Bar pct={u.memPct} label={u.memText} /></td>
-								<td className="whitespace-nowrap py-1.5 pr-3 text-ink-700">{u.liveText}</td>
-								<td className={cn("py-1.5 pr-3", u.room > 0 ? "text-ink-700" : "text-ember-700")}>{u.roomText}</td>
-							</tr>
-						))}
-						{!usage.length && <tr><td colSpan={5} className="px-3 py-4 text-center text-ink-600">No sandbox servers reported.</td></tr>}
-					</tbody>
-				</table>
-			</div>
-		</div>
-	);
-}
-
-/** Every sandbox server in cards, site by site; `others` = machines outside sandbox control, listed apart. */
-export function SbxServerCards({ res, models, others }: { res: SbxRosterResult | null; models?: Map<string, string>; others?: ReactNode }) {
-	const nodes = res?.status === "ok" ? res.roster.nodes : null;
-	const groups = useMemo(() => (nodes ? groupBySite(nodes) : []), [nodes]);
-	const gpus = useMemo(() => new Map(gpuServers(nodes ?? [], models).map((g) => [g.key, g])), [nodes, models]);
-	const count = groups.reduce((a, g) => a + g.servers.length, 0);
-	if (!nodes) return null;
-	return (
-		<div className="space-y-3" data-testid="sbx-every-server">
-			<h4 className="text-micro font-semibold uppercase tracking-wide text-ink-700">Every server <span className="font-normal normal-case tracking-normal text-ink-600">({count})</span></h4>
-			<div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-1.5">
-				{groups.flatMap((g) => g.servers.map((v) => <ServerCard key={v.key} v={v} g={gpus.get(v.key)} site={g.label} />))}
+									<span className="text-ink-600" title={`${u.active} of ${u.servers} ${u.servers === 1 ? "server" : "servers"} taking work`}>{u.active}/{u.servers} taking work</span>
+									<span className="text-ink-700">{u.vcpuText}</span>
+									<span className="text-ink-700">{u.memText}</span>
+									<span className="whitespace-nowrap text-ink-700">{u.liveText}</span>
+									<span className={u.room > 0 ? "text-ink-700" : "text-ember-700"}>{u.roomText}</span>
+								</div>
+							)}
+							<div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-1">
+								{g.servers.map((v) => <ServerCard key={v.key} v={v} g={gpus.get(v.key)} />)}
+							</div>
+						</div>
+					);
+				})}
+				{!groups.length && <p className="text-caption text-ink-600">No sandbox servers reported.</p>}
 			</div>
 			{others}
 		</div>
