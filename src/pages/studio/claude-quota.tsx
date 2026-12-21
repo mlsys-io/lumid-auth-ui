@@ -11,6 +11,7 @@
 import { useSbxRoster } from "../../admin/fm/sbx-servers";
 import { fleetTotals } from "../../lib/sbx-roster-view";
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { modelSlots } from "../../lib/model-colors";
 import { vastCreditLine, type VastBalance } from "../../lib/vast-credit";
 import { SANDBOX_SITES, listAllSandboxesForSite } from "../../api/sandboxes";
 import GpusTab, { type AdminBoxes } from "../../admin/fm/gpus-tab";
@@ -728,13 +729,17 @@ function ThroughputSource({ sources }: { sources: ThroughputEntry[] }) {
 		...rows.map((c) => modelKey(c.srcId, c.model)),
 	])).sort();
 	const srcName = new Map(sources.map((s) => [s.id, s.name]));
+	const modelOf = (k: string) => k.slice(k.indexOf(':', THROUGHPUT_KEY_PREFIX.length) + 1);
 	const keyLabel = (k: string) => {
 		const i = k.indexOf(':', THROUGHPUT_KEY_PREFIX.length);
 		const srcId = k.slice(THROUGHPUT_KEY_PREFIX.length, i);
 		const model = k.slice(i + 1);
 		return multi ? `${model} · ${srcName.get(srcId) ?? srcId}` : model;
 	};
-	const color = (k: string) => chart[Math.max(0, keys.indexOf(k)) % chart.length];
+	// Colour by MODEL NAME from a registry that never reassigns (lib/model-colors.ts), not by position in `keys`:
+	// the old index rule moved every later model whenever one appeared or went idle, and differed per source.
+	const slotOf = modelSlots(keys.map(modelOf), chart.length);
+	const color = (k: string) => chart[slotOf[modelOf(k)] ?? 0];
 	const byMinute = new Map<number, Map<string, number>>();
 	for (const { id, usage } of sources) {
 		for (const p of usage.series ?? []) {
