@@ -27,6 +27,7 @@
 import axios, { AxiosError, type AxiosInstance } from "axios";
 import { getFlowmeshBearer } from "./flowmesh";
 import type { FmSshInfo, FmTask, FmWorker } from "./fm";
+import type { SbxCreateBody, SbxSandbox } from "../lib/legacy-gpu";
 
 const SBX_BASE = "/sbx";
 
@@ -782,6 +783,61 @@ export async function listAllSandboxesForSite(site: string): Promise<AdminSandbo
 
 export async function createSandbox(site: string, req: CreateSandboxRequest): Promise<(Sandbox & { gpu_note?: string; docker_note?: string }) | import("../lib/sandbox-line").SandboxWaiting> {
 	return (await sbx.post(sbxUrl(site, "/api/sandboxes"), req)).data;
+}
+
+// ---------------------------------------------------------------------------
+// THE SBX FRONT DOOR (GB10 and AMD 395 rentals, lib/legacy-gpu.ts)
+// ---------------------------------------------------------------------------
+// Identity serves /api/v1/me/sbx/sandboxes on the same origin as every other /me call, with the
+// session cookie (credentials: include). The body is sbx's native JSON, and answers are the sbx
+// sandbox JSON, plain or inside the usual {ret_code, message, data} envelope: both are read.
+
+/** An sbx refusal: the HTTP status and the answer's JSON, for lib/legacy-gpu errorWords(). */
+export class SbxError extends Error {
+	status: number;
+	body: unknown;
+	constructor(status: number, body: unknown) {
+		super(`sbx ${status}`);
+		this.name = "SbxError";
+		this.status = status;
+		this.body = body;
+	}
+}
+
+// Same origin rule as api/me.ts ME_BASE (not imported: me.ts needs vite's env, which the node tests lack).
+const SBX_FRONT_BASE = ((import.meta as any).env?.VITE_ME_API_BASE as string | undefined) || "https://lum.id";
+
+async function sbxFront<T>(method: string, path: string, body?: unknown): Promise<T> {
+	const r = await fetch(`${SBX_FRONT_BASE}/api/v1/me/sbx/sandboxes${path}`, {
+		method,
+		headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+		body: body !== undefined ? JSON.stringify(body) : undefined,
+		credentials: "include",
+	});
+	let json: any = {};
+	try { json = await r.json(); } catch { /* empty / non-JSON body */ }
+	const enveloped = json && typeof json === "object" && "ret_code" in json;
+	if (!r.ok || (enveloped && json.ret_code !== 0)) {
+		const detail = enveloped && json.data && typeof json.data === "object" ? { ...json.data, ...json } : json;
+		throw new SbxError(r.ok ? 400 : r.status, detail);
+	}
+	return (enveloped ? json.data ?? {} : json) as T;
+}
+
+/** Rent a whole GB10 / AMD 395 machine. */
+export function createSbxSandbox(body: SbxCreateBody): Promise<SbxSandbox> {
+	return sbxFront<SbxSandbox>("POST", "", body);
+}
+
+/** This account's live sbx sandboxes. */
+export async function listSbxSandboxes(): Promise<SbxSandbox[]> {
+	const r = await sbxFront<{ sandboxes?: SbxSandbox[] }>("GET", "?state=live");
+	return r.sandboxes ?? [];
+}
+
+/** Kill an sbx sandbox by its sbx id. */
+export async function deleteSbxSandbox(id: string): Promise<void> {
+	await sbxFront<unknown>("DELETE", `/${encodeURIComponent(id)}`);
 }
 
 export async function deleteSandbox(site: string, name: string): Promise<void> {
