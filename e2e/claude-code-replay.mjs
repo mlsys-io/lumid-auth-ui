@@ -161,6 +161,51 @@ test('sync words and commit link', () => {
 	assert.equal(C.commitUrl(null, 'abc'), null);
 });
 
+// The live sync of 2026-12-21 (identity sync_install 8b3fcc95, 10:49:47): the save's own file, reported 0.12 s after
+// the save committed it, as "uncommitted changes to tracked files".
+const ECHO = { error: 'install has uncommitted changes to tracked files', local_commits: [], conflict_files: [], local_files: ['experiments/evolve_case.yaml'] };
+test('sync conflict: kept with its detail, said in words, cleared by the next sync', () => {
+	let s = C.reduceGit(C.emptyGit(), ev({ sync: 'pending' }));
+	assert.equal(s.sync, 'pending');
+	s = C.reduceGit(s, ev({ sync: 'conflict', conflict: ECHO }));
+	assert.equal(s.sync, 'conflict');
+	assert.deepEqual(s.conflict, ECHO);
+	assert.match(C.syncDetail(s.sync, s.conflict), /unsaved change to experiments\/evolve_case\.yaml that git doesn't have/);
+	assert.match(C.conflictDetail({ ...ECHO, local_files: [], error: 'boom' }), /couldn't copy the newest commit into your installed app: boom/);
+	assert.match(C.conflictDetail({ local_commits: [{ sha: 'x', subject: 'y' }], conflict_files: ['a'], local_files: ['a'] }), /1 change made in Studio that git doesn't have, and 1 of the files also changed on git/);
+	assert.match(C.conflictDetail(null), /couldn't copy the newest commit/);
+	s = C.reduceGit(s, ev({ sync: 'synced' }));
+	assert.equal(s.sync, 'synced');
+	assert.equal(s.conflict, null, 'a synced head clears the detail');
+	const branch = C.reduceGit(C.reduceGit(C.emptyGit(), ev({ sync: 'conflict', conflict: ECHO })), ev({ ref: 'refs/heads/cc/x', sync: 'synced' }));
+	assert.equal(branch.sync, 'conflict', "a draft branch's push says nothing about main's sync");
+});
+
+test("sync conflict: the person's own save seen too early is an echo, anything more is real", () => {
+	assert.ok(C.isSaveEcho(ECHO, ['experiments/evolve_case.yaml']));
+	assert.ok(C.isSaveEcho(ECHO, ['experiments/evolve_case.yaml', 'workflows/my_case.yaml']), 'the save wrote more files');
+	assert.ok(!C.isSaveEcho(ECHO, ['workflows/my_case.yaml']), 'a file the save did not write');
+	assert.ok(!C.isSaveEcho(ECHO, []), 'no known save');
+	assert.ok(!C.isSaveEcho(ECHO, null));
+	assert.ok(!C.isSaveEcho({ ...ECHO, local_commits: [{ sha: 'x', subject: 'y' }] }, ['experiments/evolve_case.yaml']), 'a commit of its own');
+	assert.ok(!C.isSaveEcho({ ...ECHO, conflict_files: ['experiments/evolve_case.yaml'] }, ['experiments/evolve_case.yaml']), 'changed on both sides');
+	assert.ok(!C.isSaveEcho({ ...ECHO, local_files: [] }, ['experiments/evolve_case.yaml']), 'no file named');
+});
+
+test('git read: the conflict detail comes with a conflict, never with another state', () => {
+	const read = { app: 'demo-app', ref: 'refs/heads/main', sha: SHA, pushed_at: '2026-12-21T10:49:46Z', sync: 'conflict', conflict: { ...ECHO, local_commits: [{ sha: 'abc', subject: 'edit' }, 'junk'] } };
+	const h = C.headFromGitRead(read);
+	assert.equal(h.sync, 'conflict');
+	assert.deepEqual(h.conflict.local_files, ['experiments/evolve_case.yaml']);
+	assert.deepEqual(h.conflict.local_commits[0], { sha: 'abc', subject: 'edit' });
+	assert.equal(C.headFromGitRead({ ...read, sync: 'synced' }).conflict, undefined);
+	assert.deepEqual(C.asConflict(null), { local_commits: [], conflict_files: [], local_files: [] });
+	const settled = C.settleSync(C.reduceGit(C.emptyGit(), ev({ sync: 'pending', pushed_at: '2026-12-21T10:49:46Z' })), h);
+	assert.equal(settled.state.sync, 'conflict');
+	assert.deepEqual(settled.state.conflict.local_files, ['experiments/evolve_case.yaml']);
+	assert.equal(settled.refresh, false);
+});
+
 test('a push never overwrites a dirty form; drafts and tags do not refresh the page', () => {
 	assert.equal(C.refreshAction(ev({}), false), 'refresh');
 	assert.equal(C.refreshAction(ev({}), true), 'warn');

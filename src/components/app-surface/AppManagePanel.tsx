@@ -23,7 +23,7 @@ import {
 	CalendarClock, BookOpen, Database, Search, ArrowLeft, DownloadCloud,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { updateWords } from "@/lib/app-update";
+import { hideHostPaths, updateResultWords, updateWords } from "@/lib/app-update";
 import { updateAvailableWords } from "@/lib/marketplace-services";
 import { APP_NAV_INVALIDATE } from "@/components/useAppNav";
 import { me, MeApiError, waitForIntent } from "@/api/me";
@@ -188,7 +188,9 @@ function UpdateSection({ app, readOnly, onUpdated, update }: { app: string; read
 			// HTTP error (an app made here has no published version to update from).
 			const done = await waitForIntent(q.intent_id, { timeoutMs: 90_000 }).catch(() => null);
 			const res = (done?.result ?? {}) as { ok?: boolean; data?: { error?: string }; error?: string };
-			const why = String(res.data?.error ?? res.error ?? "");
+			// Never the scheduler's own `next` sentence or a folder on the host (lib/app-update).
+			const why = hideHostPaths(String(res.data?.error ?? res.error ?? ""));
+			const result = updateResultWords(res.data);
 			if (res.ok === false || why) {
 				setSaid(/origin\.slug|installed from xp\.io|scaffolded/i.test(why)
 					? "This app was made here, not installed from the Marketplace or someone else's app, so there is nothing to update from."
@@ -203,7 +205,7 @@ function UpdateSection({ app, readOnly, onUpdated, update }: { app: string; read
 				after = await me.appConfig(app).catch(() => null);
 				if (after?.sha && after.sha !== before?.sha) break;
 			}
-			const w = updateWords(before, after, !(after?.sha && after.sha !== before?.sha));
+			const w = updateWords(before, after, !(after?.sha && after.sha !== before?.sha), result);
 			setSaid(w.text);
 			if (w.changed) {
 				setMerged(true);
@@ -212,7 +214,7 @@ function UpdateSection({ app, readOnly, onUpdated, update }: { app: string; read
 				onUpdated();
 			}
 		} catch (e) {
-			setSaid(`Couldn't get updates: ${String((e as Error)?.message ?? e).slice(0, 160)}`);
+			setSaid(`Couldn't get updates: ${hideHostPaths(String((e as Error)?.message ?? e)).slice(0, 160)}`);
 		} finally {
 			setBusy(false);
 		}

@@ -141,3 +141,20 @@ export function useGuideBarShown(): boolean {
 		() => false,
 	);
 }
+let guideSheetTop: number | null = null;
+const sheetSubs = new Set<() => void>();
+/** A phone's guide sheet: the viewport y where it starts (null when there is no sheet). A graph frames its dots
+ *  above it, never under it (2026-12-21 fresh-user pass, p02: the open sheet covered every node). */
+export function setGuideSheetTop(v: number | null) {
+	const r = v == null ? null : Math.round(v);
+	if (r === guideSheetTop) return;
+	guideSheetTop = r;
+	sheetSubs.forEach((f) => f());
+}
+export function useGuideSheetTop(): number | null {
+	return useSyncExternalStore(
+		(f) => { sheetSubs.add(f); return () => { sheetSubs.delete(f); }; },
+		() => guideSheetTop,
+		() => null,
+	);
+}

@@ -13,14 +13,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Compass } from "lucide-react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { me, streamAppGit, streamGuide, streamRuns, type MeRunRow } from "@/api/me";
 import { listPATs } from "@/api/identity";
 import { connectedTokens, shortRef } from "@/lib/claude-code";
 import { useAppGit } from "@/hooks/useAppGit";
 import { GUIDE_OPEN_CHAT } from "@/lib/rail-top";
 import {
-	applySkip, applyTick, cycleScored, emptyLive, frameVia, guideAnchor, guideButton, guideFileText, guideStatus, hasSavedProgress, isRetake, needsStartedRow, parseActive, parseGuide, parseProgress,
+	applySkip, applyTick, cycleScored, emptyLive, frameVia, guideAnchor, guideButton, guideProbeApp, guideFileText, guideStatus, hasSavedProgress, isRetake, needsStartedRow, parseActive, parseGuide, parseProgress,
 	parseSkipped, rowsOfEarlierTake, runIsOf, skipRowId, skippedOnAccount, staleForkTicks, ticksToStore, verdictsInTake,
 	GUIDE_READ_RETRY_MS, KNOWN_GUIDES, STARTED_ROW,
 	ONBOARDING_APP, type ActiveGuide, type Guide, type GuideLive, type GuideProgress, type GuideRun, type TickVia,
@@ -100,7 +100,7 @@ export function useGuideFolded(): boolean {
 /** Does the account have saved progress on this guide? Read once per app and guide per page session, only where the
  *  header would otherwise say Start (a browser with no guide running). */
 const savedSeen = new Map<string, boolean>();
-function useSavedProgress(app: string, guide: string): boolean {
+export function useSavedProgress(app: string, guide: string): boolean {
 	const key = app && guide ? `${app}/${guide}` : "";
 	const [saved, setSaved] = useState(() => (key ? savedSeen.get(key) ?? false : false));
 	useEffect(() => {
@@ -118,16 +118,20 @@ function useSavedProgress(app: string, guide: string): boolean {
 export function GuideResumeButton() {
 	const a = useActiveGuide();
 	const { pathname } = useLocation();
-	const probe = guideButton(pathname, a);
-	const probeApp = probe && probe.kind === "start" ? probe.app : "";
+	const navigate = useNavigate();
+	const probeApp = guideProbeApp(pathname, a);
 	const saved = useSavedProgress(probeApp, probeApp ? KNOWN_GUIDES[probeApp] ?? "" : "");
-	const b = guideButton(pathname, a, KNOWN_GUIDES, saved);
+	const b = guideButton(pathname, a, KNOWN_GUIDES, saved, probeApp);
 	if (!b) return null;
 	const cls = "inline-flex h-8 min-w-8 flex-shrink-0 items-center justify-center gap-1.5 rounded-full border border-gold-300 bg-gold-50 px-2 lg:px-3 text-caption font-medium text-gold-800 hover:bg-gold-100 lumen-press";
 	if (b.kind === "resume-saved") {
 		// Saved on the account, not running in this browser: the guide opens at the step after what is done there.
 		return (
-			<button type="button" data-guide="guide.resume" onClick={() => startGuide(b.app, b.guide)} aria-label="Resume the guide" title="Open the guide where you left it (your progress is saved to your account)"
+			<button type="button" data-guide="guide.resume" onClick={() => {
+				startGuide(b.app, b.guide);
+				// Off the guide's app (Studio home, Library…): the guide's steps are on the app's page.
+				if (!pathname.startsWith(`/studio/apps/${b.app}`) && !pathname.startsWith(`/studio/apps/${encodeURIComponent(b.app)}`)) navigate(`/studio/apps/${encodeURIComponent(b.app)}`);
+			}} aria-label="Resume the guide" title="Open the guide where you left it (your progress is saved to your account)"
 				className={cls}>
 				<Compass aria-hidden className="h-3.5 w-3.5" /><span className="hidden lg:inline">Resume guide</span>
 			</button>

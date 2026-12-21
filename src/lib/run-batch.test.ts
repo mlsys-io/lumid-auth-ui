@@ -2,7 +2,7 @@
 // The run-page and experiment-panel batch of 2026-12-20 (onboarding fresh-user pass #5–#9, #14 and the network errors).
 import type { MeCycleDetail, MeExperiment } from "@/api/me";
 import { activityLakes, type LakeInstance } from "@/api/dataLake";
-import { experimentListLabel, experimentRunsEmptyWords, experimentVerdict, needsDetailRead, servedExperiment, triedFromDetail, unsureWords, variantsFromSeries } from "./experiment-verdict";
+import { experimentListLabel, experimentRunsEmptyWords, experimentVerdict, needsDetailRead, servedExperiment, servedFromRuns, triedFromDetail, unsureWords, variantsFromSeries } from "./experiment-verdict";
 import { versionsOf, experimentStatus } from "./research-map";
 import { checklistWords, isSpendKey, lastScoreWords, runChecklist, runMetricLabels, runReason, splitTiles } from "./run-lead";
 import { liveStepsLine, liveWaitWords, measurementName, measurementVersionWords, resolveRun, runIdTs, type LiveStep } from "./run-details";
@@ -177,10 +177,33 @@ check("counted from its runs: panel, map node and Library say one thing (onboard
 	ok(!needsDetailRead(exp({ shared: true } as Partial<MeExperiment>)), "a shared experiment is said as served");
 	ok(!needsDetailRead(exp({ n_results: 2 })), "a row with results needs nothing more");
 });
+check("counted from the panel's own runs list: never 'none has run' beside ITS RUNS · 6 (2026-12-21 pass, shot 68)", () => {
+	const e = exp();
+	const runs = [
+		{ ok: true, branch_label: "structured", key_metric: { name: "score", value: 85 } },
+		{ ok: true, branch_label: "structured", key_metric: 87 },
+		{ ok: true, branch_label: "current", key_metric: { name: "score", value: 75 } },
+		{ ok: false, branch_label: "current", key_metric: 10 },
+		{ ok: true, branch_label: "current", running: true, key_metric: 99 },
+		{ ok: true, branch_label: "elsewhere", key_metric: 50 },
+		{ ok: true, branch_label: "current", key_metric: { name: "other_metric", value: 1 } },
+	].map((r, i) => ({ ts: `2026122${i}T100000Z`, ...r }));
+	const s = servedFromRuns(e, runs);
+	ok(s.counted_from_runs === true, "marked");
+	eq(s.n_results, 3, "only finished, succeeded runs of declared versions with the metric");
+	eq(s.variants?.structured?.n, 2, "structured n");
+	eq(s.variants?.structured?.mean, 86, "structured mean");
+	eq(s.variants?.current?.n, 1, "current n");
+	ok(!/None of its versions/.test(experimentStatus(s).text), experimentStatus(s).text);
+	ok(servedFromRuns(e, []) === e && servedFromRuns(e, null) === e, "no runs: the same object");
+	const counted = exp({ n_results: 4 });
+	ok(servedFromRuns(counted, runs) === counted, "the server's count wins when it has one");
+	ok(servedFromRuns(e, [{ ts: "20261221T100000Z", ok: true, branch_label: "current" }]) === e, "runs with no number change nothing");
+});
 check("no range yet: the reason never contradicts the counts", () => {
 	ok(/at least two results of each/.test(unsureWords({}, 1, 3)), "one result");
 	eq(unsureWords({}, 3, 3), "lum.id hasn't worked out how sure that is yet.", "enough results, no range from the server");
-	ok(/hasn't counted these runs/.test(unsureWords({ counted_from_runs: true }, 3, 3)), "counted from runs");
+	ok(/counted straight from its runs/.test(unsureWords({ counted_from_runs: true }, 3, 3)) && !/summary/.test(unsureWords({ counted_from_runs: true }, 3, 3)), "counted from runs, in plain words");
 });
 check("servedExperiment takes the detail's state when it counts at least as many", () => {
 	const e = exp({ n_results: 2 });

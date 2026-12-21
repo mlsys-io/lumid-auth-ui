@@ -84,6 +84,41 @@ export function servedExperiment(e: MeExperiment, d: ExperimentDetailRead | null
 	return { ...e, n_results: n, variants: vs, starved: false, starved_reason: undefined, unrecorded: false, n_zero_reason: undefined, counted_from_runs: true };
 }
 
+/** A run of the experiment's workflow as its runs list holds it (the fields `servedFromRuns` reads). */
+export interface ExperimentRunRow { ts: string; ok?: boolean; running?: boolean; in_flight?: boolean; branch_label?: string; key_metric?: { name?: string; value?: number } | number }
+
+/**
+ * The experiment as its own runs list says it, when neither read counts anything: each version's finished runs with a
+ * number on the experiment's metric are counted (marked `counted_from_runs`, so no winner is claimed). The panel said
+ * "None of its versions has run yet", every version "no results yet", over "Its runs · 6" (2026-12-21 pass, item 3):
+ * the list's read had come back before the detail's. Unchanged (the same object) when a read counts results, or when
+ * no run carries a number.
+ */
+export function servedFromRuns(e: MeExperiment, runs: readonly ExperimentRunRow[] | null | undefined): MeExperiment {
+	if (!runs?.length || (e.n_results || 0) > 0 || Object.keys(e.variants || {}).length) return e;
+	const metric = e.metric?.name || e.metric_name || "";
+	const declared = new Set((e.arms || []).map((a) => String(a.id)));
+	const vals = new Map<string, number[]>();
+	for (const r of runs) {
+		if (r.running || r.in_flight || r.ok !== true || !r.branch_label) continue;
+		if (declared.size && !declared.has(r.branch_label)) continue;
+		const km = r.key_metric;
+		const v = typeof km === "number" ? km : km && typeof km.value === "number" && (!metric || !km.name || km.name === metric || km.name === "objective") ? km.value : null;
+		if (v == null || !Number.isFinite(v)) continue;
+		vals.set(r.branch_label, [...(vals.get(r.branch_label) ?? []), v]);
+	}
+	if (!vals.size) return e;
+	const variants: Record<string, MeExperimentVariantAgg> = {};
+	let n = 0;
+	for (const [id, xs] of vals) {
+		const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
+		const sd = xs.length > 1 ? Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / (xs.length - 1)) : null;
+		variants[id] = { n: xs.length, mean, stdev: sd, last: xs[0] };
+		n += xs.length;
+	}
+	return { ...e, n_results: n, variants, starved: false, starved_reason: undefined, unrecorded: false, n_zero_reason: undefined, counted_from_runs: true };
+}
+
 /** Does the list's row need the detail read to be said right? Only a row that counts nothing: that is where the two
  *  reads disagree (onboarding, 2026-12-20: the list counted 0 for evolve_case while its curve held 3 + 3 runs, so the
  *  panel said "Strict structure is ahead", the map node "None of its versions has run yet" and the Library "pending").
@@ -191,7 +226,7 @@ export function experimentVerdict(e: MeExperiment, opts: { label: (id: string) =
  *  results it can compare" over 3 and 3 results (2026-12-20): the reason was that lum.id's summary of the experiment
  *  counted none of them (the counts came from its runs), not that results were missing. */
 export function unsureWords(e: Pick<MeExperiment, "counted_from_runs">, nLeader: number, nRival: number): string {
-	if (e.counted_from_runs) return "lum.id hasn't compared them yet: its summary of this experiment hasn't counted these runs, so how sure the difference is isn't known.";
+	if (e.counted_from_runs) return "These numbers are counted straight from its runs. lum.id hasn't scored the experiment yet, so it can't say yet how sure the difference is.";
 	if (Math.min(nLeader, nRival) < 2) return "How sure that is needs at least two results of each.";
 	return "lum.id hasn't worked out how sure that is yet.";
 }

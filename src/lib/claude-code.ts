@@ -307,9 +307,20 @@ export function tokenNeedingRotation<T extends TokenLike>(list: readonly T[], no
 
 export type SyncState = "pending" | "synced" | "conflict";
 
+/** The scheduler's sync report (the same shape as lib/git-conflict's SyncConflict; kept here so this file needs no
+ *  import under plain node). */
+export interface SyncConflict {
+	error?: string;
+	local_commits: { sha: string; subject: string }[];
+	conflict_files: string[];
+	local_files: string[];
+}
+
 export interface AppGitEvent {
 	app: string; ref: string; sha: string; tag?: string | null; published?: boolean;
 	pushed_at: string; client?: string; sync?: SyncState;
+	/** With sync "conflict": the scheduler's report (GET /me/apps/:app/git; identity #387 also sends it on the frame). */
+	conflict?: SyncConflict | null;
 }
 
 export interface GitHead extends AppGitEvent { branch: string }
@@ -329,6 +340,8 @@ export interface AppGitState {
 	tag: string | null;
 	/** Sync result of the owner's tenant, from the newest main event. */
 	sync: SyncState | null;
+	/** What the conflict is made of, when the server said (only with sync "conflict"). */
+	conflict?: SyncConflict | null;
 }
 export const emptyGit = (): AppGitState => ({ heads: {}, tag: null, sync: null });
 
@@ -341,7 +354,9 @@ export function reduceGit(s: AppGitState, ev: AppGitEvent): AppGitState {
 	const heads = { ...s.heads };
 	if (/^0+$/.test(ev.sha)) { delete heads[name]; return { ...s, heads }; }
 	heads[name] = { ...ev, branch: name };
-	return { ...s, heads, sync: name === "main" ? (ev.sync ?? s.sync) : s.sync };
+	if (name !== "main") return { ...s, heads };
+	const sync = ev.sync ?? s.sync;
+	return { ...s, heads, sync, conflict: sync === "conflict" ? (ev.conflict ?? s.conflict ?? null) : null };
 }
 
 /** The head the badge shows: main when known, else the newest push. */
@@ -392,10 +407,41 @@ export function badgeWords(s: AppGitState, nowMs: number, version?: string | nul
 
 /** The full sentence for a tooltip: what is saved, and what is still being copied (2026-12-20 pass: "syncing…" sat
  *  beside "pushed 1 min ago" for minutes and said neither). */
-export function syncDetail(sync: SyncState | null): string | null {
+export function syncDetail(sync: SyncState | null, conflict?: SyncConflict | null): string | null {
 	if (sync === "pending") return "Your change is saved in git. lum.id is copying it into your installed app; the map's workflows, experiments and versions are read from that copy, so they follow once it lands (usually within two minutes).";
-	if (sync === "conflict") return "Studio's copy and git have both changed, so Studio did not overwrite either. Pull and push from your terminal to settle it.";
+	if (sync === "conflict") return conflictDetail(conflict);
 	return null;
+}
+
+/** The conflict chip's tooltip, from what the server reported (2026-12-21 pass: it said "Studio's copy and git have both
+ *  changed… Pull and push from your terminal" for a sync that found only the file the person had just saved). */
+export function conflictDetail(c?: SyncConflict | null): string {
+	if (!c) return "lum.id couldn't copy the newest commit into your installed app, so Studio left both as they are.";
+	const commits = c.local_commits?.length ?? 0;
+	const files = c.local_files?.length ?? 0;
+	if (!commits && !(c.conflict_files?.length) && files) {
+		const shown = c.local_files.slice(0, 3).join(", ") + (files > 3 ? ` and ${files - 3} more` : "");
+		return `Your installed app has an unsaved change to ${shown} that git doesn't have, so lum.id didn't copy the newest commit over it.`;
+	}
+	if (!commits && !files) return `lum.id couldn't copy the newest commit into your installed app: ${c.error || "the sync failed"}.`;
+	const both = c.conflict_files?.length ?? 0;
+	const what = commits ? `${commits} change${commits === 1 ? "" : "s"} made in Studio` : `${files} edited file${files === 1 ? "" : "s"}`;
+	return `Your installed app has ${what} that git doesn't have${both ? `, and ${both} of the files also changed on git` : ""}. lum.id didn't overwrite either side.`;
+}
+
+/** A conflict that is only the person's own save seen too early: the sync found no commits of its own and no file
+ *  changed on both sides, and every file it calls changed is one the save just committed. The scheduler runs a save
+ *  and the sync its push queues on different replicas over one shared tree, so a sync can start before the save's
+ *  commit is visible to it (live 2026-12-21: app_file_write of experiments/evolve_case.yaml finished 10:49:46.734, its
+ *  sync_install started 10:49:46.852 and reported that same file as "uncommitted changes to tracked files"). Such a
+ *  report is asked again once (POST /me/apps/:app/git/sync, which never forces) before it is shown. */
+export function isSaveEcho(c: SyncConflict | null | undefined, savedFiles: readonly string[] | null | undefined): boolean {
+	if (!c || !savedFiles?.length) return false;
+	if (c.local_commits?.length || c.conflict_files?.length) return false;
+	const files = c.local_files ?? [];
+	if (!files.length) return false;
+	const saved = new Set(savedFiles);
+	return files.every((f) => saved.has(f));
 }
 
 export function syncWords(sync: SyncState | null): string | null {
@@ -418,11 +464,23 @@ export function headFromGitRead(raw: unknown): AppGitEvent | null {
 	const r = raw && typeof raw === "object" ? raw as Record<string, unknown> : null;
 	if (!r || typeof r.app !== "string" || typeof r.ref !== "string" || typeof r.sha !== "string") return null;
 	const sync = r.sync === "pending" || r.sync === "synced" || r.sync === "conflict" ? r.sync : undefined;
+	const conflict = sync === "conflict" && r.conflict && typeof r.conflict === "object" ? asConflict(r.conflict) : null;
 	return {
 		app: r.app, ref: r.ref, sha: r.sha, pushed_at: typeof r.pushed_at === "string" ? r.pushed_at : "",
 		...(typeof r.tag === "string" ? { tag: r.tag } : {}), ...(typeof r.client === "string" ? { client: r.client } : {}),
 		...(typeof r.published === "boolean" ? { published: r.published } : {}), ...(sync ? { sync } : {}),
+		...(conflict ? { conflict } : {}),
 	};
+}
+
+/** A conflict report as the server sent it, its lists always present. */
+export function asConflict(raw: unknown): SyncConflict {
+	const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+	const strs = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);
+	const commits = Array.isArray(r.local_commits)
+		? r.local_commits.map((c) => ({ sha: String((c as { sha?: unknown })?.sha ?? ""), subject: String((c as { subject?: unknown })?.subject ?? "") }))
+		: [];
+	return { ...(typeof r.error === "string" && r.error ? { error: r.error } : {}), local_commits: commits, conflict_files: strs(r.conflict_files), local_files: strs(r.local_files) };
 }
 
 /** Fold a re-read of a pending sync in. Only main's sync moves, and only for the head the badge shows (or a newer one):
@@ -432,7 +490,7 @@ export function settleSync(s: AppGitState, head: AppGitEvent | null): { state: A
 	const cur = s.heads.main;
 	if (cur && !sameSha(cur.sha, head.sha) && Date.parse(head.pushed_at) < Date.parse(cur.pushed_at)) return { state: s, refresh: false };
 	const main: GitHead = { ...(cur ?? {}), ...head, client: head.client || cur?.client, branch: "main" };
-	return { state: { ...s, heads: { ...s.heads, main }, sync: head.sync }, refresh: head.sync === "synced" };
+	return { state: { ...s, heads: { ...s.heads, main }, sync: head.sync, conflict: head.sync === "conflict" ? head.conflict ?? null : null }, refresh: head.sync === "synced" };
 }
 
 const sameSha = (a: string, b: string) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));

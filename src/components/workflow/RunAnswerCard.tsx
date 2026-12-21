@@ -32,6 +32,8 @@ import { isSpendKey, checklistWords, runChecklist, runMetricLabels, runReason, s
 import { DiscardRun } from "@/components/research/DiscardResults";
 import { useRunContext, type RunContext } from "@/hooks/useRunContext";
 import { cn } from "@/lib/utils";
+import { beforeInstall } from "@/lib/this-install";
+import { useInstalledAt } from "@/hooks/useInstalledAt";
 import { WorkingDots } from "@/components/activity/ActivityView";
 
 function keyMetricOf(c: MeCycleListItem, name: string): number | undefined {
@@ -138,14 +140,17 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 	// mix ("-85% vs usual" on My case was against other cases, 2026-12-20), and never for a count: "+133% vs usual"
 	// on "N designs" says nothing about how the run did.
 	const self: MeCycleListItem = listRow ?? cycles.find((c) => c.ts === runId) ?? { ts: runId };
-	const history = likeRuns(cycles, { ...self, ts: runId });
+	// Only runs of the same install (lib/this-install): a deleted copy's runs keep the app's name but not its inputs.
+	const installed = useInstalledAt(app);
+	const sameInstall = cycles.filter((c) => beforeInstall(c.ts, installed) === beforeInstall(runId, installed));
+	const history = likeRuns(sameInstall, { ...self, ts: runId });
 	const sameInputs = argsKey(self.args) != null;
 	const usual = (() => {
 		if (!primary || !done || isCountKey(primary)) return null;
 		const p = allMetrics.find((m) => m.key === primary);
 		if (!p) return null;
 		const others = history.filter((c) => c.ok).map((c) => keyMetricOf(c, primary)).filter((v): v is number => v != null);
-		return vsUsual(p.value, others, hib);
+		return vsUsual(p.value, others, hib, (v) => fmtMetricValue(v, p.unit, p.key));
 	})();
 	const reveal = (() => {
 		if (!primary || !usual || !done) return null;

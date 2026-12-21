@@ -55,8 +55,8 @@ export default function AppGitBadge({ app, version, className }: { app: string; 
 					</>
 				);
 				return state.sync === "conflict"
-					? <button type="button" onClick={() => setResolving(true)} data-git-sync={state.sync} data-testid="git-conflict-chip" title={`${syncDetail(state.sync) ?? ""}\nClick to resolve`} className={cn(chip, "hover:bg-brick-100")}>{inner}</button>
-					: <span data-git-sync={state.sync} role="status" title={syncDetail(state.sync) ?? undefined} className={chip}>{inner}</span>;
+					? <button type="button" onClick={() => setResolving(true)} data-git-sync={state.sync} data-testid="git-conflict-chip" title={`${syncDetail(state.sync, state.conflict) ?? ""}\nClick to see what differs and choose`} className={cn(chip, "hover:bg-brick-100")}>{inner}</button>
+					: <span data-git-sync={state.sync} role="status" title={syncDetail(state.sync, state.conflict) ?? undefined} className={chip}>{inner}</span>;
 			})()}
 			{resolving && <Suspense fallback={null}><GitConflictDialog app={app} onClose={() => setResolving(false)} /></Suspense>}
 			{/* Someone who installed another person's app can make it their own (the guide's own-copy step rings this).

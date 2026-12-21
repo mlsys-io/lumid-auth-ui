@@ -16,7 +16,7 @@ import type { SyncConflict } from "@/lib/git-conflict";
 import { unwrapResolve, type RefResolve } from "@/lib/claude-code";
 import { toCycleId } from "@/lib/cycle-id";
 import { notStartedReason } from "@/lib/run-skip";
-import { commitOfResult, noteSaveEnded, noteSaveStarted } from "@/lib/own-saves";
+import { commitOfResult, filesOfResult, noteSaveEnded, noteSaveStarted } from "@/lib/own-saves";
 import { APP_LOCAL_EDIT_EVENT, isLocalOnly } from "@/lib/app-fork";
 import { STREAM_HEALTHY_MS, streamRetryDelayMs } from "@/lib/stream-retry";
 
@@ -234,6 +234,9 @@ export interface MeAppCard {
   ui?: MeAppUi;
   /** A newer published version than the one installed (identity v0.5.597). */
   update?: { from: string; to: string; slug?: string };
+  /** When the person's current install completed, RFC3339 UTC (identity #387): the first completed install after the
+   *  latest uninstall, so a fork ("Make my copy") does not move it. Absent when unknown. */
+  installed_at?: string;
 }
 
 // Surface payload returned by me.appUI — either a markdown body to render,
@@ -2023,6 +2026,9 @@ export interface MeAppGitEvent {
   pushed_at: string;
   client?: string;
   sync?: "pending" | "synced" | "conflict";
+  /** With sync "conflict": what the scheduler's sync reported (identity #387 sends it on the frame that says the sync
+   *  finished; GET /me/apps/:app/git has always carried it). */
+  conflict?: SyncConflict | null;
 }
 
 /** A `guide` event on the runs stream (contract C4): one step of one guide changed. */
@@ -2060,6 +2066,7 @@ type QueuedWrite = { queued?: boolean; intent_id?: string; status?: string };
 async function ownerWriteApplied<T extends QueuedWrite & { sha?: string }>(req: Promise<T>, app?: string): Promise<T> {
   noteSaveStarted(app);
   let commit: string | null = null;
+  let files: string[] = [];
   try {
     const r = await req;
     if (!r.intent_id) return r;
@@ -2067,6 +2074,7 @@ async function ownerWriteApplied<T extends QueuedWrite & { sha?: string }>(req: 
     const env = (done.result ?? {}) as { ok?: boolean; error?: string; data?: Record<string, unknown> };
     const data = (env.data ?? {}) as { conflict?: boolean; error?: string; sha?: string };
     commit = commitOfResult(env.data);
+    files = filesOfResult(env.data);
     if (data.conflict) {
       throw new MeApiError(409, 1409, data.error || "this file changed since you loaded it — reload, then reapply your edit");
     }
@@ -2080,7 +2088,7 @@ async function ownerWriteApplied<T extends QueuedWrite & { sha?: string }>(req: 
     }
     return { ...r, sha: data.sha ?? r.sha, status: "applied" };
   } finally {
-    noteSaveEnded(app, commit);
+    noteSaveEnded(app, commit, files);
   }
 }
 

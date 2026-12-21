@@ -60,6 +60,7 @@ import { AskFields, KIND_WORDS, kindIcon, NodeWires, OpFields, opLabel, RunsAfte
 import { limitProblem } from "@/lib/form-checks";
 import { LUMILAKE_REGISTRY, seedParams } from "@/workflow/registry/lumilake";
 import { inputLabel } from "@/lib/modules";
+import { isLongText } from "@/lib/version-form";
 import type { WfEdit } from "@/workflow/model";
 import {
 	BLANK_CODE, BLANK_DAG, EMPTY_STEPS_WORDS, buildVariants, dagIsEmpty, codePath, createdToast, createsSentence, dagPath, describePrompt, draftChatPrompt, draftSnapshotText, syncDataSteps, type DataStepSource, idProblem, inputRowsFrom,
@@ -383,7 +384,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const cards: Array<{ key: ChangeKind; title: string; hint: string; icon: typeof GitBranch; off?: string }> = [
 		...(parent ? [{ key: "describe" as const, title: "Describe it", hint: "Say what should change; the chat drafts it for you to approve.", icon: MessagesSquare }] : []),
 		{ key: "steps", title: parent ? "Edit the steps" : "Draw the steps", hint: parentStepsHint(parent), icon: WorkflowIcon },
-		{ key: "code", title: parent ? "Edit the code" : "Write the code", hint: parent?.steps.python ? "Change the Python step. The version gets its own copy." : "Write a Python step.", icon: Code2, off: isAdmin ? undefined : "Admins only" },
+		// Only admins write code here: everyone else is not shown a choice they can't take (2026-12-21 fresh-user pass:
+		// "Edit the code — Admins only" in a student's copy form). The code is theirs in Claude Code.
+		...(isAdmin ? [{ key: "code" as const, title: parent ? "Edit the code" : "Write the code", hint: parent?.steps.python ? "Change the Python step. The version gets its own copy." : "Write a Python step.", icon: Code2 }] : []),
 		...(parent ? [{ key: "same" as const, title: "Same steps, other inputs", hint: "Keep the steps; set its inputs on the Inputs tab, and its data or compute if you like.", icon: Shuffle }] : []),
 	];
 
@@ -2014,6 +2017,12 @@ function inputValueField(inp: InputRow, k: number, services: MeasureService[] | 
 		if (inner.length) return <OverridesField id={id} value={inp.value || "{}"} onChange={set} knobs={inner} className={cls} />;
 		const choices = inputChoices(name, services);
 		if (choices.length) return <InputValueField id={id} value={inp.value} onChange={set} choices={choices} unset="not set — the steps use their own default" className={cls} />;
+	}
+	// A paragraph (a style, a prompt, anything long or on lines of its own) gets a box that wraps, not one line
+	// (2026-12-21 fresh-user pass: the copy form's Style was a single line). lib/version-form isLongText decides.
+	if (isLongText(name, "text", inp.value)) {
+		return <textarea id={id} value={inp.value} onChange={(e) => set(e.target.value)} placeholder="value" rows={3} data-input-long
+			aria-label={`Value of ${inp.key || "this input"}`} className={cn(field, "w-full resize-y py-1 leading-snug")} />;
 	}
 	return <input id={id} value={inp.value} onChange={(e) => set(e.target.value)} placeholder="value" aria-label={`Value of ${inp.key || "this input"}`} className={cn(cls, "w-full")} />;
 }

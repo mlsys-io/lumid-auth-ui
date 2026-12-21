@@ -62,7 +62,9 @@ export default function RunPanel({ app, loop, runId, version, intent, title, onC
 	onResolved: (ts: string, live: boolean) => void;
 	style?: React.CSSProperties;
 }) {
-	const { cycles, reload, watch } = useCycles(app, loop);
+	const { cycles: current, earlier, reload, watch } = useCycles(app, loop);
+	// A run of an earlier install still opens (from the runs list's fold); RunAnswerCard compares like with like.
+	const cycles = useMemo(() => (current ? [...current, ...earlier] : null), [current, earlier]);
 	const [now, setNow] = useState(() => Date.now() / 1000);
 	// The run's own id once the runner has named it (/me/runs/measurements `run_id`, read while it is live).
 	const [runTs, setRunTs] = useState<string | null>(null);

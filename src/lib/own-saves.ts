@@ -14,7 +14,8 @@ export const OWN_PUSH_TTL_MS = 5 * 60_000;
 
 export interface OwnSaves {
 	inFlight: Map<string, number>;
-	commits: Map<string, Array<{ sha: string; at: number }>>;
+	/** Each finished save's commit, and the files it wrote when the result said (`data.files[].path`). */
+	commits: Map<string, Array<{ sha: string; at: number; files?: string[] }>>;
 }
 
 export const emptyOwnSaves = (): OwnSaves => ({ inFlight: new Map(), commits: new Map() });
@@ -32,13 +33,13 @@ export function saveStarted(s: OwnSaves, app: string): void {
 	s.inFlight.set(app, (s.inFlight.get(app) ?? 0) + 1);
 }
 
-/** A save ended (applied, refused or failed); `commit` is the sha it pushed, when it says one. */
-export function saveEnded(s: OwnSaves, app: string, commit: string | null | undefined, now: number): void {
+/** A save ended (applied, refused or failed); `commit` is the sha it pushed, when it says one, and `files` what it wrote. */
+export function saveEnded(s: OwnSaves, app: string, commit: string | null | undefined, now: number, files?: string[] | null): void {
 	if (!app) return;
 	const n = (s.inFlight.get(app) ?? 1) - 1;
 	if (n > 0) s.inFlight.set(app, n); else s.inFlight.delete(app);
 	const kept = (s.commits.get(app) ?? []).filter((c) => now - c.at < OWN_PUSH_TTL_MS);
-	if (commit && commit.trim()) kept.push({ sha: commit.trim(), at: now });
+	if (commit && commit.trim()) kept.push({ sha: commit.trim(), at: now, ...(files?.length ? { files: [...files] } : {}) });
 	if (kept.length) s.commits.set(app, kept.slice(-20)); else s.commits.delete(app);
 }
 
@@ -46,6 +47,23 @@ export function saveEnded(s: OwnSaves, app: string, commit: string | null | unde
 export function isOwnPush(s: OwnSaves, app: string, sha: string, now: number): boolean {
 	if ((s.inFlight.get(app) ?? 0) > 0) return true;
 	return (s.commits.get(app) ?? []).some((c) => now - c.at < OWN_PUSH_TTL_MS && sameCommit(c.sha, sha));
+}
+
+/** The files the person's own save of `sha` wrote, when that save is remembered and said them; null otherwise. */
+export function ownCommitFiles(s: OwnSaves, app: string, sha: string, now: number): string[] | null {
+	const hit = (s.commits.get(app) ?? []).find((c) => now - c.at < OWN_PUSH_TTL_MS && sameCommit(c.sha, sha));
+	return hit?.files?.length ? hit.files : null;
+}
+
+/** The files an owner write's intent result says it wrote: `data.files[].path` (app_file_write), else `data.split`, else
+ *  `data.path`. Empty when it says none. */
+export function filesOfResult(data: unknown): string[] {
+	const d = (data && typeof data === "object" ? data : {}) as { files?: unknown; split?: unknown; path?: unknown };
+	const out: string[] = [];
+	if (Array.isArray(d.files)) for (const f of d.files) { const p = (f as { path?: unknown })?.path; if (typeof p === "string" && p) out.push(p); }
+	if (!out.length && Array.isArray(d.split)) for (const p of d.split) if (typeof p === "string" && p) out.push(p);
+	if (!out.length && typeof d.path === "string" && d.path) out.push(d.path);
+	return [...new Set(out)];
 }
 
 /** The commit an owner write's intent result says it pushed (`data.git.sha`), if any. */
@@ -59,5 +77,6 @@ export function commitOfResult(data: unknown): string | null {
 const saves = emptyOwnSaves();
 
 export function noteSaveStarted(app: string | undefined): void { if (app) saveStarted(saves, app); }
-export function noteSaveEnded(app: string | undefined, commit?: string | null): void { if (app) saveEnded(saves, app, commit, Date.now()); }
+export function noteSaveEnded(app: string | undefined, commit?: string | null, files?: string[] | null): void { if (app) saveEnded(saves, app, commit, Date.now(), files); }
+export function ownCommitFilesNow(app: string, sha: string): string[] | null { return ownCommitFiles(saves, app, sha, Date.now()); }
 export function isOwnPushNow(app: string, sha: string): boolean { return isOwnPush(saves, app, sha, Date.now()); }

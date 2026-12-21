@@ -12,8 +12,25 @@ import { useEffect, useMemo, useState } from "react";
 import { me, type MeExperiment, type MeExperimentDetail } from "@/api/me";
 import { needsDetailRead, servedExperiment, triedFromDetail, type ExperimentDetailRead } from "@/lib/experiment-verdict";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
+import { installedAtNow, useInstalledAt } from "@/hooks/useInstalledAt";
+import { seriesSinceInstall } from "@/lib/this-install";
 
-export type SeriesData = { series: MeExperimentDetail["series"]; runningMean: boolean; tried: string[]; state: Record<string, unknown> | null };
+export type SeriesData = { series: MeExperimentDetail["series"]; runningMean: boolean; tried: string[]; state: Record<string, unknown> | null;
+	/** The versions the ledger rows name (this install's own ledger), apart from the curve's. */
+	triedByRows?: string[] };
+
+/** The detail as this install has it: identity rebuilds the curve from the run store when the ledger is empty, and that
+ *  store keeps a deleted copy's runs under the same app name (2026-12-21 pass: "Strict structure is ahead, 85.4 vs
+ *  77.07" on a re-take came from yesterday's copy, while the plot and the list said none had run). Only points since
+ *  the install count; the same object when nothing is left out. */
+export function sinceInstall(v: SeriesData | null, installed: number | null): SeriesData | null {
+	if (!v || installed == null) return v;
+	const series = seriesSinceInstall(v.series, installed);
+	if (series.every((s, i) => s.points.length === v.series[i].points.length)) return v;
+	const tried = new Set(v.triedByRows ?? []);
+	for (const s of series) if (!(s as { arm_inferred?: boolean }).arm_inferred && s.points.length && s.variant_id) tried.add(s.variant_id);
+	return { ...v, series: series.filter((s) => s.points.length), tried: [...tried] };
+}
 
 const cache = new Map<string, { v: SeriesData; at: number }>();
 const inFlight = new Map<string, Promise<SeriesData | null>>();
@@ -33,6 +50,7 @@ export function asSeriesData(d: MeExperimentDetail): SeriesData {
 		// A version with a point on its own curve ran too (the curve is rebuilt from the run store when the ledger can't
 		// be read, and then `results` is empty).
 		tried: triedFromDetail(d),
+		triedByRows: [...new Set((d.results || []).map((r) => r?.variant_id).filter((x): x is string => !!x).map(String))],
 		state: d.state && typeof d.state === "object" ? d.state : null,
 	};
 }
@@ -69,8 +87,9 @@ export function useExperimentDetail(app: string, id: string): SeriesData | null 
 		return () => { live = false; };
 	}, [app, id]);
 	useStudioRefetch(["experiments", "runs"], () => { void readExperimentDetail(app, id, true); });
+	const installed = useInstalledAt(app);
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	return useMemo(() => keptDetail(app, id) ?? (failed ? { series: [], runningMean: false, tried: [], state: null } : null), [app, id, v, failed]);
+	return useMemo(() => sinceInstall(keptDetail(app, id), installed) ?? (failed ? { series: [], runningMean: false, tried: [], state: null } : null), [app, id, v, failed, installed]);
 }
 
 /** Each row the way its detail says it, for rows the list counts nothing for (`needsDetailRead`); the rest unchanged
@@ -78,7 +97,7 @@ export function useExperimentDetail(app: string, id: string): SeriesData | null 
 export function serveWithDetails(rows: Array<MeExperiment & { app?: string }>, appOf: (e: MeExperiment & { app?: string }) => string): MeExperiment[] {
 	return rows.map((e) => {
 		if (!needsDetailRead(e)) return e;
-		const d = keptDetail(appOf(e), e.id);
+		const d = sinceInstall(keptDetail(appOf(e), e.id), installedAtNow(appOf(e)));
 		return d ? servedExperiment(e, d as ExperimentDetailRead) : e;
 	});
 }
@@ -97,6 +116,7 @@ export function useServedExperiments(app: string, exps: MeExperiment[]): MeExper
 	const ids = exps.filter(needsDetailRead).map((e) => e.id).join(",");
 	useEffect(() => { void readDetailsFor(exps, () => app); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [app, ids]);
 	useStudioRefetch(["experiments", "runs"], () => { void readDetailsFor(exps, () => app, true); });
+	const installed = useInstalledAt(app);
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	return useMemo(() => serveWithDetails(exps, () => app), [exps, app, v]);
+	return useMemo(() => serveWithDetails(exps, () => app), [exps, app, v, installed]);
 }

@@ -22,9 +22,9 @@ import { Check, ChevronDown, ChevronUp, Circle, CornerDownRight, X } from "lucid
 import { me, MeApiError, waitForIntent } from "@/api/me";
 import { APP_FORKED_EVENT } from "@/lib/app-fork";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
-import { GUIDE_OPEN_CHAT, GUIDE_STEP_ASIDE, setGuideBarShown, useGuideDock, useGuideSlot, useRailPresent } from "@/lib/rail-top";
+import { GUIDE_OPEN_CHAT, GUIDE_STEP_ASIDE, setGuideBarShown, setGuideSheetTop, useGuideDock, useGuideSlot, useRailPresent } from "@/lib/rail-top";
 import { LUMID_101_YAML } from "@/lib/guide-fixture";
-import { ONBOARDING_APP, latestRunOf, missingWords, positionWords, stepAfter, stepAfterSkip, targetRoute, type AnchorScope, type GuideStep, type GuideTarget, type StepState } from "@/lib/guide";
+import { ONBOARDING_APP, latestRunOf, missingWords, positionWords, showOf, stepAfter, stepAfterSkip, targetRoute, type AnchorScope, type GuideStep, type GuideTarget, type StepState } from "@/lib/guide";
 import { announceAppChanged } from "@/lib/app-refresh";
 import { openEditWorkflow } from "@/components/research/new-workflow";
 import { runRowHref } from "@/lib/run-routes";
@@ -64,6 +64,11 @@ function StepIcon({ s, current }: { s: StepState; current: boolean }) {
 	return <Circle aria-hidden className="h-4 w-4 flex-shrink-0 text-[color:var(--g-line)]" />;
 }
 
+function readView(key: string): string | null {
+	if (!key) return null;
+	try { return localStorage.getItem(key); } catch { return null; }
+}
+
 export default function GuideHost() {
 	const active = useActiveGuide();
 	// A hidden rail reads nothing: no polling while the guide is folded away.
@@ -71,7 +76,16 @@ export default function GuideHost() {
 	const isNarrow = useIsNarrow(1024);
 	const navigate = useNavigate();
 	const location = useLocation();
-	const [viewId, setViewId] = useState<string | null>(null);
+	// The step the learner is viewing survives a reload (2026-12-21 pass: the rail jumped back to run-tweets, still
+	// running, after every reload). Kept per guide in this browser; a step the guide no longer has falls back to the
+	// current one.
+	const viewKey = active ? `lumid_guide_view:${active.app}:${active.guide}` : "";
+	const [viewState, setViewState] = useState<{ key: string; id: string | null }>(() => ({ key: viewKey, id: readView(viewKey) }));
+	const viewId = viewState.key === viewKey ? viewState.id : readView(viewKey);
+	const setViewId = useCallback((id: string | null) => {
+		setViewState({ key: viewKey, id });
+		try { if (viewKey) { if (id) localStorage.setItem(viewKey, id); else localStorage.removeItem(viewKey); } } catch { /* private mode */ }
+	}, [viewKey]);
 	const [openChapters, setOpenChapters] = useState<Record<string, boolean>>({});
 	const [spot, setSpot] = useState<{ target: GuideTarget; scope: AnchorScope; note: string } | null>(null);
 	const [missing, setMissing] = useState<string | null>(null);
@@ -88,6 +102,18 @@ export default function GuideHost() {
 	// The folded bar floats over the page's bottom right on a page with no rail: the page leaves room for it.
 	const barFloats = !!active?.open && place === "bar" && !railPresent;
 	useEffect(() => { setGuideBarShown(barFloats); return () => setGuideBarShown(false); }, [barFloats]);
+	// A phone's sheet tells the page where it starts (lib/rail-top), so the map frames its dots above it.
+	const [sheetEl, setSheetEl] = useState<HTMLDivElement | null>(null);
+	const sheetShown = !!active?.open && place === "sheet";
+	useEffect(() => {
+		if (!sheetShown || !sheetEl) { setGuideSheetTop(null); return; }
+		const put = () => setGuideSheetTop(sheetEl.getBoundingClientRect().top);
+		put();
+		const ro = new ResizeObserver(put);
+		ro.observe(sheetEl);
+		window.addEventListener("resize", put);
+		return () => { ro.disconnect(); window.removeEventListener("resize", put); setGuideSheetTop(null); };
+	}, [sheetShown, sheetEl]);
 	const [forkOpen, setForkOpen] = useState(false);
 
 	const status = g.status;
@@ -98,28 +124,29 @@ export default function GuideHost() {
 
 	const show = useCallback((step: GuideStep) => {
 		// A show with only a page has nothing to ring: the card links to the page instead.
-		if (!active || !step.show?.target) return;
-		const t = step.show.target;
+		const sh = showOf(step);
+		if (!active || !sh?.target) return;
+		const t = sh.target;
 		// The guide's own app scopes app.install: the Marketplace lists every app's install button.
 		const appSlug = active.slug || (active.app === ONBOARDING_APP.appName ? ONBOARDING_APP.slug : undefined);
-		const scope: AnchorScope = { workflow: step.show.workflow, stage: step.show.stage, experiment: step.show.experiment, app: active.app, ...(appSlug ? { appSlug } : {}) };
+		const scope: AnchorScope = { workflow: sh.workflow, stage: sh.stage, experiment: sh.experiment, app: active.app, ...(appSlug ? { appSlug } : {}) };
 		setMissing(null);
 		// On a phone the sheet (or the chat) covers the page: step aside so the ring shows.
 		if (isNarrow) { setGuideFolded(true); window.dispatchEvent(new CustomEvent(GUIDE_STEP_ASIDE)); }
 		const note = step.say.split(/(?<=[.!?])\s/)[0];
 		let route: string | null = null;
-		const wf = step.show.workflow;
+		const wf = sh.workflow;
 		if ((t === "run.why" || t === "run.result") && wf) {
 			// The Why button and the answer live on ONE run's panel: open the workflow's newest run (succeeded
 			// first). With no run yet, its workflow panel, where the rail then says the control isn't there yet.
 			const r = latestRunOf(g.live, wf);
 			route = r?.id ? runRowHref(r.id) : targetRoute(t, { app: active.app, workflow: wf });
-		} else if (t === "experiments.verdict" && step.show.experiment) {
+		} else if ((t === "experiments.verdict" || t === "experiments.run") && sh.experiment) {
 			// The answer is drawn only on its experiment's own page (?exp=…); another experiment's answer on
 			// screen is not this one. Already there (perhaps with a version open): stay.
 			// The anchor is scoped to this experiment (data-guide-experiment), so finding it IS being on it, whatever the
 			// address says (the map tidies ?exp= away once it has selected the experiment).
-			const exp = step.show.experiment;
+			const exp = sh.experiment;
 			if (!findAnchor(t, scope)) route = targetRoute(t, { app: active.app, experiment: exp });
 		} else if (t === "workflow.steps" && wf && !findAnchor(t, scope)) {
 			// The Steps list is in the workflow's editor. On its app's map already, ask the map to open it (the
@@ -127,7 +154,7 @@ export default function GuideHost() {
 			if (location.pathname === `/studio/apps/${encodeURIComponent(active.app)}` || location.pathname === `/studio/apps/${active.app}`) openEditWorkflow(active.app, wf);
 			else route = targetRoute(t, { app: active.app, workflow: wf });
 		} else if (!findAnchor(t, scope)) {
-			route = targetRoute(t, { app: active.app, workflow: wf, experiment: step.show.experiment });
+			route = targetRoute(t, { app: active.app, workflow: wf, experiment: sh.experiment });
 		}
 		const here = location.pathname + location.search;
 		if (route && route !== here) navigate(route);
@@ -289,7 +316,15 @@ export default function GuideHost() {
 	const spotlight = spot && (
 		<Spotlight key={spot.target + (spot.scope.workflow ?? "") + (spot.scope.stage ?? "") + location.pathname} target={spot.target} scope={spot.scope} note={spot.note}
 			onClose={() => setSpot(null)}
-			onMissing={() => { setSpot(null); setMissing("That control isn't on this page yet. It shows up once the step before it is done, or on the app's page."); }} />
+			onMissing={() => {
+				setSpot(null);
+				// Words for THIS control (lib/guide missingWords): it was imported and never called, so every miss read the one
+				// sentence, "…or on the app's page", said on the app's page.
+				setMissing(missingWords(spot.target, spot.scope));
+				// On a phone "Show me" folded the sheet to clear the page; with nothing to ring, open it again so the
+				// words above are read, never a folded line and no ring (2026-12-21 fresh-user pass, p05).
+				if (isNarrow) setGuideFolded(false);
+			}} />
 	);
 
 	// In the chat rail: a section of its top stack, first, with Running's heading (chevron, then the line).
@@ -354,7 +389,7 @@ export default function GuideHost() {
 	return (
 		<>
 			{barOpen && sheet && <div aria-hidden onClick={() => setBarOpen(false)} className="fixed inset-0 z-[60]" style={{ background: "rgb(21 17 11 / 0.32)" }} data-guide-sheet-backdrop />}
-			<div data-guide-rail={sheet ? "sheet" : "bar"} data-open={barOpen ? "1" : "0"} role="complementary" aria-label="Guide"
+			<div ref={sheet ? setSheetEl : undefined} data-guide-rail={sheet ? "sheet" : "bar"} data-open={barOpen ? "1" : "0"} role="complementary" aria-label="Guide"
 				className={cn("guide-surface guide-sheet fixed z-[61] flex flex-col border border-[color:var(--g-line)] bg-[color:var(--g-bg)] shadow-e3",
 					sheet ? "inset-x-0 bottom-0 rounded-t-2xl border-x-0 border-b-0" : "bottom-4 right-4 max-h-[70vh] w-[360px] rounded-xl",
 					// Open, at most half the screen (it was 72dvh, ~70% at 390 px: the control a step names sat under it).

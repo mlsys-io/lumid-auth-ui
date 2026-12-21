@@ -25,7 +25,7 @@ import { toast } from "sonner";
 import { useCollapse } from "@/hooks/useCollapse";
 import { openNewWorkflow, useEditWorkflowRequests, useNewWorkflowParam, useNewWorkflowRequests, type EditTab } from "@/components/research/new-workflow";
 import apiClient from "@/api/client";
-import { me, type MeExperiment } from "@/api/me";
+import { me, type MeCycleListItem, type MeExperiment } from "@/api/me";
 import EvolutionChart, { type EvoSeries } from "@/components/research/EvolutionChart";
 import BestScoreChart from "@/components/research/BestScoreChart";
 import VersionChain from "@/components/research/VersionChain";
@@ -36,7 +36,7 @@ import ResearchDashboard from "@/components/research/ResearchDashboard";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { createPortal } from "react-dom";
 import { usePortalTarget } from "@/hooks/usePortalTarget";
-import { useRailTopVisible } from "@/lib/rail-top";
+import { useGuideSheetTop, useRailTopVisible } from "@/lib/rail-top";
 import { RAIL_GOAL_ID, RAIL_SUMMARY_ID } from "@/components/rail/RailSection";
 import RailGoalBest from "@/components/rail/RailGoalBest";
 import { bestResult, railGoalBest, workflowTagLines } from "@/lib/research-dashboard";
@@ -78,7 +78,7 @@ import {
 	buildResearchTree, comparabilityNote, experimentStatus, humanId, mapSummary, workflowCountWords, versionLabel, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
 	type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
 	shortStatus, rowStatus, experimentLoop, runsOfExperiment, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver, bestOf} from "@/lib/research-map";
-import { experimentRunsEmptyWords, experimentVerdict, servedExperiment, type VerdictWords } from "@/lib/experiment-verdict";
+import { experimentRunsEmptyWords, experimentVerdict, servedExperiment, servedFromRuns, type VerdictWords } from "@/lib/experiment-verdict";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
 import { loopLabel } from "@/lib/workflow-names";
 import { appTitle } from "@/components/workflow/AppCard";
@@ -573,6 +573,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	// The stage's height is measured by ResearchMap (it also decides whether the
 	// space fits at all); the canvas just uses it.
 	const height = stageHeight;
+	const stageRef = useRef<HTMLDivElement | null>(null);
 	// Warm before the click. Idle: the panels' lazy pieces (the workflow's step graph and the run panel are code that
 	// would otherwise load on the first click of such a node). Hover: the experiment's rows and the queue its answer
 	// table asks for on mount (2026-12-17, operator: "try the hover warm-up and idle pre-compute").
@@ -597,12 +598,13 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	// experiments seconds later (tens of setups); drawing the first and then
 	// the second re-divided the whole circle mid-turn, so everything on screen
 	// jumped (2026-11-26, "rotate a while and then change a lot").
+	const coveredBelow = useCoveredBelow(stageRef, ready);
 	if (!ready) {
 		return <div style={{ height }} className="lumen-skeleton rounded-xl" role="status" aria-label="Reading the map…" />;
 	}
 	return (
-		<div>
-			<Space3D key={flat ? "flat" : "3d"} flat={flat}
+		<div ref={stageRef}>
+			<Space3D key={flat ? "flat" : "3d"} flat={flat} insetBottom={coveredBelow}
 				extraControls={onFlat && <Segmented size="sm" aria-label="Draw the graph" value={flat ? "flat" : "tilted"} onChange={(v) => onFlat(v === "flat")}
 					options={[{ value: "tilted", label: "Tilted" }, { value: "flat", label: "Flat" }]} />}
 				nodes={drawn.nodes} edges={drawn.edges} renderDot={renderDot} describe={describe} edgeClass={edgeClass} evidence={evidence}
@@ -616,6 +618,31 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	);
 }
 
+
+/** How many pixels at the foot of the map a phone's guide sheet covers (lib/rail-top useGuideSheetTop), so the camera
+ *  frames the dots above it (2026-12-21 fresh-user pass, p02/p08: the open sheet hid every node). Read again when the
+ *  sheet moves, the window resizes or the page settles after a scroll; a change under 24 px keeps the frame still.
+ *  Always leaves 160 px of map to frame in. */
+function useCoveredBelow(ref: React.RefObject<HTMLDivElement | null>, mounted: boolean): number {
+	const sheetTop = useGuideSheetTop();
+	const [cover, setCover] = useState(0);
+	useEffect(() => {
+		const read = () => {
+			const el = ref.current;
+			const r = el?.getBoundingClientRect();
+			const next = !r || sheetTop == null ? 0 : Math.max(0, Math.min(r.height - 160, r.bottom - sheetTop));
+			setCover((was) => (Math.abs(was - next) < 24 && next !== 0 ? was : Math.round(next)));
+		};
+		read();
+		if (sheetTop == null) return;
+		let t = 0;
+		const later = () => { window.clearTimeout(t); t = window.setTimeout(read, 200); };
+		window.addEventListener("scroll", later, true);
+		window.addEventListener("resize", later);
+		return () => { window.clearTimeout(t); window.removeEventListener("scroll", later, true); window.removeEventListener("resize", later); };
+	}, [ref, sheetTop, mounted]);
+	return cover;
+}
 
 // ── what's selected, in words ─────────────────────────────────────────────
 
@@ -715,7 +742,9 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 	const seriesData = useSeries(app, e.id);
 	// The experiment as the richer of its two reads says it (the list's state can be older than, or blind to, the
 	// detail's — onboarding listed "None of its versions has run yet" above six runs, 2026-12-20).
-	const ex = useMemo(() => servedExperiment(e, seriesData), [e, seriesData]);
+	// …and never as "none has run" over its own runs list (servedFromRuns: the list's read can land before the detail's).
+	const [ownRuns, setOwnRuns] = useState<MeCycleListItem[] | null>(null);
+	const ex = useMemo(() => servedFromRuns(servedExperiment(e, seriesData), ownRuns), [e, seriesData, ownRuns]);
 	const st = experimentStatus(ex);
 	// "Add versions" opens a sheet; a shared experiment is the operator's, not the reader's to edit.
 	const [adding, setAdding] = useState(false);
@@ -993,7 +1022,10 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 		return (
 			<div role="dialog" aria-label={`Experiment: ${experimentLabel(e)}`} style={style}
 				className={cn("absolute right-3 top-12 z-[6100] flex w-[24rem] max-w-[48%] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3 2xl:w-[28rem]", enter)}>
-				<div className="space-y-1 border-b border-ink-100 px-3.5 pb-2.5 pt-3">{head}</div>
+				{/* No comparison yet (nothing run): the guide's "open this experiment" step rings its heading, the experiment
+				    itself, never "That control isn't on this page yet" over the open panel (2026-12-21 fresh-user pass, shot 79). */}
+				<div className="space-y-1 border-b border-ink-100 px-3.5 pb-2.5 pt-3"
+					data-guide={verdict ? undefined : "experiments.verdict"} data-guide-experiment={verdict ? undefined : e.id}>{head}</div>
 				{/* The answer open, the rest folded in one list (2026-12-09). */}
 				<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3.5 py-3">
 					{note && <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{note}</p>}
@@ -1013,7 +1045,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 						{/* The step-by-step grid only says more than the answer when there are steps to tell apart. */}
 						{steps.length > 1 && <Fold id="steps" title="Each step" hint={`${steps.length} steps`}>{evidence}</Fold>}
 					</div>
-					{spec && glided && <ExperimentRuns app={app} e={e} spec={spec} siblings={siblings} results={ex.n_results || 0} />}
+					{spec && glided && <ExperimentRuns app={app} e={e} spec={spec} siblings={siblings} results={ex.n_results || 0} onRuns={setOwnRuns} />}
 				</div>
 				<div className="space-y-1 border-t border-ink-100 bg-muted/30 px-3 py-2">
 					<RunVersions app={app} e={e} tried={seriesData?.tried} selected={picked} compact />
@@ -1049,14 +1081,17 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
  *  (2026-12-13, operator: "workflow panel don't show runs, but move them to the experiment panel"). */
 /** How many of a workflow's runs the experiment panel reads while looking for this experiment's first. */
 const EXPERIMENT_RUNS_SEARCH_MAX = 1000;
-function ExperimentRuns({ app, e, spec, siblings, results = 0 }: { app: string; e: MeExperiment; spec: import("@/lib/app-spec").AppSpec; siblings?: MeExperiment[];
+function ExperimentRuns({ app, e, spec, siblings, results = 0, onRuns }: { app: string; e: MeExperiment; spec: import("@/lib/app-spec").AppSpec; siblings?: MeExperiment[];
 	/** The results the panel's table counts (the richer of the list and detail reads): never contradicted here. */
-	results?: number }) {
+	results?: number;
+	/** Told this install's runs of this experiment (null while reading), so the panel's status never says none has run
+	 *  over a list of runs (2026-12-21 pass, item 3). */
+	onRuns?: (runs: MeCycleListItem[] | null) => void }) {
 	const loop = experimentLoop(e);
 	const wf = spec.workflows.find((w) => w.id === loop);
 	const [limit, setLimit] = useState(100);
 	const study = useMemo(() => ({ id: e.id, branches: versionsOf(e).map((v) => v.id) }), [e]);
-	const { cycles, reload } = useCycles(app, wf ? loop : null, limit, study);
+	const { cycles, earlier, reload } = useCycles(app, wf ? loop : null, limit, study);
 	// Rows recorded under a workflow since retired (Serving Lab: "gpu_run_home", folded into "gpu_run" on 12-14) name
 	// that workflow in dims.chain and their run in cycle_ts: read that workflow's runs too and match by the row's run.
 	const rows = useExperimentRows(app, e.id);
@@ -1074,7 +1109,10 @@ function ExperimentRuns({ app, e, spec, siblings, results = 0 }: { app: string; 
 		const older = oldCycles.filter((c) => !seen.has(c.ts) && (rowTs.has(c.ts) || runsOfExperiment([c], e, siblings).length));
 		return [...mine, ...older].sort((a, b) => (dirIdToSec(b.ts) ?? 0) - (dirIdToSec(a.ts) ?? 0));
 	}, [cycles, oldCycles, e, rowTs, siblings]);
-	const canMore = (cycles?.length ?? 0) >= limit;
+	// Runs of an earlier install of the app: folded under the list, never this experiment's runs (lib/this-install).
+	const earlierRuns = useMemo(() => runsOfExperiment(earlier, e, siblings), [earlier, e, siblings]);
+	useEffect(() => { onRuns?.(runs); }, [runs, onRuns]);
+	const canMore = ((cycles?.length ?? 0) + earlier.length) >= limit;
 	// The workflow's runs come newest first, 100 a page, and this experiment's are filtered out of them: a sibling
 	// experiment that ran more recently fills the first page and this one read "No runs of this experiment yet" with
 	// its runs one page down (2026-12-17, operator: Serving Lab "Concurrency × model", 44 results, none shown). So
@@ -1087,7 +1125,7 @@ function ExperimentRuns({ app, e, spec, siblings, results = 0 }: { app: string; 
 			<h3 className="eyebrow">Its runs{runs?.length ? ` · ${runs.length}` : ""}</h3>
 			<RunsView app={app} wf={wf} cycles={searching ? null : runs} canMore={canMore} onMore={() => setLimit((l) => l + 100)}
 				onChanged={() => void reload()}
-				empty={experimentRunsEmptyWords({ results, scanned: cycles?.length ?? limit, more: canMore })} />
+				empty={experimentRunsEmptyWords({ results, scanned: cycles?.length ?? limit, more: canMore })} earlier={earlierRuns} />
 		</section>
 	);
 }
@@ -1118,8 +1156,10 @@ function VersionPanel({ app, e, version, style, onClose, onBack, onCompare }: {
 	const vLoop = experimentLoop(e);
 	const vWf = vGraph?.spec.workflows.find((w) => w.id === vLoop);
 	const [vLimit, setVLimit] = useState(100);
-	const { cycles: loopRuns, reload: reloadRuns } = useCycles(app, vWf ? vLoop : null, vLimit);
-	const vRuns = useMemo(() => loopRuns && loopRuns.filter((c) => c.branch_label === version && (!c.args?.study || c.args.study === e.id)), [loopRuns, version, e.id]);
+	const { cycles: loopRuns, earlier: loopEarlier, reload: reloadRuns } = useCycles(app, vWf ? vLoop : null, vLimit);
+	const ofVersion = (c: MeCycleListItem) => c.branch_label === version && (!c.args?.study || c.args.study === e.id);
+	const vRuns = useMemo(() => loopRuns && loopRuns.filter(ofVersion), [loopRuns, version, e.id]); // eslint-disable-line react-hooks/exhaustive-deps
+	const vEarlier = useMemo(() => loopEarlier.filter(ofVersion), [loopEarlier, version, e.id]); // eslint-disable-line react-hooks/exhaustive-deps
 	const stepLines = useMemo(() => {
 		if (vSteps.length < 2 || !vRows) return [];
 		const ev = evidenceOf({ steps: vSteps, rows: vRows, metric, higherIsBetter: !(e.higher_is_better === false || e.metric?.higher_is_better === false), versions: [{ id: version }] });
@@ -1183,7 +1223,7 @@ function VersionPanel({ app, e, version, style, onClose, onBack, onCompare }: {
 					<section aria-label="Its runs" className="space-y-1.5" data-version-runs>
 						<h3 className="eyebrow">Its runs{vRuns?.length ? ` · ${vRuns.length}` : ""}</h3>
 						<RunsView app={app} wf={vWf} cycles={vRuns} canMore={(loopRuns?.length ?? 0) >= vLimit} onMore={() => setVLimit((l) => l + 100)}
-							onChanged={() => void reloadRuns()} empty="No runs of this version yet." />
+							onChanged={() => void reloadRuns()} empty="No runs of this version yet." earlier={vEarlier} />
 					</section>
 				)}
 			</div>
@@ -1809,6 +1849,8 @@ function EditorPopup({ label, onEscape, children }: { label: string; onEscape: (
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key !== "Escape") return;
 			if (document.querySelector('[role="dialog"][data-state="open"], [role="menu"], [role="listbox"]')) return;
+			// A guide's "Show me" note is drawn over the editor: its Esc closes the note only (components/guide/Spotlight).
+			if (document.querySelector("[data-guide-note]")) return;
 			e.stopImmediatePropagation();
 			const t = e.target as HTMLElement | null;
 			if (t?.closest("input, textarea, select, [contenteditable=true]")) return;

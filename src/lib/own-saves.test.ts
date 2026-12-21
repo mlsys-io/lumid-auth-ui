@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { OWN_PUSH_TTL_MS, commitOfResult, emptyOwnSaves, isOwnPush, sameCommit, saveEnded, saveStarted } from "./own-saves";
+import { OWN_PUSH_TTL_MS, commitOfResult, emptyOwnSaves, filesOfResult, isOwnPush, ownCommitFiles, sameCommit, saveEnded, saveStarted } from "./own-saves";
 // What follows a Studio save on a git-backed install (2026-12-20 onboarding pass, item 6): the sync nobody announces,
 // and the versions listed before the experiments list catches up.
 import { emptyGit, headFromGitRead, reduceGit, settleSync, syncDetail, syncWords } from "./claude-code";
@@ -28,6 +28,21 @@ check("after the save, only the commit it answered with is own", () => {
 	ok(isOwnPush(s, "onboarding", SHA, 2000), "the save's own commit");
 	ok(isOwnPush(s, "onboarding", SHA.slice(0, 7), 2000), "the same commit, short");
 	ok(!isOwnPush(s, "onboarding", OTHER, 2000), "someone else's push after it still warns");
+});
+check("a save remembers the files it wrote, so a sync that names only them is its own echo", () => {
+	const s = emptyOwnSaves();
+	saveStarted(s, "onboarding");
+	// app_file_write's result (2026-12-21: experiments/evolve_case.yaml, commit e4cf30b…).
+	const data = { files: [{ path: "experiments/evolve_case.yaml" }, { path: "experiments/evolve_case.yaml" }], git: { sha: SHA } };
+	saveEnded(s, "onboarding", commitOfResult(data), 1000, filesOfResult(data));
+	ok(JSON.stringify(ownCommitFiles(s, "onboarding", SHA.slice(0, 8), 2000)) === JSON.stringify(["experiments/evolve_case.yaml"]), "its files, once each");
+	ok(ownCommitFiles(s, "onboarding", OTHER, 2000) === null, "another commit");
+	ok(ownCommitFiles(s, "onboarding", SHA, 1000 + OWN_PUSH_TTL_MS + 1) === null, "forgotten after the TTL");
+	ok(JSON.stringify(filesOfResult({ split: ["a.yaml", "b.yaml"] })) === JSON.stringify(["a.yaml", "b.yaml"]), "a split save");
+	ok(JSON.stringify(filesOfResult({ path: "x.yaml" })) === JSON.stringify(["x.yaml"]), "one path");
+	ok(filesOfResult(null).length === 0 && filesOfResult({ files: [{}] }).length === 0, "none said");
+	saveEnded(s, "mlsys", SHA, 1000);
+	ok(ownCommitFiles(s, "mlsys", SHA, 1500) === null, "a save that said no files");
 });
 check("a save that pushed nothing leaves later pushes alone", () => {
 	const s = emptyOwnSaves();
@@ -98,6 +113,7 @@ check("a saved version is listed at once, can't be run until the copy lands, and
 	ok(/Saved: Answer first\. .*copying the change from git into your installed app/.test(pendingVersionsWords(["Answer first"]) || ""), pendingVersionsWords(["Answer first"]) || "");
 	ok(pendingVersionsWords([]) === null, "nothing pending, nothing said");
 	ok(/once lum\.id has copied the change/.test(savedVersionsToast(1)), "the toast says when it can run");
+	ok(savedVersionsToast(1).includes("“Run the untried version”") && savedVersionsToast(3).includes("“Run the 3 untried versions”"), "the toast names the button as it reads");
 	const listed = evolve({ arms: [...(evolve().arms || []), { id: "answer_first" }] });
 	ok(withPendingVersions(listed, store, "onboarding", 3000) === listed, "the list has it: the same object");
 	ok(prunePending(store, "onboarding", [listed], 3000) && store.size === 0, "and it is forgotten");

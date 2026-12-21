@@ -93,7 +93,16 @@ export default function Spotlight({ target, scope, note, onClose, onMissing }: {
 	}, [el]);
 
 	useEffect(() => {
-		const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+		// Esc closes only the topmost layer, and the ring is drawn over everything: the note goes, and nothing
+		// under it (the step editor, a panel, the graph) hears the same key (2026-12-21, fresh-user pass: one Esc
+		// closed the note AND the step editor). Pop-ups that listen in capture before this one defer to an open
+		// note themselves (ResearchMap EditorPopup).
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key !== "Escape") return;
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			onClose();
+		};
 		const onDown = (e: PointerEvent) => { if (!(e.target as HTMLElement | null)?.closest?.("[data-guide-note]")) onClose(); };
 		window.addEventListener("keydown", onKey, true);
 		window.addEventListener("pointerdown", onDown, true);

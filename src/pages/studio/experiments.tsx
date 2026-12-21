@@ -20,6 +20,7 @@ import { studyVerdict } from "@/lib/study-verdict";
 import { experimentHref } from "@/lib/selection-url";
 import { experimentListLabel } from "@/lib/experiment-verdict";
 import { readDetailsFor, serveWithDetails } from "@/hooks/useExperimentDetail";
+import { installedAtOf } from "@/hooks/useInstalledAt";
 
 type Row = MeExperiment & { app: string };
 
@@ -37,7 +38,7 @@ export default function StudioExperiments() {
 			// the map node and the experiment's panel agree: evolve_case read "pending" here beside a panel saying
 			// "Strict structure is ahead, 85.4 vs 77.07" (2026-12-20).
 			const appOf = (e: MeExperiment & { app?: string }) => e.app || "";
-			await readDetailsFor(list, appOf);
+			await Promise.all([readDetailsFor(list, appOf), installedAtOf("")]);
 			if (live) setRows(serveWithDetails(list, appOf) as Row[]);
 		}).catch(() => { if (live) setRows([]); });
 		return () => { live = false; };

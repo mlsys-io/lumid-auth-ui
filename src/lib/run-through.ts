@@ -25,6 +25,14 @@ export interface ThroughChoice {
 
 const joinWords = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
+/** One choice in the "How far" list, in plain words: "Data check now, Robustness later", or "Every step".
+ *  It read "Analyze (holds Act)" and "all the way (…)" (2026-12-21 fresh-user pass: "holds" is our word, not theirs). */
+export function throughWords(c: ThroughChoice): string {
+	if (!c.until) return "Every step";
+	const later = c.holds.replace(/^holds /, "");
+	return later ? `${c.through} now, ${later} later` : c.through;
+}
+
 /** A step costs money when its runs so far averaged at least this much each
  *  (a CPU-metered step costs fractions of a cent and stays "free"). */
 export const PAID_STEP_USD = 0.01;

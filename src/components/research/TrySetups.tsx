@@ -189,7 +189,7 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 				arms,
 			} as Parameters<typeof me.upsertExperiment>[1]);
 			window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["experiments"] } }));
-			toast.success(`${arms.length} versions ready`, { description: "Nothing has run yet — press “Run the untried versions” when you're ready." });
+			toast.success(`${arms.length} versions ready`, { description: `Nothing has run yet. Press “Run the ${arms.length} untried versions” when you're ready.` });
 			onCreated(id);
 		} catch (e) {
 			toast.error("Couldn't set up the experiment", { description: plainCause(String((e as Error).message || e)) });
