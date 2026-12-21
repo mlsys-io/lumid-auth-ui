@@ -220,7 +220,8 @@ export interface FleetTotals {
 }
 export function fleetTotals(nodes: SbxNode[]): FleetTotals {
 	const up = nodes.filter(takesWork);
-	const cpuNodes = up.filter((n) => !n.gpu);
+	// CPU pool (operator 2026-12-22): a GPU server's cores are the same pool CPU sandboxes draw on, so every server taking work counts.
+	const cpuNodes = up;
 	const capCores = cpuNodes.reduce((a, n) => a + capOf(n).cpu, 0), usedCores = cpuNodes.reduce((a, n) => a + n.vcpuUsed, 0);
 	const capMem = cpuNodes.reduce((a, n) => a + capOf(n).mem, 0), usedMem = cpuNodes.reduce((a, n) => a + n.memMibUsed, 0);
 	const cpuRunning = nodes.filter((n) => !n.gpu).reduce((a, n) => a + n.liveSandboxes, 0);
