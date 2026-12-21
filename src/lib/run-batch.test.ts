@@ -191,9 +191,9 @@ check("counted from the panel's own runs list: never 'none has run' beside ITS R
 	const s = servedFromRuns(e, runs);
 	ok(s.counted_from_runs === true, "marked");
 	eq(s.n_results, 3, "only finished, succeeded runs of declared versions with the metric");
-	eq(s.variants?.structured?.n, 2);
-	eq(s.variants?.structured?.mean, 86);
-	eq(s.variants?.current?.n, 1);
+	eq(s.variants?.structured?.n, 2, "structured n");
+	eq(s.variants?.structured?.mean, 86, "structured mean");
+	eq(s.variants?.current?.n, 1, "current n");
 	ok(!/None of its versions/.test(experimentStatus(s).text), experimentStatus(s).text);
 	ok(servedFromRuns(e, []) === e && servedFromRuns(e, null) === e, "no runs: the same object");
 	const counted = exp({ n_results: 4 });
