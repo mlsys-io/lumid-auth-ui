@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import {
-	SBX_CARD_RATE_DEFAULT, SBX_GPU_TEMPLATE, cardRate, gpuHourly, gpuPriceWords, keyPart, lifeAsked, lifeOf, lifeWords, newNonce, sbxCardTypes,
-	sbxConnect, sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIdempotencyKey, sbxIsLive, sbxListErrorWords, sbxNameProblem, sbxShells,
+	SBX_CARD_RATE_DEFAULT, SBX_GPU_TEMPLATE, SBX_KEY_REUSED_WORDS, cardRate, gpuHourly, gpuPriceWords, keyPart, lifeAsked, lifeOf, lifeWords, newNonce, sbxCardTypes,
+	sbxConnect, sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIdempotencyKey, sbxIsLive, sbxKeyReused, sbxListErrorWords, sbxNameProblem, sbxNameTaken, sbxShells,
 	sbxStateWord, sbxSummary, skippedWords, type SbxGpu,
 } from "./sbx-create";
 import { ROSTER_FIXTURE, ROSTER_GPU_SIZES } from "./sbx-roster.fixtures";
@@ -55,14 +55,14 @@ check("whole card on every card size in the roster: {count:1} on gpu-cuda, price
 		const body = sbxCreateBody({ ...base, gpu: "card1" });
 		eq([body.template, body.gpu, body.auto_pause], [SBX_GPU_TEMPLATE, { count: 1 }, undefined], `whole ${t.label}`);
 		eq(gpuHourly("card1", t), t.rate, `whole ${t.label} = the card's rate`);
-		eq(gpuHourly("slice1", t) <= t.rate && gpuHourly("slice2", t) <= t.rate, true, `slices of ${t.label} never above the card`);
+		eq(gpuHourly("slice1", t)! <= t.rate! && gpuHourly("slice2", t)! <= t.rate!, true, `slices of ${t.label} never above the card`);
 	}
 	const by = Object.fromEntries(types.map((t) => [t.label, t]));
 	// The broker's numbers (#120): a mini third $0.124, a 5080 half $0.186, its 2 of 2 = the card's $0.31.
-	eq(Number(gpuHourly("slice1", by.GPU).toFixed(3)), 0.124);
-	eq(Number(gpuHourly("slice1", by["RTX 5080"]).toFixed(3)), 0.186);
+	eq(Number(gpuHourly("slice1", by.GPU)!.toFixed(3)), 0.124);
+	eq(Number(gpuHourly("slice1", by["RTX 5080"])!.toFixed(3)), 0.186);
 	eq(gpuHourly("slice2", by["RTX 5080"]), 0.31);
-	eq(Number(gpuHourly("slice1", by["H200 NVL"]).toFixed(4)), Number((4.42 * 8192 / 143771 * 1.2).toFixed(4)));
+	eq(Number(gpuHourly("slice1", by["H200 NVL"])!.toFixed(4)), Number((4.42 * 8192 / 143771 * 1.2).toFixed(4)));
 	eq(sbxCardTypes(ROSTER_FIXTURE).every((t) => t.rate === SBX_CARD_RATE_DEFAULT), true, "unnamed cards: the book rate");
 	eq([cardRate("NVIDIA H200"), cardRate("nvidia  h100 nvl"), cardRate("NVIDIA GeForce RTX 5080")], [5, 3.56, 0.31]);
 });
@@ -73,6 +73,34 @@ check("GPU price words: one rate per card it may land on, whole = the card", () 
 	eq(gpuPriceWords("none", []), "");
 	eq(gpuPriceWords("slice1", []), "No GPU server is taking new boxes right now.");
 	eq(sbxCardTypes(ROSTER_FIXTURE).length, 1, "lost s0 and cordoned servers are not offered");
+});
+check("an unnamed card of 78 GiB or more: price unavailable, never the small cards' $0.31", () => {
+	eq([cardRate("", 95830), cardRate("", 24465), cardRate("", 78 * 1024 - 1), cardRate("NVIDIA H100 NVL", 95830), cardRate("Some New Card", 95830)],
+		[null, 0.31, 0.31, 3.56, 0.31]);
+	const big = { product: "", label: "GPU", memoryMib: 95830, units: 11, rate: cardRate("", 95830), wholeFree: true, hosts: ["h9"] };
+	eq([gpuHourly("card1", big), gpuHourly("slice1", big), gpuHourly("none", big)], [null, null, 0]);
+	const w = gpuPriceWords("card1", [...sbxCardTypes(ROSTER_GPU_SIZES), big]);
+	eq(w.includes("price unavailable on GPU (94 GB)") && !w.includes("$0.31/h on GPU (94 GB)"), true, w);
+	eq(w.includes("$0.31/h on RTX 5080 (16 GB)"), true, w);
+});
+check("names: one of your live boxes already has it", () => {
+	const list = [
+		{ id: "sbx_1", state: "running", metadata: { "lumid.ssh.name": "dev" } },
+		{ id: "sbx_2", state: "paused", metadata: { "lumid.ssh.name": "nap" } },
+		{ id: "sbx_3", state: "killed", metadata: { "lumid.ssh.name": "old" } },
+		{ id: "sbx_4", state: "creating", metadata: { "lumid.ssh.name": "new" } },
+	];
+	eq(sbxNameTaken("dev", list), "You already have a sandbox named dev. Pick another name, or delete that one first.");
+	eq([sbxNameTaken(" nap ", list) !== null, sbxNameTaken("new", list) !== null], [true, true], "paused and starting boxes keep their name");
+	eq([sbxNameTaken("old", list), sbxNameTaken("other", list), sbxNameTaken("dev", null), sbxNameTaken("", list)], [null, null, null, null]);
+});
+check("a lost answer: the key's 409 names its ended box; a fresh press is a new create", () => {
+	const body = { code: "idempotency_key_reused", detail: "idempotency key already used by sandbox sbx_9f (killed)", status: 409 };
+	eq(sbxKeyReused(409, body), { id: "sbx_9f", state: "killed" });
+	eq(sbxKeyReused(409, { message: "idempotency key already used by sandbox sbx_1 (ended)" }), { id: "sbx_1", state: "ended" });
+	eq([sbxKeyReused(409, { code: "create_in_progress", detail: "a create with this idempotency key is still in progress" }), sbxKeyReused(400, body)], [null, null]);
+	eq(sbxErrorWords(409, body), SBX_KEY_REUSED_WORDS);
+	eq(sbxErrorWords(409, { code: "create_in_progress" }), "The sandbox service is still making your last request. Wait a moment, then look at the list below.");
 });
 check("names: the gateway's rule, said in words", () => {
 	eq([sbxNameProblem("dev"), sbxNameProblem("a-1")], [null, null]);
@@ -120,6 +148,14 @@ check("errors: plain words, never a pattern or a code", () => {
 	eq(sbxErrorWords(400, { code: "bad_request", message: "gpu: at most one card per sandbox" }), "gpu: at most one card per sandbox");
 	eq(sbxErrorWords(403, { code: "not_allowlisted", message: "GPU sandboxes are internal; this account is not on the GPU allowlist" }),
 		"GPU sandboxes are for internal accounts, and this account is not one of them.");
+	eq(sbxErrorWords(403, { code: "not_allowlisted", detail: "sandboxes are in a closed preview; this account is not on the allowlist" }),
+		"The sandbox service is in a closed preview, and this account is not on its list yet.");
+	// identity's own `internal` (sbx did not answer) is not the GPU allowlist.
+	eq(sbxErrorWords(502, { code: "internal", message: "internal error" }), "The sandbox service had a problem (HTTP 502). Press Create again: it will not make a second box.");
+	eq(sbxErrorWords(502, { error: "internal" }).includes("GPU"), false);
+	eq(sbxErrorWords(500, { code: "internal", detail: "internal error" }).includes("GPU"), false);
+	eq(sbxErrorWords(429, { code: "live_sandbox_cap", detail: "at most 5 live sandboxes per account; kill one first" }),
+		"You already have 5 live sandboxes, the most one account may have. Delete one, then try again.");
 	eq(sbxErrorWords(503, {}), "No server has room for this sandbox right now. Try again in a little while, or pick a smaller size.");
 	eq(sbxErrorWords(409, {}).includes("already exists"), false, "a 409 is never \"name taken\" any more");
 	eq(sbxListErrorWords(503), "Your sandboxes on the sandbox service could not be read (HTTP 503). They are not gone: this page tries again every 20 s.");

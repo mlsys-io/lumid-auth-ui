@@ -2,6 +2,7 @@
 import { parseRoster } from "../api/sbxRoster";
 import type { AdminBoxLike, GpuMap, GpuMapNode, GpuMapRental, RentalRow } from "./gpu-rental";
 import type { SbxSandbox } from "./legacy-gpu";
+import { mineLoader, ownedRead, viewerStore } from "./owned-read";
 import { sbxRunning, siteLegend, totalUsageLine } from "./sbx-roster-view";
 import {
 	isSbxBoxName, legacyBySite, legendCount, oldBoxesNote, oldBoxesTitle, rowsBySite, runningParts, sbxUsage, serverSectionCount, splitRentals,
@@ -139,6 +140,13 @@ check("the review's case: an sbx- box only the admin list carries is in the bar 
 	eq([summaryBarCount(pub), serverSectionCount(pub), legendCount(pub), whoHasWhatCount(pub)], [7, 7, 7, 7]);
 	eq(pub.old.map((r) => r.sandbox), ["dev"], "a GPU map's old box is still listed apart");
 });
+check("your unlisted GB10 / AMD box says its own state: paused or starting is never \"Running\", and still counts", () => {
+	const mine = (state: string) => sbxUsage({ ...FIXTURE, mine: [{ id: "l1", state, ssh: { site: "amd", name: "sbx-eeeeeeeeeeeeeeee" } }] as SbxSandbox[] });
+	const phase = (state: string) => mine(state).rows.find((r) => r.sandbox === "sbx-eeeeeeeeeeeeeeee")?.state;
+	eq([phase("running"), phase("paused"), phase("creating"), phase("pending")], ["Running", "Paused", "Pending", "Pending"]);
+	eq(summaryBarCount(mine("paused")), summaryBarCount(mine("running")), "it holds its machine either way");
+	eq(whoHasWhatCount(mine("pending")), summaryBarCount(mine("pending")));
+});
 check("no roster: no running count anywhere, and Who has what still lists the boxes with known owners", () => {
 	const u = sbxUsage({ ...FIXTURE, nodes: null });
 	eq([summaryBarCount(u), serverSectionCount(u), legendCount(u)], [null, null, 0]);
@@ -151,8 +159,62 @@ check("old boxes: titled with their count, said to be outside sbx usage", () => 
 	eq(oldBoxesNote(false).includes("CPU boxes are listed to admins"), true);
 });
 
-export function run(): number {
+// ---- the shared reads are per person (lib/owned-read; admin/fm/sbx-data builds on it) ----
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const asyncChecks: { name: string; run: () => Promise<void> }[] = [];
+asyncChecks.push({ name: "per person: B never sees A's answer; an answer that lands after the switch is dropped", run: async () => {
+	const v = viewerStore();
+	let who = "A";
+	let release: (() => void) | null = null;
+	const r = ownedRead(v, async () => { const asked = who; if (asked === "slow") await new Promise<void>((ok) => { release = ok; }); return `${asked}'s boxes`; }, undefined, () => 1);
+	v.take("A");
+	await r.reload();
+	eq([r.current(), r.snap().owner], ["A's boxes", "A"]);
+	v.take("A");
+	eq(r.current(), "A's boxes", "the same person again keeps the answer");
+	v.take("B");
+	eq([r.current(), r.snap().data, r.snap().owner], [null, null, "B"], "another person: emptied before anything is drawn");
+	who = "B"; await r.reload();
+	eq(r.current(), "B's boxes");
+	// A slow read asked for B, then B signs out and C signs in: B's answer must not land as C's.
+	who = "slow"; const p = r.reload(); await tick();
+	v.clear(null); v.take("C");
+	release!(); await p;
+	eq([r.current(), r.snap().owner], [null, "C"], "the late answer is dropped");
+	v.clear(null);
+	eq([r.current(), r.snap().data], [null, null], "sign-out empties it");
+} });
+asyncChecks.push({ name: "your list: a failed read re-serves only your own last list, and asks your username again", run: async () => {
+	const v = viewerStore();
+	const lists: Record<string, SbxSandbox[]> = { A: [{ id: "sbx_a", state: "running" }], B: [{ id: "sbx_b", state: "running" }] };
+	let fail = false;
+	let names = 0;
+	const m = mineLoader(v, {
+		username: async () => { names++; return `${v.get()}-name`; },
+		list: async () => { if (fail) throw Object.assign(new Error("x"), { status: 503 }); return lists[v.get() ?? ""] ?? []; },
+		statusOf: (e) => (e as { status?: number }).status ?? null,
+	});
+	const r = ownedRead(v, m.load, m.clear);
+	v.take("A"); await r.reload();
+	eq(r.current(), { list: lists.A, error: null, me: "A-name" });
+	fail = true; await r.reload();
+	eq(r.current(), { list: lists.A, error: { status: 503 }, me: "A-name" }, "A's failed read keeps A's list");
+	v.take("B"); await r.reload();
+	eq(r.current(), { list: [], error: { status: 503 }, me: "B-name" }, "B's failed read never re-serves A's list");
+	eq(names, 2, "the username is read again for B");
+	fail = false; await r.reload();
+	eq(r.current()?.list, lists.B);
+} });
+
+export async function run(): Promise<number> {
 	let failed = 0;
+	for (const c of asyncChecks) {
+		try { await c.run(); } catch (e) {
+			failed++;
+			// eslint-disable-next-line no-console
+			console.error(`  ✗ ${c.name}\n      ${(e as Error).message}`);
+		}
+	}
 	for (const c of checks) {
 		try { c.run(); } catch (e) {
 			failed++;
@@ -162,4 +224,4 @@ export function run(): number {
 	}
 	return failed;
 }
-export const caseCount = checks.length;
+export const caseCount = checks.length + asyncChecks.length;

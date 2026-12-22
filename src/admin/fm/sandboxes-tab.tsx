@@ -111,11 +111,12 @@ import { AMD_SITE } from "./amd-notice";
 import { LEGACY_GPU_RATES, LEGACY_MAX_HOURS, LEGACY_OPTIONS_NOTE, createBodyFor, errorWords, isSbxBox, legacyGpuRate, legacyPriceWords, sbxIdFor, sshCommandOf, type SbxSandbox } from "../../lib/legacy-gpu";
 import {
 	SBX_FOLDERS, SBX_GPU_CHOICES, SBX_IDLE_HOURS, SBX_SIZES, foldersNote, gpuPriceWords, lifeOf, lifeWords, newNonce, sbxCardTypes, sbxConnect,
-	sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIsLive, sbxListErrorWords, sbxNameProblem, sbxShells, sbxSummary, skippedWords,
+	sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIsLive, sbxKeyReused, sbxListErrorWords, sbxNameProblem, sbxNameTaken, sbxShells,
+	sbxStateWord, sbxSummary, skippedWords, SBX_KEY_REUSED_WORDS,
 	type SbxGpu, type SbxLife, type SbxSize,
 } from "../../lib/sbx-create";
 import { getMyUsername } from "../../api/username";
-import { reloadAdminBoxes, reloadMySbx, useMySbx, useSbxRoster } from "./sbx-data";
+import { currentMySbx, reloadAdminBoxes, reloadMySbx, useMySbx, useSbxRoster } from "./sbx-data";
 
 /** Sites whose shells come from FlowMesh rather than sandbox-control. Admin-only:
  *  vast bills by the hour, which is exactly why it is not on the public tier. */
@@ -273,17 +274,19 @@ function expiresIn(ms: number | null): string {
 // What sbx said about the boxes made in this browser (its list carries no `auto_pause` / `mounted`): kept per browser
 // so a row and its Delete confirmation say whether the home folder outlives the box. A convenience only: without it
 // the row says "kept only if mounted".
+// Kept per lum.id username (`sbx-made-v1:<user>`), so a second person in this browser never reads the first one's.
 const MADE_KEY = "sbx-made-v1";
 type Made = Record<string, Pick<SbxSandbox, "auto_pause" | "mounted" | "template">>;
-function readMade(): Made {
-	try { return JSON.parse(localStorage.getItem(MADE_KEY) ?? "{}") as Made; } catch { return {}; }
+function readMade(user: string | null | undefined): Made {
+	if (!user) return {};
+	try { return JSON.parse(localStorage.getItem(`${MADE_KEY}:${user}`) ?? "{}") as Made; } catch { return {}; }
 }
-function rememberMade(s: SbxSandbox) {
+function rememberMade(user: string, s: SbxSandbox) {
 	try {
-		const all = readMade();
+		const all = readMade(user);
 		all[s.id] = { auto_pause: s.auto_pause, mounted: s.mounted ?? [], template: s.template };
 		const keep = Object.keys(all).slice(-50);
-		localStorage.setItem(MADE_KEY, JSON.stringify(Object.fromEntries(keep.map((k) => [k, all[k]]))));
+		localStorage.setItem(`${MADE_KEY}:${user}`, JSON.stringify(Object.fromEntries(keep.map((k) => [k, all[k]]))));
 	} catch { /* storage unavailable: rows say "kept only if mounted" */ }
 }
 
@@ -310,12 +313,16 @@ function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: ()
 	useEffect(() => { nonce.current = null; }, [name, size, idle, gpu, folders]);
 	const roster = useSbxRoster();
 	const cardTypes = useMemo(() => (roster?.status === "ok" ? sbxCardTypes(roster.roster.nodes) : []), [roster]);
+	// Your live boxes: a name one of them already has is refused here (the gateway enters a box by its name). sbx itself
+	// does not check names, and the gateway's per-person box limit is its own setting, which no API reads.
+	const mySbx = useMySbx();
 	useEffect(() => {
 		let alive = true;
 		getMyUsername().then((u) => { if (alive) setUser(u.username ?? null); }).catch(() => { if (alive) setUser(null); });
 		return () => { alive = false; };
 	}, []);
-	const problem = sbxNameProblem(name);
+	// A press that is a retry of an unanswered create (same nonce) may find its own box in the list: not "taken".
+	const problem = sbxNameProblem(name) ?? (nonce.current ? null : sbxNameTaken(name, mySbx.data?.list));
 	async function create() {
 		if (!user || problem) return;
 		setBusy(true); setMade(null);
@@ -323,15 +330,33 @@ function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: ()
 		try {
 			const res = await createSbxSandbox(sbxCreateBody({ user, name, size, idleHours: idle, gpu, folders, nonce: nonce.current }));
 			nonce.current = null;
-			if (res?.id) rememberMade(res);
+			if (res?.id) rememberMade(user, res);
 			const n = name.trim();
 			setMade({ name: n, connect: sbxConnect(n), skipped: skippedWords(res.skipped_mounts), homeDir: res.home_dir || null,
 				life: lifeOf({ ...res, gpu: gpu !== "none" }), hours: idle });
 			toast.success(`creating ${n}`);
 			onCreated();
 		} catch (e: any) {
-			toast.error(e instanceof SbxError ? sbxErrorWords(e.status, e.body)
-				: "The sandbox service did not answer. Press Create again: it will not make a second box.");
+			const reused = e instanceof SbxError ? sbxKeyReused(e.status, e.body) : null;
+			if (reused) {
+				// The answer to an earlier press was lost and its box has ended since. Read the list again; if a live box
+				// is there after all, it is the one this press made, else the next press is a new create.
+				await reloadMySbx().catch(() => undefined);
+				const n = name.trim();
+				const box = (currentMySbx()?.list ?? []).find((b) => !!reused.id && b.id === reused.id && sbxIsLive(sbxStateWord(b.state)));
+				if (box) {
+					nonce.current = null;
+					setMade({ name: n, connect: sbxConnect(n), skipped: [], homeDir: null, life: lifeOf(box), hours: idle });
+					toast.success(`${n} was already made`);
+					onCreated();
+				} else {
+					nonce.current = newNonce(); // a fresh key: the next press is a new create
+					toast.error(SBX_KEY_REUSED_WORDS);
+				}
+			} else {
+				toast.error(e instanceof SbxError ? sbxErrorWords(e.status, e.body)
+					: "The sandbox service did not answer. Press Create again: it will not make a second box.");
+			}
 		} finally { setBusy(false); }
 	}
 	return (
@@ -689,7 +714,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 		const live = (shells.data?.items ?? []).filter((t) => t.task_type === "ssh" && isSshTaskActive(t));
 		const merged = [
 			// Your boxes on the sandbox service first: new boxes are made there.
-			...sbxShells(mySbx.data?.list ?? [], mySbx.data?.me ?? null, readMade()),
+			...sbxShells(mySbx.data?.list ?? [], mySbx.data?.me ?? null, readMade(mySbx.data?.me)),
 			...(boxes.data?.items ?? []).map(sandboxToShell),
 			...live.map(sshTaskToShell),
 			// Idle machines last: a live session is what someone is looking for, and
@@ -910,7 +935,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 		else if (createKind === "gb10") setTarget("office");
 		else if (createKind === "amd395") setTarget(AMD_SITE);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [createKind, openSites.join(",")]);
+	}, [createKind, openSites.join(","), target]);
+	// Saved images start only at home and the office, and only where the old form still makes boxes.
+	const imageSites = IMAGE_SITES.filter((s) => openSites.includes(s));
 	const wholeRate = createKind === "gb10" || createKind === "amd395" ? LEGACY_GPU_RATES[createKind] : null;
 	const wholeTtlMax = Math.min(ttlInfo?.gpu_max_hours ?? LEGACY_MAX_HOURS, LEGACY_MAX_HOURS);
 	const wholeTtlOptions = [2, 8, 24, 48].filter((h) => h <= wholeTtlMax);
@@ -1690,8 +1717,14 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 									<li key={`${im.repo}@${im.digest}`} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
 										<span className="min-w-0 font-mono text-ink-800" title={im.ref}>{imageLine(im)}</span>
 										<span className="flex gap-1.5">
-											<button className="rounded-md border border-ink-200 px-2 py-0.5 text-ink-700 hover:bg-ink-50"
-												onClick={() => { setTarget(IMAGE_SITES.includes(target) ? target : "home"); setImage(CUSTOM_IMAGE); setCustomImage(im.ref); setImagesOpen(false); setCreateOpen(true); }}>
+											<button className="rounded-md border border-ink-200 px-2 py-0.5 text-ink-700 hover:bg-ink-50 disabled:opacity-50"
+												disabled={!imageSites.length} data-testid="image-new-box"
+												title={imageSites.length ? undefined : "New boxes at home and the office are made on the sandbox service now, which does not start saved images yet."}
+												onClick={() => {
+													if (!imageSites.length) return;
+													setTarget(imageSites.includes(target) ? target : imageSites[0]); setCreateKind("site");
+													setImage(CUSTOM_IMAGE); setCustomImage(im.ref); setImagesOpen(false); setCreateOpen(true);
+												}}>
 												New box from it
 											</button>
 											<button className="rounded-md border border-ink-200 px-2 py-0.5 text-ink-600 hover:bg-brick-50 hover:text-brick-700"

@@ -11,6 +11,7 @@ import { rentalRows, shortCard, type AdminBoxLike, type GpuMap, type GpuMapNode,
 import { countOf, machineName } from "./fleet-view";
 import { isSbxBox, type SbxSandbox } from "./legacy-gpu";
 import { cardModel, rosterHosts, runningWords, sbxRunning, siteLegend, sliceCounts, stateWord, type SbxRunning } from "./sbx-roster-view";
+import { sbxStateWord } from "./sbx-create";
 
 /** The names lumid-broker's legacy-site adapter gives the boxes it makes (one rule: legacy-gpu isSbxBox). */
 export const isSbxBoxName = (name: string | null | undefined): boolean => isSbxBox(name ?? "");
@@ -166,14 +167,15 @@ export interface SbxUsage {
 
 const MINE_LIVE = new Set(["running", "paused", "creating", "pending", "starting", "resuming"]);
 
-/** A GB10 / AMD 395 box of yours that no GPU map or admin list carries yet, as a rental row (same key rule). */
+/** A GB10 / AMD 395 box of yours that no GPU map or admin list carries yet, as a rental row (same key rule). Its phase is
+ *  sbx's own state in the page's words (a paused or starting box is never said to be "Running"). */
 function mineAsRentals(mine: SbxSandbox[], me: string | null | undefined): RentalRow[] {
 	return mine.filter((s) => s.ssh && MINE_LIVE.has((s.state ?? "").toLowerCase())).map((s) => {
 		const site = s.ssh?.site ?? "";
 		const name = s.ssh?.name || s.id;
 		return {
 			key: `${site}/${me ?? ""}/${name}`, site, machine: null, user: me ?? null, email: null, sandbox: name,
-			kind: "dedicated" as const, what: "whole machine", phase: "Running", use: "—", useWarn: false,
+			kind: "dedicated" as const, what: "whole machine", phase: sbxStateWord(s.state), use: "—", useWarn: false,
 			due: typeof s.end_at === "string" ? (Date.parse(s.end_at) || null) : typeof s.end_at === "number" ? (s.end_at > 1e12 ? s.end_at : s.end_at * 1000) : null,
 		};
 	});

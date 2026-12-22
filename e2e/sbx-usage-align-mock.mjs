@@ -15,7 +15,7 @@ import { launchBrowser } from './_browser.mjs';
 const BASE = process.argv[2] || 'http://localhost:5292';
 const OUT = process.env.OUT || '/tmp/sbxalign';
 const fails = []; const offsite = []; const writes = []; let made = null; const posts = [];
-let failNextCreate = false, listFails = false, frozen = false; const dialogs = [];
+let failNextCreate = false, reuseNextCreate = false, listFails = false, frozen = false, listReads = 0; const dialogs = [];
 const assert = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) fails.push(m); };
 const exp = String(Math.floor(Date.now() / 1000) + 5 * 3600);
 
@@ -66,6 +66,8 @@ await ctx.route('**/*', async (route) => {
     if (p === '/api/v1/me/sbx/sandboxes' && req.method() === 'POST') {
       made = req.postDataJSON(); posts.push(made);
       if (failNextCreate) { failNextCreate = false; return json({ message: 'bad gateway' }, 502); }
+      // sbx's answer to a key whose box has ended since (the broker's problem+json, relayed).
+      if (reuseNextCreate) { reuseNextCreate = false; return json({ type: 'x', title: 'Conflict', status: 409, code: 'idempotency_key_reused', detail: 'idempotency key already used by sandbox sbx_77 (killed)' }, 409); }
       return json({ ret_code: 0, data: { id: `sbx_${posts.length + 8}`, state: 'running', auto_pause: false,
         mounted: [{ volume: 'datasets' }, { volume: 'home', kind: 'home' }], skipped_mounts: [{ volume: 'models', reason: 'not_granted' }] } });
     }
@@ -75,6 +77,7 @@ await ctx.route('**/*', async (route) => {
   // A username with '_' (identity allows it; sbx keys do not).
   if (p === '/api/v1/user/username') return json({ ret_code: 0, data: { username: 'op_x', uid: 1001, previous: [] } });
   if (p === '/api/v1/me/fleet/sbx-roster') return json(ROSTER);
+  if (p === '/api/v1/me/sbx/sandboxes') listReads++;
   if (p === '/api/v1/me/sbx/sandboxes') return listFails ? json({ message: 'upstream down' }, 503) : json({ ret_code: 0, data: { sandboxes: SBX_MINE } });
   const m = p.match(/^\/sbx(?:\/(office|nus|amd))?\/api\/(gpu-map|admin\/sandboxes|sandboxes)$/);
   if (m) {
@@ -166,6 +169,28 @@ assert(made?.size === 'c2m4' && made?.auto_pause === true && Array.isArray(made?
 await page.getByTestId('sbx-create-button').click();
 await page.waitForTimeout(600);
 assert(posts.length === 3 && posts[2].idempotency_key !== posts[1].idempotency_key, 'a new press of the same name is a new key');
+// A name one of your live boxes has (running dev, paused nap) is refused before any request.
+for (const n of ['dev', 'nap']) {
+  await page.getByTestId('sbx-name').fill(n);
+  await page.waitForTimeout(200);
+  const alert = await page.locator('[data-testid="sbx-create"] [role="alert"]').innerText().catch(() => '');
+  assert(alert.includes(`You already have a sandbox named ${n}`) && await page.getByTestId('sbx-create-button').isDisabled(), `a live box's name (${n}) is refused in plain words (${alert})`);
+}
+assert(posts.length === 3, 'no create was sent for a taken name');
+// A lost answer whose box has ended since: 409 idempotency_key_reused -> the list is read again, said in words, and the
+// next press is a fresh key (never stuck on "still making your last request").
+await page.getByTestId('sbx-name').fill('test2');
+reuseNextCreate = true;
+const reads0 = listReads;
+await page.getByTestId('sbx-create-button').click();
+await page.waitForTimeout(900);
+assert(await page.getByText('That request already made a sandbox, which has since ended').count() >= 1, '409 key reused: said in plain words');
+assert(await page.getByText('still making your last request').count() === 0, 'not stuck on "still making your last request"');
+assert(listReads > reads0, `the list is read again after the 409 (${reads0} -> ${listReads})`);
+await page.getByTestId('sbx-create-button').click();
+await page.waitForTimeout(600);
+assert(posts.length === 5 && posts[4].idempotency_key !== posts[3].idempotency_key, `the press after it is a new key (${posts.slice(3).map((x) => x.idempotency_key).join(' / ')})`);
+await page.screenshot({ path: `${OUT}/sandboxes-name-taken-reused.png`, fullPage: false });
 await page.getByRole('radio', { name: '1 whole card' }).click();
 const price = await page.getByTestId('sbx-gpu-price').innerText();
 assert(/whole card, at the card's own rate: \$5\.00\/h on H200/.test(price), `whole card priced at the card rate (${price})`);

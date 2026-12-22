@@ -150,10 +150,11 @@ function useWorkerJobs(enabled: boolean) {
  *  Users / Keys, operator 2026-11-30); the Sandboxes page shows both. */
 /** `compact` = embedded in another page (lum.id/code): headings in that page's style, no Refresh of its own (the map
  *  refreshes itself every 30 s). */
-export default function GpusTab({ admin = false, mine = false, show = "all", compact = false }: {
+export default function GpusTab({ admin = false, mine = true, show = "all", compact = false }: {
 	/** The viewer is an admin: the admin box list is read too (every renter, every CPU box). */
 	admin?: boolean;
-	/** Also read the viewer's own sbx list (the Sandboxes page). */
+	/** Also read the viewer's own sbx list (default on, so /code and the Sandboxes page count your own unlisted GB10 /
+	 *  AMD 395 box the same way). */
 	mine?: boolean;
 	show?: "all" | "machines" | "rentals"; compact?: boolean;
 }) {

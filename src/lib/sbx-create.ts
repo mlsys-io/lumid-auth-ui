@@ -75,8 +75,13 @@ const FIXED_UNIT_FROM_MIB = 78 * 1024;
 const SLICE_MIB = 8192;
 
 export const gpuModelKey = (name: string): string => name.toUpperCase().split(/\s+/).filter(Boolean).join(" ").replace(/^NVIDIA /, "");
-export function cardRate(product: string): number {
-	return SBX_CARD_RATES[gpuModelKey(product)] ?? SBX_CARD_RATE_DEFAULT;
+/** The card's rate per hour. null = not known: a card of 78 GiB or more whose model the roster does not name is an
+ *  H100 / H200 class card, and the book rate of the small cards would understate it by ten times or more. */
+export function cardRate(product: string, memoryMib = 0): number | null {
+	const known = SBX_CARD_RATES[gpuModelKey(product)];
+	if (known !== undefined) return known;
+	if (!gpuModelKey(product) && memoryMib >= FIXED_UNIT_FROM_MIB) return null;
+	return SBX_CARD_RATE_DEFAULT;
 }
 
 export interface SbxCardType {
@@ -87,8 +92,8 @@ export interface SbxCardType {
 	memoryMib: number;
 	/** 8 GB slices sold on one card. */
 	units: number;
-	/** US dollars per hour for the whole card. */
-	rate: number;
+	/** US dollars per hour for the whole card; null = not known (an unnamed big card). */
+	rate: number | null;
 	/** A server taking work has one of these with nothing on it. */
 	wholeFree: boolean;
 	hosts: string[];
@@ -108,7 +113,7 @@ export function sbxCardTypes(nodes: SbxNode[], takingWorkOnly = true): SbxCardTy
 			const key = `${gpuModelKey(c.product)}/${c.memoryMib}`;
 			const t = out.get(key) ?? {
 				product: c.product, label: c.product ? shortCard(c.product) : "GPU", memoryMib: c.memoryMib, units: unitsOf(c),
-				rate: cardRate(c.product), wholeFree: false, hosts: [],
+				rate: cardRate(c.product, c.memoryMib), wholeFree: false, hosts: [],
 			};
 			if (n.state === "active" && !c.inUse && !c.shared) t.wholeFree = true;
 			const host = n.host || n.hostname;
@@ -116,12 +121,14 @@ export function sbxCardTypes(nodes: SbxNode[], takingWorkOnly = true): SbxCardTy
 			out.set(key, t);
 		}
 	}
-	return [...out.values()].sort((a, b) => a.rate - b.rate || a.memoryMib - b.memoryMib);
+	return [...out.values()].sort((a, b) => (a.rate ?? Infinity) - (b.rate ?? Infinity) || a.memoryMib - b.memoryMib);
 }
 
-/** What a GPU choice costs per hour on one card type: the whole card is its rate; a slice its share x 1.20, capped there. */
-export function gpuHourly(gpu: SbxGpu, t: Pick<SbxCardType, "memoryMib" | "units" | "rate">): number {
+/** What a GPU choice costs per hour on one card type: the whole card is its rate; a slice its share x 1.20, capped there.
+ *  null = the card's rate is not known. */
+export function gpuHourly(gpu: SbxGpu, t: Pick<SbxCardType, "memoryMib" | "units" | "rate">): number | null {
 	if (gpu === "none") return 0;
+	if (t.rate === null) return null;
 	if (gpu === "card1") return t.rate;
 	const n = gpu === "slice2" ? 2 : 1;
 	if (n >= t.units) return t.rate;
@@ -136,7 +143,10 @@ export function gpuPriceWords(gpu: SbxGpu, types: SbxCardType[]): string {
 	if (!types.length) return "No GPU server is taking new boxes right now.";
 	const fits = gpu === "card1" ? types : types.filter((t) => (gpu === "slice2" ? 2 : 1) <= t.units);
 	if (!fits.length) return "No card offers that many slices.";
-	const each = fits.map((t) => `${usd(gpuHourly(gpu, t))}/h on ${t.label} (${Math.round(t.memoryMib / 1024)} GB)`).join(" · ");
+	const each = fits.map((t) => {
+		const h = gpuHourly(gpu, t);
+		return `${h === null ? "price unavailable" : `${usd(h)}/h`} on ${t.label} (${Math.round(t.memoryMib / 1024)} GB)`;
+	}).join(" · ");
 	const what = gpu === "card1" ? "A whole card, at the card's own rate" : "GPU slices, never more than the whole card";
 	return `${what}: ${each}. You pay the rate of the card it lands on, per minute, on top of the CPU.`;
 }
@@ -149,6 +159,15 @@ export function sbxNameProblem(name: string): string | null {
 	if (SBX_NAME_RE.test(n)) return null;
 	if (n.length > 20) return "At most 20 characters.";
 	return "A lowercase letter first, then lowercase letters, digits and '-'.";
+}
+
+/** A name one of your live sandbox-service boxes already has: the gateway enters a box by that name, so a second one
+ *  would leave `ctl enter sbx/NAME` picking between two. `list` = your own boxes (null while unread: nothing to check). */
+export function sbxNameTaken(name: string, list: SbxSandbox[] | null | undefined): string | null {
+	const n = name.trim();
+	if (!n || !list) return null;
+	const hit = list.some((s) => (s.metadata?.["lumid.ssh.name"] ?? "") === n && sbxIsLive(sbxStateWord(s.state)));
+	return hit ? `You already have a sandbox named ${n}. Pick another name, or delete that one first.` : null;
 }
 
 /** How to get in: the same front door as every other box. */
@@ -271,6 +290,19 @@ export function skippedWords(skipped: { volume?: string; reason?: string }[] | n
 	return (skipped ?? []).map((k) => `${k.volume ?? "a folder"}: ${SKIP_WORDS[k.reason ?? ""] ?? "not mounted"}`);
 }
 
+/** sbx's 409 for a create whose idempotency key already made a box that is no longer live (killed, ended, failed):
+ *  the box it names, else null. A key whose box is live is answered with that box (200), never this. */
+export function sbxKeyReused(status: number, body: unknown): { id: string; state: string } | null {
+	if (status !== 409) return null;
+	const o = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+	const code = typeof o.code === "string" ? o.code : typeof o.error_code === "string" ? o.error_code : "";
+	const msg = [o.detail, o.message, o.error].find((v) => typeof v === "string") as string | undefined ?? "";
+	if (code !== "idempotency_key_reused" && !/idempotency key already used/i.test(msg)) return null;
+	const m = /sandbox\s+(\S+)\s+\(([^)]*)\)/.exec(msg);
+	return { id: m?.[1] ?? "", state: m?.[2] ?? "" };
+}
+export const SBX_KEY_REUSED_WORDS = "That request already made a sandbox, which has since ended. Press Create again to make a new one.";
+
 /** A message from a server that is a pattern, a code or a field name, never plain words. */
 const notWords = (s: string) => /[\\^$[\]{}|]|[a-z]+_[a-z_]+|^[a-z0-9_.:-]+$/i.test(s.trim());
 /** A sandbox-service refusal in plain words (create). Never a raw pattern or code. */
@@ -278,14 +310,28 @@ export function sbxErrorWords(status: number, body: unknown): string {
 	const o = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
 	const str = (v: unknown) => (typeof v === "string" ? v : "");
 	const msg = str(o.message) || str(o.detail);
-	const hay = `${str(o.code)} ${str(o.error)} ${msg}`.toLowerCase();
+	const code = str(o.code) || str(o.error_code);
+	const hay = `${code} ${str(o.error)} ${msg}`.toLowerCase();
 	if (status === 401) return "You are signed out. Sign in again and retry.";
 	if (status === 402 || /balance|budget|insufficient|credit|funds/.test(hay)) return "Your balance is too low for this sandbox. Add credit, then try again.";
-	if (/allowlist|internal/.test(hay)) return "GPU sandboxes are for internal accounts, and this account is not one of them.";
+	// Only sbx's allowlist refusal (403 not_allowlisted). identity's own `internal` (a 502 when sbx did not answer) is not it.
+	if (code === "not_allowlisted" || /gpu allowlist|gpu sandboxes are internal/.test(hay)) {
+		return /gpu/.test(hay) ? "GPU sandboxes are for internal accounts, and this account is not one of them."
+			: "The sandbox service is in a closed preview, and this account is not on its list yet.";
+	}
+	if (code === "live_sandbox_cap") {
+		const n = /at most (\d+)/.exec(msg)?.[1];
+		return `You already have ${n ? `${n} live sandboxes, the most one account may have` : "as many live sandboxes as one account may have"}. Delete one, then try again.`;
+	}
+	if (sbxKeyReused(status, body)) return SBX_KEY_REUSED_WORDS;
 	if (status === 403 || /not.?allowed|forbidden|permission/.test(hay)) return "This account may not make this sandbox.";
 	if (status === 503 || /capacity|no.?node|no.?free|sold.?out/.test(hay)) return "No server has room for this sandbox right now. Try again in a little while, or pick a smaller size.";
 	if (status === 409) return "The sandbox service is still making your last request. Wait a moment, then look at the list below.";
 	if (status === 429) return "Too many requests. Wait a moment and try again.";
+	// identity's or sbx's own failure (code `internal`, "internal error"): no words to pass on; a retry is safe.
+	if (status >= 500 && (code === "internal" || /^internal( error)?$/.test(msg.trim().toLowerCase()) || /\binternal\b/.test(str(o.error).toLowerCase()))) {
+		return `The sandbox service had a problem (HTTP ${status}). Press Create again: it will not make a second box.`;
+	}
 	if (msg && !notWords(msg)) return msg;
 	return `The sandbox service refused this request (HTTP ${status || "error"}).`;
 }
