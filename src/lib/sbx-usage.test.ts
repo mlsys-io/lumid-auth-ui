@@ -6,7 +6,7 @@ import { mineLoader, ownedRead, viewerStore } from "./owned-read";
 import { sbxRunning, siteLegend } from "./sbx-roster-view";
 import {
 	isSbxBoxName, legacyBySite, legendCount, oldBoxesNote, oldBoxesTitle, rowsBySite, runningParts, sbxUsage, serverSectionCount, splitRentals,
-	summaryBarCount, whoHasWhatCount, whoHasWhatRows, whoHasWhatTitle, type SbxUsageInput,
+	heldBy, summaryBarCount, whoHasWhatCount, whoHasWhatRows, whoHasWhatTitle, type SbxUsageInput,
 	olderRunningWords,
 } from "./sbx-usage";
 
@@ -64,6 +64,20 @@ check("who has what: one row per roster server with sandboxes, then each sbx leg
 	eq(rows[1].what.startsWith("H200 · 3 of 7 slices in use"), true, rows[1].what);
 	eq(rows[0].who, null, "the roster names no one");
 	eq(whoHasWhatRows(null, []), []);
+});
+check("who has what names the holder: one row per sandbox, and the count is still the roster's", () => {
+	const uid = "0a823538-c677-4a18-a5e0-44a319ddd76a", acct = "acct_0a823538c6774a18a5e044a319ddd76a";
+	const n = nodesOf(rawNode({ host: "s0", live_sandboxes: 3, gpu: { free: 3, driver: "580", cards: [{ index: 0, memory_mib: 143771, healthy: true, product: "NVIDIA H200" }] }, sandboxes: [
+		{ id: "sbx_1", account_id: acct, name: "dev", state: "running", vcpu: 4, mem_mib: 16384, gpu: { slices: 2, mem_mib: 16384 }, end_at: "2026-12-24T00:00:00Z" },
+		{ id: "sbx_2", account_id: "acct_lumid_chatbox", lumid_sub: uid, app: "chat-sim", state: "paused", vcpu: 2, mem_mib: 4096, gpu: null },
+		{ id: "sbx_3", account_id: "acct_lumid_sessions", lumid_sub: "sim-0", app: "onboarding", state: "running", vcpu: 2, mem_mib: 4096 },
+	] }));
+	const rows = whoHasWhatRows(n, []);
+	eq(rows.map((r) => [r.who, r.via, r.sandbox, r.kind, r.state, r.count]), [
+		[uid, null, "dev", "GPU", "Running", 1], [uid, "Lumid chat", "sbx_2", "CPU", "Paused", 1], ["Lumid tutorial sessions", "onboarding", "sbx_3", "CPU", "Running", 1]]);
+	eq([rows[0].due, rows[0].what.startsWith("16 GB of "), rows[1].what], [Date.parse("2026-12-24T00:00:00Z"), true, "2 vCPU · 4 GB"]);
+	eq(rows.reduce((a, r) => a + r.count, 0), sbxRunning(n).total);
+	eq(heldBy({ accountId: "acct_dogfood_bench_a", lumidSub: "", app: "" }), { who: "dogfood bench a", via: null });
 });
 check("ONE count: Who has what, the summary line, the site legend all add up the same", () => {
 	const { sbx } = splitRentals(RENTALS);

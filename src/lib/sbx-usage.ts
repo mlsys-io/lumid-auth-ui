@@ -6,7 +6,7 @@
 // boxes sbx rents through an old site (sandbox-control rows named "sbx-" + 16 base36, the legacy-site adapter's names).
 // Every other sandbox-control box is an OLD SSH box: listed apart, counted apart, never as sbx usage.
 // Pure and tested (sbx-usage.test.ts); gpus-tab.tsx and the Sandboxes page only place it.
-import type { SbxNode } from "../api/sbxRoster";
+import type { SbxHeld, SbxNode } from "../api/sbxRoster";
 import { rentalRows, shortCard, type AdminBoxLike, type GpuMap, type GpuMapNode, type RentalRow } from "./gpu-rental";
 import { countOf, machineName } from "./fleet-view";
 import { isSbxBox, type SbxSandbox } from "./legacy-gpu";
@@ -44,9 +44,12 @@ export interface UsageRow {
 	site: string;
 	/** The server (roster host) or machine (old site). */
 	machine: string | null;
-	/** Who holds it; null = the roster names no one (it carries counts, never owners). */
+	/** Who holds it: a username (an old site's box) or, on a roster server, the lum.id user id or a service's words
+	 *  (heldBy); the page turns an id into the person (worker-jobs whoIs). null = a broker that names no one. */
 	who: string | null;
 	email: string | null;
+	/** The service it runs through or what it is for, under the name. */
+	via?: string | null;
 	/** The sandbox name, or "3 sandboxes" for a roster server. */
 	sandbox: string;
 	kind: "CPU" | "GPU" | "Whole GB10" | "Whole AMD 395";
@@ -62,7 +65,25 @@ export interface UsageRow {
 	source: "roster" | "legacy";
 }
 
-/** "Who has what": one row per roster server with sandboxes on it (the same live count its grid tile shows), then one row
+const SERVICE_WORDS: Record<string, string> = { sessions: "tutorial sessions", chatbox: "chat", mlsys: "Serving Lab", scheduler: "scheduled runs" };
+/** Who holds a roster sandbox: the person a service runs it for, else the account's own user id (dashed, as lum.id lists it),
+ *  else the service. `via` = the service it runs through, when a person is named. */
+export function heldBy(b: Pick<SbxHeld, "accountId" | "lumidSub" | "app">): { who: string; via: string | null } {
+	const a = b.accountId.replace(/^acct_/, "");
+	if (/^[0-9a-f]{32}$/.test(a)) return { who: a.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5"), via: null };
+	const svc = a.startsWith("lumid_") ? `Lumid ${SERVICE_WORDS[a.slice(6)] ?? a.slice(6).replace(/_/g, " ")}` : a.replace(/_/g, " ");
+	return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(b.lumidSub) ? { who: b.lumidSub, via: svc } : { who: svc, via: b.app || null };
+}
+/** What a create asked of the GPU: whole cards, or a slice's memory. */
+const heldGpu = (g: Record<string, unknown>, card: string): string => {
+	const mib = Number(g.mem_mib) || 0, n = Number(g.count) || 0;
+	return mib ? `${Math.round(mib / 1024)} GB of ${card}` : `${n || 1} × ${card}`;
+};
+/** "Running", "Paused", "Pending": one roster sandbox's own state. */
+const heldState = (s: string) => (s ? sbxStateWord(s) : "Running");
+
+/** "Who has what": one row per live sandbox on a roster server, with who holds it (operator, 2026-12-23: "must show who";
+ *  one row per server from a broker that only counts), then one row
  *  per GB10 / AMD 395 box sbx rents through an old site (owner known: the site records who it runs it for). */
 export function whoHasWhatRows(nodes: SbxNode[] | null, sbxRows: RentalRow[], models?: Map<string, string>): UsageRow[] {
 	const out: UsageRow[] = [];
@@ -74,6 +95,17 @@ export function whoHasWhatRows(nodes: SbxNode[] | null, sbxRows: RentalRow[], mo
 		if (n.gpu) {
 			const { total, free } = sliceCounts(n);
 			what = `${cardModel(n, models?.get(host.toLowerCase()) ?? "")} · ${Math.max(total - free, 0)} of ${countOf(total, "slice")} in use · ${what}`;
+		}
+		if (n.sandboxes) {
+			for (const b of n.sandboxes) {
+				const by = heldBy(b);
+				out.push({
+					key: `roster/${b.id}`, site: n.site, machine: host, who: by.who, email: null, via: by.via, sandbox: b.name || b.id, kind: b.gpu ? "GPU" : "CPU",
+					what: `${b.gpu ? `${heldGpu(b.gpu, cardModel(n, models?.get(host.toLowerCase()) ?? ""))} · ` : ""}${b.vcpu} vCPU · ${gb(b.memMib)} GB`,
+					state: `${heldState(b.state)}${n.state === "active" ? "" : ` · server ${stateWord(n.state).word}`}`, use: "—", useWarn: false, due: b.endAt, count: 1, source: "roster",
+				});
+			}
+			continue;
 		}
 		out.push({
 			key: `roster/${n.supplier || n.site}/${host}`, site: n.site, machine: host, who: null, email: null,

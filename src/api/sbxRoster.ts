@@ -75,6 +75,25 @@ export interface SbxNode {
 	liveSandboxes: number;
 	/** null = a CPU-only server. */
 	gpu: SbxGpu | null;
+	/** Who holds each live sandbox; null from a broker that predates it (then only the count is known). */
+	sandboxes: SbxHeld[] | null;
+}
+/** One live sandbox and who holds it (the roster answers admins only). */
+export interface SbxHeld {
+	id: string;
+	/** "acct_" + the lum.id user id without dashes for a person, a name such as "acct_lumid_chatbox" for a service. */
+	accountId: string;
+	/** The name its owner gave it ("" = none). */
+	name: string;
+	/** What a Lumid service runs it for, and the person it runs it for ("" = not said). */
+	app: string;
+	lumidSub: string;
+	state: string;
+	gpu: Raw | null;
+	vcpu: number;
+	memMib: number;
+	/** Epoch ms; null = not said. */
+	endAt: number | null;
 }
 /** Sandboxes that ever started: all time and the last 30 days, the GPU ones apart (absent on an older broker). */
 export interface SbxSessions { total: number; last30d: number; gpuTotal: number; gpuLast30d: number }
@@ -99,6 +118,13 @@ export function parseRoster(raw: unknown): SbxRoster | null {
 		if (!n || !str(n.hostname)) continue;
 		const g = rec(n.gpu);
 		const hb = n.heartbeat_age_s;
+		const held = Array.isArray(n.sandboxes) ? n.sandboxes.flatMap((x): SbxHeld[] => {
+			const b = rec(x);
+			return b && str(b.id) ? [{
+				id: str(b.id), accountId: str(b.account_id), name: str(b.name), app: str(b.app), lumidSub: str(b.lumid_sub), state: str(b.state),
+				gpu: rec(b.gpu), vcpu: num(b.vcpu), memMib: num(b.mem_mib), endAt: Date.parse(str(b.end_at)) || null,
+			}] : [];
+		}) : null;
 		nodes.push({
 			// A GPU-only supplier at a site (onprem-gpu-office) reads as that site (office).
 			site: str(n.site).toLowerCase().replace(/^gpu-/, ""),
@@ -122,6 +148,7 @@ export function parseRoster(raw: unknown): SbxRoster | null {
 			openToAll: n.open_to_all !== false,
 			slotsFree: num(n.slots_free),
 			liveSandboxes: num(n.live_sandboxes),
+			sandboxes: held,
 			gpu: g ? {
 				free: num(g.free),
 				driver: str(g.driver),
