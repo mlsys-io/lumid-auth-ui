@@ -262,6 +262,27 @@ export const sliceUnits = (cardMib: number) => Math.max(Math.round(cardMib / SLI
 export const cardUnits = (c: { memoryMib: number; units?: number }): number => (c.units && c.units > 0 ? c.units : sliceUnits(c.memoryMib));
 
 export interface SliceCell { key: string; kind: "free" | "taken" | "down"; title: string }
+
+/** How many slice dots one line of a server tile holds. A tile is at least 8rem wide (about 114 px inside its padding) and
+ *  a dot is at least 2 px (its border). Drawn as one plain row a dot is followed by a 2 px gap, so 28 fit (110 px); grouped
+ *  by card the gap inside a card is 1 px (4 px between cards), so 34 fit (two 17-dot cards: 104 px). */
+export const DOTS_ONE_ROW = 28;
+export const DOTS_PER_LINE = 34;
+/** How a GPU box's dots sit in its tile. One plain row while they all fit (every box but s0 today: h0 is 22, an office box
+ *  12), drawn exactly as before. Past that (s0: 4 cards x 17 = 68 dots, operator 2026-12-22 "s0 gpu dots can take two
+ *  lines") the dots are `grouped`: each card's dots stay together, `perLine` cards to a line, the lines as even as they can
+ *  be (4 cards -> 2 + 2, never 3 + 1). Before, all 68 sat in one row at their 2 px minimum and ran 150 px out of the tile
+ *  over its neighbour. */
+export interface SliceLayout { grouped: boolean; lines: number; perLine: number; cards: { card: number; cells: SliceCell[] }[] }
+export function sliceLayout(cards: { card: number; cells: SliceCell[] }[]): SliceLayout {
+	const dots = cards.reduce((a, c) => a + c.cells.length, 0);
+	if (cards.length <= 1 || dots <= DOTS_ONE_ROW) return { grouped: false, lines: 1, perLine: Math.max(cards.length, 1), cards };
+	const widest = Math.max(...cards.map((c) => c.cells.length), 1);
+	const fit = Math.max(1, Math.floor(DOTS_PER_LINE / widest));
+	const lines = Math.ceil(cards.length / fit);
+	return { grouped: true, lines, perLine: Math.ceil(cards.length / lines), cards };
+}
+
 export interface GpuServerView {
 	key: string;
 	host: string;
@@ -279,6 +300,8 @@ export interface GpuServerView {
 	/** "6 slices of 8 GB on each card, or a whole card" */
 	splitText: string;
 	cells: SliceCell[];
+	/** The same cells, card by card, and how many cards go on one line of the tile (sliceLayout). */
+	layout: SliceLayout;
 	slicesTotal: number;
 	slicesFree: number;
 	slicesText: string;
@@ -325,8 +348,10 @@ export function gpuServerView(n: SbxNode, model = ""): GpuServerView | null {
 	for (const c of healthy) if (c.inUse && !c.shared) taken -= cardUnits(c);
 	taken = Math.max(taken, 0);
 	const cells: SliceCell[] = [];
+	const byCard: SliceLayout["cards"] = [];
 	for (const c of cards) {
 		const u = cardUnits(c);
+		const from = cells.length;
 		for (let i = 0; i < u; i++) {
 			const key = `c${c.index}s${i}`;
 			if (!c.healthy) { cells.push({ key, kind: "down", title: `card ${c.index}, not healthy` }); continue; }
@@ -336,6 +361,7 @@ export function gpuServerView(n: SbxNode, model = ""): GpuServerView | null {
 			else if (c.shared && taken > 0) { kind = "taken"; taken--; }
 			cells.push({ key, kind, title: `card ${c.index} · slice ${i + 1} of ${u} · ${kind === "free" ? "free" : kind === "taken" ? "in use" : "not available"}` });
 		}
+		byCard.push({ card: c.index, cells: cells.slice(from) });
 	}
 	const gbs = [...new Set(cards.map((c) => Math.round(c.memoryMib / 1024)))];
 	const per = [...new Set(cards.map((c) => cardUnits(c)))];
@@ -348,7 +374,7 @@ export function gpuServerView(n: SbxNode, model = ""): GpuServerView | null {
 		coresUseText: `${n.vcpuUsed} in use`,
 		coresPct: pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal),
 		splitText: `${per.length === 1 ? per[0] : per.join("/")} slices of 8 GB per card, or a whole card`,
-		cells, slicesTotal: total, slicesFree: free,
+		cells, layout: sliceLayout(byCard), slicesTotal: total, slicesFree: free,
 		slicesText: `${free} of ${total} slices free`,
 		wholeFree, wholeTotal: healthy.length,
 		wholeText: `${wholeFree} of ${countOf(healthy.length, "card")} free whole`,
