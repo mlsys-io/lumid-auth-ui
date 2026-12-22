@@ -8,12 +8,12 @@
 // The page auto-refreshes every 2 minutes. Stale/errored accounts show
 // the last known snapshot with a warning badge.
 
-import { useSbxRoster } from "../../admin/fm/sbx-servers";
+import { runningParts } from "../../lib/sbx-usage";
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { modelSlots } from "../../lib/model-colors";
 import { vastCreditLine, type VastBalance } from "../../lib/vast-credit";
 import { SANDBOX_SITES, listAllSandboxesForSite } from "../../api/sandboxes";
-import GpusTab, { type AdminBoxes } from "../../admin/fm/gpus-tab";
+import GpusTab, { useSbxUsage, type AdminBoxes } from "../../admin/fm/gpus-tab";
 import { plainCause } from "../../lib/activity";
 import { useAuth } from '../../hooks/useAuth';
 import { StandaloneFrame } from '@/components/studio/StandaloneFrame';
@@ -2939,11 +2939,21 @@ function TokenTotalsBar({ pub = false }: { pub?: boolean }) {
 // SandboxSummaryBar: the sandbox fleet at a glance, beside the token totals: what is running and how much of the cap is
 // in use, CPU then GPU. (Running now / servers / vCPU / GB / slices are in the Sandbox servers section below, once.) Same roster read as the Sandboxes page; renders nothing until it answers.
 function SandboxSummaryBar() {
-	const res = useSbxRoster();
+	// Running now = the same count as the Sandbox servers section and Who has what (lib/sbx-usage, one rule).
+	const { roster: res, running } = useSbxUsage();
 	if (res?.status !== 'ok' || !res.roster.nodes.length) return null;
 	const ss = res.roster.sessions;
 	return (
 		<div className="h-full rounded-lg border border-border bg-card px-4 py-3" data-testid="sandbox-summary">
+			{running && (
+				<div className="mb-2" data-testid="sandbox-summary-running" data-count={running.total}>
+					<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+						<span className="eyebrow text-ink-600">sbx sandboxes running now</span>
+						<span className="font-display text-h2 tabular-nums text-ink-900">{running.total}</span>
+					</div>
+					<div className="mt-0.5 text-meta tabular-nums text-ink-700">{runningParts(running)}</div>
+				</div>
+			)}
 			<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
 				<span className="eyebrow text-ink-600">Sandbox sessions, all time</span>
 				<span className="font-display text-h2 tabular-nums text-ink-900" title={ss ? `${ss.total.toLocaleString()} sessions` : undefined}>{ss ? fmtBig(ss.total) : '—'}</span>

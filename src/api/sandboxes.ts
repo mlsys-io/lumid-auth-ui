@@ -824,8 +824,9 @@ async function sbxFront<T>(method: string, path: string, body?: unknown): Promis
 	return (enveloped ? json.data ?? {} : json) as T;
 }
 
-/** Rent a whole GB10 / AMD 395 machine. */
-export function createSbxSandbox(body: SbxCreateBody): Promise<SbxSandbox> {
+/** Make an sbx sandbox: a whole GB10 / AMD 395 machine (lib/legacy-gpu createBodyFor), or a sandbox on the sandbox
+ *  service's own servers (lib/sbx-create sbxCreateBody). */
+export function createSbxSandbox(body: SbxCreateBody | Record<string, unknown>): Promise<SbxSandbox> {
 	return sbxFront<SbxSandbox>("POST", "", body);
 }
 
@@ -915,7 +916,7 @@ export const SSH_COMMAND = SITE_SSH.home as string;
 // Those are two mechanisms and ONE user-facing concept. Rendering them as two
 // lists would make the user learn our plumbing, so both normalise to this.
 
-export type ShellKind = "sandbox" | "flowmesh-ssh";
+export type ShellKind = "sandbox" | "flowmesh-ssh" | "sbx";
 
 export interface ComputeShell {
 	/** Stable across polls and unique across sites. */
@@ -948,6 +949,8 @@ export interface ComputeShell {
 	idleEvictEnabled?: boolean | null;
 	/** Only set for kind "sandbox"; the delete button needs it. */
 	sandbox?: Sandbox;
+	/** Only set for kind "sbx": its sbx id, which Delete kills. */
+	sbxId?: string;
 }
 
 function epochFromSeconds(v?: string | null): number | null {

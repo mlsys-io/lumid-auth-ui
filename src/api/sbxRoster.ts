@@ -25,6 +25,9 @@ export interface SbxGpuCard {
 	/** The card is cut up (a slice or share), not rented whole. */
 	shared: boolean;
 	healthy: boolean;
+	/** The card's model ("NVIDIA H200"), when the node's agent reports it (h0 / s0 have no k8s gpu-operator to say it);
+	 *  "" from a broker that predates the field. */
+	product: string;
 }
 export interface SbxGpu {
 	free: number;
@@ -113,7 +116,7 @@ export function parseRoster(raw: unknown): SbxRoster | null {
 				slicesFree: num(g.slices_free),
 				cards: (Array.isArray(g.cards) ? g.cards : []).flatMap((c) => {
 					const k = rec(c);
-					return k ? [{ index: num(k.index), memoryMib: num(k.memory_mib), inUse: k.in_use === true, shared: k.shared === true, healthy: k.healthy !== false }] : [];
+					return k ? [{ index: num(k.index), memoryMib: num(k.memory_mib), inUse: k.in_use === true, shared: k.shared === true, healthy: k.healthy !== false, product: str(k.product) }] : [];
 				}),
 			} : null,
 		});

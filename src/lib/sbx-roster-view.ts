@@ -2,6 +2,7 @@
 // what is committed. Pure and tested (sbx-roster-view.test.ts); the panel (admin/fm/sbx-servers.tsx) only places it.
 import type { SbxNode } from "../api/sbxRoster";
 import { countOf, siteName } from "./fleet-view";
+import { shortCard } from "./gpu-rental";
 
 /** Sites in the order people read them; any other site follows, by name. */
 export const SITE_ORDER = ["home", "office", "nus", "cloud"];
@@ -299,7 +300,14 @@ export function sliceCounts(n: SbxNode): { total: number; free: number } {
 	return { total, free };
 }
 
-/** `model` = the card's name when it is known elsewhere (the roster carries none); "" leaves it out. */
+/** The card's name: the roster's own `product` first (h0 / s0 have no k8s gpu-operator to name it), then `model` (the k8s
+ *  GPU map's, by machine name), else "GPU". */
+export function cardModel(n: SbxNode, model = ""): string {
+	const own = (n.gpu?.cards ?? []).map((c) => c.product).find((p) => !!p);
+	return own ? shortCard(own) : model || "GPU";
+}
+
+/** `model` = the card's name from the k8s GPU map, used only when the roster's cards name none. */
 export function gpuServerView(n: SbxNode, model = ""): GpuServerView | null {
 	const g = n.gpu;
 	if (!g) return null;
@@ -332,7 +340,7 @@ export function gpuServerView(n: SbxNode, model = ""): GpuServerView | null {
 		key: `${n.supplier || n.site}/${n.host || n.hostname}`,
 		host: n.host || n.hostname, site: n.site, siteLabel: siteName(n.site) || "Other",
 		stateWord: st.word, stateTone: st.tone,
-		cardsText: `${cards.length} × ${model ? `${model} · ` : ""}${gbs.length === 1 ? `${gbs[0]} GB` : gbs.join("/") + " GB"}`,
+		cardsText: `${cards.length} × ${cardModel(n, model)} · ${gbs.length === 1 ? `${gbs[0]} GB` : gbs.join("/") + " GB"}`,
 		coresText: `${n.vcpuTotal} vCPU`,
 		coresUseText: `${n.vcpuUsed} in use`,
 		coresPct: pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal),
@@ -362,12 +370,47 @@ export function gpuTotalLine(vs: GpuServerView[]): string {
 	return `${f} of ${t} slices free · ${wf} of ${countOf(wt, "whole card")} free`;
 }
 
-/** The one line under "CPU sandboxes": cap and use, CPU first, then GPU slices. "CPU 2 of 3215 vCPU (643 real cores) · 2 of 1355 GB in use · 1 running  |  GPU 0 of 27 slices in use · none running". */
-export function totalUsageLine(nodes: SbxNode[]): string {
-	if (!nodes.length) return "No sandbox servers reported.";
+/** The one line under "CPU sandboxes": cap and use, CPU first, then GPU slices, then the whole GB10 / AMD 395 machines sbx
+ *  rents through an old site (`legacy`, left out at 0). "CPU 2 of 3215 vCPU (643 real cores) · 2 of 1355 GB in use · 1 running
+ *  |  GPU 0 of 27 slices in use · none running  |  GB10 / AMD 395 · 1 running". */
+export function totalUsageLine(nodes: SbxNode[], legacy = 0): string {
+	const whole = legacy > 0 ? `GB10 / AMD 395 · ${legacy} running` : "";
+	if (!nodes.length) return whole || "No sandbox servers reported.";
 	const t = fleetTotals(nodes);
 	const cpu = `CPU ${t.cpu.usedCores} of ${t.cpu.capCores} vCPU${t.cpu.physCores && t.cpu.physCores !== t.cpu.capCores ? ` (${t.cpu.physCores} real cores)` : ""} · ${t.cpu.memText} · ${t.cpu.runningText}`;
-	return t.gpu ? `${cpu}  |  GPU ${t.gpu.slicesText} · ${t.gpu.runningText}` : cpu;
+	return [cpu, t.gpu ? `GPU ${t.gpu.slicesText} · ${t.gpu.runningText}` : "", whole].filter(Boolean).join("  |  ");
+}
+
+// ---- sbx sandboxes running now: ONE count for the summary line, the site legend, "Who has what" and the Sandboxes page ----
+
+/** Running sbx sandboxes: the roster's live sandboxes (CPU servers, GPU servers), plus `legacy` = per site, the whole GB10 /
+ *  AMD 395 boxes sbx rents through an old site's sandbox-control (they are on no roster server). */
+export interface SbxRunning { cpu: number; gpu: number; legacy: number; total: number; bySite: Record<string, number> }
+export function sbxRunning(nodes: SbxNode[], legacyBySite: Record<string, number> = {}): SbxRunning {
+	const r: SbxRunning = { cpu: 0, gpu: 0, legacy: 0, total: 0, bySite: {} };
+	for (const n of nodes) {
+		if (n.gpu) r.gpu += n.liveSandboxes; else r.cpu += n.liveSandboxes;
+		r.bySite[n.site] = (r.bySite[n.site] ?? 0) + n.liveSandboxes;
+	}
+	for (const [site, k] of Object.entries(legacyBySite)) {
+		r.legacy += k;
+		r.bySite[site] = (r.bySite[site] ?? 0) + k;
+	}
+	r.total = r.cpu + r.gpu + r.legacy;
+	return r;
+}
+
+/** "9 sandboxes running" / "none running". */
+export function runningWords(n: number): string {
+	return n === 0 ? "none running" : `${countOf(n, "sandbox", "sandboxes")} running`;
+}
+
+/** Every name a roster server goes by (lower case): a machine the roster lists is drawn as its sbx tile and nowhere else,
+ *  even while its agent reports no GPU yet. */
+export function rosterHosts(nodes: SbxNode[]): Set<string> {
+	const out = new Set<string>();
+	for (const n of nodes) for (const h of [n.host, n.hostname]) if (h) out.add(h.toLowerCase());
+	return out;
 }
 
 // ---- one flat list, colour-coded by site -----------------------------------------------------------------------------
@@ -391,12 +434,28 @@ export function flatServers(nodes: SbxNode[]): { site: string; label: string; no
 	return groupBySite(nodes).flatMap((g) => g.nodes.map((node, i) => ({ site: g.site, label: g.label, node, view: g.servers[i] })));
 }
 
-/** One legend chip per site that has servers: its name, colour slot and the per-site numbers (for the tooltip). */
-export function siteLegend(nodes: SbxNode[]): { site: string; label: string; slot: number; servers: number; title: string }[] {
-	return siteUsage(nodes).map((u) => ({
-		site: u.site, label: u.label, slot: siteSlot(u.site), servers: u.servers,
-		title: `${u.label}: ${u.active} of ${u.servers} ${u.servers === 1 ? "server" : "servers"} taking work · ${u.vcpuText} · ${u.memText} · ${u.liveText} · ${u.roomText}`,
-	}));
+/** One legend chip per site that has servers: its name, colour slot, servers and sandboxes running (both shown), and the
+ *  per-site numbers in the tooltip. `extra` = the GB10 / AMD 395 machines in the grid (servers) and the boxes sbx rents on
+ *  them (running), per site; a site with only those still gets its chip. Running = sbxRunning(...).bySite, the same count. */
+export function siteLegend(nodes: SbxNode[], extra: { servers?: Record<string, number>; running?: Record<string, number> } = {}):
+	{ site: string; label: string; slot: number; servers: number; running: number; title: string }[] {
+	const usage = siteUsage(nodes);
+	const rank = (s: string) => { const i = SITE_ORDER.indexOf(s); return i < 0 ? SITE_ORDER.length : i; };
+	const sites = [...new Set([...usage.map((u) => u.site), ...Object.keys(extra.servers ?? {}), ...Object.keys(extra.running ?? {})])]
+		.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+	return sites.map((site) => {
+		const u = usage.find((x) => x.site === site);
+		const xs = extra.servers?.[site] ?? 0;
+		const running = (u?.live ?? 0) + (extra.running?.[site] ?? 0);
+		const label = u?.label ?? (siteName(site) || "Other");
+		const whole = xs ? ` · ${countOf(xs, "whole-machine server")}` : "";
+		return {
+			site, label, slot: siteSlot(site), servers: (u?.servers ?? 0) + xs, running,
+			title: u
+				? `${label}: ${u.active} of ${u.servers} ${u.servers === 1 ? "server" : "servers"} taking work${whole} · ${u.vcpuText} · ${u.memText} · ${runningWords(running)} · ${u.roomText}`
+				: `${label}: ${xs ? countOf(xs, "whole-machine server") : "no sbx servers"} · ${runningWords(running)}`,
+		};
+	});
 }
 
 /** The summary's extra part: servers taking work, and room for new CPU sandboxes across all sites. */
