@@ -360,7 +360,7 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 				}
 			} else {
 				setRefused(e instanceof SbxError
-					? { words: sbxErrorWords(e.status, e.body, { gpu: gpu !== "none" }), action: sbxRefusalAction(e.status, e.body) }
+					? { words: sbxErrorWords(e.status, e.body), action: sbxRefusalAction(e.status, e.body) }
 					: { words: "The sandbox service did not answer. Press Create again: it will not make a second box.", action: null });
 			}
 		} finally { setBusy(false); }

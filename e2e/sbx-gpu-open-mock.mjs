@@ -1,7 +1,8 @@
 // GPU sandboxes are open to every account (operator 2026-12-22, lumid-broker ADR 0068 / #127): a NON-ADMIN sees the GPU
 // choice on the sandbox service's New sandbox form, with the price book (the roster is admin-only, so it cannot say which
 // cards are free), and a refusal is said in words under Create with its next step: the GPU allowlist, a balance too low
-// for the hold (Top up), the key's hourly cap (the key's page on runmesh.ai).
+// for the hold (Top up), the key's hourly cap (the key's page on runmesh.ai). The refusals are #126's: a GPU create is refused
+// only when no card free for it right now fits, naming the cheapest one's price and the limit; the hold is the card you get.
 // Run: BASE_PATH=/ VITE_API_BASE_URL=http://localhost:5297 VITE_ME_API_BASE=http://localhost:5297 npx vite --port 5297 &
 //      then node e2e/sbx-gpu-open-mock.mjs http://localhost:5297
 // FIXTURES ONLY, localhost only: any off-host request fails the run, and the only write allowed is the mocked create
@@ -17,8 +18,8 @@ const assert = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) 
 const fail = (status, code, detail) => ({ status, body: { ret_code: 1000 + status, message: detail, code, detail } });
 const ANSWERS = [
 	fail(403, 'not_allowlisted', 'this account is not on the GPU allowlist'),
-	fail(402, 'insufficient_funds', 'add credit: a sandbox sets aside about 15 minutes of use ($1.1050)'),
-	fail(400, 'cap_exceeded', 'this would take this key over its hourly cap'),
+	fail(402, 'insufficient_funds', 'add credit: the cheapest GPU free for this request costs $0.31 an hour and a sandbox sets aside about 15 minutes of use ($0.0814); $0.0215 is available'),
+	fail(400, 'cap_exceeded', "this would take this key over its hourly cap: the cheapest GPU free for this request costs $0.31 an hour and this key's cap is $0.20 an hour ($0.00 already in use)"),
 ];
 
 const b = await launchBrowser(chromium);
@@ -85,6 +86,7 @@ for (const [vw, w, h] of [['1440', 1440, 1000], ['390', 390, 844]]) {
 	assert(/\$0\.31\/h on the standard cards/.test(whole) && /H100 80GB \$2\.39, H100 NVL \$3\.56, H200 NVL \$4\.42 per hour/.test(whole),
 		`${vw}: whole card price from the book (${whole})`);
 	assert(!/No GPU server|GB10|395/.test(whole), `${vw}: no "No GPU server" and no GB10 / 395 line`);
+	assert(/its hold is for that card/.test(whole) && !/dearest|most expensive/i.test(whole), `${vw}: the hold is for the card you get`);
 	await page.getByRole('radio', { name: '1 slice' }).click();
 	const slice = await page.getByTestId('sbx-gpu-price').innerText();
 	assert(/share of the card's memory, plus 20%, never more than the whole card/.test(slice), `${vw}: slice rule said (${slice.slice(0, 90)}…)`);
@@ -103,7 +105,8 @@ for (const [vw, w, h] of [['1440', 1440, 1000], ['390', 390, 844]]) {
 	await page.getByTestId('sbx-create-button').click();
 	await page.waitForFunction(() => /balance/.test(document.querySelector('[data-testid="sbx-refused"]')?.textContent || ''), null, { timeout: 10000 });
 	t = await refused();
-	assert(t.includes('Your balance cannot cover what a new sandbox sets aside when it starts ($1.11). A GPU sets aside more'), `${vw}: balance refusal said, with the hold (${t})`);
+	assert(t.includes('Your balance cannot cover what a new sandbox sets aside when it starts ($0.09; $0.02 is available). No GPU free right now fits: the cheapest costs $0.31 an hour.'), `${vw}: balance refusal said, with the hold and the cheapest free card (${t})`);
+	assert(!/dearest|most expensive/i.test(t), `${vw}: no "held at the dearest card" wording`);
 	const top = page.getByTestId('sbx-refused-action');
 	assert(await top.innerText() === 'Top up' && await top.getAttribute('href') === '/studio/account/billing', `${vw}: Top up links to Account → Billing`);
 	await page.getByTestId('sbx-refused').screenshot({ path: `${OUT}/refused-balance-${vw}.png` });
@@ -111,7 +114,7 @@ for (const [vw, w, h] of [['1440', 1440, 1000], ['390', 390, 844]]) {
 	await page.getByTestId('sbx-create-button').click();
 	await page.waitForFunction(() => /hourly cap/.test(document.querySelector('[data-testid="sbx-refused"]')?.textContent || ''), null, { timeout: 10000 });
 	t = await refused();
-	assert(t.includes('This sandbox would take your "lum.id / Claude Code" key over its hourly cap. Raise the key\'s hourly cap on runmesh.ai'), `${vw}: key cap refusal said (${t})`);
+	assert(t.includes('This sandbox would take your "lum.id / Claude Code" key over its hourly cap of $0.20. No GPU free right now fits: the cheapest costs $0.31 an hour. Raise the key\'s hourly cap on runmesh.ai'), `${vw}: key cap refusal said (${t})`);
 	const keys = page.getByTestId('sbx-refused-action');
 	assert(await keys.getAttribute('href') === 'https://runmesh.ai/console/keys' && await keys.getAttribute('target') === '_blank', `${vw}: the key's page opens on runmesh.ai`);
 	await page.screenshot({ path: `${OUT}/refused-keycap-${vw}.png`, fullPage: false });

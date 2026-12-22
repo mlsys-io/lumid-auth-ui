@@ -45,8 +45,8 @@ export function foldersNote(): string {
 }
 
 /** GPU: none, 8 GB slices, or one whole card. Offered to every signed-in account (operator 2026-12-22, lumid-broker
- *  ADR 0068: SBX_GPU_ACCOUNTS=*). The server decides: a GPU create is admitted at its GPU price against the wallet, the
- *  key's hourly cap and its budget, and a refusal is said in words (sbxErrorWords) with its next step (sbxRefusalAction). */
+ *  ADR 0068: SBX_GPU_ACCOUNTS=*). The server decides: a GPU create takes a free card the wallet, the account's hourly
+ *  cap and the key's budget and hourly cap cover (its hold is that card's, lumid-broker #126), and a refusal is said in words (sbxErrorWords) with its next step (sbxRefusalAction). */
 export type SbxGpu = "none" | "slice1" | "slice2" | "card1";
 export const SBX_GPU_CHOICES: { value: SbxGpu; label: string; detail: string }[] = [
 	{ value: "none", label: "No GPU", detail: "CPU only" },
@@ -148,7 +148,7 @@ export function gpuBookWords(gpu: SbxGpu): string {
 	const cards = BOOK_CARDS.map(([k, label]) => `${label} ${usd(SBX_CARD_RATES[k])}`).join(", ");
 	const book = `A whole card is ${usd(SBX_CARD_RATE_DEFAULT)}/h on the standard cards; ${cards} per hour.`;
 	const slice = `A slice is the card's rate times its share of the card's memory, plus ${Math.round((SBX_SLICE_MARGIN - 1) * 100)}%, never more than the whole card.`;
-	return `${gpu === "card1" ? book : `${slice} ${book}`} You pay the rate of the card it lands on, per minute, on top of the CPU.`;
+	return `${gpu === "card1" ? book : `${slice} ${book}`} It takes a free card your balance and spending caps cover: you pay that card's rate, per minute, on top of the CPU, and its hold is for that card.`;
 }
 
 /** The GPU price line under the choice: per card type, since sbx places the box on any card that has room.
@@ -164,7 +164,7 @@ export function gpuPriceWords(gpu: SbxGpu, types: SbxCardType[] | null): string 
 		return `${h === null ? "price unavailable" : `${usd(h)}/h`} on ${t.label} (${Math.round(t.memoryMib / 1024)} GB)`;
 	}).join(" · ");
 	const what = gpu === "card1" ? "A whole card, at the card's own rate" : "GPU slices, never more than the whole card";
-	return `${what}: ${each}. You pay the rate of the card it lands on, per minute, on top of the CPU.`;
+	return `${what}: ${each}. It takes a free card your balance and spending caps cover: you pay that card's rate, per minute, on top of the CPU, and its hold is for that card.`;
 }
 
 /** Same rule as the gateway and sandbox-control: a letter, then letters, digits and '-', 20 at most. */
@@ -355,32 +355,51 @@ export function sbxRefusalAction(status: number, body: unknown): { label: string
 	return null;
 }
 
-/** What a balance refusal says the hold needs ("add credit: … ($0.0775)"), rounded up to the cent; "" when unsaid. */
-function holdAmount(msg: string): string {
-	const m = /\(\$(\d+(?:\.\d+)?)\)/.exec(msg);
-	if (!m) return "";
-	const cents = Math.max(1, Math.ceil(Number(m[1]) * 100 - 1e-9));
-	return `$${(cents / 100).toFixed(2)}`;
+/** Dollars to the cent, rounded up (what is needed) or down (what is left). */
+function cents(v: string, up: boolean): string {
+	const c = up ? Math.max(1, Math.ceil(Number(v) * 100 - 1e-9)) : Math.floor(Number(v) * 100 + 1e-9);
+	return `$${(c / 100).toFixed(2)}`;
+}
+/** The facts an admission refusal states (lumid-broker internal/sbx/metering/admit.go shortMessage / gpuRefusal, #126):
+ *  the hold ("($0.0775)"), what the wallet or key has left, the key's hourly cap, the account cap left, and for a GPU the
+ *  cheapest card free for the request right now. Each "" when unsaid. */
+function refusalFacts(msg: string) {
+	const get = (re: RegExp) => re.exec(msg)?.[1] ?? "";
+	const hold = get(/\(\$(\d+(?:\.\d+)?)\)/) || get(/its hold is \$(\d+(?:\.\d+)?)/);
+	const avail = get(/\$(\d+(?:\.\d+)?) is available/);
+	const keyLeft = get(/this key has \$(\d+(?:\.\d+)?) left/);
+	return {
+		hold: hold ? cents(hold, true) : "",
+		avail: avail ? cents(avail, false) : "",
+		keyLeft: keyLeft ? cents(keyLeft, false) : "",
+		keyCap: get(/this key's cap is (\$\d+(?:\.\d+)?) an hour/),
+		capLeft: get(/(\$\d+(?:\.\d+)?) an hour of your cap is left/),
+		cheapest: get(/cheapest GPU free for this request costs (\$\d+(?:\.\d+)?) an hour/),
+	};
 }
 
 /** A sandbox-service refusal in plain words (create): what happened, and what to do. Never a raw pattern or code.
- *  `opts.gpu` = the create asked for a GPU (a balance refusal then says why a GPU needs more). */
-export function sbxErrorWords(status: number, body: unknown, opts: { gpu?: boolean } = {}): string {
+ *  A GPU create is refused only when no card free for it right now fits the balance and caps (lumid-broker #126); the
+ *  hold is for the card it gets, and the refusal names the cheapest free card's price, said here too. */
+export function sbxErrorWords(status: number, body: unknown): string {
 	const { kind, msg, code, error, hay } = refusalOf(status, body);
 	if (status === 401) return "You are signed out. Sign in again and retry.";
+	const f = refusalFacts(msg);
+	const gpu = f.cheapest ? ` No GPU free right now fits: the cheapest costs ${f.cheapest} an hour.` : "";
+	const paren = (...xs: string[]) => (xs.filter(Boolean).length ? ` (${xs.filter(Boolean).join("; ")})` : "");
 	switch (kind) {
-		case "balance": {
-			const amt = holdAmount(msg);
-			return `Your balance cannot cover what a new sandbox sets aside when it starts${amt ? ` (${amt})` : ""}.` +
-				(opts.gpu ? " A GPU sets aside more: its price is counted at the dearest card it could land on." : "") +
-				" Top up your balance, then try again.";
-		}
+		case "balance":
+			return `Your balance cannot cover what a new sandbox sets aside when it starts${paren(f.hold, f.avail && `${f.avail} is available`)}.` +
+				`${gpu} Top up your balance, then try again.`;
 		case "key_budget":
-			return `Your "${SBX_STUDIO_KEY}" key has used its budget, so it cannot pay for a new sandbox. Raise the key's budget on runmesh.ai, then try again.`;
+			return `Your "${SBX_STUDIO_KEY}" key has used its budget, so it cannot pay for a new sandbox${paren(f.hold && `its hold is ${f.hold}`, f.keyLeft && `the key has ${f.keyLeft} left`)}.` +
+				`${gpu} Raise the key's budget on runmesh.ai, then try again.`;
 		case "key_cap":
-			return `This sandbox would take your "${SBX_STUDIO_KEY}" key over its hourly cap. Raise the key's hourly cap on runmesh.ai, or delete a sandbox you no longer use.`;
+			return `This sandbox would take your "${SBX_STUDIO_KEY}" key over its hourly cap${f.keyCap ? ` of ${f.keyCap}` : ""}.` +
+				`${gpu} Raise the key's hourly cap on runmesh.ai, or delete a sandbox you no longer use.`;
 		case "account_cap":
-			return "This sandbox would take your account over its hourly spending cap. Delete a sandbox you no longer use, then try again.";
+			return `This sandbox would take your account over its hourly spending cap${f.capLeft ? ` (${f.capLeft} an hour of it is left)` : ""}.` +
+				`${gpu} Delete a sandbox you no longer use, then try again.`;
 		case "gpu_list":
 			return "This account is not on the GPU allowlist, so it cannot make a GPU sandbox. Choose No GPU to make a CPU sandbox.";
 		case "create_list":
