@@ -297,7 +297,8 @@ export function sbxDueWords(l: SbxLife, ms: number | null, now: number = Date.no
 
 const SKIP_WORDS: Record<string, string> = {
 	not_granted: "not granted to your account",
-	not_mapped: "no folder of yours there yet",
+	not_mapped: "no folder of yours there",
+	other_site: "yours is at another site, not where this box runs",
 	not_on_site: "not at the machine it landed on",
 	unavailable: "unavailable right now",
 };
