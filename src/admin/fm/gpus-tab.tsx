@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { SbxSection, SiteTag, siteTileCls } from "./sbx-servers";
 import { useSbxUsage } from "./sbx-data";
 import { oldBoxesNote, oldBoxesTitle, whoHasWhatTitle, type UsageRow } from "../../lib/sbx-usage";
-import { SANDBOX_SITES } from "../../api/sandboxes";
+import { SANDBOX_SITES, createForSite } from "../../api/sandboxes";
 import { machineName, siteName } from "../../lib/fleet-view";
 import { listTasksForSite, listWorkers, type FmTask, type FmWorker } from "../../api/fm";
 import { onWorkerFor, whoIs, workerJobRows } from "../../lib/worker-jobs";
@@ -275,7 +275,7 @@ export default function GpusTab({ admin = false, mine = true, show = "all", comp
 							</span>
 						)}
 					</div>
-					<p className="mb-2 max-w-3xl text-caption text-ink-600">{oldBoxesNote(admin)}</p>
+					<p className="mb-2 max-w-3xl text-caption text-ink-600">{oldBoxesNote(admin, ["home", "office", "nus"].map((s) => ({ site: s, endAt: createForSite(s)?.end_at })))}</p>
 					{oldRows.length > 0 && (
 					<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
 						<table className="w-full min-w-[48rem] text-caption">

@@ -53,7 +53,7 @@ export default function ApiTab() {
 			</section>
 
 			<section className="rounded-lg border border-lagoon-200 bg-card p-4" data-testid="api-sbx-quickstart">
-				<h3 className="text-title font-medium text-ink-900">runmesh sandboxes — create one with the E2B SDK</h3>
+				<h3 className="text-title font-medium text-ink-900">Sandbox service: create one with the E2B SDK</h3>
 				<p className="mt-1 max-w-3xl text-caption text-ink-700">{SBX_QUICKSTART.intro}</p>
 				<div className="mt-2 flex min-w-0 items-start gap-2">
 					<pre className="min-w-0 flex-1 overflow-x-auto rounded bg-ink-50 px-2 py-1.5 font-mono text-caption text-ink-800">{SBX_QUICKSTART.code}</pre>
@@ -83,10 +83,7 @@ export default function ApiTab() {
 				<pre className="mt-3 max-h-96 min-w-0 overflow-auto whitespace-pre rounded bg-ink-50 px-3 py-2 font-mono text-caption text-ink-800">{agentGuide(site)}</pre>
 			</section>
 
-			{/* AMD boxes: a different KIND of site — no sandbox-control, so the site
-			    pills and the endpoint list above do not describe them at all. Kept in
-			    its own section rather than added to FLEET_SITES, which would have
-			    generated /sbx/amd/api and a gw@lum.id port for a site with neither. */}
+			{/* AMD boxes: rented whole on the Sandboxes page; not one of the site pills above (lib/fleet-api AMD_ACCESS). */}
 			<section className="rounded-lg border border-ember-200 bg-card p-4" data-testid="api-amd">
 				<h3 className="text-title font-medium text-ink-900">AMD SHC2-395 boxes — how to access them</h3>
 				<p className="mt-1 max-w-3xl text-caption text-ink-700">{AMD_ACCESS.intro}</p>
