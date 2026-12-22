@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { parseRoster } from "../api/sbxRoster";
 import { ROSTER_FIXTURE, ROSTER_FIXTURE_RAW } from "./sbx-roster.fixtures";
-import { cardModel, flatServers, sliceCounts, cpuPools, fleetWorkLine, serverCountWords, rosterHosts, runningWords, sbxRunning, siteLegend, siteSlot, cardChips, cardsText, fleetTotals, gpuServers, totalUsageLine, gpuTotalLine, groupBySite, serverView, siteUsage, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
+import { engineHalves, cardModel, flatServers, sliceCounts, cpuPools, fleetWorkLine, serverCountWords, rosterHosts, runningWords, sbxRunning, siteLegend, siteSlot, cardChips, cardsText, fleetTotals, gpuServers, totalUsageLine, gpuTotalLine, groupBySite, serverView, siteUsage, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -188,6 +188,12 @@ check("true capacity: slices at the host's cap; room from what the placer has op
 	eq([pools[1].vcpuText, pools[1].memText, pools[1].pct], ["4 of 80 vCPU", "4 of 44.4 GB", 5]);
 	eq(cpuPools(nodesOf(mini)).length, 1, "one kind only: one bar");
 	eq(cpuPools(nodesOf(rawNode({ runtime: "firecracker", state: "draining" }))).length, 0);
+});
+check("a server's CPU bar has two halves, and only the kind it runs is on", () => {
+	const half = (runtime: string) => engineHalves(nodesOf(rawNode({ runtime }))[0]).map((h) => [h.kind, h.on]);
+	eq(half("gvisor"), [["gvisor", true], ["microvm", false]]);
+	eq(half("firecracker"), [["gvisor", false], ["microvm", true]]);
+	eq(half("unknown"), [], "not reported: no split is guessed");
 });
 check("slice dots: s0's 4 x 17 wrap to two lines of two cards; h0, an office box and one big card stay one plain row", () => {
 	const box = (host: string, n: number, mib: number, units: number, state = "active") => gpuServers(nodesOf(rawNode({ host, state, gpu: { free: n, driver: "615",

@@ -13,6 +13,15 @@ export const takesWork = (n: SbxNode) => n.state === "active";
 export type ChipKind = "free" | "whole" | "slice" | "down";
 export interface CardChip { key: string; kind: ChipKind; title: string }
 
+export type EngineKind = "gvisor" | "microvm";
+/** One half of a server's CPU bar. `on` = this server runs that kind of sandbox; the other half is drawn empty. */
+export interface EngineHalf { kind: EngineKind; label: string; on: boolean; pct: number }
+const ENGINES: readonly (readonly [EngineKind, string, string])[] = [["gvisor", "gVisor", "gvisor"], ["microvm", "microVM", "firecracker"]];
+export function engineHalves(n: SbxNode): EngineHalf[] {
+	if (!ENGINES.some(([, , runtime]) => runtime === n.runtime)) return [];
+	return ENGINES.map(([kind, label, runtime]) => ({ kind, label, on: n.runtime === runtime, pct: n.runtime === runtime ? pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal) : 0 }));
+}
+
 export interface ServerView {
 	key: string;
 	hostname: string;
@@ -25,6 +34,8 @@ export interface ServerView {
 	slotsTotal: number;
 	slotsText: string;
 	vcpuPct: number;
+	/** The tile's CPU bar in two halves, gVisor then microVM; empty when the server has not said which it runs. */
+	engines: EngineHalf[];
 	vcpuText: string;
 	memPct: number;
 	memText: string;
@@ -94,6 +105,7 @@ export function serverView(n: SbxNode): ServerView {
 		slotsTotal,
 		slotsText: `${n.liveSandboxes} of ${slotsTotal} in use${up ? ` · ${n.slotsFree} free` : ""}`,
 		vcpuPct: pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal),
+		engines: engineHalves(n),
 		vcpuText: `${n.vcpuUsed} of ${n.vcpuCap || n.vcpuTotal} vCPU in use`,
 		memPct: pct(n.memMibUsed, n.memMibCap || n.memMibTotal),
 		memText: `${gib(n.memMibUsed)} of ${gib(n.memMibCap || n.memMibTotal)} GB in use`,
@@ -518,10 +530,9 @@ export function serverCountWords(nodes: SbxNode[], whole: number): string {
 
 /** The CPU sandboxes' two kinds of server, for the two bars on one line (operator, 2026-12-23): gVisor and microVM
  *  (Firecracker). Cores and memory of the servers taking work; a kind with no server has no bar. */
-export interface CpuPool { kind: "gvisor" | "microvm"; label: string; servers: number; pct: number; vcpuText: string; memText: string; title: string }
+export interface CpuPool { kind: EngineKind; label: string; servers: number; pct: number; vcpuText: string; memText: string; title: string }
 export function cpuPools(nodes: SbxNode[]): CpuPool[] {
-	const kinds = [["gvisor", "gVisor", "gvisor"], ["microvm", "microVM", "firecracker"]] as const;
-	return kinds.flatMap(([kind, label, runtime]) => {
+	return ENGINES.flatMap(([kind, label, runtime]) => {
 		const ns = nodes.filter((n) => takesWork(n) && n.runtime === runtime);
 		if (!ns.length) return [];
 		const add = (f: (n: SbxNode) => number) => ns.reduce((a, n) => a + f(n), 0);
