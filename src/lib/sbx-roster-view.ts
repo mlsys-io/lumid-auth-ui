@@ -186,7 +186,12 @@ export interface SiteUsage {
 
 /** What a site offers and uses: cap = cores x overbook of the servers taking work; used = cores of sandboxes running now. */
 const capOf = (n: SbxNode) => ({ cpu: n.vcpuCap || n.vcpuTotal, mem: n.memMibCap || n.memMibTotal });
+/** Servers whose room counts: every one when the broker says what is open on it, else CPU servers only (an older broker
+ *  does not say what a GPU server keeps back for its slices). */
+const hasRoom = (n: SbxNode) => takesWork(n) && (!n.gpu || n.vcpuOpen !== null);
 const roomOf = (n: SbxNode) => {
+	// A warm slot is 2 GB: a 4 GB sandbox cannot use it, so it is not added here.
+	if (n.vcpuOpen !== null && n.memMibOpen !== null) return Math.min(Math.floor(n.vcpuOpen / ROOM_VCPU), Math.floor(n.memMibOpen / ROOM_MEM_MIB));
 	const c = capOf(n);
 	const headroom = Math.max(0, Math.min(Math.floor((c.cpu - n.vcpuCommitted) / ROOM_VCPU), Math.floor((c.mem - n.memMibCommitted) / ROOM_MEM_MIB)));
 	return n.slotsFree + headroom;   // warm slots are ready this second; the headroom is what the placer can still add
@@ -201,7 +206,7 @@ export function siteUsage(nodes: SbxNode[]): SiteUsage[] {
 		const memCap = up.reduce((a, n) => a + capOf(n).mem, 0);
 		const memUsed = up.reduce((a, n) => a + n.memMibUsed, 0);
 		const live = g.nodes.reduce((a, n) => a + n.liveSandboxes, 0);
-		const room = up.filter((n) => !n.gpu).reduce((a, n) => a + roomOf(n), 0);
+		const room = up.filter(hasRoom).reduce((a, n) => a + roomOf(n), 0);
 		return {
 			site: g.site, label: g.label, servers: g.nodes.length, active: up.length,
 			vcpuTotal: cpuCap, vcpuCommitted: cpuUsed, vcpuPct: pct(cpuUsed, cpuCap),
@@ -209,7 +214,7 @@ export function siteUsage(nodes: SbxNode[]): SiteUsage[] {
 			memPct: pct(memUsed, memCap),
 			memText: `${gib(memUsed)} of ${gib(memCap)} GB in use`,
 			live, liveText: live === 0 ? "none running" : `${live} running`,
-			room, roomText: !up.some((n) => !n.gpu) ? "GPU servers only (see GPU machines)" : room > 0 ? `room for ${room} more (${ROOM_VCPU} vCPU · ${ROOM_MEM_MIB / 1024} GB each)` : "no room for a new one",
+			room, roomText: !up.some(hasRoom) ? "GPU servers only (see GPU machines)" : room > 0 ? `room for ${room} more (${ROOM_VCPU} vCPU · ${ROOM_MEM_MIB / 1024} GB each)` : "no room for a new one",
 		};
 	});
 }
@@ -259,7 +264,10 @@ export const SLICE_MIB = 8192;
 export const sliceUnits = (cardMib: number) => Math.max(Math.round(cardMib / SLICE_MIB), 1);
 /** A card's 8 GB slices: the broker's own count when the roster sends it (`units`: H200 NVL 17, H100 NVL 11 -- floored for
  *  those models), else the nearest whole number of 8 GB (home / office cards). Cells, totals and words all use this. */
-export const cardUnits = (c: { memoryMib: number; units?: number }): number => (c.units && c.units > 0 ? c.units : sliceUnits(c.memoryMib));
+export const cardUnits = (c: { memoryMib: number; units?: number; sliceCap?: number }): number => {
+	const u = c.units && c.units > 0 ? c.units : sliceUnits(c.memoryMib);
+	return c.sliceCap && c.sliceCap > 0 ? Math.min(u, c.sliceCap) : u;   // s0 runs at most 8 on a card, h0 6
+};
 
 export interface SliceCell { key: string; kind: "free" | "taken" | "down"; title: string }
 
@@ -279,7 +287,8 @@ export function sliceLayout(cards: { card: number; cells: SliceCell[] }[]): Slic
 	if (cards.length <= 1 || dots <= DOTS_ONE_ROW) return { grouped: false, lines: 1, perLine: Math.max(cards.length, 1), cards };
 	const widest = Math.max(...cards.map((c) => c.cells.length), 1);
 	const fit = Math.max(1, Math.floor(DOTS_PER_LINE / widest));
-	const lines = Math.ceil(cards.length / fit);
+	// Too many for one row, so never one line of slivers: s0's 4 x 8 would "fit" 34 and draw 32 dots 2 px wide.
+	const lines = Math.max(2, Math.ceil(cards.length / fit));
 	return { grouped: true, lines, perLine: Math.ceil(cards.length / lines), cards };
 }
 
@@ -487,11 +496,38 @@ export function siteLegend(nodes: SbxNode[], extra: { servers?: Record<string, n
 	});
 }
 
-/** The summary's extra part: servers taking work, and room for new CPU sandboxes across all sites. */
+/** The summary's extra part: room for new CPU sandboxes across all sites, apart for the servers only listed accounts may use. */
 export function fleetWorkLine(nodes: SbxNode[]): string {
+	const can = nodes.filter(hasRoom);
+	const sum = (ns: SbxNode[]) => ns.reduce((a, n) => a + roomOf(n), 0);
+	const all = sum(can.filter((n) => n.openToAll)), listed = sum(can.filter((n) => !n.openToAll));
+	const size = `(${ROOM_VCPU} vCPU · ${ROOM_MEM_MIB / 1024} GB each)`;
+	const sites = [...new Set(can.filter((n) => !n.openToAll).map((n) => siteName(n.site) || "Other"))].join(", ");
+	const roomText = !can.length ? "GPU servers only"
+		: listed > 0 ? `room for ${all} more ${size} open to everyone, ${listed} at ${sites} for listed accounts`
+		: all > 0 ? `room for ${all} more ${size}` : "no room for a new one";
+	return roomText;
+}
+
+/** "33 sandbox servers, all taking work · 9 GB10 / AMD 395 machines rented whole": the whole machines are said apart, or "42 servers,
+ *  33 taking work" reads as nine broken ones (operator, 2026-12-23). */
+export function serverCountWords(nodes: SbxNode[], whole: number): string {
 	const up = nodes.filter(takesWork).length;
-	const room = siteUsage(nodes).reduce((a, s) => a + s.room, 0);
-	const cpuUp = nodes.some((n) => takesWork(n) && !n.gpu);
-	const roomText = !cpuUp ? "GPU servers only" : room > 0 ? `room for ${room} more (${ROOM_VCPU} vCPU · ${ROOM_MEM_MIB / 1024} GB each)` : "no room for a new one";
-	return `${up} taking work · ${roomText}`;
+	return [`${countOf(nodes.length, "sandbox server")}, ${up === nodes.length ? "all" : up} taking work`, whole ? `${countOf(whole, "GB10 / AMD 395 machine")} rented whole` : ""].filter(Boolean).join(" · ");
+}
+
+/** The CPU sandboxes' two kinds of server, for the two bars on one line (operator, 2026-12-23): gVisor and microVM
+ *  (Firecracker). Cores and memory of the servers taking work; a kind with no server has no bar. */
+export interface CpuPool { kind: "gvisor" | "microvm"; label: string; servers: number; pct: number; vcpuText: string; memText: string; title: string }
+export function cpuPools(nodes: SbxNode[]): CpuPool[] {
+	const kinds = [["gvisor", "gVisor", "gvisor"], ["microvm", "microVM", "firecracker"]] as const;
+	return kinds.flatMap(([kind, label, runtime]) => {
+		const ns = nodes.filter((n) => takesWork(n) && n.runtime === runtime);
+		if (!ns.length) return [];
+		const add = (f: (n: SbxNode) => number) => ns.reduce((a, n) => a + f(n), 0);
+		const cap = add((n) => capOf(n).cpu), used = add((n) => n.vcpuUsed);
+		const vcpuText = `${used} of ${cap} vCPU`, memText = `${gib(add((n) => n.memMibUsed))} of ${gib(add((n) => capOf(n).mem))} GB`;
+		return [{ kind, label, servers: ns.length, pct: pct(used, cap), vcpuText, memText,
+			title: `${label}: ${countOf(ns.length, "server")} · ${vcpuText} · ${memText} in use · ${runningWords(add((n) => n.liveSandboxes))}` }];
+	});
 }

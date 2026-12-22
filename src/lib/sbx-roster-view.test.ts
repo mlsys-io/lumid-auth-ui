@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { parseRoster } from "../api/sbxRoster";
 import { ROSTER_FIXTURE, ROSTER_FIXTURE_RAW } from "./sbx-roster.fixtures";
-import { cardModel, flatServers, sliceCounts, fleetWorkLine, rosterHosts, runningWords, sbxRunning, siteLegend, siteSlot, cardChips, cardsText, fleetTotals, gpuServers, totalUsageLine, gpuTotalLine, groupBySite, serverView, siteUsage, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
+import { cardModel, flatServers, sliceCounts, cpuPools, fleetWorkLine, serverCountWords, rosterHosts, runningWords, sbxRunning, siteLegend, siteSlot, cardChips, cardsText, fleetTotals, gpuServers, totalUsageLine, gpuTotalLine, groupBySite, serverView, siteUsage, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -17,7 +17,7 @@ const node = (host: string) => {
 
 check("parse: wire names map once, junk is refused", () => {
 	eq(ROSTER_FIXTURE.length, 7);
-	eq(node("mini4").gpu?.cards[1], { index: 1, memoryMib: 24576, inUse: false, shared: false, healthy: true, product: "", units: 0 });
+	eq(node("mini4").gpu?.cards[1], { index: 1, memoryMib: 24576, inUse: false, shared: false, healthy: true, product: "", units: 0, sliceCap: 0 });
 	eq(parseRoster({ v: 2, nodes: [] }), null, "wrong version");
 	eq(parseRoster(null), null, "null");
 	eq(parseRoster({ v: 1, nodes: [], sessions: { total: 9, last_30d: 4, gpu_total: 3, gpu_last_30d: 2 } })?.sessions, { total: 9, last30d: 4, gpuTotal: 3, gpuLast30d: 2 });
@@ -173,6 +173,22 @@ check("slice units: the broker's per-card count wins (H200 NVL 17, H100 NVL 11);
 	eq(gpuServers([nvl(49140)])[0].splitText, "6 slices of 8 GB per card, or a whole card", "home / office cards unchanged");
 	eq(nodesOf(rawNode({ gpu: { free: 1, driver: "x", cards: [{ ...bigCard(0), units: 5 }] } }))[0].gpu?.cards[0].units, 5, "parsed");
 });
+check("true capacity: slices at the host's cap; room from what the placer has open, split by who may use it", () => {
+	const s0 = rawNode({ host: "s0", vcpu_open: 1200, mem_mib_open: 2030592, open_to_all: false, gpu: { free: 4, driver: "595", slices_total: 32, slices_free: 32,
+		cards: Array.from({ length: 4 }, (_, index) => ({ index, memory_mib: 143771, in_use: false, shared: false, healthy: true, units: 17, slice_cap: 8 })) } });
+	const c1 = rawNode({ host: "luyao-c1", runtime: "firecracker", vcpu_cap: 80, vcpu_used: 4, mem_mib_cap: 45476, mem_mib_used: 4096, vcpu_open: 48, mem_mib_open: 12708, open_to_all: false, slots_free: 16 });
+	const mini = rawNode({ host: "mini1", site: "home", supplier: "onprem-home", vcpu_cap: 75, mem_mib_cap: 22784, vcpu_open: 63, mem_mib_open: 4352, open_to_all: true });
+	const ns = nodesOf(s0, c1, mini);
+	const v = gpuServers(ns)[0];
+	eq([v.slicesTotal, v.cells.length, v.splitText], [32, 32, "8 slices of 8 GB per card, or a whole card"]);
+	eq(fleetWorkLine(ns), "room for 1 more (2 vCPU · 4 GB each) open to everyone, 498 at NUS for listed accounts", "2 GB warm slots are not room for 4 GB");
+	eq(serverCountWords(ns, 9), "3 sandbox servers, all taking work · 9 GB10 / AMD 395 machines rented whole");
+	const pools = cpuPools(ns);
+	eq(pools.map((p) => [p.kind, p.servers]), [["gvisor", 2], ["microvm", 1]]);
+	eq([pools[1].vcpuText, pools[1].memText, pools[1].pct], ["4 of 80 vCPU", "4 of 44.4 GB", 5]);
+	eq(cpuPools(nodesOf(mini)).length, 1, "one kind only: one bar");
+	eq(cpuPools(nodesOf(rawNode({ runtime: "firecracker", state: "draining" }))).length, 0);
+});
 check("slice dots: s0's 4 x 17 wrap to two lines of two cards; h0, an office box and one big card stay one plain row", () => {
 	const box = (host: string, n: number, mib: number, units: number, state = "active") => gpuServers(nodesOf(rawNode({ host, state, gpu: { free: n, driver: "615",
 		cards: Array.from({ length: n }, (_, i) => ({ index: i, memory_mib: mib, in_use: i === 1, shared: false, healthy: true, product: "NVIDIA H200 NVL", units })) } })))[0];
@@ -181,6 +197,8 @@ check("slice dots: s0's 4 x 17 wrap to two lines of two cards; h0, an office box
 	eq(s0.layout.cards.map((c) => [c.card, c.cells.length]), [[0, 17], [1, 17], [2, 17], [3, 17]], "each card's dots stay together");
 	eq(s0.layout.cards.flatMap((c) => c.cells), s0.cells, "the same dots, in the same order");
 	eq(s0.layout.cards[1].cells.every((c) => c.kind === "taken"), true, "a whole card in use is its own group, all taken");
+	const capped = box("s0", 4, 143771, 8);
+	eq([capped.cells.length, capped.layout.lines, capped.layout.perLine], [32, 2, 2], "s0 at 8 a card: still two lines, not one row of slivers");
 	const h0 = box("h0", 2, 95830, 11, "cordoned");
 	eq([h0.layout.grouped, h0.layout.lines, h0.cells.length], [false, 1, 22], "h0: one plain row, as before");
 	eq([box("luyao0", 2, 49140, 6).layout.grouped, box("gx", 1, 131072, 16).layout.grouped], [false, false], "office box, one big card: unchanged");
@@ -212,7 +230,7 @@ check("legend: one chip per site, tooltip carries the per-site numbers; summary 
 	const l = siteLegend(ROSTER_FIXTURE);
 	eq(l.map((x) => x.site), groupBySite(ROSTER_FIXTURE).map((g) => g.site));
 	for (const x of l) eq(/taking work/.test(x.title) && /vCPU/.test(x.title) && /GB/.test(x.title) && /running/.test(x.title), true, x.site);
-	eq(/^\d+ taking work · /.test(fleetWorkLine(ROSTER_FIXTURE)), true);
+	eq(/^\d+ sandbox servers, \d+ taking work$/.test(serverCountWords(ROSTER_FIXTURE, 0)), true, "some are not");
 });
 
 export function run(): number {

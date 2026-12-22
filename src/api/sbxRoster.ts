@@ -30,6 +30,8 @@ export interface SbxGpuCard {
 	product: string;
 	/** How many 8 GB slices the broker sells on this card (broker #120); 0 = not sent (worked out from its memory). */
 	units: number;
+	/** The most slice sandboxes the server runs on this card at once (8 on s0, 6 on h0); 0 = no cap, or not sent. */
+	sliceCap: number;
 }
 export interface SbxGpu {
 	free: number;
@@ -63,6 +65,12 @@ export interface SbxNode {
 	memMibCap: number;
 	memMibUsed: number;
 	memMibCommitted: number;
+	/** What a new CPU sandbox may still take here, by the placer's own arithmetic (warm slots and the GPU reserve are
+	 *  already out); null from a broker that predates it. */
+	vcpuOpen: number | null;
+	memMibOpen: number | null;
+	/** Every account may use this server, not only a list (true from a broker that predates it). */
+	openToAll: boolean;
 	slotsFree: number;
 	liveSandboxes: number;
 	/** null = a CPU-only server. */
@@ -109,6 +117,9 @@ export function parseRoster(raw: unknown): SbxRoster | null {
 			memMibCap: num(n.mem_mib_cap) || num(n.mem_mib_total),
 			memMibUsed: typeof n.mem_mib_used === "number" ? n.mem_mib_used : num(n.mem_mib_committed),
 			memMibCommitted: num(n.mem_mib_committed),
+			vcpuOpen: typeof n.vcpu_open === "number" ? n.vcpu_open : null,
+			memMibOpen: typeof n.mem_mib_open === "number" ? n.mem_mib_open : null,
+			openToAll: n.open_to_all !== false,
 			slotsFree: num(n.slots_free),
 			liveSandboxes: num(n.live_sandboxes),
 			gpu: g ? {
@@ -118,7 +129,7 @@ export function parseRoster(raw: unknown): SbxRoster | null {
 				slicesFree: num(g.slices_free),
 				cards: (Array.isArray(g.cards) ? g.cards : []).flatMap((c) => {
 					const k = rec(c);
-					return k ? [{ index: num(k.index), memoryMib: num(k.memory_mib), inUse: k.in_use === true, shared: k.shared === true, healthy: k.healthy !== false, product: str(k.product), units: num(k.units) }] : [];
+					return k ? [{ index: num(k.index), memoryMib: num(k.memory_mib), inUse: k.in_use === true, shared: k.shared === true, healthy: k.healthy !== false, product: str(k.product), units: num(k.units), sliceCap: num(k.slice_cap) }] : [];
 				}),
 			} : null,
 		});

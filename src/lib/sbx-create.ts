@@ -27,20 +27,20 @@ export type SbxSize = (typeof SBX_SIZES)[number]["size"];
 /** How long a box may sit with nobody connected (sbx's timeout_s). */
 export const SBX_IDLE_HOURS = [1, 4, 8] as const;
 
-/** The box's own disk for /home/sandbox when your home folder is not mounted (deleted with the box). */
-export const SBX_OWN_HOME_MB = 500;
+/** The box's own home ($HOME in every template), on its own disk: always deleted with the box, whatever is mounted. */
+export const SBX_OWN_HOME = "/home/user";
 
 /** The site folders a box asks for, optional each (the box starts without one it may not have, and says which). */
 export const SBX_FOLDERS = [
 	{ volume: "datasets", path: "/datasets", words: "shared datasets, read-only" },
 	{ volume: "models", path: "/models", words: "shared model weights, read-only" },
-	{ volume: "home", path: "/home/sandbox", words: "your home folder, kept after the box is deleted (your old home appears at /home/<old username>)" },
+	{ volume: "home", path: "/home/<old username>", words: "your old home folder at that site, kept after the box is deleted" },
 ] as const;
 
 /** The line under the folder choice: what happens to the box and its files, mounted or not. */
 export function foldersNote(): string {
 	return "A folder your account may not have yet is left out, and you are told which. " +
-		`If your home folder is not mounted, /home/sandbox is the box's own ${SBX_OWN_HOME_MB} MB disk and is deleted with the box. ` +
+		`Only what you save in /home/<old username> is kept. ${SBX_OWN_HOME} is the box's own disk and is always deleted with the box. ` +
 		"A box with any folder mounted cannot pause: it is deleted when it sits idle.";
 }
 
@@ -263,9 +263,9 @@ export function lifeWords(l: SbxLife, hours: number): string {
 		: l.pauses === true ? `It pauses after ${idle} and wakes when you connect again (a paused box is kept for days)`
 		: l.pauses === false ? `It is deleted after ${idle} (a box with folders mounted cannot pause)`
 		: `After ${idle} it pauses if no folder was mounted, else it is deleted`;
-	const home = l.homeKept === true ? "your home folder is kept"
-		: l.homeKept === false ? `its ${SBX_OWN_HOME_MB} MB /home/sandbox is deleted with it`
-		: `your home folder is kept if it is mounted; otherwise the box's own ${SBX_OWN_HOME_MB} MB /home/sandbox is deleted with it`;
+	const home = l.homeKept === true ? `your mounted home folder is kept, ${SBX_OWN_HOME} is deleted with it`
+		: l.homeKept === false ? `${SBX_OWN_HOME} is deleted with it`
+		: `your old home folder is kept if it is mounted; ${SBX_OWN_HOME} is deleted with it either way`;
 	return `${when}; ${home}.`;
 }
 
@@ -279,9 +279,9 @@ export function sbxSummary(o: Pick<SbxCreateInput, "size" | "idleHours" | "gpu" 
 
 /** The Delete confirmation for a sandbox-service box: what goes, and whether the home folder stays. */
 export function sbxDeleteWords(name: string, l: SbxLife): string {
-	const home = l.homeKept === true ? "Your home folder (/home/sandbox) is kept."
-		: l.homeKept === false ? `Its ${SBX_OWN_HOME_MB} MB /home/sandbox is deleted with it: copy out what you need first.`
-		: `Your home folder is kept only if this box mounted it; otherwise its ${SBX_OWN_HOME_MB} MB /home/sandbox is deleted with it.`;
+	const home = l.homeKept === true ? `Your mounted home folder is kept. ${SBX_OWN_HOME} is not: copy out what you need first.`
+		: l.homeKept === false ? `${SBX_OWN_HOME} is deleted with it: copy out what you need first.`
+		: `Your old home folder is kept only if this box mounted it. ${SBX_OWN_HOME} is deleted either way: copy out what you need first.`;
 	return `Delete sandbox "${name}"?\n\nEverything on its own disk goes with it. ${home}`;
 }
 

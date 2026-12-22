@@ -2,11 +2,11 @@
 // a GPU box also shows its 8 GB slices). Data: api/sbxRoster.ts
 // (read-only roster). Words and grouping: lib/sbx-roster-view.ts (tested).
 // Until the roster is connected the section says so in one line and the GPU table carries on with the old map alone.
-import { useMemo, type ReactNode } from "react";
+import { Fragment, useMemo, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { SbxRosterResult } from "../../api/sbxRoster";
 import { whoHasWhatTitle, type SbxUsage } from "../../lib/sbx-usage";
-import { flatServers, fleetWorkLine, gpuServers, runningWords, siteSlot, totalUsageLine, unavailableNote, type ChipKind, type GpuServerView, type ServerView, type SliceCell } from "../../lib/sbx-roster-view";
+import { cpuPools, flatServers, fleetWorkLine, gpuServers, runningWords, serverCountWords, siteSlot, totalUsageLine, unavailableNote, type ChipKind, type CpuPool, type GpuServerView, type ServerView, type SliceCell } from "../../lib/sbx-roster-view";
 
 const STATE_TONE: Record<ServerView["stateTone"], string> = {
 	ok: "border-gold-300 bg-gold-50 text-gold-700",
@@ -92,6 +92,36 @@ export function ServerCard({ v, g, site, siteLabel }: { v: ServerView; g?: GpuSe
 	);
 }
 
+const POOL_CLS: Record<CpuPool["kind"], { dot: string; track: string }> = {
+	gvisor: { dot: "bg-lagoon-500", track: "bg-lagoon-100" },
+	microvm: { dot: "bg-plum-500", track: "bg-plum-100" },
+};
+
+/** CPU in use on gVisor servers and on microVM servers: two bars on one line, a rule between them, one colour each. */
+export function CpuPoolBars({ pools }: { pools: CpuPool[] }) {
+	if (!pools.length) return null;
+	return (
+		<div className="flex items-stretch gap-3" data-testid="sbx-cpu-pools">
+			{pools.map((p, i) => (
+				<Fragment key={p.kind}>
+					{i > 0 && <span className="w-px shrink-0 bg-ink-300" aria-hidden />}
+					<div className="min-w-0 flex-1 text-micro text-ink-700" title={p.title} data-testid={`sbx-pool-${p.kind}`}>
+						<div className="flex flex-wrap items-center gap-x-1.5">
+							<span className={cn("h-2.5 w-2.5 shrink-0 rounded-sm", POOL_CLS[p.kind].dot)} aria-hidden />
+							<span className="font-medium text-ink-900">{p.label}</span>
+							<span>{p.servers} {p.servers === 1 ? "server" : "servers"}</span>
+							<span className="sm:ml-auto">{p.vcpuText} · {p.memText}</span>
+						</div>
+						<div className={cn("mt-1 h-2 overflow-hidden rounded-full", POOL_CLS[p.kind].track)} role="img" aria-label={`${p.title} (${p.pct}%)`}>
+							<div className={cn("h-full rounded-full", POOL_CLS[p.kind].dot)} style={{ width: `${p.pct}%` }} />
+						</div>
+					</div>
+				</Fragment>
+			))}
+		</div>
+	);
+}
+
 /** One roster read, refreshed every 30 s, shared by every surface on the page (sbx-data.ts). */
 export { useSbxRoster } from "./sbx-data";
 
@@ -110,6 +140,7 @@ export function SbxSection({ res, models, others, extras, usage }: {
 }) {
 	const nodes = res?.status === "ok" ? res.roster.nodes : null;
 	const flat = useMemo(() => (nodes ? flatServers(nodes) : []), [nodes]);
+	const pools = useMemo(() => cpuPools(nodes ?? []), [nodes]);
 	const legend = usage.legend;
 	const running = usage.running;
 	const extraCount = usage.wholeMachines.length;
@@ -123,8 +154,9 @@ export function SbxSection({ res, models, others, extras, usage }: {
 	return (
 		<div className="space-y-2" data-testid="sbx-roster">
 			<p className="text-caption font-medium text-ink-800" data-testid="sbx-roster-total">
-				{count} {count === 1 ? "server" : "servers"} · {fleetWorkLine(res.roster.nodes)} · {totalUsageLine(res.roster.nodes, running?.legacy ?? 0)}
+				{serverCountWords(res.roster.nodes, extraCount)} · {fleetWorkLine(res.roster.nodes)} · {totalUsageLine(res.roster.nodes, running?.legacy ?? 0)}
 			</p>
+			<CpuPoolBars pools={pools} />
 			<p className="text-caption text-ink-700" data-testid="sbx-running-total" data-count={running?.total ?? 0}>
 				Now: <span className="font-medium text-ink-900">{whoHasWhatTitle(running)}</span>
 			</p>
