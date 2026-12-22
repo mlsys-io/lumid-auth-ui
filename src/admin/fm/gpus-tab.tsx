@@ -6,7 +6,7 @@
 // Data: sandbox-control GET /api/gpu-map per site (+ /api/admin/sandboxes for admins). Words: lib/gpu-rental.ts (tested).
 //
 // USAGE IS ONE COUNT (2026-12-22, operator: "the ui need to align in usage"). "Who has what" lists sbx sandboxes from the
-// roster the server grid counts (one row per server with sandboxes; the roster names no owners) plus the whole GB10 /
+// roster the server grid counts (one row per sandbox, with who holds it) plus the whole GB10 /
 // AMD 395 boxes sbx rents through an old site. sandbox-control's own boxes are OLD SSH boxes: a separate list, "Old SSH
 // boxes (being retired)", never counted as sbx usage. A machine the sbx roster lists is drawn once, as its sbx tile,
 // even while its agent reports no GPU yet. Words: lib/sbx-usage.ts, lib/sbx-roster-view.ts (both tested).
@@ -236,11 +236,14 @@ export default function GpusTab({ admin = false, mine = true, show = "all", comp
 							{usage.rows.map((r) => (
 								<tr key={r.key} className="align-top" data-testid="sbx-usage-row" data-source={r.source} data-count={r.count}>
 									<td className="py-1.5 pl-3 pr-3">
-										{r.who
-											? <><div className="text-ink-900">{r.who}</div>{r.email && <div className="text-micro text-ink-600">{r.email}</div>}</>
-											: <span className="text-ink-600" title="The sbx roster counts sandboxes per server; it names no owners.">not listed by sbx</span>}
+										{(() => {
+											const w = whoIs(r.who, directory), sub = r.email ?? w?.sub;
+											return w
+												? <><div className="text-ink-900">{w.text}</div>{sub && <div className="text-micro text-ink-600">{sub}</div>}{r.via && <div className="text-micro text-ink-600">via {r.via}</div>}</>
+												: <span className="text-ink-600">not reported</span>;
+										})()}
 									</td>
-									<td className={cn("py-1.5 pr-3 text-ink-700", r.source === "legacy" && "font-mono")}>{r.sandbox}</td>
+									<td className={"py-1.5 pr-3 font-mono text-ink-700"}>{r.sandbox}</td>
 									<td className="whitespace-nowrap py-1.5 pr-3 text-ink-700">
 										{siteName(r.site) || r.site}{r.machine ? ` · ${machineName(r.machine)}` : " · waiting for a machine"}
 									</td>
