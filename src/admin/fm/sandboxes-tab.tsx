@@ -32,7 +32,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import GpusTab from "./gpus-tab";
 import { toast } from "sonner";
-import { KeyRound, TerminalSquare } from "lucide-react";
+import { CircleAlert, KeyRound, TerminalSquare } from "lucide-react";
+import { Link } from "react-router-dom";
 import { sandboxSitesWords } from "../../lib/fleet-view";
 import {
 	PUBLIC_SANDBOX_SITE,
@@ -111,7 +112,7 @@ import { AMD_SITE } from "./amd-notice";
 import { LEGACY_GPU_RATES, LEGACY_MAX_HOURS, LEGACY_OPTIONS_NOTE, createBodyFor, errorWords, isSbxBox, legacyGpuRate, legacyPriceWords, sbxIdFor, sshCommandOf, type SbxSandbox } from "../../lib/legacy-gpu";
 import {
 	SBX_FOLDERS, SBX_GPU_CHOICES, SBX_IDLE_HOURS, SBX_SIZES, foldersNote, gpuPriceWords, lifeOf, lifeWords, newNonce, sbxCardTypes, sbxConnect,
-	sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIsLive, sbxKeyReused, sbxListErrorWords, sbxNameProblem, sbxNameTaken, sbxShells,
+	sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIsLive, sbxRefusalAction, sbxKeyReused, sbxListErrorWords, sbxNameProblem, sbxNameTaken, sbxShells,
 	sbxStateWord, sbxSummary, skippedWords, SBX_KEY_REUSED_WORDS,
 	type SbxGpu, type SbxLife, type SbxSize,
 } from "../../lib/sbx-create";
@@ -296,9 +297,10 @@ function rememberMade(user: string, s: SbxSandbox) {
 type CreateKind = "sbx" | "site" | "gb10" | "amd395";
 
 /** New sandbox on the sandbox service: the same box `ctl new sbx/NAME` makes (lib/sbx-create.ts), entered the same way.
- *  Size, folders, how long it may sit idle, a name; a GPU (8 GB slices or a whole card) for admins: sbx rents GPUs to
- *  the internal accounts on its allowlist, which Studio cannot read. */
-function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: () => void }) {
+ *  Size, folders, how long it may sit idle, a name, and a GPU (8 GB slices or a whole card) for every signed-in account
+ *  (operator 2026-12-22, lumid-broker ADR 0068). The server decides: the wallet hold, the key's hourly cap and budget
+ *  gate a GPU create, and a refusal is said in words (sbxErrorWords). */
+function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 	const [user, setUser] = useState<string | null | undefined>(undefined);
 	const [name, setName] = useState("dev");
 	const [size, setSize] = useState<SbxSize>("c2m4");
@@ -310,9 +312,12 @@ function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: ()
 	// One nonce per submit: a second press after a failed or unanswered one re-sends the SAME create (sbx answers with
 	// the box it already made); any change to the form, or a success, makes the next press a new create.
 	const nonce = useRef<string | null>(null);
-	useEffect(() => { nonce.current = null; }, [name, size, idle, gpu, folders]);
+	// The last refusal, said under the Create button until the form changes (a toast was gone before "top up" could be read).
+	const [refused, setRefused] = useState<{ words: string; action: ReturnType<typeof sbxRefusalAction> } | null>(null);
+	useEffect(() => { nonce.current = null; setRefused(null); }, [name, size, idle, gpu, folders]);
 	const roster = useSbxRoster();
-	const cardTypes = useMemo(() => (roster?.status === "ok" ? sbxCardTypes(roster.roster.nodes) : []), [roster]);
+	// The roster is admin-only: anyone else (or a roster that did not answer) gets the price book instead (null).
+	const cardTypes = useMemo(() => (roster?.status === "ok" ? sbxCardTypes(roster.roster.nodes) : null), [roster]);
 	// Your live boxes: a name one of them already has is refused here (the gateway enters a box by its name). sbx itself
 	// does not check names, and the gateway's per-person box limit is its own setting, which no API reads.
 	const mySbx = useMySbx();
@@ -325,7 +330,7 @@ function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: ()
 	const problem = sbxNameProblem(name) ?? (nonce.current ? null : sbxNameTaken(name, mySbx.data?.list));
 	async function create() {
 		if (!user || problem) return;
-		setBusy(true); setMade(null);
+		setBusy(true); setMade(null); setRefused(null);
 		if (!nonce.current) nonce.current = newNonce();
 		try {
 			const res = await createSbxSandbox(sbxCreateBody({ user, name, size, idleHours: idle, gpu, folders, nonce: nonce.current }));
@@ -354,8 +359,9 @@ function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: ()
 					toast.error(SBX_KEY_REUSED_WORDS);
 				}
 			} else {
-				toast.error(e instanceof SbxError ? sbxErrorWords(e.status, e.body)
-					: "The sandbox service did not answer. Press Create again: it will not make a second box.");
+				setRefused(e instanceof SbxError
+					? { words: sbxErrorWords(e.status, e.body), action: sbxRefusalAction(e.status, e.body) }
+					: { words: "The sandbox service did not answer. Press Create again: it will not make a second box.", action: null });
 			}
 		} finally { setBusy(false); }
 	}
@@ -369,16 +375,14 @@ function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: ()
 					))}
 				</Choices>
 			</Section>
-			{isAdmin && (
-				<Section title="GPU">
-					<Choices aria-label="GPU">
-						{SBX_GPU_CHOICES.map((g) => (
-							<Choice key={g.value} selected={gpu === g.value} onClick={() => setGpu(g.value)} title={g.label} detail={g.detail} />
-						))}
-					</Choices>
-					{gpu !== "none" && <p className="mt-1.5 max-w-2xl text-xs text-ink-700" data-testid="sbx-gpu-price">{gpuPriceWords(gpu, cardTypes)}</p>}
-				</Section>
-			)}
+			<Section title="GPU">
+				<Choices aria-label="GPU">
+					{SBX_GPU_CHOICES.map((g) => (
+						<Choice key={g.value} selected={gpu === g.value} onClick={() => setGpu(g.value)} title={g.label} detail={g.detail} />
+					))}
+				</Choices>
+				{gpu !== "none" && <p className="mt-1.5 max-w-2xl text-xs text-ink-700" data-testid="sbx-gpu-price">{gpuPriceWords(gpu, cardTypes)}</p>}
+			</Section>
 			<Section title="Folders">
 				<label className="flex max-w-2xl items-start gap-2 text-xs text-ink-700">
 					<input type="checkbox" className="mt-0.5" checked={folders} onChange={(e) => setFolders(e.target.checked)} data-testid="sbx-folders" />
@@ -418,6 +422,15 @@ function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: ()
 				<Button onClick={() => void create()} disabled={busy || !user || !!problem} data-testid="sbx-create-button">
 					{busy ? "creating…" : "Create sandbox"}
 				</Button>
+				{refused && (
+					<div className="mt-2 flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-brick-200 bg-brick-50 px-3 py-2 text-xs text-brick-700" role="alert" data-testid="sbx-refused">
+						<CircleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
+						<span className="min-w-0 flex-1">{refused.words}</span>
+						{refused.action && (refused.action.external
+							? <a href={refused.action.href} target="_blank" rel="noreferrer" className="font-medium underline" data-testid="sbx-refused-action">{refused.action.label}</a>
+							: <Link to={refused.action.href} className="font-medium underline" data-testid="sbx-refused-action">{refused.action.label}</Link>)}
+					</div>
+				)}
 				{made && (
 					<div className="mt-2 w-full space-y-1 rounded-md border border-gold-200 bg-gold-50 px-3 py-2 text-xs text-ink-800" role="status" data-testid="sbx-made">
 						<div className="flex flex-wrap items-center gap-2">
@@ -1238,14 +1251,14 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 					<Section title="What to make">
 						<Segmented aria-label="what to make" value={createKind} onChange={(v) => setCreateKind(v)}
 							options={[
-								{ value: "sbx" as CreateKind, label: "Sandbox service", title: "A sandbox on the sandbox service: CPU (and GPU for admins), entered with ctl enter sbx/NAME" },
+								{ value: "sbx" as CreateKind, label: "Sandbox service", title: "A sandbox on the sandbox service, with or without a GPU, entered with ctl enter sbx/NAME" },
 								...(oldFormOpen ? [{ value: "site" as CreateKind, label: "At a site", title: "A box at home, office, NUS or the AMD lab, with Docker, images, ports, data and GPU options" }] : []),
 								...wholeKinds.map(([k]) => ({ value: k as CreateKind, label: `Whole ${LEGACY_GPU_RATES[k].label}`, title: "The whole machine, rented by the hour" })),
 							]} />
 					</Section>
 				</div>
 				{createKind === "sbx" ? (
-					<SbxCreateForm isAdmin={isAdmin} onCreated={() => void reloadMySbx()} />
+					<SbxCreateForm onCreated={() => void reloadMySbx()} />
 				) : createKind !== "site" ? (
 					<div className="space-y-4" data-testid="whole-machine-create">
 						<Section title="The machine">

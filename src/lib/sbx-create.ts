@@ -44,8 +44,9 @@ export function foldersNote(): string {
 		"A box with any folder mounted cannot pause: it is deleted when it sits idle.";
 }
 
-/** GPU, for admins only (sbx rents GPUs to internal accounts on its allowlist, ADR 0052; the allowlist is not readable
- *  from Studio, so the choice is shown to admins): none, 8 GB slices, or one whole card. */
+/** GPU: none, 8 GB slices, or one whole card. Offered to every signed-in account (operator 2026-12-22, lumid-broker
+ *  ADR 0068: SBX_GPU_ACCOUNTS=*). The server decides: a GPU create takes a free card the wallet, the account's hourly
+ *  cap and the key's budget and hourly cap cover (its hold is that card's, lumid-broker #126), and a refusal is said in words (sbxErrorWords) with its next step (sbxRefusalAction). */
 export type SbxGpu = "none" | "slice1" | "slice2" | "card1";
 export const SBX_GPU_CHOICES: { value: SbxGpu; label: string; detail: string }[] = [
 	{ value: "none", label: "No GPU", detail: "CPU only" },
@@ -137,9 +138,24 @@ export function gpuHourly(gpu: SbxGpu, t: Pick<SbxCardType, "memoryMib" | "units
 }
 
 const usd = (v: number) => `$${v.toFixed(2)}`;
-/** The GPU price line under the choice: per card type, since sbx places the box on any card that has room. */
-export function gpuPriceWords(gpu: SbxGpu, types: SbxCardType[]): string {
+
+/** The cards the price book names, cheapest first, for the line said without the roster. */
+const BOOK_CARDS: [key: string, label: string][] = [["H100 80GB HBM3", "H100 80GB"], ["H100 NVL", "H100 NVL"], ["H200 NVL", "H200 NVL"]];
+
+/** The GPU price line when the roster cannot be read (it is admin-only): the price book, not what is free. */
+export function gpuBookWords(gpu: SbxGpu): string {
 	if (gpu === "none") return "";
+	const cards = BOOK_CARDS.map(([k, label]) => `${label} ${usd(SBX_CARD_RATES[k])}`).join(", ");
+	const book = `A whole card is ${usd(SBX_CARD_RATE_DEFAULT)}/h on the standard cards; ${cards} per hour.`;
+	const slice = `A slice is the card's rate times its share of the card's memory, plus ${Math.round((SBX_SLICE_MARGIN - 1) * 100)}%, never more than the whole card.`;
+	return `${gpu === "card1" ? book : `${slice} ${book}`} It takes a free card your balance and spending caps cover: you pay that card's rate, per minute, on top of the CPU, and its hold is for that card.`;
+}
+
+/** The GPU price line under the choice: per card type, since sbx places the box on any card that has room.
+ *  `types` null = the roster could not be read (a non-admin): the price book instead. */
+export function gpuPriceWords(gpu: SbxGpu, types: SbxCardType[] | null): string {
+	if (gpu === "none") return "";
+	if (types === null) return gpuBookWords(gpu);
 	if (!types.length) return "No GPU server is taking new boxes right now.";
 	const fits = gpu === "card1" ? types : types.filter((t) => (gpu === "slice2" ? 2 : 1) <= t.units);
 	if (!fits.length) return "No card offers that many slices.";
@@ -148,7 +164,7 @@ export function gpuPriceWords(gpu: SbxGpu, types: SbxCardType[]): string {
 		return `${h === null ? "price unavailable" : `${usd(h)}/h`} on ${t.label} (${Math.round(t.memoryMib / 1024)} GB)`;
 	}).join(" · ");
 	const what = gpu === "card1" ? "A whole card, at the card's own rate" : "GPU slices, never more than the whole card";
-	return `${what}: ${each}. You pay the rate of the card it lands on, per minute, on top of the CPU.`;
+	return `${what}: ${each}. It takes a free card your balance and spending caps cover: you pay that card's rate, per minute, on top of the CPU, and its hold is for that card.`;
 }
 
 /** Same rule as the gateway and sandbox-control: a letter, then letters, digits and '-', 20 at most. */
@@ -305,19 +321,89 @@ export const SBX_KEY_REUSED_WORDS = "That request already made a sandbox, which 
 
 /** A message from a server that is a pattern, a code or a field name, never plain words. */
 const notWords = (s: string) => /[\\^$[\]{}|]|[a-z]+_[a-z_]+|^[a-z0-9_.:-]+$/i.test(s.trim());
-/** A sandbox-service refusal in plain words (create). Never a raw pattern or code. */
-export function sbxErrorWords(status: number, body: unknown): string {
+
+/** The key Studio's sandboxes are paid through (lumid-broker internal/broker/bridgekey.go BridgeKeyName). */
+export const SBX_STUDIO_KEY = "lum.id / Claude Code";
+/** Where that key's budget and hourly cap are raised. */
+export const SBX_KEYS_URL = "https://runmesh.ai/console/keys";
+/** Where the wallet is topped up (the Runmesh wallet, ported). */
+export const SBX_TOP_UP_PATH = "/studio/account/billing";
+
+type Refusal = "balance" | "key_budget" | "key_cap" | "account_cap" | "gpu_list" | "create_list" | null;
+/** Which admission refusal an answer is (lumid-broker internal/sbx/metering/admit.go codes, and the allowlists'). */
+function refusalOf(status: number, body: unknown): { kind: Refusal; msg: string; code: string; error: string; hay: string } {
 	const o = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
 	const str = (v: unknown) => (typeof v === "string" ? v : "");
 	const msg = str(o.message) || str(o.detail);
 	const code = str(o.code) || str(o.error_code);
 	const hay = `${code} ${str(o.error)} ${msg}`.toLowerCase();
-	if (status === 401) return "You are signed out. Sign in again and retry.";
-	if (status === 402 || /balance|budget|insufficient|credit|funds/.test(hay)) return "Your balance is too low for this sandbox. Add credit, then try again.";
+	let kind: Refusal = null;
+	if (code === "cap_exceeded" || /hourly (spending )?cap/.test(hay)) kind = /\bkey\b/.test(hay) ? "key_cap" : "account_cap";
+	else if (code === "budget_exceeded" || /\bkey\b.*budget|budget.*\bkey\b/.test(hay)) kind = "key_budget";
+	else if (status === 402 || /balance|insufficient|credit|funds/.test(hay)) kind = "balance";
 	// Only sbx's allowlist refusal (403 not_allowlisted). identity's own `internal` (a 502 when sbx did not answer) is not it.
-	if (code === "not_allowlisted" || /gpu allowlist|gpu sandboxes are internal/.test(hay)) {
-		return /gpu/.test(hay) ? "GPU sandboxes are for internal accounts, and this account is not one of them."
-			: "The sandbox service is in a closed preview, and this account is not on its list yet.";
+	else if (code === "not_allowlisted" || /gpu allowlist|gpu sandboxes are internal/.test(hay)) kind = /gpu/.test(hay) ? "gpu_list" : "create_list";
+	return { kind, msg, code, error: str(o.error), hay };
+}
+
+/** The one next step a refusal names, as a link: top up, or the key's settings on runmesh.ai. null = none to link. */
+export function sbxRefusalAction(status: number, body: unknown): { label: string; href: string; external: boolean } | null {
+	if (status === 401) return null;
+	const { kind } = refusalOf(status, body);
+	if (kind === "balance") return { label: "Top up", href: SBX_TOP_UP_PATH, external: false };
+	if (kind === "key_budget" || kind === "key_cap") return { label: "Your keys on runmesh.ai", href: SBX_KEYS_URL, external: true };
+	return null;
+}
+
+/** Dollars to the cent, rounded up (what is needed) or down (what is left). */
+function cents(v: string, up: boolean): string {
+	const c = up ? Math.max(1, Math.ceil(Number(v) * 100 - 1e-9)) : Math.floor(Number(v) * 100 + 1e-9);
+	return `$${(c / 100).toFixed(2)}`;
+}
+/** The facts an admission refusal states (lumid-broker internal/sbx/metering/admit.go shortMessage / gpuRefusal, #126):
+ *  the hold ("($0.0775)"), what the wallet or key has left, the key's hourly cap, the account cap left, and for a GPU the
+ *  cheapest card free for the request right now. Each "" when unsaid. */
+function refusalFacts(msg: string) {
+	const get = (re: RegExp) => re.exec(msg)?.[1] ?? "";
+	const hold = get(/\(\$(\d+(?:\.\d+)?)\)/) || get(/its hold is \$(\d+(?:\.\d+)?)/);
+	const avail = get(/\$(\d+(?:\.\d+)?) is available/);
+	const keyLeft = get(/this key has \$(\d+(?:\.\d+)?) left/);
+	return {
+		hold: hold ? cents(hold, true) : "",
+		avail: avail ? cents(avail, false) : "",
+		keyLeft: keyLeft ? cents(keyLeft, false) : "",
+		keyCap: get(/this key's cap is (\$\d+(?:\.\d+)?) an hour/),
+		capLeft: get(/(\$\d+(?:\.\d+)?) an hour of your cap is left/),
+		cheapest: get(/cheapest GPU free for this request costs (\$\d+(?:\.\d+)?) an hour/),
+	};
+}
+
+/** A sandbox-service refusal in plain words (create): what happened, and what to do. Never a raw pattern or code.
+ *  A GPU create is refused only when no card free for it right now fits the balance and caps (lumid-broker #126); the
+ *  hold is for the card it gets, and the refusal names the cheapest free card's price, said here too. */
+export function sbxErrorWords(status: number, body: unknown): string {
+	const { kind, msg, code, error, hay } = refusalOf(status, body);
+	if (status === 401) return "You are signed out. Sign in again and retry.";
+	const f = refusalFacts(msg);
+	const gpu = f.cheapest ? ` No GPU free right now fits: the cheapest costs ${f.cheapest} an hour.` : "";
+	const paren = (...xs: string[]) => (xs.filter(Boolean).length ? ` (${xs.filter(Boolean).join("; ")})` : "");
+	switch (kind) {
+		case "balance":
+			return `Your balance cannot cover what a new sandbox sets aside when it starts${paren(f.hold, f.avail && `${f.avail} is available`)}.` +
+				`${gpu} Top up your balance, then try again.`;
+		case "key_budget":
+			return `Your "${SBX_STUDIO_KEY}" key has used its budget, so it cannot pay for a new sandbox${paren(f.hold && `its hold is ${f.hold}`, f.keyLeft && `the key has ${f.keyLeft} left`)}.` +
+				`${gpu} Raise the key's budget on runmesh.ai, then try again.`;
+		case "key_cap":
+			return `This sandbox would take your "${SBX_STUDIO_KEY}" key over its hourly cap${f.keyCap ? ` of ${f.keyCap}` : ""}.` +
+				`${gpu} Raise the key's hourly cap on runmesh.ai, or delete a sandbox you no longer use.`;
+		case "account_cap":
+			return `This sandbox would take your account over its hourly spending cap${f.capLeft ? ` (${f.capLeft} an hour of it is left)` : ""}.` +
+				`${gpu} Delete a sandbox you no longer use, then try again.`;
+		case "gpu_list":
+			return "This account is not on the GPU allowlist, so it cannot make a GPU sandbox. Choose No GPU to make a CPU sandbox.";
+		case "create_list":
+			return "This account is not on the sandbox service's list, so it cannot make sandboxes here. Ask an admin to add it.";
 	}
 	if (code === "live_sandbox_cap") {
 		const n = /at most (\d+)/.exec(msg)?.[1];
@@ -329,7 +415,7 @@ export function sbxErrorWords(status: number, body: unknown): string {
 	if (status === 409) return "The sandbox service is still making your last request. Wait a moment, then look at the list below.";
 	if (status === 429) return "Too many requests. Wait a moment and try again.";
 	// identity's or sbx's own failure (code `internal`, "internal error"): no words to pass on; a retry is safe.
-	if (status >= 500 && (code === "internal" || /^internal( error)?$/.test(msg.trim().toLowerCase()) || /\binternal\b/.test(str(o.error).toLowerCase()))) {
+	if (status >= 500 && (code === "internal" || /^internal( error)?$/.test(msg.trim().toLowerCase()) || /\binternal\b/.test(error.toLowerCase()))) {
 		return `The sandbox service had a problem (HTTP ${status}). Press Create again: it will not make a second box.`;
 	}
 	if (msg && !notWords(msg)) return msg;

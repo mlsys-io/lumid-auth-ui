@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import {
-	SBX_CARD_RATE_DEFAULT, SBX_GPU_TEMPLATE, SBX_KEY_REUSED_WORDS, cardRate, gpuHourly, gpuPriceWords, keyPart, lifeAsked, lifeOf, lifeWords, newNonce, sbxCardTypes,
+	SBX_CARD_RATE_DEFAULT, SBX_GPU_TEMPLATE, SBX_KEYS_URL, SBX_KEY_REUSED_WORDS, SBX_TOP_UP_PATH, cardRate, gpuBookWords, gpuHourly, gpuPriceWords, sbxRefusalAction, keyPart, lifeAsked, lifeOf, lifeWords, newNonce, sbxCardTypes,
 	sbxConnect, sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIdempotencyKey, sbxIsLive, sbxKeyReused, sbxListErrorWords, sbxNameProblem, sbxNameTaken, sbxShells,
 	sbxStateWord, sbxSummary, skippedWords, type SbxGpu,
 } from "./sbx-create";
@@ -74,6 +74,16 @@ check("GPU price words: one rate per card it may land on, whole = the card", () 
 	eq(gpuPriceWords("slice1", []), "No GPU server is taking new boxes right now.");
 	eq(sbxCardTypes(ROSTER_FIXTURE).length, 1, "lost s0 and cordoned servers are not offered");
 });
+check("GPU price words without the roster (it is admin-only): the price book, never \"no GPU server\"", () => {
+	const whole = gpuPriceWords("card1", null);
+	eq(whole, gpuBookWords("card1"));
+	eq(whole, "A whole card is $0.31/h on the standard cards; H100 80GB $2.39, H100 NVL $3.56, H200 NVL $4.42 per hour. " +
+		"It takes a free card your balance and spending caps cover: you pay that card's rate, per minute, on top of the CPU, and its hold is for that card.");
+	eq(/dearest|most expensive/i.test(whole + gpuPriceWords("slice1", null)), false, "the hold is the card you get (lumid-broker #126)");
+	const slice = gpuPriceWords("slice2", null);
+	eq(slice.startsWith("A slice is the card's rate times its share of the card's memory, plus 20%, never more than the whole card. A whole card is $0.31/h"), true, slice);
+	eq([gpuPriceWords("none", null), slice.includes("No GPU server"), /GB10|395/.test(whole + slice)], ["", false, false]);
+});
 check("an unnamed card of 78 GiB or more: price unavailable, never the small cards' $0.31", () => {
 	eq([cardRate("", 95830), cardRate("", 24465), cardRate("", 78 * 1024 - 1), cardRate("NVIDIA H100 NVL", 95830), cardRate("Some New Card", 95830)],
 		[null, 0.31, 0.31, 3.56, 0.31]);
@@ -146,10 +156,14 @@ check("the due cell: an idle limit, said as pause or delete", () => {
 check("errors: plain words, never a pattern or a code", () => {
 	eq(sbxErrorWords(400, { message: "idempotency_key must match ^[a-z0-9-]{1,255}$" }), "The sandbox service refused this request (HTTP 400).");
 	eq(sbxErrorWords(400, { code: "bad_request", message: "gpu: at most one card per sandbox" }), "gpu: at most one card per sandbox");
-	eq(sbxErrorWords(403, { code: "not_allowlisted", message: "GPU sandboxes are internal; this account is not on the GPU allowlist" }),
-		"GPU sandboxes are for internal accounts, and this account is not one of them.");
+	// The GPU allowlist refusal, as lumid-broker #127 words it and as the older broker did: never "internal accounts".
+	const gpuList = "This account is not on the GPU allowlist, so it cannot make a GPU sandbox. Choose No GPU to make a CPU sandbox.";
+	eq(sbxErrorWords(403, { code: "not_allowlisted", detail: "this account is not on the GPU allowlist" }), gpuList);
+	eq(sbxErrorWords(403, { code: "not_allowlisted", message: "GPU sandboxes are internal; this account is not on the GPU allowlist" }), gpuList);
 	eq(sbxErrorWords(403, { code: "not_allowlisted", detail: "sandboxes are in a closed preview; this account is not on the allowlist" }),
-		"The sandbox service is in a closed preview, and this account is not on its list yet.");
+		"This account is not on the sandbox service's list, so it cannot make sandboxes here. Ask an admin to add it.");
+	eq(/internal account|closed preview/i.test(sbxErrorWords(403, { code: "not_allowlisted", detail: "this account is not on the GPU allowlist" })), false);
+	eq(sbxRefusalAction(403, { code: "not_allowlisted", detail: "this account is not on the GPU allowlist" }), null);
 	// identity's own `internal` (sbx did not answer) is not the GPU allowlist.
 	eq(sbxErrorWords(502, { code: "internal", message: "internal error" }), "The sandbox service had a problem (HTTP 502). Press Create again: it will not make a second box.");
 	eq(sbxErrorWords(502, { error: "internal" }).includes("GPU"), false);
@@ -163,6 +177,39 @@ check("errors: plain words, never a pattern or a code", () => {
 	eq(skippedWords([{ volume: "models", reason: "not_granted" }, { volume: "x", reason: "odd" }]), ["models: not granted to your account", "x: not mounted"]);
 	eq(skippedWords(null), []);
 	eq(sbxConnect("dev"), "ssh -t -p 8443 gw@lum.id 'ctl enter sbx/dev'");
+});
+check("admission refusals: what happened and what to do (balance, key budget, key cap, account cap)", () => {
+	// lumid-broker internal/sbx/metering/admit.go, through identity (402 for funds and budget; cap_exceeded is unmapped there: 400).
+	const funds = { code: "insufficient_funds", detail: "add credit: a sandbox sets aside about 15 minutes of use ($0.0775)" };
+	eq(sbxErrorWords(402, funds), "Your balance cannot cover what a new sandbox sets aside when it starts ($0.08). Top up your balance, then try again.");
+	// A GPU refusal after #126: no free card fits; it names the cheapest one and the limit it ran into.
+	const gpuFunds = { code: "insufficient_funds", detail: "add credit: the cheapest GPU free for this request costs $0.31 an hour and a sandbox sets aside about 15 minutes of use ($0.0814); $0.0215 is available" };
+	eq(sbxErrorWords(402, gpuFunds), "Your balance cannot cover what a new sandbox sets aside when it starts ($0.09; $0.02 is available). " +
+		"No GPU free right now fits: the cheapest costs $0.31 an hour. Top up your balance, then try again.");
+	eq(sbxRefusalAction(402, gpuFunds)?.label, "Top up");
+	eq(sbxErrorWords(402, {}), "Your balance cannot cover what a new sandbox sets aside when it starts. Top up your balance, then try again.");
+	eq(sbxRefusalAction(402, funds), { label: "Top up", href: SBX_TOP_UP_PATH, external: false });
+	const keyBudget = "Your \"lum.id / Claude Code\" key has used its budget, so it cannot pay for a new sandbox. Raise the key's budget on runmesh.ai, then try again.";
+	eq(sbxErrorWords(402, { code: "budget_exceeded", detail: "this key's remaining sandbox budget can't cover a sandbox's hold" }), keyBudget);
+	eq(sbxErrorWords(402, { code: "budget_exceeded", detail: "the key \"lum.id / Claude Code\" has used its budget; raise it at runmesh.ai/console/keys" }), keyBudget);
+	eq(sbxErrorWords(402, { code: "budget_exceeded", detail: "this key's remaining budget can't cover a sandbox's hold: the cheapest GPU free for this request costs $0.1240 an hour and its hold is $0.0310; this key has $0.0100 left" }),
+		"Your \"lum.id / Claude Code\" key has used its budget, so it cannot pay for a new sandbox (its hold is $0.04; the key has $0.01 left). " +
+		"No GPU free right now fits: the cheapest costs $0.1240 an hour. Raise the key's budget on runmesh.ai, then try again.");
+	eq(sbxRefusalAction(402, { code: "budget_exceeded" }), { label: "Your keys on runmesh.ai", href: SBX_KEYS_URL, external: true });
+	const keyCap = { code: "cap_exceeded", detail: "this would take this key over its hourly cap" };
+	eq(sbxErrorWords(400, keyCap), "This sandbox would take your \"lum.id / Claude Code\" key over its hourly cap. Raise the key's hourly cap on runmesh.ai, or delete a sandbox you no longer use.");
+	eq(sbxErrorWords(409, keyCap).includes("still making your last request"), false, "a cap refusal is never \"still making\"");
+	eq(sbxRefusalAction(400, keyCap)?.href, SBX_KEYS_URL);
+	eq(sbxErrorWords(409, { code: "cap_exceeded", detail: "this would take this key over its hourly cap: the cheapest GPU free for this request costs $0.31 an hour and this key's cap is $0.20 an hour ($0.00 already in use)" }),
+		"This sandbox would take your \"lum.id / Claude Code\" key over its hourly cap of $0.20. No GPU free right now fits: the cheapest costs $0.31 an hour. " +
+		"Raise the key's hourly cap on runmesh.ai, or delete a sandbox you no longer use.");
+	const acctCap = { code: "cap_exceeded", detail: "this would take you over your hourly spending cap" };
+	eq(sbxErrorWords(400, acctCap), "This sandbox would take your account over its hourly spending cap. Delete a sandbox you no longer use, then try again.");
+	eq(sbxRefusalAction(400, acctCap), null);
+	eq(sbxErrorWords(409, { code: "cap_exceeded", detail: "this would take you over your hourly spending cap: the cheapest GPU free for this request costs $2.39 an hour and $1.50 an hour of your cap is left" }),
+		"This sandbox would take your account over its hourly spending cap ($1.50 an hour of it is left). No GPU free right now fits: the cheapest costs $2.39 an hour. " +
+		"Delete a sandbox you no longer use, then try again.");
+	eq([sbxRefusalAction(401, funds), sbxRefusalAction(503, {}), sbxRefusalAction(429, { code: "live_sandbox_cap" })], [null, null, null]);
 });
 check("list rows: own sbx boxes, legacy ones left to their site, API-made ones without a connect command", () => {
 	const rows = sbxShells([
