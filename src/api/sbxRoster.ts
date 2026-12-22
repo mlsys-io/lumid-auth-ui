@@ -28,6 +28,8 @@ export interface SbxGpuCard {
 	/** The card's model ("NVIDIA H200"), when the node's agent reports it (h0 / s0 have no k8s gpu-operator to say it);
 	 *  "" from a broker that predates the field. */
 	product: string;
+	/** How many 8 GB slices the broker sells on this card (broker #120); 0 = not sent (worked out from its memory). */
+	units: number;
 }
 export interface SbxGpu {
 	free: number;
@@ -116,7 +118,7 @@ export function parseRoster(raw: unknown): SbxRoster | null {
 				slicesFree: num(g.slices_free),
 				cards: (Array.isArray(g.cards) ? g.cards : []).flatMap((c) => {
 					const k = rec(c);
-					return k ? [{ index: num(k.index), memoryMib: num(k.memory_mib), inUse: k.in_use === true, shared: k.shared === true, healthy: k.healthy !== false, product: str(k.product) }] : [];
+					return k ? [{ index: num(k.index), memoryMib: num(k.memory_mib), inUse: k.in_use === true, shared: k.shared === true, healthy: k.healthy !== false, product: str(k.product), units: num(k.units) }] : [];
 				}),
 			} : null,
 		});

@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { parseRoster } from "../api/sbxRoster";
 import { ROSTER_FIXTURE, ROSTER_FIXTURE_RAW } from "./sbx-roster.fixtures";
-import { cardModel, flatServers, fleetWorkLine, rosterHosts, runningWords, sbxRunning, siteLegend, siteSlot, cardChips, cardsText, fleetTotals, gpuServers, totalUsageLine, gpuTotalLine, groupBySite, serverView, siteUsage, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
+import { cardModel, flatServers, sliceCounts, fleetWorkLine, rosterHosts, runningWords, sbxRunning, siteLegend, siteSlot, cardChips, cardsText, fleetTotals, gpuServers, totalUsageLine, gpuTotalLine, groupBySite, serverView, siteUsage, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -17,7 +17,7 @@ const node = (host: string) => {
 
 check("parse: wire names map once, junk is refused", () => {
 	eq(ROSTER_FIXTURE.length, 7);
-	eq(node("mini4").gpu?.cards[1], { index: 1, memoryMib: 24576, inUse: false, shared: false, healthy: true, product: "" });
+	eq(node("mini4").gpu?.cards[1], { index: 1, memoryMib: 24576, inUse: false, shared: false, healthy: true, product: "", units: 0 });
 	eq(parseRoster({ v: 2, nodes: [] }), null, "wrong version");
 	eq(parseRoster(null), null, "null");
 	eq(parseRoster({ v: 1, nodes: [], sessions: { total: 9, last_30d: 4, gpu_total: 3, gpu_last_30d: 2 } })?.sessions, { total: 9, last30d: 4, gpuTotal: 3, gpuLast30d: 2 });
@@ -161,6 +161,17 @@ check("sbxRunning: ONE count, CPU + GPU servers + whole GB10 / AMD 395 boxes, pe
 	eq(r.bySite, { nus: 3, office: 3, amd: 2 });
 	eq(sbxRunning([]).total, 0);
 	eq([runningWords(0), runningWords(1), runningWords(4)], ["none running", "1 sandbox running", "4 sandboxes running"]);
+});
+check("slice units: the broker's per-card count wins (H200 NVL 17, H100 NVL 11); without it, the nearest 8 GB", () => {
+	const nvl = (mib: number, units?: number) => nodesOf(rawNode({ host: "h0", gpu: { free: 1, driver: "595",
+		cards: [{ index: 0, memory_mib: mib, in_use: false, shared: false, healthy: true, ...(units ? { units } : {}) }] } }))[0];
+	const h200 = gpuServers([nvl(143771, 17)])[0], h100 = gpuServers([nvl(95830, 11)])[0];
+	eq([h200.slicesTotal, h200.cells.length, h200.splitText], [17, 17, "17 slices of 8 GB per card, or a whole card"]);
+	eq([h100.slicesTotal, h100.cells.length, h100.splitText], [11, 11, "11 slices of 8 GB per card, or a whole card"]);
+	eq(sliceCounts(nvl(143771, 17)), { total: 17, free: 17 });
+	eq([gpuServers([nvl(143771)])[0].cells.length, gpuServers([nvl(95830)])[0].cells.length], [18, 12], "no units sent: today's rule");
+	eq(gpuServers([nvl(49140)])[0].splitText, "6 slices of 8 GB per card, or a whole card", "home / office cards unchanged");
+	eq(nodesOf(rawNode({ gpu: { free: 1, driver: "x", cards: [{ ...bigCard(0), units: 5 }] } }))[0].gpu?.cards[0].units, 5, "parsed");
 });
 check("rosterHosts: both names, lower case (a machine in the roster is drawn once)", () => {
 	const h = rosterHosts(nodesOf(rawNode({ host: "H0", hostname: "rms-onprem-nus-h0" })));

@@ -257,6 +257,9 @@ export function fleetTotals(nodes: SbxNode[]): FleetTotals {
 /** A slice is one 8 GiB-class share of a card (the broker's ADR 0056 rule: the nearest whole number of 8 GiB). */
 export const SLICE_MIB = 8192;
 export const sliceUnits = (cardMib: number) => Math.max(Math.round(cardMib / SLICE_MIB), 1);
+/** A card's 8 GB slices: the broker's own count when the roster sends it (`units`: H200 NVL 17, H100 NVL 11 -- floored for
+ *  those models), else the nearest whole number of 8 GB (home / office cards). Cells, totals and words all use this. */
+export const cardUnits = (c: { memoryMib: number; units?: number }): number => (c.units && c.units > 0 ? c.units : sliceUnits(c.memoryMib));
 
 export interface SliceCell { key: string; kind: "free" | "taken" | "down"; title: string }
 export interface GpuServerView {
@@ -294,8 +297,8 @@ export function sliceCounts(n: SbxNode): { total: number; free: number } {
 	const g = n.gpu;
 	if (!g) return { total: 0, free: 0 };
 	const healthy = g.cards.filter((c) => c.healthy);
-	const total = g.slicesTotal > 0 ? g.slicesTotal : healthy.reduce((a, c) => a + sliceUnits(c.memoryMib), 0);
-	const est = healthy.filter((c) => !c.inUse && !c.shared).reduce((a, c) => a + sliceUnits(c.memoryMib), 0);
+	const total = g.slicesTotal > 0 ? g.slicesTotal : healthy.reduce((a, c) => a + cardUnits(c), 0);
+	const est = healthy.filter((c) => !c.inUse && !c.shared).reduce((a, c) => a + cardUnits(c), 0);
 	const free = takesWork(n) ? Math.min(g.slicesTotal > 0 ? g.slicesFree : est, total) : 0;
 	return { total, free };
 }
@@ -319,11 +322,11 @@ export function gpuServerView(n: SbxNode, model = ""): GpuServerView | null {
 	// Cells: one per slice, card by card. Whole-rented cards are all taken, free cards all free; the taken slices left over
 	// (total - free) land on the shared cards in order.
 	let taken = Math.max(total - free, 0);
-	for (const c of healthy) if (c.inUse && !c.shared) taken -= sliceUnits(c.memoryMib);
+	for (const c of healthy) if (c.inUse && !c.shared) taken -= cardUnits(c);
 	taken = Math.max(taken, 0);
 	const cells: SliceCell[] = [];
 	for (const c of cards) {
-		const u = sliceUnits(c.memoryMib);
+		const u = cardUnits(c);
 		for (let i = 0; i < u; i++) {
 			const key = `c${c.index}s${i}`;
 			if (!c.healthy) { cells.push({ key, kind: "down", title: `card ${c.index}, not healthy` }); continue; }
@@ -335,7 +338,7 @@ export function gpuServerView(n: SbxNode, model = ""): GpuServerView | null {
 		}
 	}
 	const gbs = [...new Set(cards.map((c) => Math.round(c.memoryMib / 1024)))];
-	const per = [...new Set(cards.map((c) => sliceUnits(c.memoryMib)))];
+	const per = [...new Set(cards.map((c) => cardUnits(c)))];
 	return {
 		key: `${n.supplier || n.site}/${n.host || n.hostname}`,
 		host: n.host || n.hostname, site: n.site, siteLabel: siteName(n.site) || "Other",
