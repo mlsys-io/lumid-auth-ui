@@ -3,7 +3,7 @@ import { parseRoster } from "../api/sbxRoster";
 import type { AdminBoxLike, GpuMap, GpuMapNode, GpuMapRental, RentalRow } from "./gpu-rental";
 import type { SbxSandbox } from "./legacy-gpu";
 import { mineLoader, ownedRead, viewerStore } from "./owned-read";
-import { sbxRunning, siteLegend, totalUsageLine } from "./sbx-roster-view";
+import { sbxRunning, siteLegend } from "./sbx-roster-view";
 import {
 	isSbxBoxName, legacyBySite, legendCount, oldBoxesNote, oldBoxesTitle, rowsBySite, runningParts, sbxUsage, serverSectionCount, splitRentals,
 	summaryBarCount, whoHasWhatCount, whoHasWhatRows, whoHasWhatTitle, type SbxUsageInput,
@@ -74,8 +74,6 @@ check("ONE count: Who has what, the summary line, the site legend all add up the
 	eq(running.total, 6);
 	const legend = siteLegend(NODES, { running: legacy });
 	eq(legend.reduce((a, x) => a + x.running, 0), running.total, "legend = total");
-	const line = totalUsageLine(NODES, running.legacy);
-	eq(/3 running  \|  GPU .* 1 running  \|  GB10 \/ AMD 395 · 2 running$/.test(line), true, line);
 	eq(whoHasWhatTitle(running), "6 sandboxes running (3 CPU · 1 GPU · 2 whole GB10 / AMD 395)");
 	eq(whoHasWhatTitle(sbxRunning([])), "none running");
 	eq(whoHasWhatTitle(sbxRunning(nodesOf(rawNode({ live_sandboxes: 1 })))), "1 sandbox running", "one kind: no breakdown");

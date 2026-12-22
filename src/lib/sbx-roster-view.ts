@@ -14,12 +14,12 @@ export type ChipKind = "free" | "whole" | "slice" | "down";
 export interface CardChip { key: string; kind: ChipKind; title: string }
 
 export type EngineKind = "gvisor" | "microvm";
-/** One half of a server's CPU bar. `on` = this server runs that kind of sandbox; the other half is drawn empty. */
-export interface EngineHalf { kind: EngineKind; label: string; on: boolean; pct: number }
+/** One part of a server's CPU bar: `share` = the part of the server's vCPUs that kind of sandbox can have (the part's width), `pct` = how full it is. */
+export interface EngineHalf { kind: EngineKind; label: string; share: number; pct: number }
 const ENGINES: readonly (readonly [EngineKind, string, string])[] = [["gvisor", "gVisor", "gvisor"], ["microvm", "microVM", "firecracker"]];
+/** A server reports ONE kind today, which then has all of it: one full-width part, no divider (operator, 2026-12-23: the real ratio, not half and half). */
 export function engineHalves(n: SbxNode): EngineHalf[] {
-	if (!ENGINES.some(([, , runtime]) => runtime === n.runtime)) return [];
-	return ENGINES.map(([kind, label, runtime]) => ({ kind, label, on: n.runtime === runtime, pct: n.runtime === runtime ? pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal) : 0 }));
+	return ENGINES.filter(([, , runtime]) => runtime === n.runtime).map(([kind, label]) => ({ kind, label, share: 100, pct: pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal) }));
 }
 
 export interface ServerView {
@@ -34,7 +34,7 @@ export interface ServerView {
 	slotsTotal: number;
 	slotsText: string;
 	vcpuPct: number;
-	/** The tile's CPU bar in two halves, gVisor then microVM; empty when the server has not said which it runs. */
+	/** The tile's CPU bar, one part per kind of sandbox the server runs, sized by its real share; empty when the server has not said. */
 	engines: EngineHalf[];
 	vcpuText: string;
 	memPct: number;
@@ -420,15 +420,13 @@ export function gpuTotalLine(vs: GpuServerView[]): string {
 	return `${f} of ${t} slices free · ${wf} of ${countOf(wt, "whole card")} free`;
 }
 
-/** The one line under "CPU sandboxes": cap and use, CPU first, then GPU slices, then the whole GB10 / AMD 395 machines sbx
- *  rents through an old site (`legacy`, left out at 0). "CPU 2 of 3215 vCPU (643 real cores) · 2 of 1355 GB in use · 1 running
- *  |  GPU 0 of 27 slices in use · none running  |  GB10 / AMD 395 · 1 running". */
-export function totalUsageLine(nodes: SbxNode[], legacy = 0): string {
-	const whole = legacy > 0 ? `GB10 / AMD 395 · ${legacy} running` : "";
-	if (!nodes.length) return whole || "No sandbox servers reported.";
+/** What is in use of what sbx may hand out, said once: "In use: CPU 14 of 192 vCPU · memory 12 of 112 GB · GPU 3 of 12 slices".
+ *  How many run is the "Now:" line's to say, not this one's (operator, 2026-12-23: "optimize the narrative"). */
+export function totalUsageLine(nodes: SbxNode[]): string {
+	if (!nodes.length) return "No sandbox servers reported.";
 	const t = fleetTotals(nodes);
-	const cpu = `CPU ${t.cpu.usedCores} of ${t.cpu.capCores} vCPU${t.cpu.physCores && t.cpu.physCores !== t.cpu.capCores ? ` (${t.cpu.physCores} real cores)` : ""} · ${t.cpu.memText} · ${t.cpu.runningText}`;
-	return [cpu, t.gpu ? `GPU ${t.gpu.slicesText} · ${t.gpu.runningText}` : "", whole].filter(Boolean).join("  |  ");
+	return [`In use: CPU ${t.cpu.usedCores} of ${t.cpu.capCores} vCPU`, `memory ${t.cpu.usedGb} of ${t.cpu.capGb} GB`,
+		t.gpu ? `GPU ${t.gpu.slicesUsed} of ${countOf(t.gpu.slicesTotal, "slice")}` : ""].filter(Boolean).join(" · ");
 }
 
 // ---- sbx sandboxes running now: ONE count for the summary line, the site legend, "Who has what" and the Sandboxes page ----
@@ -515,17 +513,17 @@ export function fleetWorkLine(nodes: SbxNode[]): string {
 	const all = sum(can.filter((n) => n.openToAll)), listed = sum(can.filter((n) => !n.openToAll));
 	const size = `(${ROOM_VCPU} vCPU · ${ROOM_MEM_MIB / 1024} GB each)`;
 	const sites = [...new Set(can.filter((n) => !n.openToAll).map((n) => siteName(n.site) || "Other"))].join(", ");
-	const roomText = !can.length ? "GPU servers only"
-		: listed > 0 ? `room for ${all} more ${size} open to everyone, ${listed} at ${sites} for listed accounts`
-		: all > 0 ? `room for ${all} more ${size}` : "no room for a new one";
-	return roomText;
+	if (!can.length) return "GPU servers only";
+	if (!all && !listed) return "no room for a new one";
+	if (!all) return `room for ${listed} more ${size} at ${sites}, for listed accounts only`;
+	return `room for ${all} more ${size}${listed ? `, plus ${listed} at ${sites} for listed accounts` : ""}`;
 }
 
-/** "33 sandbox servers, all taking work · 9 GB10 / AMD 395 machines rented whole": the whole machines are said apart, or "42 servers,
- *  33 taking work" reads as nine broken ones (operator, 2026-12-23). */
+/** "33 servers, all taking work, and 9 GB10 / AMD 395 machines that rent only whole": the whole machines are said apart, or "42
+ *  servers, 33 taking work" reads as nine broken ones; "rented whole" read as nine taken (operator, 2026-12-23). */
 export function serverCountWords(nodes: SbxNode[], whole: number): string {
 	const up = nodes.filter(takesWork).length;
-	return [`${countOf(nodes.length, "sandbox server")}, ${up === nodes.length ? "all" : up} taking work`, whole ? `${countOf(whole, "GB10 / AMD 395 machine")} rented whole` : ""].filter(Boolean).join(" · ");
+	return `${countOf(nodes.length, "server")}, ${up === nodes.length ? "all" : up} taking work${whole ? `, and ${countOf(whole, "GB10 / AMD 395 machine")} that ${whole === 1 ? "rents" : "rent"} only whole` : ""}`;
 }
 
 /** The CPU sandboxes' two kinds of server, for the two bars on one line (operator, 2026-12-23): gVisor and microVM

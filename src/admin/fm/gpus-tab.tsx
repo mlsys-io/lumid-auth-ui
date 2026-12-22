@@ -179,14 +179,6 @@ export default function GpusTab({ admin = false, mine = true, show = "all", comp
 			<div className="flex flex-wrap items-start justify-between gap-3">
 				<div className="min-w-0 max-w-3xl space-y-1">
 					<h3 className={headCls}>Sandbox servers at every site <span className="font-normal text-ink-600">— CPU and GPU, quota and use</span></h3>
-					<p className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-ink-700">
-						<span className="font-medium text-ink-800">vGPU instances</span>
-						<Swatch cls="bg-plum-500" label="rented whole" />
-						<Swatch cls="bg-gold-500" label="share taken" />
-						<Swatch cls="bg-lagoon-500" label="MIG slice taken" />
-						<Swatch cls="border border-ink-300 bg-card" label="free" />
-						<Swatch cls="bg-brick-300" label="busy outside Kubernetes" />
-					</p>
 				</div>
 				{!compact && (
 					<Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
@@ -206,7 +198,14 @@ export default function GpusTab({ admin = false, mine = true, show = "all", comp
 					return (
 						<div data-testid="gpu-other-machines">
 							{outside.length > 0 && (<>
-							<div className="mb-1 text-micro text-ink-600">Not in sandbox control</div>
+							<p className="mb-1 flex flex-wrap gap-x-3 gap-y-1 text-micro text-ink-700">
+								<span className="font-medium text-ink-800">Not in sandbox control</span>
+								<Swatch cls="bg-plum-500" label="rented whole" />
+								<Swatch cls="bg-gold-500" label="share taken" />
+								<Swatch cls="bg-lagoon-500" label="MIG slice taken" />
+								<Swatch cls="border border-ink-300 bg-card" label="free" />
+								<Swatch cls="bg-brick-300" label="busy outside Kubernetes" />
+							</p>
 							<div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-1">
 								{outside.map(({ site, n }) => <MachineCard key={`${site}/${n.node}`} n={n} site={site} />)}
 							</div></>)}

@@ -122,7 +122,7 @@ check("fleetTotals: CPU cap/use over CPU servers taking work; GPU slices and car
 check("totalUsageLine: one line, CPU then GPU", () => {
 	const ns = nodesOf(rawNode({ vcpu_cap: 160, vcpu_used: 6, mem_mib_cap: 65536, mem_mib_used: 4096, live_sandboxes: 3 }),
 		rawNode({ host: "luyao0", site: "office", gpu: { free: 1, driver: "615", slices_total: 12, slices_free: 9, cards: [bigCard(0, true, true), bigCard(1)] } }));
-	eq(totalUsageLine(ns), "CPU 14 of 192 vCPU (64 real cores) · 12 of 112 GB in use · 3 running  |  GPU 3 of 12 slices in use · 2 running");
+	eq(totalUsageLine(ns), "In use: CPU 14 of 192 vCPU · memory 12 of 112 GB · GPU 3 of 12 slices");
 	eq(totalUsageLine(nodesOf(rawNode({ vcpu_cap: 10, vcpu_used: 1 }))).includes("GPU"), false);
 	eq(totalUsageLine([]), "No sandbox servers reported.");
 });
@@ -181,19 +181,20 @@ check("true capacity: slices at the host's cap; room from what the placer has op
 	const ns = nodesOf(s0, c1, mini);
 	const v = gpuServers(ns)[0];
 	eq([v.slicesTotal, v.cells.length, v.splitText], [32, 32, "8 slices of 8 GB per card, or a whole card"]);
-	eq(fleetWorkLine(ns), "room for 1 more (2 vCPU · 4 GB each) open to everyone, 498 at NUS for listed accounts", "2 GB warm slots are not room for 4 GB");
-	eq(serverCountWords(ns, 9), "3 sandbox servers, all taking work · 9 GB10 / AMD 395 machines rented whole");
+	eq(fleetWorkLine(ns), "room for 1 more (2 vCPU · 4 GB each), plus 498 at NUS for listed accounts", "2 GB warm slots are not room for 4 GB");
+	eq(fleetWorkLine(nodesOf(c1)).endsWith("at NUS, for listed accounts only"), true, "nothing open to everyone: no 0 is said");
+	eq(serverCountWords(ns, 9), "3 servers, all taking work, and 9 GB10 / AMD 395 machines that rent only whole");
 	const pools = cpuPools(ns);
 	eq(pools.map((p) => [p.kind, p.servers]), [["gvisor", 2], ["microvm", 1]]);
 	eq([pools[1].vcpuText, pools[1].memText, pools[1].pct], ["4 of 80 vCPU", "4 of 44.4 GB", 5]);
 	eq(cpuPools(nodesOf(mini)).length, 1, "one kind only: one bar");
 	eq(cpuPools(nodesOf(rawNode({ runtime: "firecracker", state: "draining" }))).length, 0);
 });
-check("a server's CPU bar has two halves, and only the kind it runs is on", () => {
-	const half = (runtime: string) => engineHalves(nodesOf(rawNode({ runtime }))[0]).map((h) => [h.kind, h.on]);
-	eq(half("gvisor"), [["gvisor", true], ["microvm", false]]);
-	eq(half("firecracker"), [["gvisor", false], ["microvm", true]]);
-	eq(half("unknown"), [], "not reported: no split is guessed");
+check("a server's CPU bar shows the real share: the one kind it runs has all of it", () => {
+	const parts = (runtime: string) => engineHalves(nodesOf(rawNode({ runtime }))[0]).map((h) => [h.kind, h.share]);
+	eq(parts("gvisor"), [["gvisor", 100]]);
+	eq(parts("firecracker"), [["microvm", 100]]);
+	eq(parts("unknown"), [], "not reported: no split is guessed");
 });
 check("slice dots: s0's 4 x 17 wrap to two lines of two cards; h0, an office box and one big card stay one plain row", () => {
 	const box = (host: string, n: number, mib: number, units: number, state = "active") => gpuServers(nodesOf(rawNode({ host, state, gpu: { free: n, driver: "615",
@@ -236,7 +237,7 @@ check("legend: one chip per site, tooltip carries the per-site numbers; summary 
 	const l = siteLegend(ROSTER_FIXTURE);
 	eq(l.map((x) => x.site), groupBySite(ROSTER_FIXTURE).map((g) => g.site));
 	for (const x of l) eq(/taking work/.test(x.title) && /vCPU/.test(x.title) && /GB/.test(x.title) && /running/.test(x.title), true, x.site);
-	eq(/^\d+ sandbox servers, \d+ taking work$/.test(serverCountWords(ROSTER_FIXTURE, 0)), true, "some are not");
+	eq(/^\d+ servers, \d+ taking work$/.test(serverCountWords(ROSTER_FIXTURE, 0)), true, "some are not");
 });
 
 export function run(): number {
