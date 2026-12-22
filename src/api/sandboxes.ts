@@ -338,7 +338,12 @@ export interface SandboxList {
 	stores?: SiteStores;
 	/** The rule for dedicated cards; absent on servers older than 2026-11-29. */
 	gpu_evict?: import("../lib/gpu-rental").GpuEvictPolicy;
+	/** CREATE FREEZE (deploy_infra sandbox-control/deprecate): `frozen` = this site makes no new old-style box for this
+	 *  caller (a create answers 410 retired); `use` = where new boxes come from; `end_at` = the end date of old boxes,
+	 *  epoch seconds. Absent on a server without the freeze: the old create form stays. */
+	create?: SiteCreateInfo;
 }
+export interface SiteCreateInfo { frozen: boolean; use?: string | null; end_at?: number | null }
 
 // ---------------------------------------------------------------------------
 // PER-SITE GPU FACTS MUST NOT RIDE ON A SANDBOX ROW.
@@ -757,6 +762,7 @@ export async function listSandboxesForSite(site: string): Promise<Sandbox[]> {
 	if (r.data?.stores && Array.isArray(r.data.stores.paths)) siteStores.set(site, r.data.stores);
 	if (r.data?.gpu_evict && typeof r.data.gpu_evict.enabled === "boolean") siteGpuEvict.set(site, r.data.gpu_evict);
 	if (Array.isArray(r.data?.ended)) siteEnded.set(site, r.data.ended);
+	if (r.data?.create && typeof r.data.create.frozen === "boolean") siteCreate.set(site, r.data.create);
 	return (r.data?.sandboxes ?? []).map((s) => ({ ...s, site, gpus_free: s.gpus_free ?? gpusFree }));
 }
 
@@ -824,8 +830,9 @@ async function sbxFront<T>(method: string, path: string, body?: unknown): Promis
 	return (enveloped ? json.data ?? {} : json) as T;
 }
 
-/** Rent a whole GB10 / AMD 395 machine. */
-export function createSbxSandbox(body: SbxCreateBody): Promise<SbxSandbox> {
+/** Make an sbx sandbox: a whole GB10 / AMD 395 machine (lib/legacy-gpu createBodyFor), or a sandbox on the sandbox
+ *  service's own servers (lib/sbx-create sbxCreateBody). */
+export function createSbxSandbox(body: SbxCreateBody | Record<string, unknown>): Promise<SbxSandbox> {
 	return sbxFront<SbxSandbox>("POST", "", body);
 }
 
@@ -915,7 +922,7 @@ export const SSH_COMMAND = SITE_SSH.home as string;
 // Those are two mechanisms and ONE user-facing concept. Rendering them as two
 // lists would make the user learn our plumbing, so both normalise to this.
 
-export type ShellKind = "sandbox" | "flowmesh-ssh";
+export type ShellKind = "sandbox" | "flowmesh-ssh" | "sbx";
 
 export interface ComputeShell {
 	/** Stable across polls and unique across sites. */
@@ -948,6 +955,10 @@ export interface ComputeShell {
 	idleEvictEnabled?: boolean | null;
 	/** Only set for kind "sandbox"; the delete button needs it. */
 	sandbox?: Sandbox;
+	/** Only set for kind "sbx": its sbx id, which Delete kills. */
+	sbxId?: string;
+	/** Only set for kind "sbx": what happens when it sits idle, and whether its home folder outlives it (lib/sbx-create SbxLife). */
+	sbxLife?: { gpu: boolean; pauses: boolean | null; homeKept: boolean | null };
 }
 
 function epochFromSeconds(v?: string | null): number | null {
@@ -1117,6 +1128,11 @@ export interface EndedBox {
 	expires_at?: string | null;
 	gpu?: string | null;
 	last_state?: { reason?: string; message?: string; hint?: string } | null;
+}
+const siteCreate = new Map<string, SiteCreateInfo>();
+/** The site's create freeze as its last list answer said it; null = not said (the old form stays). */
+export function createForSite(site: string): SiteCreateInfo | null {
+	return siteCreate.get(site) ?? null;
 }
 const siteEnded = new Map<string, EndedBox[]>();
 export function endedForSite(site: string): EndedBox[] {

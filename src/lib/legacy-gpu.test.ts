@@ -49,7 +49,8 @@ check("create body: one whole GPU, seconds, name in metadata, 24 h max", () => {
 check("ssh command comes from the answer; sbx- boxes match by id, ssh name or box name, never guessed", () => {
 	eq(sshCommandOf({ id: "a", ssh: { command: " ssh -p 1 u@h " } }), "ssh -p 1 u@h");
 	eq(sshCommandOf({ id: "a" }), null);
-	eq(isSbxBox("sbx-ab12"), true);
+	eq(isSbxBox("sbx-0123456789abcdef"), true);
+	eq(isSbxBox("sbx-ab12"), false, "a person's own sbx-ish name is not an sbx box");
 	eq(isSbxBox("dev"), false);
 	const list = [{ id: "sbx_1", ssh: { name: "sbx-aa" } }, { id: "sbx_2", metadata: { name: "sbx-bb" } }];
 	eq(sbxIdFor("sbx-aa", list), "sbx_1");

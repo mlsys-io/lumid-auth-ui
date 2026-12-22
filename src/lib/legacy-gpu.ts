@@ -90,7 +90,21 @@ export interface SbxSandbox {
 	ssh?: { site?: string; name?: string; command?: string } | null;
 	node_id?: string | null;
 	end_at?: string | number | null;
-	metadata?: { name?: string } | null;
+	/** String labels; a box made over SSH (or by the Sandboxes page) carries lumid.ssh.name / lumid.ssh.user. */
+	metadata?: Record<string, string> | null;
+	size?: string;
+	vcpu?: number;
+	mem_mib?: number;
+	/** Create only: optional folders the box did not get, and why. */
+	skipped_mounts?: { volume?: string; reason?: string }[] | null;
+	/** Where the account's old home is mounted, when it is. */
+	home_dir?: string;
+	/** Create (and get): the site folders the box mounts (ADR 0057); absent from a list answer. */
+	mounted?: { volume?: string; kind?: string }[] | null;
+	/** Create only: the box pauses at its idle time instead of being deleted. sbx drops it when any folder is mounted. */
+	auto_pause?: boolean;
+	/** The sbx template it runs ("base", "gpu-cuda"). */
+	template?: string;
 }
 
 /** The ssh command out of a create answer, or null. */
@@ -99,9 +113,10 @@ export function sshCommandOf(s: unknown): string | null {
 	return typeof c === "string" && c.trim() ? c.trim() : null;
 }
 
-/** A box on the page's list whose name starts "sbx-" is an sbx box: it is killed through sbx. */
+/** A box on the page's list named like the broker's legacy-site boxes ("sbx-" and 16 base36, lumid-broker
+ *  internal/sbx/legacysite/mapping.go) is an sbx box: it is killed through sbx. A person's own "sbx-dev" is not. */
 export function isSbxBox(name: string): boolean {
-	return name.startsWith("sbx-");
+	return /^sbx-[a-z0-9]{16}$/.test(name);
 }
 
 /** The sbx id of a listed box, by id, ssh name or box name; null when none matches (never a guess). */

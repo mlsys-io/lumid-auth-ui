@@ -53,6 +53,7 @@ import {
 	deleteSbxSandbox,
 	listSbxSandboxes,
 	SbxError,
+	createForSite,
 	endedForSite,
 	extendSandbox,
 	getSandboxWhy,
@@ -79,7 +80,6 @@ import {
 	imagesForSite,
 	isSshTaskActive,
 	listSandboxesForSite,
-	listAllSandboxesForSite,
 	idleWorkerShells,
 	sandboxToShell,
 	sshCommandForSite,
@@ -90,7 +90,6 @@ import {
 	type DatasetEntry,
 	type DatasetLimits,
 	type Sandbox,
-	type AdminSandbox,
 } from "../../api/sandboxes";
 import { fanoutForSites, listTasksForSite, listWorkersForSite, type FmFanout, type FmTask, type FmWorker } from "../../api/fm";
 
@@ -109,7 +108,15 @@ import { cacheLine, cacheRules, clearBlock, createHint, type DockerCacheInfo } f
 import { httpsUrl, inUseLine, poolLine, portsButtonLabel, portsNextStep, portsProblem } from "../../lib/ports";
 import { PUBLIC_SITE } from "./fleet-tab";
 import { AMD_SITE } from "./amd-notice";
-import { LEGACY_OPTIONS_NOTE, createBodyFor, errorWords, isSbxBox, legacyGpuRate, legacyPriceWords, sbxIdFor, sshCommandOf } from "../../lib/legacy-gpu";
+import { LEGACY_GPU_RATES, LEGACY_MAX_HOURS, LEGACY_OPTIONS_NOTE, createBodyFor, errorWords, isSbxBox, legacyGpuRate, legacyPriceWords, sbxIdFor, sshCommandOf, type SbxSandbox } from "../../lib/legacy-gpu";
+import {
+	SBX_FOLDERS, SBX_GPU_CHOICES, SBX_IDLE_HOURS, SBX_SIZES, foldersNote, gpuPriceWords, lifeOf, lifeWords, newNonce, sbxCardTypes, sbxConnect,
+	sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIsLive, sbxKeyReused, sbxListErrorWords, sbxNameProblem, sbxNameTaken, sbxShells,
+	sbxStateWord, sbxSummary, skippedWords, SBX_KEY_REUSED_WORDS,
+	type SbxGpu, type SbxLife, type SbxSize,
+} from "../../lib/sbx-create";
+import { getMyUsername } from "../../api/username";
+import { currentMySbx, reloadAdminBoxes, reloadMySbx, useMySbx, useSbxRoster } from "./sbx-data";
 
 /** Sites whose shells come from FlowMesh rather than sandbox-control. Admin-only:
  *  vast bills by the hour, which is exactly why it is not on the public tier. */
@@ -149,6 +156,7 @@ function Choice({ selected, onClick, title, detail, disabled }: {
 }
 
 function isLive(r: ComputeShell): boolean {
+	if (r.kind === "sbx") return sbxIsLive(r.state);
 	if (r.kind === "sandbox") return r.state === "Running" || r.state === "Queued" || r.state === "Pending";
 	return ["RUNNING", "DISPATCHED", "PENDING", "QUEUED"].includes(r.state);
 }
@@ -263,6 +271,174 @@ function expiresIn(ms: number | null): string {
 	return h >= 1 ? `${h}h` : `${Math.max(1, Math.floor(secs / 60))}m`;
 }
 
+// What sbx said about the boxes made in this browser (its list carries no `auto_pause` / `mounted`): kept per browser
+// so a row and its Delete confirmation say whether the home folder outlives the box. A convenience only: without it
+// the row says "kept only if mounted".
+// Kept per lum.id username (`sbx-made-v1:<user>`), so a second person in this browser never reads the first one's.
+const MADE_KEY = "sbx-made-v1";
+type Made = Record<string, Pick<SbxSandbox, "auto_pause" | "mounted" | "template">>;
+function readMade(user: string | null | undefined): Made {
+	if (!user) return {};
+	try { return JSON.parse(localStorage.getItem(`${MADE_KEY}:${user}`) ?? "{}") as Made; } catch { return {}; }
+}
+function rememberMade(user: string, s: SbxSandbox) {
+	try {
+		const all = readMade(user);
+		all[s.id] = { auto_pause: s.auto_pause, mounted: s.mounted ?? [], template: s.template };
+		const keep = Object.keys(all).slice(-50);
+		localStorage.setItem(`${MADE_KEY}:${user}`, JSON.stringify(Object.fromEntries(keep.map((k) => [k, all[k]]))));
+	} catch { /* storage unavailable: rows say "kept only if mounted" */ }
+}
+
+/** What New sandbox makes. "sbx" = a sandbox on the sandbox service; "site" = the old per-site form (sandbox-control),
+ *  offered while any site's list does not say `create.frozen: true`; "gb10" / "amd395" = a whole machine sbx rents
+ *  through an old site, offered on its own when that site's old form is frozen (lib/legacy-gpu.ts). */
+type CreateKind = "sbx" | "site" | "gb10" | "amd395";
+
+/** New sandbox on the sandbox service: the same box `ctl new sbx/NAME` makes (lib/sbx-create.ts), entered the same way.
+ *  Size, folders, how long it may sit idle, a name; a GPU (8 GB slices or a whole card) for admins: sbx rents GPUs to
+ *  the internal accounts on its allowlist, which Studio cannot read. */
+function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: () => void }) {
+	const [user, setUser] = useState<string | null | undefined>(undefined);
+	const [name, setName] = useState("dev");
+	const [size, setSize] = useState<SbxSize>("c2m4");
+	const [idle, setIdle] = useState<number>(SBX_IDLE_HOURS[0]);
+	const [gpu, setGpu] = useState<SbxGpu>("none");
+	const [folders, setFolders] = useState(true);
+	const [busy, setBusy] = useState(false);
+	const [made, setMade] = useState<{ name: string; connect: string; skipped: string[]; homeDir: string | null; life: SbxLife; hours: number } | null>(null);
+	// One nonce per submit: a second press after a failed or unanswered one re-sends the SAME create (sbx answers with
+	// the box it already made); any change to the form, or a success, makes the next press a new create.
+	const nonce = useRef<string | null>(null);
+	useEffect(() => { nonce.current = null; }, [name, size, idle, gpu, folders]);
+	const roster = useSbxRoster();
+	const cardTypes = useMemo(() => (roster?.status === "ok" ? sbxCardTypes(roster.roster.nodes) : []), [roster]);
+	// Your live boxes: a name one of them already has is refused here (the gateway enters a box by its name). sbx itself
+	// does not check names, and the gateway's per-person box limit is its own setting, which no API reads.
+	const mySbx = useMySbx();
+	useEffect(() => {
+		let alive = true;
+		getMyUsername().then((u) => { if (alive) setUser(u.username ?? null); }).catch(() => { if (alive) setUser(null); });
+		return () => { alive = false; };
+	}, []);
+	// A press that is a retry of an unanswered create (same nonce) may find its own box in the list: not "taken".
+	const problem = sbxNameProblem(name) ?? (nonce.current ? null : sbxNameTaken(name, mySbx.data?.list));
+	async function create() {
+		if (!user || problem) return;
+		setBusy(true); setMade(null);
+		if (!nonce.current) nonce.current = newNonce();
+		try {
+			const res = await createSbxSandbox(sbxCreateBody({ user, name, size, idleHours: idle, gpu, folders, nonce: nonce.current }));
+			nonce.current = null;
+			if (res?.id) rememberMade(user, res);
+			const n = name.trim();
+			setMade({ name: n, connect: sbxConnect(n), skipped: skippedWords(res.skipped_mounts), homeDir: res.home_dir || null,
+				life: lifeOf({ ...res, gpu: gpu !== "none" }), hours: idle });
+			toast.success(`creating ${n}`);
+			onCreated();
+		} catch (e: any) {
+			const reused = e instanceof SbxError ? sbxKeyReused(e.status, e.body) : null;
+			if (reused) {
+				// The answer to an earlier press was lost and its box has ended since. Read the list again; if a live box
+				// is there after all, it is the one this press made, else the next press is a new create.
+				await reloadMySbx().catch(() => undefined);
+				const n = name.trim();
+				const box = (currentMySbx()?.list ?? []).find((b) => !!reused.id && b.id === reused.id && sbxIsLive(sbxStateWord(b.state)));
+				if (box) {
+					nonce.current = null;
+					setMade({ name: n, connect: sbxConnect(n), skipped: [], homeDir: null, life: lifeOf(box), hours: idle });
+					toast.success(`${n} was already made`);
+					onCreated();
+				} else {
+					nonce.current = newNonce(); // a fresh key: the next press is a new create
+					toast.error(SBX_KEY_REUSED_WORDS);
+				}
+			} else {
+				toast.error(e instanceof SbxError ? sbxErrorWords(e.status, e.body)
+					: "The sandbox service did not answer. Press Create again: it will not make a second box.");
+			}
+		} finally { setBusy(false); }
+	}
+	return (
+		<div className="space-y-4" data-testid="sbx-create">
+			<Section title="Size">
+				<Choices aria-label="sandbox size">
+					{SBX_SIZES.map((z) => (
+						<Choice key={z.size} selected={size === z.size} onClick={() => setSize(z.size)}
+							title={`${z.vcpu} vCPU`} detail={`${z.memGi} GiB memory`} />
+					))}
+				</Choices>
+			</Section>
+			{isAdmin && (
+				<Section title="GPU">
+					<Choices aria-label="GPU">
+						{SBX_GPU_CHOICES.map((g) => (
+							<Choice key={g.value} selected={gpu === g.value} onClick={() => setGpu(g.value)} title={g.label} detail={g.detail} />
+						))}
+					</Choices>
+					{gpu !== "none" && <p className="mt-1.5 max-w-2xl text-xs text-ink-700" data-testid="sbx-gpu-price">{gpuPriceWords(gpu, cardTypes)}</p>}
+				</Section>
+			)}
+			<Section title="Folders">
+				<label className="flex max-w-2xl items-start gap-2 text-xs text-ink-700">
+					<input type="checkbox" className="mt-0.5" checked={folders} onChange={(e) => setFolders(e.target.checked)} data-testid="sbx-folders" />
+					<span>
+						{SBX_FOLDERS.map((f, i) => (
+							<Fragment key={f.volume}>{i > 0 && " · "}<code className="rounded bg-ink-50 px-1">{f.path}</code> {f.words}</Fragment>
+						))}
+						<span className="block text-ink-600" data-testid="sbx-folders-note">{foldersNote()}</span>
+					</span>
+				</label>
+			</Section>
+			<Section title="Access">
+				<div className="flex flex-wrap items-end gap-3">
+					<label className="text-xs text-ink-600">
+						Name
+						<input value={name} onChange={(e) => setName(e.target.value)} data-testid="sbx-name"
+							className="mt-1 block w-36 rounded-md border border-ink-300 px-2 py-1 text-sm font-mono" />
+					</label>
+					<label className="text-xs text-ink-600">
+						Idle time
+						<select value={idle} onChange={(e) => setIdle(Number(e.target.value))}
+							className="mt-1 block rounded-md border border-ink-300 px-2 py-1 text-sm">
+							{SBX_IDLE_HOURS.map((h) => <option key={h} value={h}>{h} h with nobody connected</option>)}
+						</select>
+					</label>
+					<span className="self-center font-mono text-xs text-ink-700">{problem ? "" : sbxConnect(name.trim())}</span>
+				</div>
+				{name && problem && <p className="mt-1 text-caption text-brick-700" role="alert">{problem}</p>}
+				{user === null && (
+					<p className="mt-2 text-caption text-ember-700" data-testid="sbx-no-username">
+						Choose your username first (Your username, above): the sandbox service names your boxes by it.
+					</p>
+				)}
+			</Section>
+			<div className="flex flex-wrap items-end justify-between gap-3 border-t border-ink-200 pt-3">
+				<p className="min-w-0 max-w-md text-meta text-ink-800" data-testid="create-summary">{sbxSummary({ size, idleHours: idle, gpu, folders })}</p>
+				<Button onClick={() => void create()} disabled={busy || !user || !!problem} data-testid="sbx-create-button">
+					{busy ? "creating…" : "Create sandbox"}
+				</Button>
+				{made && (
+					<div className="mt-2 w-full space-y-1 rounded-md border border-gold-200 bg-gold-50 px-3 py-2 text-xs text-ink-800" role="status" data-testid="sbx-made">
+						<div className="flex flex-wrap items-center gap-2">
+							<span className="min-w-0 flex-1">
+								{made.name} is being created. Connect with <code className="break-all rounded bg-card px-1 font-mono">{made.connect}</code>
+							</span>
+							<Button size="sm" variant="secondary" onClick={async () => {
+								try { await navigator.clipboard.writeText(made.connect); toast.success("Copied"); }
+								catch { toast.error("Clipboard failed"); }
+							}}>Copy</Button>
+						</div>
+						<div data-testid="sbx-made-life">{lifeWords(made.life, made.hours)}</div>
+						{made.homeDir && <div>Your old home is at <code className="rounded bg-card px-1">{made.homeDir}</code>.</div>}
+						{made.skipped.map((w) => <div key={w} className="text-ember-700">Not mounted: {w}</div>)}
+					</div>
+				)}
+			</div>
+		</div>
+	);
+}
+
 export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	// office is user-tier now; the GPU reservation is enforced in sandbox-control,
 	// not by hiding the site. NUS stays admin-only.
@@ -279,6 +455,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	// the list of their running sandboxes -- below the fold. Creating is
 	// occasional; looking is constant.
 	const [createOpen, setCreateOpen] = useState(false);
+	// What the dialog makes; null = not picked yet (the old form while any site still makes old boxes, else sbx).
+	const [createKindPicked, setCreateKind] = useState<CreateKind | null>(null);
 	// Which running sandbox's ports are being edited ("site/name"), if any.
 	const [editingPorts, setEditingPorts] = useState<string | null>(null);
 	// B5 (2026-11-29): the "Why?" report under a row, keyed site/name.
@@ -502,12 +680,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	}
 
 	const boxes = useFanout<Sandbox>(() => fanoutForSites(sites, listSandboxesForSite), 20_000);
-	// EVERYONE'S sandboxes, admin+ only. The list above is per-caller by design (a user sees their
-	// own); an operator deciding who holds which GPU needs the whole site, renter included.
-	const everyone = useFanout<AdminSandbox>(
-		() => (isAdmin ? fanoutForSites(sites, listAllSandboxesForSite) : Promise.resolve({ items: [], sites: [] })),
-		30_000,
-	);
+	// EVERYONE'S sandboxes (admins) and your own sbx sandboxes are the shared reads in sbx-data.ts: the usage section at the
+	// bottom (GpusTab) counts from the very same answers, so this list and those numbers never disagree.
+	const mySbx = useMySbx();
 	const shells = useFanout<FmTask>(
 		() => (isAdmin ? fanoutForSites(SSH_TASK_SITES, (site) => listTasksForSite(site, SSH_TASKS)) : Promise.resolve(EMPTY)),
 		20_000,
@@ -529,14 +704,17 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 		boxRoster.refresh();
 		// The admin table too: after a create or delete it would otherwise trail the list above by
 		// up to its 30s poll, showing a sandbox that is gone (or missing one that exists).
-		everyone.refresh();
-	}, [boxes, shells, everyone, boxRoster]);
+		if (isAdmin) void reloadAdminBoxes();
+		void reloadMySbx();
+	}, [boxes, shells, boxRoster, isAdmin]);
 
 	const rows = useMemo(() => {
 		// A task list is history as well as state, so filter BEFORE mapping: only
 		// sessions that could still be connected to belong beside a live sandbox.
 		const live = (shells.data?.items ?? []).filter((t) => t.task_type === "ssh" && isSshTaskActive(t));
 		const merged = [
+			// Your boxes on the sandbox service first: new boxes are made there.
+			...sbxShells(mySbx.data?.list ?? [], mySbx.data?.me ?? null, readMade(mySbx.data?.me)),
 			...(boxes.data?.items ?? []).map(sandboxToShell),
 			...live.map(sshTaskToShell),
 			// Idle machines last: a live session is what someone is looking for, and
@@ -548,7 +726,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 			if (d !== 0) return d;
 			return (a.site + a.name).localeCompare(b.site + b.name);
 		});
-	}, [boxes.data, shells.data, boxRoster.data]);
+	}, [boxes.data, shells.data, boxRoster.data, mySbx.data]);
+	const sbxListError = mySbx.data?.error ? sbxListErrorWords(mySbx.data.error.status) : null;
 
 	// One strip over both sources: a site that did not answer must be VISIBLE as
 	// unanswered, or an empty table and a 403 look identical.
@@ -741,6 +920,28 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 		if (gpu !== 1) setGpu(1);
 	}, [dedicated, gpuSizes, gpuSlice, gpu]);
 
+	// CREATE FREEZE (2026-12-22): a site whose list says `create.frozen: true` makes no old-style box for this person. The
+	// old form, with every option it has, stays for every site that does not say so (absent = not frozen).
+	const frozenSite = (s: string) => createForSite(s)?.frozen === true;
+	const openSites = sites.filter((s) => !frozenSite(s));
+	const oldFormOpen = openSites.length > 0;
+	// A whole GB10 / AMD 395 is offered on its own only when its site's old form is frozen (the old form offers it otherwise).
+	const wholeKinds = ([["gb10", "office"], ["amd395", AMD_SITE]] as const).filter(([, s]) => sites.includes(s) && frozenSite(s));
+	const createKind: CreateKind = createKindPicked && (createKindPicked !== "site" || oldFormOpen)
+		&& (createKindPicked === "sbx" || createKindPicked === "site" || wholeKinds.some(([k]) => k === createKindPicked))
+		? createKindPicked : oldFormOpen ? "site" : "sbx";
+	useEffect(() => {
+		if (createKind === "site" && !openSites.includes(target)) setTarget(openSites[0] ?? target);
+		else if (createKind === "gb10") setTarget("office");
+		else if (createKind === "amd395") setTarget(AMD_SITE);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [createKind, openSites.join(","), target]);
+	// Saved images start only at home and the office, and only where the old form still makes boxes.
+	const imageSites = IMAGE_SITES.filter((s) => openSites.includes(s));
+	const wholeRate = createKind === "gb10" || createKind === "amd395" ? LEGACY_GPU_RATES[createKind] : null;
+	const wholeTtlMax = Math.min(ttlInfo?.gpu_max_hours ?? LEGACY_MAX_HOURS, LEGACY_MAX_HOURS);
+	const wholeTtlOptions = [2, 8, 24, 48].filter((h) => h <= wholeTtlMax);
+
 	const reloadIdent = useCallback(async () => {
 		try { setIdent(await getUsername(target)); } catch { setIdent(null); }
 	}, [target]);
@@ -853,6 +1054,22 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 			toast.error(e?.response?.data?.detail ?? `could not create the sandbox on ${target}`);
 		} finally { setBusy(false); }
 	}
+	async function onCreateWhole() {
+		const body = wholeRate ? createBodyFor({ site: target, product: wholeRate.product, name, ttlHours: Math.min(ttl, wholeTtlMax) }) : null;
+		if (!body) return;
+		setBusy(true);
+		setSbxMade(null);
+		try {
+			const made = await createSbxSandbox(body);
+			toast.success(`creating ${name} on ${target}`);
+			setSbxMade({ name, command: sshCommandOf(made) });
+			boxes.refresh();
+			void reloadMySbx();
+		} catch (e: any) {
+			if (e instanceof SbxError) { toast.error(errorWords(e.status, e.body)); return; }
+			toast.error(`could not create the sandbox on ${target}`);
+		} finally { setBusy(false); }
+	}
 	// Closing the dialog (or leaving the page) stops a waiting create.
 	useEffect(() => { if (!createOpen) { stopWaiting.current = true; setSbxMade(null); } }, [createOpen]);
 	useEffect(() => () => { stopWaiting.current = true; }, []);
@@ -878,6 +1095,18 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	async function onDelete(r: ComputeShell) {
 		// Say what is NOT destroyed. Deleting a container people have files in is
 		// exactly where a confirmation should state the blast radius.
+		if (r.kind === "sbx") {
+			// A sandbox-service box: whether its home outlives it depends on whether the home folder was mounted.
+			if (!r.sbxId || !confirm(sbxDeleteWords(r.name, r.sbxLife ?? { gpu: false, pauses: null, homeKept: null }))) return;
+			try {
+				await deleteSbxSandbox(r.sbxId);
+				toast.success(`deleted ${r.name}`);
+				void reloadMySbx();
+			} catch (e: any) {
+				toast.error(e instanceof SbxError ? sbxErrorWords(e.status, e.body) : "could not delete: the sandbox service did not answer");
+			}
+			return;
+		}
 		if (!confirm(`Delete sandbox "${r.name}" on ${r.site}?\n\nYour /home is kept — only the container goes.`)) return;
 		try {
 			if (isSbxBox(r.name)) {
@@ -1003,14 +1232,69 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 					<button onClick={() => setCreateOpen(false)}
 						className="text-ink-600 hover:text-ink-700" aria-label="Close">✕</button>
 				</div>
+				{/* WHAT TO MAKE (2026-12-22): a sandbox on the sandbox service, or the old per-site box (every option it ever had)
+				    while the site still makes them, or -- once its site is frozen -- a whole GB10 / AMD 395 rented through sbx. */}
+				<div className="mb-4">
+					<Section title="What to make">
+						<Segmented aria-label="what to make" value={createKind} onChange={(v) => setCreateKind(v)}
+							options={[
+								{ value: "sbx" as CreateKind, label: "Sandbox service", title: "A sandbox on the sandbox service: CPU (and GPU for admins), entered with ctl enter sbx/NAME" },
+								...(oldFormOpen ? [{ value: "site" as CreateKind, label: "At a site", title: "A box at home, office, NUS or the AMD lab, with Docker, images, ports, data and GPU options" }] : []),
+								...wholeKinds.map(([k]) => ({ value: k as CreateKind, label: `Whole ${LEGACY_GPU_RATES[k].label}`, title: "The whole machine, rented by the hour" })),
+							]} />
+					</Section>
+				</div>
+				{createKind === "sbx" ? (
+					<SbxCreateForm isAdmin={isAdmin} onCreated={() => void reloadMySbx()} />
+				) : createKind !== "site" ? (
+					<div className="space-y-4" data-testid="whole-machine-create">
+						<Section title="The machine">
+							<p className="max-w-xl text-xs text-ink-700" data-testid="legacy-options-note">{LEGACY_OPTIONS_NOTE}</p>
+						</Section>
+						<Section title="Access">
+							<label className="text-xs text-ink-600">
+								Name
+								<input value={name} onChange={(e) => setName(e.target.value)}
+									className="mt-1 block w-32 rounded-md border border-ink-300 px-2 py-1 text-sm" />
+							</label>
+						</Section>
+						<div className="flex flex-wrap items-end justify-between gap-3 border-t border-ink-200 pt-3">
+							<p className="min-w-0 max-w-md text-meta text-ink-800" data-testid="create-summary">
+								{wholeRate ? legacyPriceWords(wholeRate, Math.min(ttl, wholeTtlMax)) : ""}
+							</p>
+							<div className="flex items-end gap-3">
+								<label className="text-xs text-ink-600">
+									Expires after
+									<select value={Math.min(ttl, wholeTtlMax)} onChange={(e) => setTtl(Number(e.target.value))}
+										className="mt-1 block rounded-md border border-ink-300 px-2 py-1 text-sm">
+										{wholeTtlOptions.map((h) => <option key={h} value={h}>{h}h</option>)}
+									</select>
+								</label>
+								<Button onClick={() => void onCreateWhole()} disabled={busy || !name || !wholeRate}>
+									{busy ? "creating…" : "Create sandbox"}
+								</Button>
+							</div>
+							{sbxMade && (
+								<div className="mt-2 flex w-full flex-wrap items-center gap-2 rounded-md border border-gold-200 bg-gold-50 px-3 py-2 text-xs text-ink-800"
+									role="status" data-testid="sbx-made">
+									<span className="min-w-0 flex-1">
+										{sbxMade.command
+											? <>{sbxMade.name} is being created. Connect with <code className="break-all rounded bg-card px-1 font-mono">{sbxMade.command}</code></>
+											: <>{sbxMade.name} is being created. It appears in the list below with its connect command.</>}
+									</span>
+								</div>
+							)}
+						</div>
+					</div>
+				) : (<>
 				{/* THE FORM IN FOUR STEPS (2026-11-29, "improve the selection panel"): where, what it runs on, what it
 				    runs, how you reach it -- then one line saying what you are about to rent, beside the button. Every
 				    control and its state is unchanged; only the grouping is. */}
 				<div className="space-y-4">
-					{sites.length > 1 && (
+					{openSites.length > 1 && (
 						<Section title="Site">
 							<Segmented aria-label="site" value={target} onChange={(v) => setTarget(v)}
-								options={sites.map((x) => ({ value: x, label: x }))} />
+								options={openSites.map((x) => ({ value: x, label: x }))} />
 						</Section>
 					)}
 
@@ -1412,6 +1696,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 						</div>
 					</details>
 				)}
+				</>)}
 				</div>
 				</div>
 				)}
@@ -1432,8 +1717,14 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 									<li key={`${im.repo}@${im.digest}`} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
 										<span className="min-w-0 font-mono text-ink-800" title={im.ref}>{imageLine(im)}</span>
 										<span className="flex gap-1.5">
-											<button className="rounded-md border border-ink-200 px-2 py-0.5 text-ink-700 hover:bg-ink-50"
-												onClick={() => { setTarget(IMAGE_SITES.includes(target) ? target : "home"); setImage(CUSTOM_IMAGE); setCustomImage(im.ref); setImagesOpen(false); setCreateOpen(true); }}>
+											<button className="rounded-md border border-ink-200 px-2 py-0.5 text-ink-700 hover:bg-ink-50 disabled:opacity-50"
+												disabled={!imageSites.length} data-testid="image-new-box"
+												title={imageSites.length ? undefined : "New boxes at home and the office are made on the sandbox service now, which does not start saved images yet."}
+												onClick={() => {
+													if (!imageSites.length) return;
+													setTarget(imageSites.includes(target) ? target : imageSites[0]); setCreateKind("site");
+													setImage(CUSTOM_IMAGE); setCustomImage(im.ref); setImagesOpen(false); setCreateOpen(true);
+												}}>
 												New box from it
 											</button>
 											<button className="rounded-md border border-ink-200 px-2 py-0.5 text-ink-600 hover:bg-brick-50 hover:text-brick-700"
@@ -1726,9 +2017,14 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				</p>
 			</div>
 
+			{sbxListError && (
+				<p className="mb-2 rounded-md border border-ember-200 bg-ember-50 px-3 py-2 text-caption text-ember-700" role="status" data-testid="sbx-list-error">
+					{sbxListError}
+				</p>
+			)}
 			{/* No sandboxes: say what one is and how to get one, instead of a bare
-			    table header cut off at 390 px (2026-11-28 sweep). */}
-			{!rows.length && !boxes.loading ? (
+			    table header cut off at 390 px (2026-11-28 sweep). Not while a list could not be read: that is not "none". */}
+			{!rows.length && !boxes.loading && !sbxListError ? (
 				<div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-ink-300 bg-card px-4 py-3"
 					data-testid="sandboxes-empty">
 					<p className="min-w-0 max-w-2xl text-meta text-ink-700">
@@ -1743,7 +2039,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 						{keys && keys.length === 0 ? "Add an SSH key" : "New sandbox"}
 					</Button>
 				</div>
-			) : (
+			) : !rows.length ? null : (
 			<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
 				<table className="w-full text-sm">
 					<thead className="bg-ink-50 text-left text-xs uppercase text-ink-600">
@@ -1765,12 +2061,16 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 								<td className="px-3 py-2">
 									<div className="font-medium text-ink-900">{r.name}</div>
 									<div className="font-mono text-xs text-ink-600">
-										{r.kind === "sandbox" ? r.sandbox?.pod : "flowmesh ssh task"}
+										{r.kind === "sandbox" ? r.sandbox?.pod : r.kind === "sbx" ? r.detail : "flowmesh ssh task"}
 										{r.sandbox?.gpu_slice
 											? ` · ${r.sandbox.gpu_slice_label ?? `GPU slice ${r.sandbox.gpu_slice}`}`
 											: r.gpu ? ` · ${r.gpu} dedicated GPU${r.gpu > 1 ? "s" : ""}` : ""}
 										{r.node ? ` · ${machineName(r.node)}` : ""}
 									</div>
+									{/* Only where the site's list says so (create.frozen): until then an old box is just a box. */}
+									{r.kind === "sandbox" && !isSbxBox(r.name) && createForSite(r.site)?.frozen === true && (
+										<div className="text-micro text-ember-700" data-testid="old-box-note">Old SSH box: {r.site} makes no new ones; it runs until it expires. New boxes come from the sandbox service.</div>
+									)}
 								</td>
 								<td className="px-3 py-2">
 									<StatePill r={r} />
@@ -1828,8 +2128,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 									)}
 								</td>
 								<td className="px-3 py-2 text-xs text-ink-600">{r.owner ?? "you"}</td>
-								<td className="px-3 py-2 text-xs text-ink-600">
-									{expiresIn(r.expiresAt)}
+								<td className="px-3 py-2 text-xs text-ink-600" data-testid={r.kind === "sbx" ? "sbx-due" : undefined}>
+									{/* A sandbox-service box has no expiry: its time is an IDLE limit, and it pauses or is deleted then. */}
+									{r.kind === "sbx" && r.sbxLife ? sbxDueWords(r.sbxLife, r.expiresAt) : expiresIn(r.expiresAt)}
 									{(() => {
 										const idle = idleLabel(r);
 										return idle ? (
@@ -1842,7 +2143,14 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 									})()}
 								</td>
 								<td className="px-3 py-2 text-right">
-									{r.kind === "sandbox" ? (
+									{r.kind === "sbx" ? (
+										/* A sandbox-service box: Delete kills it through sbx. There is no Extend (its time is an idle limit) and
+										   no Why? (that is sandbox-control's). */
+										<button onClick={() => onDelete(r)} disabled={r.state === "Terminating"} data-testid="sbx-delete"
+											className="rounded-md border border-ink-200 px-2 py-1 text-xs text-ink-600 enabled:hover:bg-brick-50 enabled:hover:text-brick-700 disabled:cursor-not-allowed disabled:opacity-40">
+											{r.state === "Terminating" ? "Deleting…" : "Delete"}
+										</button>
+									) : r.kind === "sandbox" ? (
 										/* Deleting twice is the natural thing to do when the row is still
 										   there after the first click, and the second one 404s. The row
 										   stays visible (so the shutdown is legible) but is not clickable. */
@@ -1966,7 +2274,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 			{/* GPUs AT EVERY SITE (2026-11-29, operator: "research-fleet/gpus merge into research-fleet/sandboxes"): every
 			    card, how it is split (whole / MIG slices / shares) and who has it -- for everyone, where renting happens. */}
 			<section id="gpus" className="mt-8 scroll-mt-4" data-testid="sandboxes-gpus">
-				<GpusTab admin={isAdmin ? { items: everyone.data?.items ?? [], sites: everyone.data?.sites ?? [] } : null} />
+				<GpusTab admin={isAdmin} mine />
 			</section>
 
 		</TabShell>

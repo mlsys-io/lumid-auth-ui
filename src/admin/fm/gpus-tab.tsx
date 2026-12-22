@@ -4,21 +4,27 @@
 // list also carries every CPU box and the renter's email, so it replaces the old per-machine tables AND the separate
 // "All sandboxes" table (operator: "consolidate and optimize this page", "not showing due").
 // Data: sandbox-control GET /api/gpu-map per site (+ /api/admin/sandboxes for admins). Words: lib/gpu-rental.ts (tested).
-import { useCallback, useEffect, useMemo, useState } from "react";
+//
+// USAGE IS ONE COUNT (2026-12-22, operator: "the ui need to align in usage"). "Who has what" lists sbx sandboxes from the
+// roster the server grid counts (one row per server with sandboxes; the roster names no owners) plus the whole GB10 /
+// AMD 395 boxes sbx rents through an old site. sandbox-control's own boxes are OLD SSH boxes: a separate list, "Old SSH
+// boxes (being retired)", never counted as sbx usage. A machine the sbx roster lists is drawn once, as its sbx tile,
+// even while its agent reports no GPU yet. Words: lib/sbx-usage.ts, lib/sbx-roster-view.ts (both tested).
+// Every number comes from sbx-data useSbxUsage → lib/sbx-usage sbxUsage (one merged read, one selector), the same call
+// the /code summary bar makes, so /code Overview, /code Users / Keys and this page count the same sandboxes.
+import { useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { SbxSection, SiteTag, siteTileCls, useSbxRoster } from "./sbx-servers";
-import { gpuServers } from "../../lib/sbx-roster-view";
-import { getGpuMap, SANDBOX_SITES, type AdminSandbox } from "../../api/sandboxes";
+import { SbxSection, SiteTag, siteTileCls } from "./sbx-servers";
+import { useSbxUsage } from "./sbx-data";
+import { oldBoxesNote, oldBoxesTitle, whoHasWhatTitle, type UsageRow } from "../../lib/sbx-usage";
+import { SANDBOX_SITES } from "../../api/sandboxes";
 import { machineName, siteName } from "../../lib/fleet-view";
 import { listTasksForSite, listWorkers, type FmTask, type FmWorker } from "../../api/fm";
 import { onWorkerFor, whoIs, workerJobRows } from "../../lib/worker-jobs";
 import { fetchAdminUsers } from "../../api/super-admin";
-import {
-	RENTAL_KIND_WORD, dueIn, nodeFree, nodeSplit, rentalRows, shortCard,
-	type GpuMap, type GpuMapNode, type RentalRow,
-} from "../../lib/gpu-rental";
+import { RENTAL_KIND_WORD, dueIn, nodeSplit, shortCard, type GpuMapNode, type RentalRow } from "../../lib/gpu-rental";
 
 const KIND_TONE: Record<RentalRow["kind"], string> = {
 	dedicated: "border-plum-300 bg-plum-50 text-plum-700",
@@ -28,6 +34,9 @@ const KIND_TONE: Record<RentalRow["kind"], string> = {
 	cpu: "border-ink-300 bg-card text-ink-700",
 };
 const KIND_WORD: Record<RentalRow["kind"], string> = { ...RENTAL_KIND_WORD, cpu: "CPU" };
+const USAGE_TONE: Record<UsageRow["kind"], string> = {
+	CPU: KIND_TONE.cpu, GPU: KIND_TONE.slice, "Whole GB10": KIND_TONE.dedicated, "Whole AMD 395": KIND_TONE.dedicated,
+};
 
 /** A site whose machines rent differently says so on its own row. AMD (2026-12-15): each box is one Radeon 8060S APU
  *  rented whole -- the card, the machine's memory (GPU and CPU share it) and its cores -- and its FlowMesh worker stops
@@ -82,7 +91,8 @@ function MachineCard({ n, site }: { n: GpuMapNode; site: string }) {
 	);
 }
 
-type SiteState = { map: GpuMap | null; error: string | null };
+// The shared reads (roster, GPU maps, admin list, your own sbx list) and the ONE usage selector live in sbx-data.ts.
+export { useGpuMaps, useSbxUsage, type AdminBoxes } from "./sbx-data";
 
 /** user id -> email + name, for naming a job's submitter. Read once, all pages (an unreadable list leaves ids as recorded). */
 function useUserDirectory(enabled: boolean) {
@@ -135,53 +145,33 @@ function useWorkerJobs(enabled: boolean) {
 	}, [enabled]);
 	return data;
 }
-export interface AdminBoxes { items: AdminSandbox[]; sites: { site: string; ok: boolean; error?: string | null }[] }
 
 /** `show` picks one half for pages that place them apart (lum.id/code: machines on Overview, "Who has what" on
  *  Users / Keys, operator 2026-11-30); the Sandboxes page shows both. */
 /** `compact` = embedded in another page (lum.id/code): headings in that page's style, no Refresh of its own (the map
  *  refreshes itself every 30 s). */
-export default function GpusTab({ admin, show = "all", compact = false }: { admin?: AdminBoxes | null; show?: "all" | "machines" | "rentals"; compact?: boolean }) {
+export default function GpusTab({ admin = false, mine = true, show = "all", compact = false }: {
+	/** The viewer is an admin: the admin box list is read too (every renter, every CPU box). */
+	admin?: boolean;
+	/** Also read the viewer's own sbx list (default on, so /code and the Sandboxes page count your own unlisted GB10 /
+	 *  AMD 395 box the same way). */
+	mine?: boolean;
+	show?: "all" | "machines" | "rentals"; compact?: boolean;
+}) {
 	const headCls = compact ? "text-sm font-medium text-ink-800" : "text-sm font-semibold text-ink-800";
-	const [state, setState] = useState<Record<string, SiteState>>({});
-	const sbxRes = useSbxRoster();
-	// The roster names no card model; sandbox-control's GPU map does (nvidia.com/gpu.product), by machine name.
-	const gpuModels = useMemo(() => {
-		const m = new Map<string, string>();
-		for (const s of Object.values(state)) for (const n of s.map?.nodes ?? []) if (n.product) m.set(machineName(n.node).toLowerCase(), shortCard(n.product));
-		return m;
-	}, [state]);
-	const sbxGpuHosts = useMemo(
-		() => new Set(sbxRes?.status === "ok" ? gpuServers(sbxRes.roster.nodes).map((v) => v.host.toLowerCase()) : []), [sbxRes]);
-	const [loading, setLoading] = useState(true);
-	const [now, setNow] = useState(() => Date.now());
-	const load = useCallback(async () => {
-		setLoading(true);
-		const res = await Promise.all(SANDBOX_SITES.map(async (s) => {
-			try { return [s, { map: await getGpuMap(s), error: null }] as const; }
-			catch (e) {
-				const code = (e as { response?: { status?: number } }).response?.status;
-				return [s, { map: null, error: code ? `HTTP ${code}` : "no answer" }] as const;
-			}
-		}));
-		setState(Object.fromEntries(res)); setLoading(false); setNow(Date.now());
-	}, []);
-	useEffect(() => {
-		void load();
-		const t = setInterval(() => { void load(); }, 30_000);
-		return () => clearInterval(t);
-	}, [load]);
-
-	const maps = useMemo(() => SANDBOX_SITES.map((site) => ({ site, map: state[site]?.map ?? null })), [state]);
-	const rows = useMemo(() => rentalRows(maps, admin?.items ?? [], SANDBOX_SITES), [maps, admin]);
-	const fmJobs = useWorkerJobs(!!admin && show !== "machines");
-	const directory = useUserDirectory(!!admin && show !== "machines");
+	// EVERY number here comes from ONE selector over ONE merged read (sbx-data useSbxUsage → lib/sbx-usage sbxUsage), the
+	// same one the /code summary bar reads, so the bar, the grid, the legend and Who has what can never disagree.
+	const { usage, roster: sbxRes, models: gpuModels, maps, adminBoxes } = useSbxUsage({ admin, mine });
+	const { state, loading, reload: load, at } = maps;
+	const now = at || Date.now();
+	const running = usage.running;
+	const oldRows = usage.old;
+	const fmJobs = useWorkerJobs(admin && show !== "machines");
+	const directory = useUserDirectory(admin && show !== "machines");
 	const jobs = useMemo(() => (fmJobs ? workerJobRows(fmJobs.tasks, fmJobs.workers, SANDBOX_SITES) : null), [fmJobs]);
-	const unreadable = (admin?.sites ?? []).filter((x) => !x.ok);
-	const rest = useMemo(() => SANDBOX_SITES.flatMap((site) => (state[site]?.map?.nodes ?? [])
-		.filter((n) => !sbxGpuHosts.has(machineName(n.node).toLowerCase())).map((n) => ({ site, n }))), [state, sbxGpuHosts]);
-	const viaApi = useMemo(() => rest.filter(({ n }) => /GB10|8060S/i.test(n.product ?? "")), [rest]);
-	const outside = useMemo(() => rest.filter((x) => !viaApi.includes(x)), [rest, viaApi]);
+	const unreadable = (adminBoxes?.sites ?? []).filter((x) => !x.ok);
+	const viaApi = usage.wholeMachines;
+	const outside = usage.outside;
 
 	return (
 		<div className="space-y-4" data-testid="fleet-gpus">
@@ -205,10 +195,9 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 				)}
 			</div>
 
-				<SbxSection res={sbxRes} models={gpuModels}
+				<SbxSection res={sbxRes} models={gpuModels} usage={usage}
 					// GB10 and Radeon 8060S machines are created, billed and killed through the sandbox API now (their own site runs the box):
 					// they sit in the same grid as every other server, no heading of their own (operator 2026-12-22).
-					extraCount={viaApi.length}
 					extras={viaApi.map(({ site, n }) => <MachineCard key={`${site}/${n.node}`} n={n} site={site} />)}
 					others={(() => {
 					// Machines sandbox control doesn't run (old k8s MIG / KAI maps): listed apart, same card shape.
@@ -230,15 +219,9 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 
 			{show !== "machines" && <div data-testid="gpu-rentals">
 				<div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-					<h3 className={headCls}>
-						Who has what <span className="font-normal text-ink-600">— {rows.length} {rows.length === 1 ? "rental" : "rentals"}
-							{admin ? ", every GPU and CPU sandbox (admin view)" : ", every GPU rental at every site"}</span>
+					<h3 className={headCls} data-testid="who-has-what-title" data-count={running?.total ?? ""}>
+						Who has what <span className="font-normal text-ink-600">— sbx sandboxes, {whoHasWhatTitle(running)}</span>
 					</h3>
-					{unreadable.length > 0 && (
-						<span className="text-caption text-ember-700">
-							{unreadable.map((x) => <span key={x.site} className="ml-2" title={x.error ?? undefined}>{x.site}: CPU boxes unreadable</span>)}
-						</span>
-					)}
 				</div>
 				<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
 					<table className="w-full min-w-[48rem] text-caption">
@@ -251,33 +234,86 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 							</tr>
 						</thead>
 						<tbody className="divide-y divide-ink-100">
-							{rows.map((r) => (
-								<tr key={r.key} className="align-top" data-testid="gpu-rental-row">
+							{usage.rows.map((r) => (
+								<tr key={r.key} className="align-top" data-testid="sbx-usage-row" data-source={r.source} data-count={r.count}>
 									<td className="py-1.5 pl-3 pr-3">
-										<div className="text-ink-900">{r.user ?? "—"}</div>
-										{r.email && <div className="text-micro text-ink-600">{r.email}</div>}
+										{r.who
+											? <><div className="text-ink-900">{r.who}</div>{r.email && <div className="text-micro text-ink-600">{r.email}</div>}</>
+											: <span className="text-ink-600" title="The sbx roster counts sandboxes per server; it names no owners.">not listed by sbx</span>}
 									</td>
-									<td className="py-1.5 pr-3 font-mono text-ink-700">{r.sandbox}</td>
+									<td className={cn("py-1.5 pr-3 text-ink-700", r.source === "legacy" && "font-mono")}>{r.sandbox}</td>
 									<td className="whitespace-nowrap py-1.5 pr-3 text-ink-700">
-										{r.site}{r.machine ? ` · ${machineName(r.machine)}` : " · waiting for a machine"}
+										{siteName(r.site) || r.site}{r.machine ? ` · ${machineName(r.machine)}` : " · waiting for a machine"}
 									</td>
 									<td className="py-1.5 pr-3">
-										<span className={cn("rounded-full border px-2 text-micro", KIND_TONE[r.kind])}>{KIND_WORD[r.kind]}</span>
+										<span className={cn("whitespace-nowrap rounded-full border px-2 text-micro", USAGE_TONE[r.kind])}>{r.kind}</span>
 									</td>
 									<td className="py-1.5 pr-3 text-ink-700">{r.what}</td>
-									<td className="py-1.5 pr-3 text-ink-700">{r.phase}</td>
+									<td className="py-1.5 pr-3 text-ink-700">{r.state}</td>
 									<td className={cn("py-1.5 pr-3", r.useWarn ? "text-ember-700" : "text-ink-700")}>{r.use}</td>
 									<td className={cn("whitespace-nowrap py-1.5 pr-3", r.due != null && r.due - now < 3600_000 ? "text-ember-700" : "text-ink-700")}
-										title={r.due != null ? new Date(r.due).toLocaleString() : "no due time reported"} data-testid="gpu-rental-due">
-										{dueIn(r.due, now)}
+										title={r.due != null ? new Date(r.due).toLocaleString() : "no due time reported"}>
+										{r.due != null ? dueIn(r.due, now) : "—"}
 									</td>
 								</tr>
 							))}
-							{!rows.length && (
-								<tr><td colSpan={8} className="px-3 py-4 text-center text-ink-600">{loading ? "Loading…" : "Nothing is rented right now."}</td></tr>
+							{!usage.rows.length && (
+								<tr><td colSpan={8} className="px-3 py-4 text-center text-ink-600">
+									{!sbxRes || loading ? "Loading…" : running ? "No sbx sandbox is running right now." : whoHasWhatTitle(null)}
+								</td></tr>
 							)}
 						</tbody>
 					</table>
+				</div>
+
+				<div className="mt-5" data-testid="old-ssh-boxes">
+					<div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+						<h3 className={headCls} data-testid="old-ssh-boxes-title" data-count={oldRows.length}>{oldBoxesTitle(oldRows.length)}</h3>
+						{unreadable.length > 0 && (
+							<span className="text-caption text-ember-700">
+								{unreadable.map((x) => <span key={x.site} className="ml-2" title={x.error ?? undefined}>{x.site}: CPU boxes unreadable</span>)}
+							</span>
+						)}
+					</div>
+					<p className="mb-2 max-w-3xl text-caption text-ink-600">{oldBoxesNote(admin)}</p>
+					{oldRows.length > 0 && (
+					<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
+						<table className="w-full min-w-[48rem] text-caption">
+							<thead className="bg-ink-50 text-left text-micro uppercase text-ink-600">
+								<tr>
+									<th className="py-1.5 pl-3 pr-3 font-medium">Who</th><th className="py-1.5 pr-3 font-medium">Sandbox</th>
+									<th className="py-1.5 pr-3 font-medium">Where</th><th className="py-1.5 pr-3 font-medium">Kind</th>
+									<th className="py-1.5 pr-3 font-medium">Size</th><th className="py-1.5 pr-3 font-medium">State</th>
+									<th className="py-1.5 pr-3 font-medium">GPU use, last hour</th><th className="py-1.5 pr-3 font-medium">Due</th>
+								</tr>
+							</thead>
+							<tbody className="divide-y divide-ink-100">
+								{oldRows.map((r) => (
+									<tr key={r.key} className="align-top" data-testid="gpu-rental-row">
+										<td className="py-1.5 pl-3 pr-3">
+											<div className="text-ink-900">{r.user ?? "—"}</div>
+											{r.email && <div className="text-micro text-ink-600">{r.email}</div>}
+										</td>
+										<td className="py-1.5 pr-3 font-mono text-ink-700">{r.sandbox}</td>
+										<td className="whitespace-nowrap py-1.5 pr-3 text-ink-700">
+											{r.site}{r.machine ? ` · ${machineName(r.machine)}` : " · waiting for a machine"}
+										</td>
+										<td className="py-1.5 pr-3">
+											<span className={cn("rounded-full border px-2 text-micro", KIND_TONE[r.kind])}>{KIND_WORD[r.kind]}</span>
+										</td>
+										<td className="py-1.5 pr-3 text-ink-700">{r.what}</td>
+										<td className="py-1.5 pr-3 text-ink-700">{r.phase}</td>
+										<td className={cn("py-1.5 pr-3", r.useWarn ? "text-ember-700" : "text-ink-700")}>{r.use}</td>
+										<td className={cn("whitespace-nowrap py-1.5 pr-3", r.due != null && r.due - now < 3600_000 ? "text-ember-700" : "text-ink-700")}
+											title={r.due != null ? new Date(r.due).toLocaleString() : "no due time reported"} data-testid="gpu-rental-due">
+											{dueIn(r.due, now)}
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+					)}
 				</div>
 				{admin && (
 					<div className="mt-5" data-testid="fm-worker-jobs">

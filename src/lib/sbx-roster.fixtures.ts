@@ -27,3 +27,21 @@ export const ROSTER_FIXTURE_RAW = {
 };
 
 export const ROSTER_FIXTURE: SbxNode[] = parseRoster(ROSTER_FIXTURE_RAW)?.nodes ?? [];
+
+/** One server per GPU card size sbx sells (broker #120 per-card `product` / `units`): a home mini (24 GB, 3 units; its model left unnamed, as an older agent sends it), an
+ *  office RTX 5080 (16 GB, 2), h0's H100 NVL (95830 MiB, 11) and s0's H200 NVL (143771 MiB, 17). For the whole-card tests. */
+const sized = (host: string, site: string, product: string, memory_mib: number, units: number) => ({
+	supplier: `onprem-${site}`, site, hostname: `rms-${host}`, host, zone: `${site}-1`, state: "active", heartbeat_age_s: 3, runtime: "gvisor",
+	vcpu_total: 32, vcpu_committed: 0, mem_mib_total: 131072, mem_mib_committed: 0, slots_free: 8, live_sandboxes: 0,
+	gpu: { free: 1, driver: "615.71.09", slices_total: units, slices_free: units, cards: [{ index: 0, memory_mib, in_use: false, shared: false, healthy: true, product, units }] },
+});
+export const ROSTER_GPU_SIZES_RAW = {
+	v: 1,
+	nodes: [
+		sized("mini3", "home", "", 24465, 3),
+		sized("luyao5", "office", "NVIDIA GeForce RTX 5080", 16302, 2),
+		sized("h0", "nus", "NVIDIA H100 NVL", 95830, 11),
+		sized("s0", "nus", "NVIDIA H200 NVL", 143771, 17),
+	],
+};
+export const ROSTER_GPU_SIZES: SbxNode[] = parseRoster(ROSTER_GPU_SIZES_RAW)?.nodes ?? [];
