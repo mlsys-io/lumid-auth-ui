@@ -167,7 +167,7 @@ const SANDBOX_HOME: Record<FleetSite, string> = {
 };
 /** Who may rent which cards (GPU_ADMIN_PRODUCTS per site; checked live 2026-11-29). */
 const GPU_ACCESS: Record<FleetSite, string> = {
-	home: "every card (RTX PRO 4000, whole or as ~8 GB shares) is open to everyone",
+	home: "the home cards (RTX PRO 4000) are rented as runmesh sandboxes (open to every account), not through this\n  site; it keeps only its older boxes",
 	office: "the office GPU machines (luyao0–luyao4: RTX 6000 Ada, RTX 5090, RTX 5080) are run as runmesh sandboxes (open to every account), not\n  through this site; it keeps only its older boxes",
 	nus: "whole H100/H200 cards need an admin session or a token with scope `*`\n  (a narrower admin token sees only the MIG slices of an H100)",
 };
@@ -272,7 +272,8 @@ To publish a web app / notebook: PUT ${sbx}/sandboxes/job1/ports  {"ports":[{"po
    (web apps and notebooks; your lum.id login is never forwarded to it). Protect the service with a password/token.
 In every box: /mnt/datasets, /mnt/models, /mnt/images (the cluster's shared stores, read-only, same paths as a
 machine login) and HF_ENDPOINT = the site's Hugging Face mirror.
-Docker inside: add "docker":true (its own dockerd, images on a 50 GiB disk)${site === "nus" ? `. Add "gpu":1 as well for
+Docker inside: only in boxes that already have it (no site makes a new one, and the sandbox service cannot run it yet).
+Those were made with "docker":true (their own dockerd, images on a 50 GiB disk)${site === "nus" ? `. Add "gpu":1 as well for
 one whole card cut into MIG slices, one per container: docker run --device nvidia.com/gpu=0 …
 At NUS the box's /var/lib/docker is your kept Docker cache (300 GB per machine, one box at a time; GET ${sbx}/docker-cache),
 and pulls from docker.io, nvcr.io, ghcr.io and quay.io go through the NUS mirror.` : " — CPU only at this site."}

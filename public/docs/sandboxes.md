@@ -1,8 +1,10 @@
 # Sandboxes — a shell on the fleet
 
-A sandbox is a container on real hardware with a home directory that outlives it.
-You get it from the browser, reach it over SSH, and keep your files when you
-delete it.
+A sandbox is a container on real hardware. You get it from the browser and reach it over SSH.
+**What you keep depends on the kind.** A box of the older kind has a home directory that outlives
+it. A new one from the sandbox service does not: `/home/user` is deleted with it, so copy your
+files out first. Only an old home folder it mounted (`/home/<old username>`, ticked in the browser
+form) is kept.
 
 **Studio → Research Fleet → Sandboxes**, or the API — everything the page does is an HTTP
 call you can make yourself (§12).
@@ -54,7 +56,7 @@ explain what an existing box was made with. For anything else see the note at th
 | **Image** | pick from the site's list, or `custom…` for any reference — including our own `harbor.lum.id/<project>/<name>:<tag>` (§8). |
 | **Data** | attach live stores — Lumid Data, FinData, LQT — see §5. Nothing is mounted or copied. File datasets need no selection: `/datasets` is already mounted. |
 | **Ports** | publish up to **2** services on a real public TCP port — see §9. |
-| **Docker inside** | tick it for a CPU sandbox that can run `docker run`, `docker build` and Compose — see [Docker inside](#docker-inside-a-sandbox). |
+| **Docker inside** | **existing boxes only**: no site makes a new box with Docker today, and the sandbox service does not run it. It was for a CPU sandbox that can run `docker run`, `docker build` and Compose — see [Docker inside](#docker-inside-a-sandbox). |
 | **Expires after** | max **48h** for a CPU sandbox, **24h** with a GPU. The container goes; your home directory does not. |
 
 ---
@@ -74,7 +76,7 @@ ssh -t -p 8443 gw@lum.id 'ctl enter NAME'      # a shell in your sandbox NAME (-
 ctl ls                list your sandboxes at every site (SITE, NAME, state); NAME is exactly what this prints
 ctl enter [SITE/]NAME shell into one (a bare ssh with no command is `ctl enter`)
 ctl new   sbx/NAME    create one in the sandbox service (home, office and NUS make no new boxes themselves)
-ctl rm    [SITE/]NAME delete one (your home volume is kept)
+ctl rm    [SITE/]NAME delete one (an older box: your home volume is kept; sbx/NAME: everything in it is deleted)
 ctl logs  NAME        its output
 ctl quota SITE        your limits and use at that site
 ctl data              how to query the attached stores without copying them
@@ -356,7 +358,10 @@ logins and FlowMesh sessions: [Where your files live](/studio/docs/storage).
 
 ### Docker inside a sandbox
 
-Tick **Docker inside** when you create a sandbox (API: `"docker": true`) and the box runs its
+> **For boxes that already have it.** Home, office and NUS make no new boxes of this kind, GB10 and
+> AMD never had Docker, and boxes from the sandbox service cannot run it yet.
+
+A box made with **Docker inside** (API: `"docker": true`) runs its
 own Docker daemon — `docker run`, `docker build`, `docker compose`, published ports — without
 root on the machine and without `--privileged` (it is an unprivileged system container, via
 sysbox). Available on home, office and NUS.

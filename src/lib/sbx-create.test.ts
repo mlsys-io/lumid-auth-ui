@@ -130,19 +130,19 @@ check("life: pauses only without a mounted folder; the home folder is kept only 
 	eq(lifeOf({ template: "gpu-cuda", mounted: [] }), { gpu: true, pauses: false, homeKept: false });
 	eq(lifeOf({}), { gpu: false, pauses: null, homeKept: null });
 	eq(lifeWords({ gpu: false, pauses: false, homeKept: false }, 4),
-		"It is deleted after 4 h with nobody connected (a box with folders mounted cannot pause); its 500 MB /home/sandbox is deleted with it.");
+		"It is deleted after 4 h with nobody connected (a box with folders mounted cannot pause); /home/user is deleted with it.");
 	eq(lifeWords({ gpu: false, pauses: true, homeKept: false }, 1).startsWith("It pauses after 1 h with nobody connected"), true);
 });
 check("summary: never promises a pause or a kept home it may not get", () => {
 	const s = sbxSummary({ size: "c2m4", idleHours: 1, gpu: "none", folders: true });
 	eq(s.startsWith("A sandbox with 2 vCPU and 4 GiB, asking for /datasets, /models and your home folder. After 1 h with nobody connected it pauses if no folder was mounted, else it is deleted"), true, s);
-	eq(s.includes("your home folder is kept if it is mounted; otherwise the box's own 500 MB /home/sandbox is deleted with it"), true, s);
+	eq(s.includes("your old home folder is kept if it is mounted; /home/user is deleted with it either way"), true, s);
 	eq(sbxSummary({ size: "c8m16", idleHours: 8, gpu: "slice1", folders: false }).includes("and 1 slice of GPU. It is deleted after 8 h with nobody connected (a GPU box cannot pause)"), true);
 	eq(sbxSummary({ size: "c2m4", idleHours: 1, gpu: "none", folders: false }).includes("It pauses after 1 h"), true);
 });
 check("delete confirmation: from what the box mounted", () => {
-	eq(sbxDeleteWords("dev", { gpu: false, pauses: false, homeKept: true }), 'Delete sandbox "dev"?\n\nEverything on its own disk goes with it. Your home folder (/home/sandbox) is kept.');
-	eq(sbxDeleteWords("dev", { gpu: false, pauses: true, homeKept: false }).endsWith("Its 500 MB /home/sandbox is deleted with it: copy out what you need first."), true);
+	eq(sbxDeleteWords("dev", { gpu: false, pauses: false, homeKept: true }), 'Delete sandbox "dev"?\n\nEverything on its own disk goes with it. Your mounted home folder is kept. /home/user is not: copy out what you need first.');
+	eq(sbxDeleteWords("dev", { gpu: false, pauses: true, homeKept: false }).endsWith("/home/user is deleted with it: copy out what you need first."), true);
 	eq(sbxDeleteWords("dev", { gpu: false, pauses: null, homeKept: null }).includes("kept only if this box mounted it"), true);
 });
 check("the due cell: an idle limit, said as pause or delete", () => {
