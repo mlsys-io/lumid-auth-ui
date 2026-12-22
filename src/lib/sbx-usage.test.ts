@@ -157,6 +157,10 @@ check("old boxes: titled with their count, said to be outside sbx usage", () => 
 	eq(oldBoxesTitle(25), "Old SSH boxes (being retired) — 25");
 	eq(oldBoxesNote(true).includes("Not counted as sbx usage"), true);
 	eq(oldBoxesNote(false).includes("CPU boxes are listed to admins"), true);
+	const end = Date.UTC(2026, 11, 25) / 1000;
+	eq(oldBoxesNote(true, [{ site: "home", endAt: end }, { site: "office", endAt: null }, { site: "nus", endAt: end }])
+		.endsWith(" Boxes at home and NUS end by 25 Dec 2026, 00:00 UTC, and cannot be extended past that."), true);
+	eq(oldBoxesNote(true, [{ site: "office", endAt: null }]), oldBoxesNote(true), "a site with no end date says nothing");
 });
 
 // ---- the shared reads are per person (lib/owned-read; admin/fm/sbx-data builds on it) ----

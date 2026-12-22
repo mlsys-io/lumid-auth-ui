@@ -34,7 +34,6 @@ import GpusTab from "./gpus-tab";
 import { toast } from "sonner";
 import { CircleAlert, KeyRound, TerminalSquare } from "lucide-react";
 import { Link } from "react-router-dom";
-import { sandboxSitesWords } from "../../lib/fleet-view";
 import {
 	PUBLIC_SANDBOX_SITE,
 	SANDBOX_SITES,
@@ -938,11 +937,13 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	const frozenSite = (s: string) => createForSite(s)?.frozen === true;
 	const openSites = sites.filter((s) => !frozenSite(s));
 	const oldFormOpen = openSites.length > 0;
+	// Only the AMD lab left: the old form is then just its whole machine, so it says that and is not what opens first.
+	const oldFormIsAmd = oldFormOpen && openSites.every((s) => s === AMD_SITE);
 	// A whole GB10 / AMD 395 is offered on its own only when its site's old form is frozen (the old form offers it otherwise).
 	const wholeKinds = ([["gb10", "office"], ["amd395", AMD_SITE]] as const).filter(([, s]) => sites.includes(s) && frozenSite(s));
 	const createKind: CreateKind = createKindPicked && (createKindPicked !== "site" || oldFormOpen)
 		&& (createKindPicked === "sbx" || createKindPicked === "site" || wholeKinds.some(([k]) => k === createKindPicked))
-		? createKindPicked : oldFormOpen ? "site" : "sbx";
+		? createKindPicked : openSites.some((s) => s !== AMD_SITE) ? "site" : "sbx";
 	useEffect(() => {
 		if (createKind === "site" && !openSites.includes(target)) setTarget(openSites[0] ?? target);
 		else if (createKind === "gb10") setTarget("office");
@@ -1167,10 +1168,10 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 
 	return (
 		<TabShell
-			subtitle={`A shell with a home directory that outlives the container. ${sandboxSitesWords(isAdmin, sites)}${gpusFree ? ` ${gpusFree} GPUs free on ${target}.` : ""}${
+			subtitle={`Your own Linux machine on the fleet, with or without a GPU. New ones run on the sandbox service; older boxes at the sites are listed until they end.${gpusFree && !frozenSite(target) ? ` ${gpusFree} GPUs free on ${target}.` : ""}${
 				// State the ceiling wherever it is below the site total, because "4 free" and
 				// "at most 1 per sandbox" are both true at home and only the pair is useful.
-				gpuInfo && gpuInfo.max_per_sandbox < gpuInfo.total
+				gpuInfo && !frozenSite(target) && gpuInfo.max_per_sandbox < gpuInfo.total
 					? ` Up to ${gpuInfo.max_per_sandbox} per sandbox — they sit one per machine.`
 					: ""
 			} Refreshes every 20s.`}
@@ -1252,7 +1253,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 						<Segmented aria-label="what to make" value={createKind} onChange={(v) => setCreateKind(v)}
 							options={[
 								{ value: "sbx" as CreateKind, label: "Sandbox service", title: "A sandbox on the sandbox service, with or without a GPU, entered with ctl enter sbx/NAME" },
-								...(oldFormOpen ? [{ value: "site" as CreateKind, label: "At a site", title: "A box at home, office, NUS or the AMD lab, with Docker, images, ports, data and GPU options" }] : []),
+								...(oldFormOpen ? [oldFormIsAmd
+									? { value: "site" as CreateKind, label: `Whole ${LEGACY_GPU_RATES.amd395.label}`, title: "The whole machine, rented by the hour" }
+									: { value: "site" as CreateKind, label: "At a site", title: "A box at a site that still makes them, with Docker, images, ports, data and GPU options" }] : []),
 								...wholeKinds.map(([k]) => ({ value: k as CreateKind, label: `Whole ${LEGACY_GPU_RATES[k].label}`, title: "The whole machine, rented by the hour" })),
 							]} />
 					</Section>

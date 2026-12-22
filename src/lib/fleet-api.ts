@@ -53,13 +53,13 @@ export const FLEET_API: FleetApiGroup[] = [
 		],
 	},
 	{
-		id: "sandboxes", title: "Sandboxes", service: "sandboxes",
-		intro: "Rent a shell on the fleet, publish ports, and read your storage. Everything is scoped to you.",
+		id: "sandboxes", title: "Old-style site boxes and storage", service: "sandboxes",
+		intro: "Home, office and NUS make no new boxes of this kind (410), except a GB10 at office: use the sandbox service above. These calls still list, extend and delete boxes already running, and read your storage. Everything is scoped to you.",
 		endpoints: [
-			{ method: "GET", path: "/sandboxes", does: "your sandboxes, plus the site's GPUs, sizes, images, port pool and ports in use" },
-			{ method: "POST", path: "/sandboxes", does: "create one", scope: "sandbox:sandboxes:write", body: '{"name":"dev","cpu":4,"memory_gi":16,"ttl_hours":8,"ports":[8888]}' },
+			{ method: "GET", path: "/sandboxes", does: "your boxes, whether the site still makes new ones (create.frozen) and until when old ones may run (create.end_at), plus its GPUs, sizes, images and ports" },
+			{ method: "POST", path: "/sandboxes", does: "create one: a GB10 at office only. Anything else at home, office or NUS answers 410 (code \"retired\")", scope: "sandbox:sandboxes:write", body: '{"name":"dev","gpu":1,"gpu_product":"NVIDIA GB10","ttl_hours":8}' },
 			{ method: "DELETE", path: "/sandboxes/{name}", does: "delete one — /home/<you> is kept", scope: "sandbox:sandboxes:write" },
-			{ method: "POST", path: "/sandboxes/{name}/extend", does: "keep it N more hours from now (up to 24 h with a GPU, 48 h without; never shortens; a GPU box not while others wait for a GPU)", scope: "sandbox:sandboxes:write", body: '{"hours":8}' },
+			{ method: "POST", path: "/sandboxes/{name}/extend", does: "keep it N more hours from now (up to 24 h with a GPU, 48 h without, and never past the site's end date; never shortens; a GPU box not while others wait for a GPU)", scope: "sandbox:sandboxes:write", body: '{"hours":8}' },
 			{ method: "GET", path: "/sandboxes/{name}/why", does: "why it is stuck, failing or gone: state, crashes, events, last log lines, and how it ended" },
 			{ method: "POST", path: "/sandboxes/{name}/save", does: "save the box as an image in your registry project (home and office; up to 20 GB)", scope: "sandbox:sandboxes:write", body: '{"image":"my-env","tag":"v1"}' },
 			{ method: "GET", path: "/sandboxes/{name}/save", does: "how that save is going" },
@@ -100,7 +100,7 @@ export const FLEET_API: FleetApiGroup[] = [
 		],
 	},
 	{
-		id: "sbx", title: "runmesh sandboxes (sbx): the fleet's servers and your usage", service: "identity",
+		id: "sbx", title: "Sandbox service: the fleet's servers and your usage", service: "identity",
 		intro: "CPU and GPU sandboxes on runmesh.ai are created with the E2B SDK (see the box above), not with these routes. This one read tells you what the fleet has right now.",
 		endpoints: [
 			{ method: "GET", path: "/api/v1/me/fleet/sbx-roster", does: "every sandbox server (CPU vCPU in use of total; GPU cards and 8 GB slices free), per supplier, plus sandbox sessions started all time and in the last 30 days" },
@@ -138,8 +138,8 @@ export const SBX_QUICKSTART = {
 	intro:
 		"CPU and GPU sandboxes on runmesh.ai speak the E2B API, so the E2B SDK works unchanged: point it at " +
 		"sbx.runmesh.ai and use a runmesh API key (bk_live_…, from the runmesh.ai console). They are billed per second " +
-		"from your runmesh balance. Home and office servers are open to every account; NUS is for admins. GPU sandboxes (a whole card or an ~8 GB slice of one, on the " +
-		"office RTX 5080, 5090 and 6000 Ada cards and the home minis) can be stopped but not paused or resumed. The servers and what is free are in the last list below.",
+		"from your runmesh balance. Home and office servers are open to every account; NUS is for admins. GPU sandboxes (a whole card or ~8 GB slices of one, on the " +
+		"office RTX 5080, 5090 and 6000 Ada cards and the home minis; H100 and H200 at NUS) can be stopped but not paused or resumed. The servers and what is free are in the last list below.",
 	code: [
 		"pip install e2b",
 		"export E2B_DOMAIN=sbx.runmesh.ai",
@@ -182,15 +182,9 @@ const SCRATCH: Record<FleetSite, string> = {
 	nus: "the machine's local NVMe, 200 GiB per person",
 };
 
-// ---- AMD SHC2-395 boxes (2026-12-12) ---------------------------------------
-// A SECOND KIND of site, and the reason it is not a FleetSite: everything below
-// is about sandboxes, and `amd` has no sandbox-control — no /sbx/amd/api, no
-// gateway port, no rental model. Adding it to FleetSite would have produced
-// `https://lum.id/sbx/amd/api` and `ssh -p undefined gw@lum.id`, i.e. three
-// invented URLs on a page whose whole premise is "every row is a real endpoint".
-//
-// These boxes are FlowMesh workers reached through an SSH tunnel to an office
-// waypoint. Access needs neither a token nor a public port on the box.
+// ---- AMD SHC2-395 boxes ------------------------------------------------------
+// Rented whole, on the Sandboxes page, and entered through the same SSH front door as every other box. `amd` is not a
+// FleetSite: it has no CPU boxes, datasets or public ports, so the per-site brief above does not describe it.
 
 /** Base of the AMD site's FlowMesh API — real and admin-only (401 without a token). */
 export const AMD_FLEET_BASE = "https://lum.id/fm/amd/api/v1";
@@ -203,56 +197,24 @@ export interface AmdAccess {
 
 export const AMD_ACCESS: AmdAccess = {
 	intro:
-		"Three Ryzen AI Max+ 395 machines (one unified Radeon 8060S each) on AMD's lab network. They are NOT " +
-		"sandbox-control sites: no /sbx/amd/api, no gw@lum.id gateway, no slice/share rental. A shell is a " +
-		"FlowMesh SSH task, reached through an SSH tunnel to the office bastion — the boxes themselves accept " +
-		"no inbound connection.",
+		"Three Ryzen AI Max+ 395 machines (one Radeon 8060S each, memory shared with the CPU) on AMD's lab network. " +
+		"You rent a whole machine; there are no slices and no CPU-only boxes. The sandbox service rents these to selected " +
+		"accounts for now; if yours is not one, the form says this account is not allowed to rent the machine.",
 	steps: [
 		{
-			title: "1. Get into the waypoint",
-			body:
-				"The bastion (luyaobox7, kv.run:10020) holds one loopback-only forward per box: 2201→201, 2205→205, " +
-				"2206→206. Your own bastion account reaches them; the office LAN is not exposed. Add this to " +
-				"~/.ssh/config on any machine that can reach kv.run.",
-			code: [
-				"Host kvrun-jump7",
-				"    HostName kv.run",
-				"    Port 10020",
-				"    User <your-bastion-account>",
-				"    IdentityFile ~/.ssh/<your-key>",
-				"    IdentitiesOnly yes",
-				"",
-				"Host amd-205",
-				"    HostName 127.0.0.1",
-				"    Port 2205",
-				"    User <your-AMD-username>",
-				"    IdentityFile ~/.ssh/<your-key>",
-				"    IdentitiesOnly yes",
-				"    ProxyJump kvrun-jump7",
-				"    HostKeyAlias 10.67.8.205",
-			].join("\n"),
+			title: "1. Rent one",
+			body: "On the Sandboxes page press New sandbox and pick the AMD 395. The form shows the price before you create it.",
 		},
 		{
-			title: "2. Open a session on a box",
-			body:
-				"An empty box shows as IDLE on the sandboxes page but has no shell yet — one session per box, " +
-				"which takes the whole machine. Submit an SSHTask, then read the port the worker logs " +
-				"('SSH session ready: host=… port=…'). Sessions have a TTL; nothing is kept afterwards.",
-		},
-		{
-			title: "3. Connect to the session",
-			body:
-				"The worker's published host:port is NOT reachable. The session runs on the box's container network, " +
-				"so hop through the box:",
-			code: "ssh -J amd-205 -p <session-port> appuser@172.17.0.2",
+			title: "2. Enter it",
+			body: "The same address and SSH key as every other sandbox. The Sandboxes page shows this line with your box's name filled in.",
+			code: "ssh -t -p 8443 gw@lum.id 'ctl enter amd/NAME'",
 		},
 	],
 	limits: [
-		"one session per box — it takes the whole machine, GPU memory shared with the CPU",
-		"nothing is kept: no /home, datasets, published ports or image choice",
-		"the session runs as the worker's own account and can read its credentials",
-		"personal research only — never rent these to anyone else",
-		"AMD's network passes payload only on :443, so a box cannot dial out an SSH tunnel of its own",
+		"one rental per machine: it takes the whole machine",
+		"24 hours at most",
+		"no public ports",
 	],
 };
 
@@ -274,14 +236,14 @@ ${site === "nus" ? "- NUS is admin+: other accounts get 403 from every call exce
   them; \`SITE/NAME\` if two sites share a name). A one-shot \`ssh -p ${gw} gw@lum.id '<command>'\`, \`scp -O -P ${gw}\` and
   \`rsync -e 'ssh -p ${gw}'\` go to your newest running sandbox, and are refused when you have running sandboxes at more
   than one site. SSH needs no public port.
-- Create/delete/quota over SSH, any site: \`ssh -p ${gw} gw@lum.id 'ctl new ${site}/NAME --cpu 2 --ttl 8'\`, \`ctl rm ${site}/NAME\`,
-  \`ctl quota ${site}\` (the site is always written out; options are optional and the site's defaults apply). At home and
-  office the first sandbox is created via the API/Studio, which sets up the namespace.
+- Create one in the sandbox service: \`ssh -t -p ${gw} gw@lum.id 'ctl new sbx/NAME --cpu 2'\`, then \`ctl enter sbx/NAME\`;
+  \`ctl rm sbx/NAME\` deletes it. ${site} makes no new boxes itself: \`ctl new ${site}/NAME\` only answers with the line above.
 
-## runmesh sandboxes (CPU and GPU, E2B-compatible)
-- runmesh.ai also runs CPU sandboxes (and GPU ones: whole card or ~8 GB slice, no pause) behind the E2B SDK: E2B_DOMAIN=sbx.runmesh.ai,
-  a runmesh key in E2B_API_KEY. What the fleet has free right now: GET https://lum.id/api/v1/me/fleet/sbx-roster.
-  The rest of this brief is for this site's sandbox-control API.
+## Sandbox service (CPU and GPU, E2B-compatible): use this for new work
+- From code: the E2B SDK with E2B_DOMAIN=sbx.runmesh.ai and a runmesh key (bk_live_…, not a lum.id token) in E2B_API_KEY. GPU:
+  a whole card or ~8 GB slices, no pause. What the fleet has free right now: GET https://lum.id/api/v1/me/fleet/sbx-roster.
+- The rest of this brief is about this site's older boxes, which are being retired: list, extend, save and delete still
+  work on ones already running, until the site's end date (\`create.end_at\` in GET /sandboxes; null = none set).${site === "office" ? " GB10 machines stay." : ""}
 
 ## Where files go (same paths on every cluster)
 Inside a sandbox:
@@ -296,11 +258,11 @@ ${site === "nus" ? "- `/models` — shared model weights, read-only.\n" : "- `/d
 - \`HF_ENDPOINT\` is preset to the site's Hugging Face mirror — download through it, don't override it.
 Rules: query tables (FinData, Lumid Data) instead of copying them; never put large data in a home.
 
-## Recipe: run something
-1. Create (CPU; add "gpu":1 for a GPU):
+## Recipe: run something in an older box
+1. ${site === "office" ? `Create a GB10 box (the only kind still made here; any other create answers 410):
    curl -s -X POST ${auth} -H "Content-Type: application/json" \\
-     -d '{"name":"job1","cpu":4,"memory_gi":16,"ttl_hours":8}' ${sbx}/sandboxes
-2. Wait: poll \`GET ${sbx}/sandboxes\` until that sandbox's \`phase\` is \`Running\` (seconds; minutes for a new image).
+     -d '{"name":"job1","gpu":1,"gpu_product":"NVIDIA GB10","ttl_hours":8}' ${sbx}/sandboxes` : `New boxes are not made here (POST /sandboxes answers 410). Use the sandbox service above, or a box you already have.`}
+2. Check it: \`GET ${sbx}/sandboxes\` until that sandbox's \`phase\` is \`Running\`.
 3. Run: ssh -p ${gw} gw@lum.id 'cd /home/<you> && python train.py > run.log 2>&1'
    (long jobs: start them under \`nohup\` or \`tmux\` and poll the log.)
 4. Collect: scp -O -P ${gw} gw@lum.id:/home/<you>/run.log .
@@ -318,7 +280,7 @@ and pulls from docker.io, nvcr.io, ghcr.io and quay.io go through the NUS mirror
 ## Limits
 - ${LIMITS[site]}; lifetime ≤ 48 h (CPU) / 24 h (GPU).
 - 2 public ports per sandbox from ONE pool of 48 shared by all sites; port 22 is refused.
-- Dataset upload: 1 GB per file.
+- Dataset upload: 10 GB per file (\`limits.max_file_mb\` in GET /datasets).
 - GPUs: a whole card ("gpu":N) is yours alone. A piece of one ("gpu_slice":"<id>" from \`gpu.slices\` in GET /sandboxes:
   a MIG slice at NUS, a ~8 GB share at home) is cheaper. \`GET ${sbx}/gpu-map\` shows what is free.
 
@@ -329,7 +291,7 @@ and pulls from docker.io, nvcr.io, ghcr.io and quay.io go through the NUS mirror
 - Full machine-readable API: ${specUrls(site).sandboxes} and ${specUrls(site).fleet}
 
 ## Errors (handle, don't blindly retry)
-- 401 token missing/expired · 403 token lacks the write scope, or an admin-only resource
+- 410 this site makes no new boxes: use the sandbox service · 401 token missing/expired · 403 token lacks the write scope, or an admin-only resource
 - 400 invalid request (name, size, port 22) · 409 no GPU free / name exists / at your limit / port pool full
 - 422 a field out of range (the body names it)
 `;

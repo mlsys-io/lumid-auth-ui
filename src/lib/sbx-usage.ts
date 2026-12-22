@@ -109,9 +109,21 @@ export function oldBoxesTitle(n: number): string {
 	return `Old SSH boxes (being retired) — ${n}`;
 }
 
+/** "Boxes at home and NUS end by 25 Dec 2026, 00:00 UTC." from each site's own end date (create.end_at, epoch seconds). */
+export function oldBoxesEndWords(ends: { site: string; endAt?: number | null }[]): string {
+	const by = new Map<number, string[]>();
+	for (const e of ends) if (e.endAt) by.set(e.endAt, [...(by.get(e.endAt) ?? []), e.site === "nus" ? "NUS" : e.site]);
+	return [...by].sort((a, b) => a[0] - b[0]).map(([at, s]) => {
+		const d = new Date(at * 1000);
+		const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+		return ` Boxes at ${s.length > 1 ? `${s.slice(0, -1).join(", ")} and ${s[s.length - 1]}` : s[0]} end by ${day}, ${d.toISOString().slice(11, 16)} UTC, and cannot be extended past that.`;
+	}).join("");
+}
+
 /** The line under it: what the list is and is not. `admin` = the list carries CPU boxes too. */
-export function oldBoxesNote(admin: boolean): string {
+export function oldBoxesNote(admin: boolean, ends: { site: string; endAt?: number | null }[] = []): string {
 	return "sandbox-control boxes at home, office, NUS and the AMD lab. Not counted as sbx usage; each ends at its expiry." +
+		oldBoxesEndWords(ends) +
 		(admin ? "" : " GPU boxes only: CPU boxes are listed to admins.");
 }
 

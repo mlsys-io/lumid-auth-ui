@@ -98,6 +98,17 @@ check("runmesh quickstart shows the GPU create and says who may use what", () =>
 	eq(agentGuide("office").includes("open to every account"), true);
 });
 
+check("home, office and NUS make no new old-style boxes (410): the page and the brief send people to the service", () => {
+	const create = FLEET_API.find((g) => g.id === "sandboxes")!.endpoints.find((e) => e.method === "POST" && e.path === "/sandboxes")!;
+	eq(create.does.includes("410") && create.body!.includes("GB10"), true);
+	for (const site of ["home", "office", "nus"] as const) {
+		const g = agentGuide(site);
+		eq(g.includes("ctl new sbx/NAME") && g.includes("410"), true, site);
+		// Only the office brief shows a create call, and only for a GB10.
+		eq(g.includes("curl -s -X POST") && g.includes('"gpu_product":"NVIDIA GB10"'), site === "office", site);
+	}
+});
+
 check("the office note names the cards that moved and what the form still offers", () => {
 	eq(["5080", "5090", "6000 Ada", "runmesh.ai", "GB10"].every((w) => OFFICE_GPU_MOVED_NOTE.includes(w)), true);
 });
