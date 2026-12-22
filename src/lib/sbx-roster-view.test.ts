@@ -173,6 +173,22 @@ check("slice units: the broker's per-card count wins (H200 NVL 17, H100 NVL 11);
 	eq(gpuServers([nvl(49140)])[0].splitText, "6 slices of 8 GB per card, or a whole card", "home / office cards unchanged");
 	eq(nodesOf(rawNode({ gpu: { free: 1, driver: "x", cards: [{ ...bigCard(0), units: 5 }] } }))[0].gpu?.cards[0].units, 5, "parsed");
 });
+check("slice dots: s0's 4 x 17 wrap to two lines of two cards; h0, an office box and one big card stay one plain row", () => {
+	const box = (host: string, n: number, mib: number, units: number, state = "active") => gpuServers(nodesOf(rawNode({ host, state, gpu: { free: n, driver: "615",
+		cards: Array.from({ length: n }, (_, i) => ({ index: i, memory_mib: mib, in_use: i === 1, shared: false, healthy: true, product: "NVIDIA H200 NVL", units })) } })))[0];
+	const s0 = box("s0", 4, 143771, 17);
+	eq([s0.layout.grouped, s0.layout.lines, s0.layout.perLine], [true, 2, 2], "s0: two lines, two cards each");
+	eq(s0.layout.cards.map((c) => [c.card, c.cells.length]), [[0, 17], [1, 17], [2, 17], [3, 17]], "each card's dots stay together");
+	eq(s0.layout.cards.flatMap((c) => c.cells), s0.cells, "the same dots, in the same order");
+	eq(s0.layout.cards[1].cells.every((c) => c.kind === "taken"), true, "a whole card in use is its own group, all taken");
+	const h0 = box("h0", 2, 95830, 11, "cordoned");
+	eq([h0.layout.grouped, h0.layout.lines, h0.cells.length], [false, 1, 22], "h0: one plain row, as before");
+	eq([box("luyao0", 2, 49140, 6).layout.grouped, box("gx", 1, 131072, 16).layout.grouped], [false, false], "office box, one big card: unchanged");
+	const eight = box("h100x8", 8, 81559, 10).layout;
+	eq([eight.grouped, eight.lines, eight.perLine], [true, 3, 3], "8 x 10 dots: 3 cards a line");
+	const three = box("h200x3", 3, 143771, 17).layout;
+	eq([three.lines, three.perLine], [2, 2], "3 x 17: 2 + 1 (17 dots twice is all a line holds)");
+});
 check("rosterHosts: both names, lower case (a machine in the roster is drawn once)", () => {
 	const h = rosterHosts(nodesOf(rawNode({ host: "H0", hostname: "rms-onprem-nus-h0" })));
 	eq([...h].sort(), ["h0", "rms-onprem-nus-h0"]);

@@ -6,7 +6,7 @@ import { useMemo, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { SbxRosterResult } from "../../api/sbxRoster";
 import { whoHasWhatTitle, type SbxUsage } from "../../lib/sbx-usage";
-import { flatServers, fleetWorkLine, gpuServers, runningWords, siteSlot, totalUsageLine, unavailableNote, type ChipKind, type GpuServerView, type ServerView } from "../../lib/sbx-roster-view";
+import { flatServers, fleetWorkLine, gpuServers, runningWords, siteSlot, totalUsageLine, unavailableNote, type ChipKind, type GpuServerView, type ServerView, type SliceCell } from "../../lib/sbx-roster-view";
 
 const STATE_TONE: Record<ServerView["stateTone"], string> = {
 	ok: "border-gold-300 bg-gold-50 text-gold-700",
@@ -52,6 +52,11 @@ const SLICE_CLS: Record<"free" | "taken" | "down", string> = {
 };
 const DOT_CLS: Record<ServerView["stateTone"], string> = { ok: "bg-gold-500", warn: "bg-ember-500", bad: "bg-brick-500" };
 
+/** One 8 GB slice of a card. */
+function SliceDot({ c }: { c: SliceCell }) {
+	return <span title={c.title} className={cn("h-2.5 min-w-0 max-w-3 flex-1 rounded-sm", SLICE_CLS[c.kind])} />;
+}
+
 /** One server, as little text as fits: name and cluster, what it is, cores in use, and for a GPU box its slices. */
 export function ServerCard({ v, g, site, siteLabel }: { v: ServerView; g?: GpuServerView; site: string; siteLabel: string }) {
 	const vcpu = v.vcpuText.replace(" in use", "");
@@ -66,10 +71,21 @@ export function ServerCard({ v, g, site, siteLabel }: { v: ServerView; g?: GpuSe
 			{v.stateTone !== "ok" && <div className="truncate text-ember-700">{v.stateWord}</div>}
 			<div className="mt-1"><Bar pct={v.vcpuPct} label={g ? vcpu : ""} /></div>
 			{g && (
-				<div className="mt-1" data-testid={`sbx-gpu-${g.host}`} title={`${g.slicesText} · ${g.splitText}`}>
-					<div className="flex gap-0.5" aria-hidden>
-						{g.cells.map((c) => <span key={c.key} title={c.title} className={cn("h-2.5 min-w-0 max-w-3 flex-1 rounded-sm", SLICE_CLS[c.kind])} />)}
-					</div>
+				<div className="mt-1" data-testid={`sbx-gpu-${g.host}`} data-lines={g.layout.lines} title={`${g.slicesText} · ${g.splitText}`}>
+					{!g.layout.grouped ? (
+						<div className="flex gap-0.5" aria-hidden>
+							{g.cells.map((c) => <SliceDot key={c.key} c={c} />)}
+						</div>
+					) : (
+						// Too many dots for one row (s0: 4 x 17): the cards wrap, each card's dots kept together (lib sliceLayout).
+						<div className="grid gap-x-1 gap-y-0.5" style={{ gridTemplateColumns: `repeat(${g.layout.perLine}, minmax(0, 1fr))` }} aria-hidden>
+							{g.layout.cards.map((k) => (
+								<div key={k.card} className="flex min-w-0 gap-px overflow-hidden" data-testid="sbx-gpu-card" data-card={k.card}>
+									{k.cells.map((c) => <SliceDot key={c.key} c={c} />)}
+								</div>
+							))}
+						</div>
+					)}
 				</div>
 			)}
 		</div>
