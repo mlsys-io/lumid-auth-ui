@@ -6,7 +6,7 @@ import { Fragment, useMemo, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { SbxRosterResult } from "../../api/sbxRoster";
 import { olderRunningWords, whoHasWhatTitle, type SbxUsage } from "../../lib/sbx-usage";
-import { cpuPools, flatServers, fleetWorkLine, gpuServers, runningWords, serverCountWords, siteSlot, totalUsageLine, unavailableNote, type ChipKind, type CpuPool, type GpuServerView, type ServerView, type SliceCell } from "../../lib/sbx-roster-view";
+import { cpuPools, flatServers, fleetWorkLine, gpuServers, runningWords, serverCountWords, siteSlot, totalUsageLine, unavailableNote, type ChipKind, type CpuPool, type EngineHalf, type EngineKind, type GpuServerView, type ServerView, type SliceCell } from "../../lib/sbx-roster-view";
 
 const STATE_TONE: Record<ServerView["stateTone"], string> = {
 	ok: "border-gold-300 bg-gold-50 text-gold-700",
@@ -52,6 +52,31 @@ const SLICE_CLS: Record<"free" | "taken" | "down", string> = {
 };
 const DOT_CLS: Record<ServerView["stateTone"], string> = { ok: "bg-gold-500", warn: "bg-ember-500", bad: "bg-brick-500" };
 
+const ENGINE_CLS: Record<EngineKind, { fill: string; track: string }> = {
+	gvisor: { fill: "bg-lagoon-500", track: "bg-lagoon-200" },
+	microvm: { fill: "bg-plum-500", track: "bg-plum-200" },
+};
+
+/** One server's CPU bar in two halves with a rule between: gVisor left, microVM right. The kind it does not run is a dashed outline. */
+function EngineBar({ halves, label, text }: { halves: EngineHalf[]; label: string; text: string }) {
+	const words = halves.map((h) => (h.on ? `${h.label}: ${text}` : `${h.label}: not run on this server`)).join(" · ");
+	return (
+		<div title={words}>
+			<div className="flex items-center gap-1" role="img" aria-label={words} data-testid="sbx-engine-bar">
+				{halves.map((h, i) => (
+					<Fragment key={h.kind}>
+						{i > 0 && <span className="h-2.5 w-px shrink-0 bg-ink-500" aria-hidden />}
+						<div className={cn("h-1.5 min-w-0 flex-1 overflow-hidden rounded-full", h.on ? ENGINE_CLS[h.kind].track : "border border-dashed border-ink-300")} data-engine={h.kind} data-on={h.on}>
+							{h.on && <div className={cn("h-full rounded-full", ENGINE_CLS[h.kind].fill)} style={{ width: `${h.pct}%` }} />}
+						</div>
+					</Fragment>
+				))}
+			</div>
+			{label && <div className="mt-0.5 whitespace-nowrap text-ink-700">{label}</div>}
+		</div>
+	);
+}
+
 /** One 8 GB slice of a card. */
 function SliceDot({ c }: { c: SliceCell }) {
 	return <span title={c.title} className={cn("h-2.5 min-w-0 max-w-3 flex-1 rounded-sm", SLICE_CLS[c.kind])} />;
@@ -69,7 +94,9 @@ export function ServerCard({ v, g, site, siteLabel }: { v: ServerView; g?: GpuSe
 			</div>
 			<div className="mt-0.5 truncate text-ink-700" title={g?.cardsText}>{g ? g.cardsText : `CPU · ${vcpu}`}</div>
 			{v.stateTone !== "ok" && <div className="truncate text-ember-700">{v.stateWord}</div>}
-			<div className="mt-1"><Bar pct={v.vcpuPct} label={g ? vcpu : ""} /></div>
+			<div className="mt-1">
+				{v.engines.length ? <EngineBar halves={v.engines} label={g ? vcpu : ""} text={v.vcpuText} /> : <Bar pct={v.vcpuPct} label={g ? vcpu : ""} />}
+			</div>
 			{g && (
 				<div className="mt-1" data-testid={`sbx-gpu-${g.host}`} data-lines={g.layout.lines} title={`${g.slicesText} · ${g.splitText}`}>
 					{!g.layout.grouped ? (
@@ -92,33 +119,20 @@ export function ServerCard({ v, g, site, siteLabel }: { v: ServerView; g?: GpuSe
 	);
 }
 
-const POOL_CLS: Record<CpuPool["kind"], { dot: string; track: string }> = {
-	gvisor: { dot: "bg-lagoon-500", track: "bg-lagoon-100" },
-	microvm: { dot: "bg-plum-500", track: "bg-plum-100" },
-};
-
-/** CPU in use on gVisor servers and on microVM servers: two bars on one line, a rule between them, one colour each. */
-export function CpuPoolBars({ pools }: { pools: CpuPool[] }) {
+/** Which colour is which kind of sandbox, and how many servers run it. Each server's own bar carries the split. */
+export function EngineKey({ pools }: { pools: CpuPool[] }) {
 	if (!pools.length) return null;
 	return (
-		<div className="flex items-stretch gap-3" data-testid="sbx-cpu-pools">
-			{pools.map((p, i) => (
-				<Fragment key={p.kind}>
-					{i > 0 && <span className="w-px shrink-0 bg-ink-300" aria-hidden />}
-					<div className="min-w-0 flex-1 text-micro text-ink-700" title={p.title} data-testid={`sbx-pool-${p.kind}`}>
-						<div className="flex flex-wrap items-center gap-x-1.5">
-							<span className={cn("h-2.5 w-2.5 shrink-0 rounded-sm", POOL_CLS[p.kind].dot)} aria-hidden />
-							<span className="font-medium text-ink-900">{p.label}</span>
-							<span>{p.servers} {p.servers === 1 ? "server" : "servers"}</span>
-							<span className="sm:ml-auto">{p.vcpuText} · {p.memText}</span>
-						</div>
-						<div className={cn("mt-1 h-2 overflow-hidden rounded-full", POOL_CLS[p.kind].track)} role="img" aria-label={`${p.title} (${p.pct}%)`}>
-							<div className={cn("h-full rounded-full", POOL_CLS[p.kind].dot)} style={{ width: `${p.pct}%` }} />
-						</div>
-					</div>
-				</Fragment>
+		<ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-micro text-ink-800" data-testid="sbx-engine-key">
+			{pools.map((p) => (
+				<li key={p.kind} className="inline-flex items-center gap-1.5" title={p.title} data-testid={`sbx-pool-${p.kind}`}>
+					<span className={cn("h-2.5 w-2.5 rounded-sm", ENGINE_CLS[p.kind].fill)} aria-hidden />
+					<span className="font-medium">{p.label}</span>
+					<span className="text-ink-600">{p.servers} {p.servers === 1 ? "server" : "servers"}</span>
+				</li>
 			))}
-		</div>
+			<li className="text-ink-600">Each box's CPU bar: gVisor left, microVM right. A dashed half is not run on that box.</li>
+		</ul>
 	);
 }
 
@@ -156,7 +170,7 @@ export function SbxSection({ res, models, others, extras, usage }: {
 			<p className="text-caption font-medium text-ink-800" data-testid="sbx-roster-total">
 				{serverCountWords(res.roster.nodes, extraCount)} · {fleetWorkLine(res.roster.nodes)} · {totalUsageLine(res.roster.nodes, running?.legacy ?? 0)}
 			</p>
-			<CpuPoolBars pools={pools} />
+			<EngineKey pools={pools} />
 			<p className="text-caption text-ink-700" data-testid="sbx-running-total" data-count={running?.total ?? 0}>
 				Now: <span className="font-medium text-ink-900">{whoHasWhatTitle(running)}</span>{olderRunningWords(usage) && ` ${olderRunningWords(usage)}`}
 			</p>
