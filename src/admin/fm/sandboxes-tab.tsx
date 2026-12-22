@@ -25,7 +25,8 @@
 // below; everywhere else a shell is a sandbox.
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { gpuUseLine } from "../../lib/gpu-rental";
+import { dedicatedRule, dockerSlices, gpuDockerLine, gpuUseLine, rentalSummary, sharedRule } from "../../lib/gpu-rental";
+import { OFFICE_GPU_MOVED_NOTE } from "../../lib/fleet-api";
 import { Segmented } from "@/components/ui/segmented";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -36,14 +37,23 @@ import { sandboxSitesWords } from "../../lib/fleet-view";
 import {
 	PUBLIC_SANDBOX_SITE,
 	SANDBOX_SITES,
+	GPU_ONLY_SANDBOX_SITES,
 	USER_SANDBOX_SITES,
 	createDataset,
+	createSandbox,
+	chooseUsername,
+	getUsername,
+	startClaim,
+	verifyClaim,
+	type ClaimStart,
+	type UsernameInfo,
 	deleteDataset,
 	deleteSandbox,
 	createSbxSandbox,
 	deleteSbxSandbox,
 	listSbxSandboxes,
 	SbxError,
+	createForSite,
 	endedForSite,
 	extendSandbox,
 	getSandboxWhy,
@@ -54,17 +64,22 @@ import {
 	saveSandbox,
 	type MyImages,
 	type WhyReport,
+	dataSourcesForSite,
 	datasetsForSite,
 	datasetsWritableForSite,
 	listDatasets,
 	portPoolForSite,
+	sliceLabel,
+	cpuForSite,
 	ttlForSite,
 	dockerForSite,
 	storesForSite,
+	sizeDefaultsForSite,
 	gpuProfileForSite,
+	gpuEvictForSite,
+	imagesForSite,
 	isSshTaskActive,
 	listSandboxesForSite,
-	listAllSandboxesForSite,
 	idleWorkerShells,
 	sandboxToShell,
 	sshCommandForSite,
@@ -75,29 +90,32 @@ import {
 	type DatasetEntry,
 	type DatasetLimits,
 	type Sandbox,
-	type AdminSandbox,
 } from "../../api/sandboxes";
 import { fanoutForSites, listTasksForSite, listWorkersForSite, type FmFanout, type FmTask, type FmWorker } from "../../api/fm";
 
 // Filtered server-side: an unfiltered task list is refused (see listTasksForSite).
 const SSH_TASKS = { task_type: "ssh" } as const;
 import { deleteSshKey, listSshKeys, uploadSshKey, type SshKey } from "../../api/ssh-keys";
-import { SiteBadge, SiteStrip, TabShell, useFanout } from "./shared";
+import { SiteBadge, SiteStrip, TabShell, shortGpu, useFanout } from "./shared";
 import UsernameCard from "./username-card";
 import PortsEditor from "./ports-editor";
 import { portNote } from "../../lib/username";
 import { machineName } from "../../lib/fleet-view";
+import { retryDelayMs, sandboxWaiting, sandboxWaitingWords, type SandboxWaiting } from "../../lib/sandbox-line";
+import { me } from "../../api/me";
 import { containerLine, endedLine, extendChoices, imageLine, saveDefaults } from "../../lib/sandbox-life";
-import { cacheLine, cacheRules, clearBlock, type DockerCacheInfo } from "../../lib/docker-cache";
-import { httpsUrl, inUseLine, poolLine, portsButtonLabel, portsNextStep } from "../../lib/ports";
+import { cacheLine, cacheRules, clearBlock, createHint, type DockerCacheInfo } from "../../lib/docker-cache";
+import { httpsUrl, inUseLine, poolLine, portsButtonLabel, portsNextStep, portsProblem } from "../../lib/ports";
 import { PUBLIC_SITE } from "./fleet-tab";
 import { AMD_SITE } from "./amd-notice";
 import { LEGACY_GPU_RATES, LEGACY_MAX_HOURS, LEGACY_OPTIONS_NOTE, createBodyFor, errorWords, isSbxBox, legacyGpuRate, legacyPriceWords, sbxIdFor, sshCommandOf, type SbxSandbox } from "../../lib/legacy-gpu";
 import {
-	SBX_FOLDERS, SBX_GPU_CHOICES, SBX_IDLE_HOURS, SBX_SIZES, sbxConnect, sbxCreateBody, sbxIsLive, sbxNameProblem, sbxShells, sbxSummary,
-	skippedWords, type SbxGpu, type SbxSize,
+	SBX_FOLDERS, SBX_GPU_CHOICES, SBX_IDLE_HOURS, SBX_SIZES, foldersNote, gpuPriceWords, lifeOf, lifeWords, newNonce, sbxCardTypes, sbxConnect,
+	sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIsLive, sbxListErrorWords, sbxNameProblem, sbxShells, sbxSummary, skippedWords,
+	type SbxGpu, type SbxLife, type SbxSize,
 } from "../../lib/sbx-create";
 import { getMyUsername } from "../../api/username";
+import { reloadAdminBoxes, reloadMySbx, useMySbx, useSbxRoster } from "./sbx-data";
 
 /** Sites whose shells come from FlowMesh rather than sandbox-control. Admin-only:
  *  vast bills by the hour, which is exactly why it is not on the public tier. */
@@ -105,6 +123,8 @@ const SSH_TASK_SITES = ["vast", AMD_SITE];
 
 const EMPTY: FmFanout<FmTask> = { items: [], sites: [] };
 
+/** Sentinel for "I'll type my own" -- a real ref can never collide with it. */
+const CUSTOM_IMAGE = "__custom__";
 
 /** Live first — a running shell is the only row anyone is looking for. */
 /** A titled step of the New sandbox form. */
@@ -135,8 +155,8 @@ function Choice({ selected, onClick, title, detail, disabled }: {
 }
 
 function isLive(r: ComputeShell): boolean {
-	if (r.kind === "sandbox") return r.state === "Running" || r.state === "Queued" || r.state === "Pending";
 	if (r.kind === "sbx") return sbxIsLive(r.state);
+	if (r.kind === "sandbox") return r.state === "Running" || r.state === "Queued" || r.state === "Pending";
 	return ["RUNNING", "DISPATCHED", "PENDING", "QUEUED"].includes(r.state);
 }
 
@@ -250,28 +270,31 @@ function expiresIn(ms: number | null): string {
 	return h >= 1 ? `${h}h` : `${Math.max(1, Math.floor(secs / 60))}m`;
 }
 
-/** What New sandbox makes. "sbx" = a sandbox on the sandbox service (the only kind at home, office and NUS since
- *  2026-12-22); the other two are whole machines sbx rents through an old site (lib/legacy-gpu.ts). */
-type CreateKind = "sbx" | "gb10" | "amd395";
-
-/** The person's own sbx sandboxes (identity /me/sbx/sandboxes), re-read every 20 s and after a create or delete. */
-function useSbxList() {
-	const [list, setList] = useState<SbxSandbox[]>([]);
-	const [error, setError] = useState<string | null>(null);
-	const load = useCallback(async () => {
-		try { setList(await listSbxSandboxes()); setError(null); }
-		catch (e) { setError(e instanceof SbxError ? errorWords(e.status, e.body) : "the sandbox service did not answer"); }
-	}, []);
-	useEffect(() => {
-		void load();
-		const t = setInterval(() => { void load(); }, 20_000);
-		return () => clearInterval(t);
-	}, [load]);
-	return { list, error, refresh: load };
+// What sbx said about the boxes made in this browser (its list carries no `auto_pause` / `mounted`): kept per browser
+// so a row and its Delete confirmation say whether the home folder outlives the box. A convenience only: without it
+// the row says "kept only if mounted".
+const MADE_KEY = "sbx-made-v1";
+type Made = Record<string, Pick<SbxSandbox, "auto_pause" | "mounted" | "template">>;
+function readMade(): Made {
+	try { return JSON.parse(localStorage.getItem(MADE_KEY) ?? "{}") as Made; } catch { return {}; }
+}
+function rememberMade(s: SbxSandbox) {
+	try {
+		const all = readMade();
+		all[s.id] = { auto_pause: s.auto_pause, mounted: s.mounted ?? [], template: s.template };
+		const keep = Object.keys(all).slice(-50);
+		localStorage.setItem(MADE_KEY, JSON.stringify(Object.fromEntries(keep.map((k) => [k, all[k]]))));
+	} catch { /* storage unavailable: rows say "kept only if mounted" */ }
 }
 
-/** New sandbox on the sandbox service: the same box `ctl new sbx/NAME` makes (lib/sbx-create.ts), so it is entered the
- *  same way. Size, folders, how long it may sit idle, a name; a GPU for admins (sbx rents GPUs to internal accounts). */
+/** What New sandbox makes. "sbx" = a sandbox on the sandbox service; "site" = the old per-site form (sandbox-control),
+ *  offered while any site's list does not say `create.frozen: true`; "gb10" / "amd395" = a whole machine sbx rents
+ *  through an old site, offered on its own when that site's old form is frozen (lib/legacy-gpu.ts). */
+type CreateKind = "sbx" | "site" | "gb10" | "amd395";
+
+/** New sandbox on the sandbox service: the same box `ctl new sbx/NAME` makes (lib/sbx-create.ts), entered the same way.
+ *  Size, folders, how long it may sit idle, a name; a GPU (8 GB slices or a whole card) for admins: sbx rents GPUs to
+ *  the internal accounts on its allowlist, which Studio cannot read. */
 function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: () => void }) {
 	const [user, setUser] = useState<string | null | undefined>(undefined);
 	const [name, setName] = useState("dev");
@@ -280,7 +303,13 @@ function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: ()
 	const [gpu, setGpu] = useState<SbxGpu>("none");
 	const [folders, setFolders] = useState(true);
 	const [busy, setBusy] = useState(false);
-	const [made, setMade] = useState<{ name: string; connect: string; skipped: string[]; homeDir: string | null } | null>(null);
+	const [made, setMade] = useState<{ name: string; connect: string; skipped: string[]; homeDir: string | null; life: SbxLife; hours: number } | null>(null);
+	// One nonce per submit: a second press after a failed or unanswered one re-sends the SAME create (sbx answers with
+	// the box it already made); any change to the form, or a success, makes the next press a new create.
+	const nonce = useRef<string | null>(null);
+	useEffect(() => { nonce.current = null; }, [name, size, idle, gpu, folders]);
+	const roster = useSbxRoster();
+	const cardTypes = useMemo(() => (roster?.status === "ok" ? sbxCardTypes(roster.roster.nodes) : []), [roster]);
 	useEffect(() => {
 		let alive = true;
 		getMyUsername().then((u) => { if (alive) setUser(u.username ?? null); }).catch(() => { if (alive) setUser(null); });
@@ -290,14 +319,19 @@ function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: ()
 	async function create() {
 		if (!user || problem) return;
 		setBusy(true); setMade(null);
+		if (!nonce.current) nonce.current = newNonce();
 		try {
-			const res = await createSbxSandbox(sbxCreateBody({ user, name, size, idleHours: idle, gpu, folders }));
+			const res = await createSbxSandbox(sbxCreateBody({ user, name, size, idleHours: idle, gpu, folders, nonce: nonce.current }));
+			nonce.current = null;
+			if (res?.id) rememberMade(res);
 			const n = name.trim();
-			setMade({ name: n, connect: sbxConnect(n), skipped: skippedWords(res.skipped_mounts), homeDir: res.home_dir || null });
+			setMade({ name: n, connect: sbxConnect(n), skipped: skippedWords(res.skipped_mounts), homeDir: res.home_dir || null,
+				life: lifeOf({ ...res, gpu: gpu !== "none" }), hours: idle });
 			toast.success(`creating ${n}`);
 			onCreated();
 		} catch (e: any) {
-			toast.error(e instanceof SbxError ? errorWords(e.status, e.body) : "the sandbox service did not answer; try again");
+			toast.error(e instanceof SbxError ? sbxErrorWords(e.status, e.body)
+				: "The sandbox service did not answer. Press Create again: it will not make a second box.");
 		} finally { setBusy(false); }
 	}
 	return (
@@ -317,6 +351,7 @@ function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: ()
 							<Choice key={g.value} selected={gpu === g.value} onClick={() => setGpu(g.value)} title={g.label} detail={g.detail} />
 						))}
 					</Choices>
+					{gpu !== "none" && <p className="mt-1.5 max-w-2xl text-xs text-ink-700" data-testid="sbx-gpu-price">{gpuPriceWords(gpu, cardTypes)}</p>}
 				</Section>
 			)}
 			<Section title="Folders">
@@ -326,7 +361,7 @@ function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: ()
 						{SBX_FOLDERS.map((f, i) => (
 							<Fragment key={f.volume}>{i > 0 && " · "}<code className="rounded bg-ink-50 px-1">{f.path}</code> {f.words}</Fragment>
 						))}
-						<span className="block text-ink-600">A folder your account may not have yet is left out, and you are told which.</span>
+						<span className="block text-ink-600" data-testid="sbx-folders-note">{foldersNote()}</span>
 					</span>
 				</label>
 			</Section>
@@ -338,10 +373,10 @@ function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: ()
 							className="mt-1 block w-36 rounded-md border border-ink-300 px-2 py-1 text-sm font-mono" />
 					</label>
 					<label className="text-xs text-ink-600">
-						{gpu === "none" ? "Pauses after" : "Stops after"}
+						Idle time
 						<select value={idle} onChange={(e) => setIdle(Number(e.target.value))}
 							className="mt-1 block rounded-md border border-ink-300 px-2 py-1 text-sm">
-							{SBX_IDLE_HOURS.map((h) => <option key={h} value={h}>{gpu === "none" ? `${h} h idle` : `${h} h`}</option>)}
+							{SBX_IDLE_HOURS.map((h) => <option key={h} value={h}>{h} h with nobody connected</option>)}
 						</select>
 					</label>
 					<span className="self-center font-mono text-xs text-ink-700">{problem ? "" : sbxConnect(name.trim())}</span>
@@ -369,15 +404,12 @@ function SbxCreateForm({ isAdmin, onCreated }: { isAdmin: boolean; onCreated: ()
 								catch { toast.error("Clipboard failed"); }
 							}}>Copy</Button>
 						</div>
+						<div data-testid="sbx-made-life">{lifeWords(made.life, made.hours)}</div>
 						{made.homeDir && <div>Your old home is at <code className="rounded bg-card px-1">{made.homeDir}</code>.</div>}
 						{made.skipped.map((w) => <div key={w} className="text-ember-700">Not mounted: {w}</div>)}
 					</div>
 				)}
 			</div>
-			<p className="text-xs text-ink-600" data-testid="sbx-old-boxes-note">
-				New boxes come from the sandbox service only. Old SSH boxes at home, office and NUS keep running until they expire;
-				copy what you need from them to your home or a new box (<code className="rounded bg-ink-50 px-1">rsync -e &apos;ssh -p 8443&apos;</code> through gw@lum.id).
-			</p>
 		</div>
 	);
 }
@@ -388,22 +420,65 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	const sites = isAdmin ? SANDBOX_SITES : USER_SANDBOX_SITES;
 	const [target, setTarget] = useState(PUBLIC_SANDBOX_SITE);
 	const [busy, setBusy] = useState(false);
+	// A GPU create waiting its turn (the site's line): what it said, and whether to stop asking.
+	const [waiting, setWaiting] = useState<SandboxWaiting | null>(null);
 	// A GB10 / AMD 395 box just rented through sbx: its name and the ssh command to type.
 	const [sbxMade, setSbxMade] = useState<{ name: string; command: string | null } | null>(null);
+	const stopWaiting = useRef(false);
 	// The create form lives in a dialog. It has grown to eight controls, and as a
 	// permanently-open panel it pushed the thing people actually come here for --
 	// the list of their running sandboxes -- below the fold. Creating is
 	// occasional; looking is constant.
 	const [createOpen, setCreateOpen] = useState(false);
-	const [createKind, setCreateKind] = useState<CreateKind>("sbx");
+	// What the dialog makes; null = not picked yet (the old form while any site still makes old boxes, else sbx).
+	const [createKindPicked, setCreateKind] = useState<CreateKind | null>(null);
 	// Which running sandbox's ports are being edited ("site/name"), if any.
 	const [editingPorts, setEditingPorts] = useState<string | null>(null);
 	// B5 (2026-11-29): the "Why?" report under a row, keyed site/name.
 	const [whyOpen, setWhyOpen] = useState<string | null>(null);
 	const [why, setWhy] = useState<WhyReport | null>(null);
 	const [whyErr, setWhyErr] = useState<string | null>(null);
+	// WHO YOU ARE AT THE TARGET SITE. Per site: home and NUS name the same person differently.
+	// null = the site predates usernames (or has not answered), and nothing below renders.
+	const [ident, setIdent] = useState<UsernameInfo | null>(null);
+	// A username to pick before the first box (only offered while ident.can_choose).
+	const [wantUser, setWantUser] = useState("");
+	// Claiming an existing host login: the login typed, then the server's instructions.
+	const [claimName, setClaimName] = useState("");
+	const [claim, setClaim] = useState<ClaimStart | null>(null);
+	const [claimBusy, setClaimBusy] = useState(false);
+	// Which /home: "" = the server's default (your host home when you have one), a host alias,
+	// or "volume" for the sandbox volume.
+	const [homeChoice, setHomeChoice] = useState("");
 	const [name, setName] = useState("dev");
+	const [gpu, setGpu] = useState(0);
+	const [docker, setDocker] = useState(false);
+	// CPU cores for a CPU sandbox, from the site's published menu (cpuForSite). 2 matches the
+	// server's own default, so an untouched form asks for what it always got.
+	const [cpu, setCpu] = useState(2);
+	// WHICH card, "" = any. Separate from the count because they are different questions and
+	// only one of them had an answer before: a mixed site could say "give me 1 GPU" and got
+	// whichever node the scheduler liked, which at office means a 5080 five times in seven.
+	const [gpuProduct, setGpuProduct] = useState("");
+	// A MIG slice (NUS: H100 2g.24gb) or a KAI share (office: ~8 GB of a card) instead of whole cards; "" = whole cards.
+	const [gpuSlice, setGpuSlice] = useState("");
+	// DEDICATED = whole card(s), yours alone, and the only kind stopped for low GPU use (operator 2026-11-29:
+	// "put a checkbox for dedicated. only that applies the eviction"). Unticked = a shared piece (slice/share).
+	const [dedicated, setDedicated] = useState(true);
 	const [ttl, setTtl] = useState(8);
+	// "" means "let the site choose". Kept distinct from a concrete ref so the default
+	// stays the SERVER's to change -- baking today's default in here is how a UI starts
+	// contradicting the service it talks to.
+	// Attached data sources. NOT a dataset mount: selecting one injects the env a
+	// client needs to reach a live store, so the sandbox queries in place and
+	// copies nothing. Empty by default -- attaching is a deliberate act.
+	const [sources, setSources] = useState<string[]>([]);
+	// Container ports to publish on a real public TCP port. Empty by default:
+	// every claim spends a shared, capped load-balancer frontend, so publishing
+	// is a deliberate act rather than something a default turns on.
+	const [ports, setPorts] = useState<string[]>([]);
+	const [image, setImage] = useState("");
+	const [customImage, setCustomImage] = useState("");
 	// SSH keys live here, not only in account settings. Without a key the whole
 	// tab is decorative: you can create a sandbox and then cannot get into it,
 	// which is exactly the dead end it produced in practice -- the gateway
@@ -580,12 +655,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	}
 
 	const boxes = useFanout<Sandbox>(() => fanoutForSites(sites, listSandboxesForSite), 20_000);
-	// EVERYONE'S sandboxes, admin+ only. The list above is per-caller by design (a user sees their
-	// own); an operator deciding who holds which GPU needs the whole site, renter included.
-	const everyone = useFanout<AdminSandbox>(
-		() => (isAdmin ? fanoutForSites(sites, listAllSandboxesForSite) : Promise.resolve({ items: [], sites: [] })),
-		30_000,
-	);
+	// EVERYONE'S sandboxes (admins) and your own sbx sandboxes are the shared reads in sbx-data.ts: the usage section at the
+	// bottom (GpusTab) counts from the very same answers, so this list and those numbers never disagree.
+	const mySbx = useMySbx();
 	const shells = useFanout<FmTask>(
 		() => (isAdmin ? fanoutForSites(SSH_TASK_SITES, (site) => listTasksForSite(site, SSH_TASKS)) : Promise.resolve(EMPTY)),
 		20_000,
@@ -598,13 +670,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 		20_000,
 	);
 
-	const sbxList = useSbxList();
-	const [lumidUser, setLumidUser] = useState<string | null>(null);
-	useEffect(() => { getMyUsername().then((u) => setLumidUser(u.username ?? null)).catch(() => {}); }, []);
-
 	const refresh = useCallback(() => {
 		boxes.refresh();
-		void sbxList.refresh();
 		shells.refresh();
 		// The roster too: finishing a session frees a box, and that box's row comes
 		// from here — leave it out and a just-released machine stays hidden until
@@ -612,16 +679,17 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 		boxRoster.refresh();
 		// The admin table too: after a create or delete it would otherwise trail the list above by
 		// up to its 30s poll, showing a sandbox that is gone (or missing one that exists).
-		everyone.refresh();
-	}, [boxes, shells, everyone, boxRoster, sbxList.refresh]); // eslint-disable-line react-hooks/exhaustive-deps
+		if (isAdmin) void reloadAdminBoxes();
+		void reloadMySbx();
+	}, [boxes, shells, boxRoster, isAdmin]);
 
 	const rows = useMemo(() => {
 		// A task list is history as well as state, so filter BEFORE mapping: only
 		// sessions that could still be connected to belong beside a live sandbox.
 		const live = (shells.data?.items ?? []).filter((t) => t.task_type === "ssh" && isSshTaskActive(t));
 		const merged = [
-			// The sandbox service's own boxes first: since 2026-12-22 every new box is one.
-			...sbxShells(sbxList.list, lumidUser),
+			// Your boxes on the sandbox service first: new boxes are made there.
+			...sbxShells(mySbx.data?.list ?? [], mySbx.data?.me ?? null, readMade()),
 			...(boxes.data?.items ?? []).map(sandboxToShell),
 			...live.map(sshTaskToShell),
 			// Idle machines last: a live session is what someone is looking for, and
@@ -633,7 +701,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 			if (d !== 0) return d;
 			return (a.site + a.name).localeCompare(b.site + b.name);
 		});
-	}, [boxes.data, shells.data, boxRoster.data, sbxList.list, lumidUser]);
+	}, [boxes.data, shells.data, boxRoster.data, mySbx.data]);
+	const sbxListError = mySbx.data?.error ? sbxListErrorWords(mySbx.data.error.status) : null;
 
 	// One strip over both sources: a site that did not answer must be VISIBLE as
 	// unanswered, or an empty table and a 403 look identical.
@@ -648,9 +717,76 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	const gpusFree = gpuInfo?.gpus_free
 		|| ((boxes.data?.items ?? []).find((s) => s.site === target)?.gpus_free ?? "");
 
+	// THE SELECTOR MUST NOT OFFER WHAT CANNOT BE SCHEDULED.
+	// A sandbox is one Pod on one node, so the ceiling is max(per-node GPUs) — at home that is
+	// 1, against a site total of 4. Offering "2" produced a pod that sat unschedulable forever
+	// while the strip cheerfully read "4/4 GPUs free". Until a site answers with a profile we
+	// fall back to 1, which is the only count every GPU site is known to satisfy.
+	// Served per-site and per-CALLER: a non-admin's list is filtered server-side, so what is
+	// here is already what this person may rent. Empty on a site not yet running a build that
+	// serves it, which falls back to the site-wide ceiling exactly as before.
+	const gpuProducts = gpuInfo?.products ?? [];
+	const chosenProduct = gpuProducts.find((p) => p.product === gpuProduct);
+
+	// THE CEILING FOLLOWS THE CARD, NOT THE SITE.
+	// The site-wide number is max() across every product — at office that is 2, true only of the
+	// RTX 6000 Ada, which sits two to a box. Leaving it site-wide while a 5080 is selected offers
+	// a 2-GPU pod that can never be scheduled: the same bug the site-wide ceiling itself fixed at
+	// the fleet level, one layer down. "Any" keeps the site-wide value, which is correct — with
+	// no card named, the best any node can do is still the best any node can do.
+	const gpuCeiling = chosenProduct ? chosenProduct.max_per_sandbox : (gpuInfo ? gpuInfo.max_per_sandbox : 1);
+
+	// POWERS OF TWO, NOT EVERY INTEGER: 0/1/2/4 on the H200s, 0/1/2 on the RTX 6000 Ada.
+	// Multi-GPU work in a sandbox is tensor-parallel, and a TP degree has to divide the model's
+	// attention heads evenly — 3 divides almost nothing anyone actually runs, so offering it
+	// offers a count that no framework here will load a model on. Same family of mistake as
+	// offering a count the scheduler cannot place: the pod would start and the job would not.
+	const gpuOptions = [0, ...[1, 2, 4, 8, 16].filter((n) => n <= gpuCeiling)];
+
+	// The largest count actually OFFERED, which is not always the ceiling — a hypothetical 3-GPU
+	// node offers 2. The clamp below has to snap to this, not to the ceiling, or it would set a
+	// value that is not in the list and the select would render blank.
+	const maxGpu = gpuOptions[gpuOptions.length - 1];
+
+	// Clamp a stale selection when the user switches to a site with a lower ceiling, or the
+	// request goes out asking for a GPU count this site can never place.
+	useEffect(() => {
+		if (gpu > maxGpu) setGpu(maxGpu);
+	}, [maxGpu, gpu]);
+
+	// Cards are per-site and the names do not overlap, so a selection carried across a site
+	// switch names nothing and would be sent as a product the target site would 400. Drop it
+	// whenever it stops matching something on offer — that covers the site switch and a card
+	// that goes away mid-session (a node drained, a driver skew taking it out of the pool).
+	// A GPU Docker box picks from its own list (one card model per MIG machine), which can name a card that is not
+	// free as a whole one right now (all four H200s rented), so in Docker mode that list is what counts.
+	useEffect(() => {
+		const offered = docker ? (dockerForSite(target)?.gpu_cards ?? []).map((c) => c.product ?? "") : gpuProducts.map((p) => p.product);
+		if (gpuProduct && !offered.includes(gpuProduct)) setGpuProduct("");
+	}, [gpuProduct, gpuProducts, docker, target]);
+
+	// The catalog is served per-site (see imagesForSite). Offer only entries matching the
+	// CPU/GPU choice: a CUDA image on a CPU sandbox is several GB of pull for libraries that
+	// cannot be used, and a slim CPU image on a GPU box has no CUDA runtime in it at all.
+	const pool = portPoolForSite(target);
+	// CPU SIZE — a CPU sandbox only. The menu is the SITE's answer, not a table in the UI:
+	// sandbox-control refuses any other count (400), so offering one here would be a control
+	// that can only produce an error. No menu published (older server) → no control, no cpu sent.
+	const cpuInfo = cpuForSite(target);
 	// Lifetime menu: whatever of 2/8/24/48h the site's ceiling for THIS kind of box allows. A server
 	// that publishes no ceilings is the old single 24h cap. Offering more than the server accepts
 	// would be the GPU-selector bug again in a different field.
+	// Docker inside the box: offered only where the site has Docker-capable machines. CPU only, so ticking it
+	// clears the GPU choice, and the GPU menu is locked while it is ticked.
+	const dockerInfo = dockerForSite(target);
+	const dockerAvailable = Boolean(dockerInfo?.enabled);
+	// GPU Docker box: one card model per MIG machine (H100 on h0, H200 on s0); the chosen one rides in gpu_product.
+	const dockerCards = dockerInfo?.gpu_cards ?? [];
+	const dockerCard = dockerCards.find((c) => (c.product ?? "") === gpuProduct) ?? dockerCards[0];
+	useEffect(() => {
+		if (docker && dockerInfo?.cache && target === dcSite) void loadDockerCache();
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [docker, target, Boolean(dockerInfo?.cache)]);
 	// Old /research-fleet/gpus links land on #gpus; scroll there once the section exists.
 	useEffect(() => {
 		if (window.location.hash !== "#gpus") return;
@@ -674,41 +810,242 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 		}, 200);
 		return stop;
 	}, []);
+	useEffect(() => {
+		if (docker && !dockerAvailable) setDocker(false);
+	}, [docker, dockerAvailable]);
 	const ttlInfo = ttlForSite(target);
-	// A whole GB10 / AMD 395: the site's GPU ceiling, never past what sbx rents (LEGACY_MAX_HOURS).
-	const ttlMax = Math.min(ttlInfo?.gpu_max_hours ?? LEGACY_MAX_HOURS, LEGACY_MAX_HOURS);
+	const ttlMax = gpu > 0 ? (ttlInfo?.gpu_max_hours ?? 24) : (ttlInfo?.cpu_max_hours ?? 24);
 	const ttlOptions = [2, 8, 24, 48].filter((h) => h <= ttlMax);
 	useEffect(() => {
 		if (ttl > ttlMax) setTtl(ttlOptions[ttlOptions.length - 1] ?? 8);
 	}, [ttl, ttlMax]); // eslint-disable-line react-hooks/exhaustive-deps
-	const siteDatasets = datasetsForSite(target);
-	// GB10 and AMD 395 are whole-machine rentals made through the sbx front door (lib/legacy-gpu.ts).
-	// New boxes: the sandbox service, or one of these two whole machines (nothing else at home, office or NUS since 2026-12-22).
-	const legacyKinds = ([["gb10", "office"], ["amd395", AMD_SITE]] as const).filter(([, site]) => sites.includes(site));
+	const cpuOptions = cpuInfo?.sizes ?? [];
 	useEffect(() => {
-		if (createKind === "gb10") setTarget("office");
+		if (cpuOptions.length && !cpuOptions.includes(cpu)) setCpu(cpuOptions.includes(2) ? 2 : cpuOptions[0]);
+	}, [cpuOptions, cpu]);
+	// Memory follows cores at the site's published ratio (NUS: 8 GiB per core since 2026-11-27),
+	// else 4 GiB each — the 2-core / 8 GiB ratio every sandbox had before sizes existed — capped
+	// at the site's ceiling. Sent explicitly, so the box is exactly what the menu says.
+	const memPerCore = cpuInfo?.mem_per_core_gi || 4;
+	const memFor = (n: number) => Math.min(n * memPerCore, cpuInfo?.max_memory_gi ?? n * memPerCore);
+	const cpuMemoryGi = cpuInfo ? memFor(cpu) : undefined;
+	// A GPU box sends no cpu/memory, so the server's per-GPU defaults ARE its size. Shown only
+	// when the site publishes them; otherwise it is the old 2 CPU / 8 GiB and we say nothing.
+	const sizeDefaults = sizeDefaultsForSite(target);
+	const gpuBoxSize = gpu > 0 && sizeDefaults?.gpu_cpu_per_gpu && sizeDefaults?.gpu_mem_per_gpu_gi
+		? `${Math.min(gpu * sizeDefaults.gpu_cpu_per_gpu, cpuInfo?.max_cpu ?? Infinity)} cores · ${
+			Math.min(gpu * sizeDefaults.gpu_mem_per_gpu_gi, cpuInfo?.max_memory_gi ?? Infinity)} GiB RAM`
+		: null;
+	// Only real, in-range, de-duplicated numbers reach the request. sandbox-control
+	// validates all of this again — it has to, since the pool is shared — but
+	// refusing here keeps a typo from costing a create round-trip.
+	const wantedPorts = Array.from(new Set(
+		ports.map((p) => Number.parseInt(p, 10)).filter((n) => Number.isFinite(n) && n >= 1 && n <= 65535)));
+	const siteSources = dataSourcesForSite(target);
+	const siteDatasets = datasetsForSite(target);
+	const siteImages = imagesForSite(target);
+	const imageChoices = (siteImages?.catalog ?? []).filter((c) => Boolean(c.gpu) === gpu > 0);
+	const siteDefaultImage = gpu > 0 ? siteImages?.default_gpu : siteImages?.default_cpu;
+
+	// Switching between CPU and GPU invalidates the selection -- the chosen ref is, by the
+	// filter above, the wrong kind now. Fall back to the site default rather than silently
+	// sending a CUDA image to a CPU sandbox.
+	useEffect(() => {
+		if (image && image !== CUSTOM_IMAGE && !imageChoices.some((c) => c.ref === image)) setImage("");
+	}, [gpu, image, imageChoices]);
+
+	// Rendered beside the GPUs field and NOWHERE ELSE. It was also in the subtitle,
+	// so the same 41-char model name appeared twice on one screen -- added here
+	// earlier today, and the reason this tab read as cluttered.
+	// With a card selected the label describes THAT card; with a uniform pool it describes the
+	// only one there is. The old `${models.length} GPU types` branch is gone: it named a number
+	// nobody could act on, and the selector below now answers the question it was dodging.
+	const gpuLabel = chosenProduct
+		? `${shortGpu(chosenProduct.product)}${chosenProduct.memory_gb ? ` · ${chosenProduct.memory_gb} GB` : ""}`
+		: gpuInfo?.model
+			? `${shortGpu(gpuInfo.model)}${gpuInfo.memory_gb ? ` · ${gpuInfo.memory_gb} GB` : ""}`
+			: "";
+
+	// Shared sizes on offer at this site: MIG slices (NUS) and KAI shares (office), each naming its card.
+	const gpuSizes = gpuInfo?.slices ?? [];
+	const evictPolicy = gpuEvictForSite(target);
+	// ONE choice instead of three scattered controls (count, Dedicated, Docker): what the box runs on.
+	const runMode: "cpu" | "whole" | "shared" = gpu === 0 ? "cpu" : dedicated ? "whole" : "shared";
+	// GB10 and AMD 395 are whole-machine rentals made through the sbx front door (lib/legacy-gpu.ts). Every other box
+	// keeps the site's own path. Docker boxes and shared sizes are never these.
+	const pickedProduct = docker ? "" : gpuProduct || (gpuProducts.length === 1 ? gpuProducts[0].product : "");
+	const legacyRate = runMode === "whole" && !docker ? legacyGpuRate(target, pickedProduct) : null;
+	// A GPU-only site (amd) never shows CPU: a form that arrives with CPU chosen (the default, or the previous site)
+	// moves to a whole GPU.
+	useEffect(() => {
+		if (GPU_ONLY_SANDBOX_SITES.includes(target) && gpu === 0) { setDedicated(true); setGpu(1); }
+	}, [target, gpu]);
+	const setRunMode = (m: "cpu" | "whole" | "shared") => {
+		if (m === "cpu") { setGpu(0); setDedicated(true); return; }
+		setDocker(false);
+		if (m === "whole") { setDedicated(true); setGpu(Math.max(1, gpu)); }
+		else { setDedicated(false); setGpu(1); }
+	};
+	// Leaving Dedicated picks the first size with room; returning to it drops the size. A size that vanished
+	// (site switch, all taken) falls back the same way, so the request never names a size that is not offered.
+	useEffect(() => {
+		if (dedicated) { if (gpuSlice) setGpuSlice(""); return; }
+		if (!gpuSizes.length) { setDedicated(true); return; }
+		if (!gpuSizes.some((z) => z.slice === gpuSlice)) setGpuSlice((gpuSizes.find((z) => z.free > 0) ?? gpuSizes[0]).slice);
+		if (gpu !== 1) setGpu(1);
+	}, [dedicated, gpuSizes, gpuSlice, gpu]);
+
+	// CREATE FREEZE (2026-12-22): a site whose list says `create.frozen: true` makes no old-style box for this person. The
+	// old form, with every option it has, stays for every site that does not say so (absent = not frozen).
+	const frozenSite = (s: string) => createForSite(s)?.frozen === true;
+	const openSites = sites.filter((s) => !frozenSite(s));
+	const oldFormOpen = openSites.length > 0;
+	// A whole GB10 / AMD 395 is offered on its own only when its site's old form is frozen (the old form offers it otherwise).
+	const wholeKinds = ([["gb10", "office"], ["amd395", AMD_SITE]] as const).filter(([, s]) => sites.includes(s) && frozenSite(s));
+	const createKind: CreateKind = createKindPicked && (createKindPicked !== "site" || oldFormOpen)
+		&& (createKindPicked === "sbx" || createKindPicked === "site" || wholeKinds.some(([k]) => k === createKindPicked))
+		? createKindPicked : oldFormOpen ? "site" : "sbx";
+	useEffect(() => {
+		if (createKind === "site" && !openSites.includes(target)) setTarget(openSites[0] ?? target);
+		else if (createKind === "gb10") setTarget("office");
 		else if (createKind === "amd395") setTarget(AMD_SITE);
-	}, [createKind]);
-	const pickedProduct = createKind === "sbx" ? "" : LEGACY_GPU_RATES[createKind].product;
-	const legacyRate = createKind === "sbx" ? null : legacyGpuRate(target, pickedProduct);
-	// New boxes at an old site are only the two whole machines sbx rents (GB10, AMD 395); the sandbox service's own boxes
-	// are made by SbxCreateForm. sandbox-control's per-site create is frozen (CREATE_FREEZE, 2026-12-22) and not offered.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [createKind, openSites.join(",")]);
+	const wholeRate = createKind === "gb10" || createKind === "amd395" ? LEGACY_GPU_RATES[createKind] : null;
+	const wholeTtlMax = Math.min(ttlInfo?.gpu_max_hours ?? LEGACY_MAX_HOURS, LEGACY_MAX_HOURS);
+	const wholeTtlOptions = [2, 8, 24, 48].filter((h) => h <= wholeTtlMax);
+
+	const reloadIdent = useCallback(async () => {
+		try { setIdent(await getUsername(target)); } catch { setIdent(null); }
+	}, [target]);
+	useEffect(() => {
+		if (!createOpen) return;
+		setClaim(null); setHomeChoice("");
+		void reloadIdent();
+	}, [createOpen, reloadIdent]);
+
+	async function onStartClaim() {
+		setClaimBusy(true);
+		try {
+			setClaim(await startClaim(target, claimName.trim().toLowerCase()));
+		} catch (e: any) {
+			toast.error(e?.response?.data?.detail ?? "could not start the claim");
+		} finally { setClaimBusy(false); }
+	}
+
+	async function onVerifyClaim() {
+		setClaimBusy(true);
+		try {
+			const r = await verifyClaim(target, claim?.name ?? claimName.trim().toLowerCase());
+			toast.success(`you are now ${r.user} on ${target} (verified on ${r.verified_on})`);
+			setClaim(null); setClaimName(""); setWantUser("");
+			await reloadIdent();
+		} catch (e: any) {
+			toast.error(e?.response?.data?.detail ?? "claim not verified");
+		} finally { setClaimBusy(false); }
+	}
+
 	async function onCreate() {
-		const sbxBody = legacyRate ? createBodyFor({ site: target, product: pickedProduct, name, ttlHours: ttl }) : null;
-		if (!sbxBody) return;
 		setBusy(true);
 		setSbxMade(null);
 		try {
-			const made = await createSbxSandbox(sbxBody);
+			// GB10 / AMD 395: sbx's native create through identity. None of the site-only options apply.
+			const sbxBody = legacyRate ? createBodyFor({ site: target, product: pickedProduct, name, ttlHours: ttl }) : null;
+			if (sbxBody) {
+				const made = await createSbxSandbox(sbxBody);
+				toast.success(`creating ${name} on ${target}`);
+				setSbxMade({ name, command: sshCommandOf(made) });
+				boxes.refresh();
+				return;
+			}
+			// A chosen username is set FIRST, and only once: the create that follows then lands
+			// in that name's namespace. A refusal here (taken, a host login) stops before any box.
+			if (ident?.can_choose && wantUser.trim()) {
+				await chooseUsername(target, wantUser.trim().toLowerCase());
+				setWantUser("");
+				await reloadIdent();
+			}
+			const chosen = image === CUSTOM_IMAGE ? customImage.trim() : image;
+			// Omit the field entirely when empty: sandbox-control reads "absent" as
+			// "use this site's default", and an empty string is not the same thing.
+			const req = {
+				name, gpu, ttl_hours: ttl,
+				// A Docker box omits `image` so the server picks its Docker-enabled image (a plain image has no dockerd).
+				image: docker ? undefined : chosen || undefined,
+				...(docker ? { docker: true } : {}),
+				// Only for a CPU sandbox, and only when the site published a menu: a GPU box keeps
+				// the server's defaults, and an older server gets exactly the request it always did.
+				...(gpu === 0 && cpuOptions.length ? { cpu, memory_gi: cpuMemoryGi } : {}),
+				// Omitted when "any", same rule as `image`: the server reads absent as "no
+				// preference", and "" would be a product name matching no node.
+				// A site with ONE card model sends it too: sandbox-control gives an AMD card only to a box that NAMES it,
+				// and the picker is not drawn for one model -- at the AMD lab "any" landed on a NVIDIA pool it lacks.
+				gpu_product: gpu > 0 && dedicated ? (gpuProduct || (gpuProducts.length === 1 ? gpuProducts[0].product : "")) || undefined : undefined,
+				gpu_slice: gpu > 0 && !dedicated && gpuSlice ? gpuSlice : undefined,
+				data_sources: sources.length ? sources : undefined,
+				// Omitted = the server's default (host home when you have one). "volume" opts out;
+				// an alias picks which host's /home — they are different directories.
+				// A Docker box always uses the sandbox home volume (the server refuses a host home for it).
+				...(docker || homeChoice === "volume" ? { home: "volume" as const }
+					: homeChoice ? { home: "host" as const, host: homeChoice } : {}),
+				// Blank boxes are not zeros. Filtered here so an untouched second
+				// field never becomes a request to publish port 0.
+				ports: wantedPorts.length ? wantedPorts : undefined,
+				// A GPU box waits in the site's line rather than being refused (the server ignores it elsewhere).
+				...(gpu > 0 ? { wait_in_line: true } : {}),
+			};
+			stopWaiting.current = false;
+			let created = await createSandbox(target, req);
+			let w = sandboxWaiting(created);
+			while (w && !stopWaiting.current) {
+				setWaiting(w);
+				await new Promise((ok) => setTimeout(ok, retryDelayMs(w!)));
+				if (stopWaiting.current) break;
+				created = await createSandbox(target, req);
+				w = sandboxWaiting(created);
+			}
+			setWaiting(null);
+			if (w) {
+				// Stopped while waiting: leave the line now rather than in 90 s.
+				if (w.key) { try { await me.cancelServiceItem(w.key); } catch { /* it leaves by itself */ } }
+				toast(`stopped waiting for a GPU on ${target}`);
+				return;
+			}
+			const made = created as Exclude<typeof created, SandboxWaiting>;
 			toast.success(`creating ${name} on ${target}`);
-			setSbxMade({ name, command: sshCommandOf(made) });
+			// NUS Docker box: whether it got the kept Docker cache, and if not why (in use by another box).
+			if (made?.docker_note) toast(made.docker_note, { duration: 12000 });
+			// Close only on SUCCESS. A failed create keeps the dialog open with the
+			// values still in it -- the common failures here (name taken, pool full,
+			// GPU refused) are ones you fix by changing one field, and dropping the
+			// form would make the user retype everything to act on the message.
+			setCreateOpen(false);
 			boxes.refresh();
 		} catch (e: any) {
+			setWaiting(null);
 			if (e instanceof SbxError) { toast.error(errorWords(e.status, e.body)); return; }
 			toast.error(e?.response?.data?.detail ?? `could not create the sandbox on ${target}`);
 		} finally { setBusy(false); }
 	}
-	useEffect(() => { if (!createOpen) setSbxMade(null); }, [createOpen]);
+	async function onCreateWhole() {
+		const body = wholeRate ? createBodyFor({ site: target, product: wholeRate.product, name, ttlHours: Math.min(ttl, wholeTtlMax) }) : null;
+		if (!body) return;
+		setBusy(true);
+		setSbxMade(null);
+		try {
+			const made = await createSbxSandbox(body);
+			toast.success(`creating ${name} on ${target}`);
+			setSbxMade({ name, command: sshCommandOf(made) });
+			boxes.refresh();
+			void reloadMySbx();
+		} catch (e: any) {
+			if (e instanceof SbxError) { toast.error(errorWords(e.status, e.body)); return; }
+			toast.error(`could not create the sandbox on ${target}`);
+		} finally { setBusy(false); }
+	}
+	// Closing the dialog (or leaving the page) stops a waiting create.
+	useEffect(() => { if (!createOpen) { stopWaiting.current = true; setSbxMade(null); } }, [createOpen]);
+	useEffect(() => () => { stopWaiting.current = true; }, []);
 
 	async function onWhy(r: ComputeShell) {
 		const k = `${r.site}/${r.name}`;
@@ -731,16 +1068,20 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	async function onDelete(r: ComputeShell) {
 		// Say what is NOT destroyed. Deleting a container people have files in is
 		// exactly where a confirmation should state the blast radius.
-		if (!confirm(r.kind === "sbx"
-			? `Delete sandbox "${r.name}"?\n\nWhat is in its own disk goes with it; your home folder (/home/sandbox) is kept.`
-			: `Delete sandbox "${r.name}" on ${r.site}?\n\nYour /home is kept — only the container goes.`)) return;
-		try {
-			if (r.kind === "sbx" && r.sbxId) {
+		if (r.kind === "sbx") {
+			// A sandbox-service box: whether its home outlives it depends on whether the home folder was mounted.
+			if (!r.sbxId || !confirm(sbxDeleteWords(r.name, r.sbxLife ?? { gpu: false, pauses: null, homeKept: null }))) return;
+			try {
 				await deleteSbxSandbox(r.sbxId);
 				toast.success(`deleted ${r.name}`);
-				void sbxList.refresh();
-				return;
+				void reloadMySbx();
+			} catch (e: any) {
+				toast.error(e instanceof SbxError ? sbxErrorWords(e.status, e.body) : "could not delete: the sandbox service did not answer");
 			}
+			return;
+		}
+		if (!confirm(`Delete sandbox "${r.name}" on ${r.site}?\n\nYour /home is kept — only the container goes.`)) return;
+		try {
 			if (isSbxBox(r.name)) {
 				// An sbx box is killed through sbx, by its sbx id: matched on the account's live sbx list, never guessed.
 				const id = sbxIdFor(r.name, await listSbxSandboxes());
@@ -864,38 +1205,25 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 					<button onClick={() => setCreateOpen(false)}
 						className="text-ink-600 hover:text-ink-700" aria-label="Close">✕</button>
 				</div>
-				{/* WHAT TO MAKE (2026-12-22, operator: "all our mini, luyao, and s0 machines will only use new sandbox
-				    service"): a sandbox on the sandbox service, or a whole GB10 / AMD 395 that sbx rents through its old site.
-				    The old per-site form (CPU sizes, MIG / KAI slices, Docker, images, ports, host homes) is gone with the
-				    freeze: sandbox-control refuses those creates now (410 retired). */}
-				<div className="space-y-4">
-					{legacyKinds.length > 0 && (
-						<Section title="What to make">
-							<Segmented aria-label="what to make" value={createKind} onChange={(v) => setCreateKind(v)}
-								options={[
-									{ value: "sbx" as CreateKind, label: "Sandbox", title: "On the sandbox service: CPU (and GPU slices for admins), pauses when idle" },
-									...legacyKinds.map(([k]) => ({ value: k as CreateKind, label: `Whole ${LEGACY_GPU_RATES[k].label}`, title: "The whole machine, rented by the hour" })),
-								]} />
-						</Section>
-					)}
-
-					{createKind === "sbx" ? (
-						<SbxCreateForm isAdmin={isAdmin} onCreated={() => void sbxList.refresh()} />
-					) : (<>
+				{/* WHAT TO MAKE (2026-12-22): a sandbox on the sandbox service, or the old per-site box (every option it ever had)
+				    while the site still makes them, or -- once its site is frozen -- a whole GB10 / AMD 395 rented through sbx. */}
+				<div className="mb-4">
+					<Section title="What to make">
+						<Segmented aria-label="what to make" value={createKind} onChange={(v) => setCreateKind(v)}
+							options={[
+								{ value: "sbx" as CreateKind, label: "Sandbox service", title: "A sandbox on the sandbox service: CPU (and GPU for admins), entered with ctl enter sbx/NAME" },
+								...(oldFormOpen ? [{ value: "site" as CreateKind, label: "At a site", title: "A box at home, office, NUS or the AMD lab, with Docker, images, ports, data and GPU options" }] : []),
+								...wholeKinds.map(([k]) => ({ value: k as CreateKind, label: `Whole ${LEGACY_GPU_RATES[k].label}`, title: "The whole machine, rented by the hour" })),
+							]} />
+					</Section>
+				</div>
+				{createKind === "sbx" ? (
+					<SbxCreateForm isAdmin={isAdmin} onCreated={() => void reloadMySbx()} />
+				) : createKind !== "site" ? (
+					<div className="space-y-4" data-testid="whole-machine-create">
 						<Section title="The machine">
-							<div className="space-y-2" data-testid="gpu-whole">
-								<p className="max-w-xl text-xs text-ink-700" data-testid="legacy-options-note">{LEGACY_OPTIONS_NOTE}</p>
-								{target === AMD_SITE && (
-									<p className="max-w-xl text-xs text-ink-600" data-testid="amd-whole-note">
-										You rent the whole machine: its Radeon 8060S with a 96 GB GPU pool, about 20 GiB of CPU memory, 30 cores and a 50 GiB home
-										that stays when you delete the box. The GPU and CPU share the machine's memory. Only port 443 leaves the lab (no Docker
-										Hub, no huggingface.co; Hugging Face goes through a mirror). A FlowMesh job running on that machine is stopped when your
-										box starts; the job can be run again elsewhere. The price is shown below the form.
-									</p>
-								)}
-							</div>
+							<p className="max-w-xl text-xs text-ink-700" data-testid="legacy-options-note">{LEGACY_OPTIONS_NOTE}</p>
 						</Section>
-
 						<Section title="Access">
 							<label className="text-xs text-ink-600">
 								Name
@@ -903,20 +1231,19 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 									className="mt-1 block w-32 rounded-md border border-ink-300 px-2 py-1 text-sm" />
 							</label>
 						</Section>
-
 						<div className="flex flex-wrap items-end justify-between gap-3 border-t border-ink-200 pt-3">
 							<p className="min-w-0 max-w-md text-meta text-ink-800" data-testid="create-summary">
-								{legacyRate ? legacyPriceWords(legacyRate, ttl) : ""}
+								{wholeRate ? legacyPriceWords(wholeRate, Math.min(ttl, wholeTtlMax)) : ""}
 							</p>
 							<div className="flex items-end gap-3">
 								<label className="text-xs text-ink-600">
 									Expires after
-									<select value={ttl} onChange={(e) => setTtl(Number(e.target.value))}
+									<select value={Math.min(ttl, wholeTtlMax)} onChange={(e) => setTtl(Number(e.target.value))}
 										className="mt-1 block rounded-md border border-ink-300 px-2 py-1 text-sm">
-										{ttlOptions.map((h) => <option key={h} value={h}>{h}h</option>)}
+										{wholeTtlOptions.map((h) => <option key={h} value={h}>{h}h</option>)}
 									</select>
 								</label>
-								<Button onClick={onCreate} disabled={busy || !name || !legacyRate}>
+								<Button onClick={() => void onCreateWhole()} disabled={busy || !name || !wholeRate}>
 									{busy ? "creating…" : "Create sandbox"}
 								</Button>
 							</div>
@@ -928,24 +1255,421 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 											? <>{sbxMade.name} is being created. Connect with <code className="break-all rounded bg-card px-1 font-mono">{sbxMade.command}</code></>
 											: <>{sbxMade.name} is being created. It appears in the list below with its connect command.</>}
 									</span>
-									{sbxMade.command && (
-										<Button size="sm" variant="secondary" onClick={async () => {
-											try { await navigator.clipboard.writeText(sbxMade.command!); toast.success("Copied"); }
-											catch { toast.error("Clipboard failed"); }
-										}}>Copy</Button>
-									)}
 								</div>
 							)}
 						</div>
-						{/* WHERE YOUR FILES GO (operator 2026-11-30: "30 days scratch cleanup. make it clear on the sandbox page"). */}
-						<div className="mt-3 rounded-md border border-ink-200 bg-ink-50/60 px-3 py-2 text-xs text-ink-700" data-testid="files-note">
-							<span className="font-medium text-ink-800">Where your files go. </span>
-							<code className="rounded bg-card px-1">/home/&lt;you&gt;</code> is kept when the box ends.{" "}
-							<code className="rounded bg-card px-1">/scratch</code> is the machine's fast local disk (50 GiB per person): it stays on that
-							machine after the box ends, but <strong>a /scratch folder with no box of yours on that machine for 30 days is deleted</strong>.
+					</div>
+				) : (<>
+				{/* THE FORM IN FOUR STEPS (2026-11-29, "improve the selection panel"): where, what it runs on, what it
+				    runs, how you reach it -- then one line saying what you are about to rent, beside the button. Every
+				    control and its state is unchanged; only the grouping is. */}
+				<div className="space-y-4">
+					{openSites.length > 1 && (
+						<Section title="Site">
+							<Segmented aria-label="site" value={target} onChange={(v) => setTarget(v)}
+								options={openSites.map((x) => ({ value: x, label: x }))} />
+						</Section>
+					)}
+
+					{target === "office" && (
+						<p className="rounded-md border border-lagoon-200 bg-lagoon-50 px-3 py-2 text-caption text-ink-800" data-testid="office-gpu-moved">
+							{OFFICE_GPU_MOVED_NOTE}{" "}
+							<a className="text-plum-700 underline" href="/studio/research-fleet/api">How to create one</a>
+						</p>
+					)}
+
+					<Section title="Runs on">
+						<Segmented aria-label="runs on" value={runMode} onChange={setRunMode}
+							options={[
+								...(GPU_ONLY_SANDBOX_SITES.includes(target) ? [] : [{ value: "cpu" as const, label: "CPU" }]),
+								...(gpuCeiling > 0 ? [{ value: "whole" as const, label: "Whole GPU", title: "Dedicated card(s), yours alone" }] : []),
+								...(gpuSizes.length && target !== AMD_SITE ? [{ value: "shared" as const, label: "Shared GPU", title: "A piece of a card" }] : []),
+							]} />
+						{runMode === "cpu" && (
+							<div className="mt-3 space-y-3">
+								{cpuOptions.length > 0 && (
+									<Choices aria-label="CPU size">
+										{cpuOptions.map((n) => (
+											<Choice key={n} selected={cpu === n} onClick={() => setCpu(n)}
+												title={`${n} ${n === 1 ? "core" : "cores"}`} detail={`${memFor(n)} GiB memory`} />
+										))}
+									</Choices>
+								)}
+								{dockerAvailable && (
+									<label className="flex items-start gap-2 text-xs text-ink-600">
+										<input type="checkbox" checked={docker} className="mt-0.5"
+											onChange={(e) => setDocker(e.target.checked)} />
+										<span>
+											<span className="font-medium text-ink-800">Docker inside</span>
+											<span className="block">
+												Run docker, build and compose in this box. CPU only, up to {dockerInfo?.max_disk_gi ?? 50} GiB for
+												images and containers, uses the sandbox home.
+												{dockerInfo?.gpu && " For GPUs in your containers, choose Whole GPU and tick Docker inside."}
+											</span>
+											{docker && dockerInfo?.cache && createHint(dockerCache) && (
+												<span className="mt-0.5 block text-ink-700" data-testid="docker-cache-hint">{createHint(dockerCache)}</span>
+											)}
+										</span>
+									</label>
+								)}
+							</div>
+						)}
+						{runMode === "whole" && (
+							<div className="mt-3 space-y-3" data-testid="gpu-whole">
+								{gpuProducts.length > 1 && !docker && (
+									<Choices aria-label="GPU model">
+										<Choice selected={!gpuProduct} onClick={() => setGpuProduct("")}
+											title="Any card" detail="whichever is free" />
+										{gpuProducts.map((p) => (
+											<Choice key={p.product} selected={gpuProduct === p.product} onClick={() => setGpuProduct(p.product)}
+												title={shortGpu(p.product)}
+												detail={`${p.memory_gb ? `${p.memory_gb} GB · ` : ""}up to ${p.max_per_sandbox} per box${p.reserved ? " · admin" : ""}`} />
+										))}
+									</Choices>
+								)}
+								{legacyRate && (
+									<p className="max-w-xl text-xs text-ink-700" data-testid="legacy-options-note">{LEGACY_OPTIONS_NOTE}</p>
+								)}
+								{!docker && !legacyRate && <div className="flex flex-wrap items-center gap-3">
+									<span className="text-xs text-ink-600">Cards</span>
+									<Segmented size="sm" aria-label="cards" value={String(Math.max(1, gpu))}
+										onChange={(v) => setGpu(Number(v))}
+										options={gpuOptions.filter((n) => n > 0).map((n) => ({ value: String(n), label: String(n) }))} />
+									{gpuLabel && <span className="text-xs text-ink-600">{gpuLabel}</span>}
+									{gpuBoxSize && <span className="text-xs text-ink-600">with {gpuBoxSize}</span>}
+								</div>}
+								{target === AMD_SITE && (
+									<p className="max-w-xl text-xs text-ink-600" data-testid="amd-whole-note">
+										You rent the whole machine: its Radeon 8060S with a 96 GB GPU pool, about 20 GiB of CPU memory, 30 cores and a 50 GiB home
+										that stays when you delete the box. The GPU and CPU share the machine's memory. Only port 443 leaves the lab (no Docker
+										Hub, no huggingface.co; Hugging Face goes through a mirror). A FlowMesh job running on that machine is stopped when your
+										box starts; the job can be run again elsewhere. The price is shown below the form.
+									</p>
+								)}
+								{/* GPU DOCKER BOX (2026-11-29): a whole card cut into MIG slices, one per inner container. Only where
+								    the site offers it (NUS H100s); one card, so the model and count choices step aside. */}
+								{dockerInfo?.gpu && (
+									<label className="flex max-w-xl items-start gap-2 text-xs text-ink-600" data-testid="gpu-docker">
+										<input type="checkbox" checked={docker} className="mt-0.5"
+											onChange={(e) => { setDocker(e.target.checked); if (e.target.checked) { setGpu(1); setGpuProduct(dockerCards[0]?.product ?? ""); } }} />
+										<span>
+											<span className="font-medium text-ink-800">Docker inside, card cut into slices</span>
+											<span className="block">{gpuDockerLine(dockerCard?.slices ?? dockerInfo.gpu_slices)}</span>
+											{docker && dockerInfo?.cache && createHint(dockerCache) && (
+												<span className="mt-0.5 block text-ink-700">{createHint(dockerCache)}</span>
+											)}
+										</span>
+									</label>
+								)}
+								{docker && dockerCards.length > 1 && (
+									<Choices aria-label="Docker GPU card">
+										{dockerCards.map((c) => (
+											<Choice key={c.product ?? c.node ?? ""} selected={gpuProduct === (c.product ?? "")}
+												onClick={() => setGpuProduct(c.product ?? "")} title={shortGpu(c.product ?? "GPU")}
+												detail={dockerSlices(c.slices).text} />
+										))}
+									</Choices>
+								)}
+								{!docker && !legacyRate && <p className="text-xs text-ink-700" data-testid="gpu-dedicated">{dedicatedRule(evictPolicy)}</p>}
+							</div>
+						)}
+						{runMode === "shared" && (
+							<div className="mt-3 space-y-2" data-testid="gpu-shared">
+								<Choices aria-label="shared size">
+									{gpuSizes.map((z) => (
+										<Choice key={z.slice} selected={gpuSlice === z.slice} disabled={!z.free}
+											onClick={() => setGpuSlice(z.slice)} title={sliceLabel(z)}
+											detail={`${z.free} of ${z.total} free · ${z.kind === "share" ? "own memory, shared compute" : "own memory and compute (MIG)"}`} />
+									))}
+								</Choices>
+								<p className="text-xs text-ink-700">{sharedRule()}</p>
+							</div>
+						)}
+					</Section>
+
+					{!legacyRate && <Section title="Software">
+						<div className="flex flex-wrap items-end gap-3">
+					<label className="text-xs text-ink-600">
+						Image
+						<select value={image} onChange={(e) => setImage(e.target.value)}
+							className="mt-1 block max-w-[17rem] rounded-md border border-ink-300 px-2 py-1 text-sm">
+							{/* Name the default rather than showing a blank: "site default" alone
+							    tells the user nothing about what they are about to boot. */}
+							<option value="">
+								{siteDefaultImage ? `site default — ${siteDefaultImage}` : "site default"}
+							</option>
+							{imageChoices.map((c) => (
+								<option key={c.ref} value={c.ref} title={c.note ?? c.ref}>
+									{c.label ?? c.ref}
+								</option>
+							))}
+							<option value={CUSTOM_IMAGE}>custom…</option>
+						</select>
+					</label>
+					{image === CUSTOM_IMAGE && (
+						<label className="text-xs text-ink-600">
+							Image ref
+							<input value={customImage} onChange={(e) => setCustomImage(e.target.value)}
+								placeholder="harbor.lum.id/sandbox/name:tag"
+								className="mt-1 block w-72 rounded-md border border-ink-300 px-2 py-1 text-sm font-mono" />
+							{/* THE TWO THINGS THAT MAKE A CUSTOM REF FAIL, said before it does.
+							    Both surface as ImagePullBackOff minutes later, where neither
+							    cause is visible: a private Harbor project cannot be pulled at
+							    all (sandbox pods carry no pull secret and node trust pulls
+							    anonymously), and a wrong-arch image is a valid manifest that
+							    fails at exec. */}
+							<span className="mt-1 block max-w-xs font-normal leading-snug text-ink-600">
+								Ours is <code className="rounded bg-ink-50 px-1">harbor.lum.id/&lt;project&gt;/&lt;name&gt;:&lt;tag&gt;</code>{" "}
+								— the same ref at every site. The project must be{" "}
+								<strong>public</strong> to be pullable here, and the image{" "}
+								<strong>linux/amd64</strong>.{" "}
+								<a href="/studio/docs/flowmesh-ssh"
+									className="text-plum-600 hover:underline">How to build and push →</a>
+							</span>
+						</label>
+					)}
+					{siteSources.length > 0 && (
+						<details className="text-xs text-ink-600">
+							<summary className="cursor-pointer select-none rounded-md border border-ink-300 bg-card px-2 py-1.5 marker:content-['']">
+								Data
+								<span className="ml-1 text-ink-600">
+									{sources.length === 0
+										? "— none attached"
+										: `— ${siteSources.filter((d) => sources.includes(d.id))
+												.map((d) => d.label ?? d.id).join(", ")}`}
+								</span>
+								<span className="ml-1 text-ink-600">▾</span>
+							</summary>
+							<div className="mt-1 space-y-1 rounded-md border border-ink-200 bg-card p-2">
+								<p className="text-micro text-ink-600">
+									Attaches a live store — nothing is copied or mounted. Pick any number.
+								</p>
+								{siteSources.map((d) => (
+									<label key={d.id}
+										className="flex cursor-pointer items-start gap-2 rounded px-1 py-0.5 hover:bg-ink-50">
+										<input type="checkbox" className="mt-0.5" checked={sources.includes(d.id)}
+											onChange={(e) => setSources((v) =>
+												e.target.checked ? [...v, d.id] : v.filter((x) => x !== d.id))} />
+										<span className="min-w-0">
+											<span className="font-medium text-ink-700">{d.label ?? d.id}</span>
+											{d.note && <span className="text-ink-600"> {d.note}</span>}
+											{d.auth && (
+												<span className="block text-micro text-ink-600">{d.auth}</span>
+											)}
+										</span>
+									</label>
+								))}
+							</div>
+						</details>
+					)}
 						</div>
-					</>)}
+						{siteDatasets.length > 0 && (
+							<p className="mt-2 text-xs text-ink-600">
+								Mounted read-only at <code className="rounded bg-ink-50 px-1">/datasets</code>:{" "}
+								{siteDatasets.map((d, i) => (
+									<span key={d.name} title={`${d.note ?? d.name} — ${d.files ?? 0} file(s), ${fmtBytes(d.bytes)}`}>
+										{i ? ", " : ""}{d.name} <span className="text-ink-500">({fmtBytes(d.bytes)})</span>
+									</span>
+								))}
+							</p>
+						)}
+					</Section>}
+
+					<Section title="Access">
+						<div className="flex flex-wrap items-end gap-3">
+							<label className="text-xs text-ink-600">
+								Name
+								<input value={name} onChange={(e) => setName(e.target.value)}
+									className="mt-1 block w-32 rounded-md border border-ink-300 px-2 py-1 text-sm" />
+							</label>
+							{/* USERNAME. Offered only before the first box at a site that allows choosing, and
+							    fixed once set — the server refuses a second choice, so the field disappears
+							    rather than inviting one. Blank keeps the name the site derived. */}
+							{!legacyRate && ident?.can_choose && (
+								<label className="text-xs text-ink-600">
+									Username <span className="text-ink-600">(once)</span>
+									<input value={wantUser} onChange={(e) => setWantUser(e.target.value)}
+										placeholder={ident.user}
+										className="mt-1 block w-36 rounded-md border border-ink-300 px-2 py-1 text-sm font-mono" />
+								</label>
+							)}
+							{!legacyRate && ident && !ident.can_choose && (
+								<span className="self-center text-xs text-ink-600">
+									you are <code className="rounded bg-ink-50 px-1">{ident.user}</code> on {target}
+								</span>
+							)}
+							{/* WHICH /home. Only for a host login linked to this account: those homes are
+							    real directories on s0/h0, different per host, and the box runs on that host
+							    as the login's own uid. */}
+							{!legacyRate && ident && ident.host_homes.length > 0 && (
+								<label className="text-xs text-ink-600">
+									Home
+									<select value={homeChoice} onChange={(e) => setHomeChoice(e.target.value)}
+										className="mt-1 block rounded-md border border-ink-300 px-2 py-1 text-sm">
+										<option value="">your /home on {ident.host_homes[0]}</option>
+										{ident.host_homes.slice(1).map((h) => (
+											<option key={h} value={h}>your /home on {h}</option>
+										))}
+										<option value="volume">sandbox volume</option>
+									</select>
+								</label>
+							)}
+						</div>
+						{!legacyRate && <div className="mt-3">
+					{!pool.enabled && (
+						<p className="text-xs text-ink-600">
+							<span className="font-medium text-ink-700">Public ports</span> — not available at this site. Use the
+							home or office site to publish a web app, notebook or database.
+						</p>
+					)}
+					{pool.enabled && (
+						<fieldset className="text-xs text-ink-600">
+							<legend className="mb-1">
+								Public ports{" "}
+								<span className={pool.free === 0 ? "text-ember-600" : "text-ink-600"}>
+									— {pool.free ?? 0} of {pool.pool_size ?? 0} free at this site
+								</span>
+							</legend>
+							<div className="flex flex-wrap items-center gap-2">
+								{Array.from({ length: pool.max_per_sandbox ?? 2 }).map((_, i) => (
+									<input key={i} value={ports[i] ?? ""} inputMode="numeric"
+										onChange={(e) => setPorts((v) => {
+											const n = [...v]; n[i] = e.target.value.replace(/[^0-9]/g, ""); return n;
+										})}
+										placeholder={i === 0 ? "8888" : "8000"}
+										disabled={(pool.free ?? 0) === 0}
+										className="w-24 rounded-md border border-ink-300 px-2 py-1 text-sm font-mono disabled:bg-ink-50" />
+								))}
+								<span className="text-ink-600">
+									{(pool.free ?? 0) === 0
+										? "pool full — delete a sandbox holding ports to free one"
+										: `reachable as ${pool.host ?? "lum.id"}:<assigned> and https://<assigned>.sbx.lum.id`}
+								</span>
+							</div>
+							{portsProblem(ports) && (
+								<p className="mt-1 text-caption text-brick-700" role="alert" data-testid="create-ports-problem">{portsProblem(ports)}</p>
+							)}
+							<details className="mt-1 max-w-xl text-ink-600">
+								<summary className="cursor-pointer select-none text-plum-700">How ports work</summary>
+								<p className="mt-1"><strong>SSH needs no port</strong> — it already works through the gateway below. Type the port a web
+								app, notebook or database listens on inside the sandbox (Jupyter 8888, a web app 8000…). Each gets
+								a public address on {pool.host ?? "lum.id"} that anyone on the internet can reach — put a password
+								or token on the service. You can add, remove or label ports later from the list below.
+								</p>
+								<p className="mt-1" data-testid="https-howto"><strong>HTTPS:</strong> every port is also served at{" "}
+								<code className="rounded bg-ink-50 px-1">https://&lt;port&gt;.sbx.lum.id</code> with a real certificate — use it
+								for web apps and notebooks (WebSockets work; uploads up to 1 GB). Your service keeps speaking plain HTTP
+								inside the box; lum.id ends the TLS. Your lum.id login is never forwarded to it. Not HTTP (a database,
+								your own sshd)? Use <code className="rounded bg-ink-50 px-1">lum.id:&lt;port&gt;</code>.
+								</p>
+							</details>
+						</fieldset>
+					)}
+						</div>}
+					</Section>
+
+					<div className="flex flex-wrap items-end justify-between gap-3 border-t border-ink-200 pt-3">
+						<p className="min-w-0 max-w-md text-meta text-ink-800" data-testid="create-summary">
+							{legacyRate ? legacyPriceWords(legacyRate, ttl) : rentalSummary({
+								site: target, mode: runMode, cores: cpu, memGi: cpuOptions.length ? memFor(cpu) : null, gpus: gpu,
+								card: docker && runMode === "whole" ? dockerCard?.product ?? null
+									: gpuProduct || (gpuProducts.length === 1 ? gpuProducts[0].product : gpuInfo?.model ?? null),
+								size: (() => { const z = gpuSizes.find((x) => x.slice === gpuSlice); return z ? sliceLabel(z) : null; })(),
+								ttlHours: ttl, docker, policy: evictPolicy, slices: dockerSlices(dockerCard?.slices ?? dockerInfo?.gpu_slices).n || undefined,
+							})}
+						</p>
+						<div className="flex items-end gap-3">
+					<label className="text-xs text-ink-600">
+						Expires after
+						<select value={ttl} onChange={(e) => setTtl(Number(e.target.value))}
+							className="mt-1 block rounded-md border border-ink-300 px-2 py-1 text-sm">
+							{/* The site's ceiling for this kind of box (ttlOptions): 48h for CPU, 24h for
+							    GPU since 2026-11-27; sandbox-control enforces the same numbers. */}
+							{ttlOptions.map((h) => <option key={h} value={h}>{h}h</option>)}
+						</select>
+					</label>
+							<Button onClick={onCreate} disabled={busy || !name || (!legacyRate && !!portsProblem(ports))}>
+								{waiting ? "waiting for a GPU…" : busy ? "creating…" : "Create sandbox"}
+							</Button>
+						</div>
+						{sbxMade && (
+							<div className="mt-2 flex w-full flex-wrap items-center gap-2 rounded-md border border-gold-200 bg-gold-50 px-3 py-2 text-xs text-ink-800"
+								role="status" data-testid="sbx-made">
+								<span className="min-w-0 flex-1">
+									{sbxMade.command
+										? <>{sbxMade.name} is being created. Connect with <code className="break-all rounded bg-card px-1 font-mono">{sbxMade.command}</code></>
+										: <>{sbxMade.name} is being created. It appears in the list below with its connect command.</>}
+								</span>
+								{sbxMade.command && (
+									<Button size="sm" variant="secondary" onClick={async () => {
+										try { await navigator.clipboard.writeText(sbxMade.command!); toast.success("Copied"); }
+										catch { toast.error("Clipboard failed"); }
+									}}>Copy</Button>
+								)}
+							</div>
+						)}
+						{waiting && (
+							<div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-lagoon-200 bg-lagoon-50 px-3 py-2 text-xs text-lagoon-800"
+								role="status" data-testid="gpu-line-waiting">
+								<span className="min-w-0 flex-1">{sandboxWaitingWords(waiting, target)}</span>
+								<Button size="sm" variant="secondary" onClick={() => { stopWaiting.current = true; }}>Stop waiting</Button>
+							</div>
+						)}
+					</div>
+					{/* WHERE YOUR FILES GO (operator 2026-11-30: "30 days scratch cleanup. make it clear on the sandbox page"). */}
+					<div className="mt-3 rounded-md border border-ink-200 bg-ink-50/60 px-3 py-2 text-xs text-ink-700" data-testid="files-note">
+						<span className="font-medium text-ink-800">Where your files go. </span>
+						<code className="rounded bg-card px-1">/home/&lt;you&gt;</code> is kept when the box ends.{" "}
+						<code className="rounded bg-card px-1">/scratch</code> is the machine's fast local disk
+						({target === "nus" ? "200" : "50"} GiB per person): it stays on that machine after the box ends, but{" "}
+						<strong>a /scratch folder with no box of yours on that machine for 30 days is deleted</strong> — copy what you
+						want to keep to your home or your own store folder.
+						{(storesForSite(target)?.writable_own?.length ?? 0) > 0 && <>{" "}Your own folders{" "}
+							{storesForSite(target)!.writable_own!.map((x, i) => (
+								<Fragment key={x}>{i > 0 && ", "}<code className="rounded bg-card px-1">{x}/&lt;you&gt;</code></Fragment>
+							))}{" "}are kept and are not cleaned up.</>}
+					</div>
 				</div>
+				{/* CLAIM AN EXISTING HOST LOGIN — the alternative to choosing a name, for someone who
+				    already has an account on this site's hosts. Proof, not a form: the code has to
+				    appear in that login's own home, which only its owner (or root) can arrange. */}
+				{ident?.can_claim && (
+					<details className="mt-3 text-xs text-ink-600">
+						<summary className="cursor-pointer select-none text-plum-600">
+							Already have a login on {ident.hosts.join(" / ")}? Use it instead
+						</summary>
+						<div className="mt-2 space-y-2 rounded-md border border-ink-200 bg-ink-50 p-3">
+							<div className="flex flex-wrap items-end gap-2">
+								<label>
+									Login
+									<input value={claimName} onChange={(e) => setClaimName(e.target.value)}
+										className="mt-1 block w-36 rounded-md border border-ink-300 px-2 py-1 text-sm font-mono" />
+								</label>
+								<button onClick={() => void onStartClaim()} disabled={claimBusy || !claimName.trim()}
+									className="rounded-md border border-ink-300 bg-card px-3 py-1.5 text-sm hover:bg-ink-100 disabled:opacity-50">
+									Get code
+								</button>
+							</div>
+							{claim && (
+								<div className="space-y-2">
+									<div>
+										Log in to {claim.hosts.join(" or ")} as <code>{claim.name}</code> and run:
+									</div>
+									<pre className="overflow-x-auto rounded bg-card p-2 font-mono text-micro text-ink-800">{claim.command}</pre>
+									<button onClick={() => void onVerifyClaim()} disabled={claimBusy}
+										className="rounded-md border border-plum-300 bg-plum-50 px-3 py-1.5 text-sm font-medium text-plum-700 hover:bg-plum-100 disabled:opacity-50">
+										{claimBusy ? "checking…" : "Verify"}
+									</button>
+									<div className="text-ink-600">
+										Then your sandboxes here use your real /home on that host, and run as {claim.name}.
+										Delete <code>~/.lumid-claim</code> afterwards.
+									</div>
+								</div>
+							)}
+						</div>
+					</details>
+				)}
+				</>)}
 				</div>
 				</div>
 				)}
@@ -966,6 +1690,10 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 									<li key={`${im.repo}@${im.digest}`} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
 										<span className="min-w-0 font-mono text-ink-800" title={im.ref}>{imageLine(im)}</span>
 										<span className="flex gap-1.5">
+											<button className="rounded-md border border-ink-200 px-2 py-0.5 text-ink-700 hover:bg-ink-50"
+												onClick={() => { setTarget(IMAGE_SITES.includes(target) ? target : "home"); setImage(CUSTOM_IMAGE); setCustomImage(im.ref); setImagesOpen(false); setCreateOpen(true); }}>
+												New box from it
+											</button>
 											<button className="rounded-md border border-ink-200 px-2 py-0.5 text-ink-600 hover:bg-brick-50 hover:text-brick-700"
 												onClick={async () => {
 													const ref = im.tags[0] ?? im.digest ?? "";
@@ -1056,7 +1784,12 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 								</div>
 							)}
 							<p className="mt-2 text-xs text-ink-600">{portsNextStep(live.length)}</p>
-							{live.length === 0 ? null : (
+							{live.length === 0 ? (
+								<button onClick={() => { setPortsOpen(false); setCreateOpen(true); }}
+									className="mt-2 rounded-md border border-plum-300 bg-plum-50 px-3 py-1.5 text-sm font-medium text-plum-700 hover:bg-plum-100">
+									New sandbox with a port
+								</button>
+							) : (
 								<ul className="mt-2 space-y-3">
 									{live.map((r) => (
 										<li key={r.key} className="text-xs">
@@ -1251,9 +1984,14 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				</p>
 			</div>
 
+			{sbxListError && (
+				<p className="mb-2 rounded-md border border-ember-200 bg-ember-50 px-3 py-2 text-caption text-ember-700" role="status" data-testid="sbx-list-error">
+					{sbxListError}
+				</p>
+			)}
 			{/* No sandboxes: say what one is and how to get one, instead of a bare
-			    table header cut off at 390 px (2026-11-28 sweep). */}
-			{!rows.length && !boxes.loading ? (
+			    table header cut off at 390 px (2026-11-28 sweep). Not while a list could not be read: that is not "none". */}
+			{!rows.length && !boxes.loading && !sbxListError ? (
 				<div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-ink-300 bg-card px-4 py-3"
 					data-testid="sandboxes-empty">
 					<p className="min-w-0 max-w-2xl text-meta text-ink-700">
@@ -1268,7 +2006,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 						{keys && keys.length === 0 ? "Add an SSH key" : "New sandbox"}
 					</Button>
 				</div>
-			) : (
+			) : !rows.length ? null : (
 			<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
 				<table className="w-full text-sm">
 					<thead className="bg-ink-50 text-left text-xs uppercase text-ink-600">
@@ -1296,8 +2034,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 											: r.gpu ? ` · ${r.gpu} dedicated GPU${r.gpu > 1 ? "s" : ""}` : ""}
 										{r.node ? ` · ${machineName(r.node)}` : ""}
 									</div>
-									{r.kind === "sandbox" && !isSbxBox(r.name) && (
-										<div className="text-micro text-ember-700" data-testid="old-box-note">Old SSH box (being retired): it runs until it expires; new boxes come from the sandbox service</div>
+									{/* Only where the site's list says so (create.frozen): until then an old box is just a box. */}
+									{r.kind === "sandbox" && !isSbxBox(r.name) && createForSite(r.site)?.frozen === true && (
+										<div className="text-micro text-ember-700" data-testid="old-box-note">Old SSH box: {r.site} makes no new ones; it runs until it expires. New boxes come from the sandbox service.</div>
 									)}
 								</td>
 								<td className="px-3 py-2">
@@ -1356,8 +2095,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 									)}
 								</td>
 								<td className="px-3 py-2 text-xs text-ink-600">{r.owner ?? "you"}</td>
-								<td className="px-3 py-2 text-xs text-ink-600">
-									{expiresIn(r.expiresAt)}
+								<td className="px-3 py-2 text-xs text-ink-600" data-testid={r.kind === "sbx" ? "sbx-due" : undefined}>
+									{/* A sandbox-service box has no expiry: its time is an IDLE limit, and it pauses or is deleted then. */}
+									{r.kind === "sbx" && r.sbxLife ? sbxDueWords(r.sbxLife, r.expiresAt) : expiresIn(r.expiresAt)}
 									{(() => {
 										const idle = idleLabel(r);
 										return idle ? (
@@ -1371,8 +2111,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 								</td>
 								<td className="px-3 py-2 text-right">
 									{r.kind === "sbx" ? (
-										/* A sandbox-service box: Delete kills it through sbx. It pauses on its own when idle and wakes on
-										   `ctl enter`, so there is no Extend; Why? is sandbox-control's and does not apply. */
+										/* A sandbox-service box: Delete kills it through sbx. There is no Extend (its time is an idle limit) and
+										   no Why? (that is sandbox-control's). */
 										<button onClick={() => onDelete(r)} disabled={r.state === "Terminating"} data-testid="sbx-delete"
 											className="rounded-md border border-ink-200 px-2 py-1 text-xs text-ink-600 enabled:hover:bg-brick-50 enabled:hover:text-brick-700 disabled:cursor-not-allowed disabled:opacity-40">
 											{r.state === "Terminating" ? "Deleting…" : "Delete"}
@@ -1501,7 +2241,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 			{/* GPUs AT EVERY SITE (2026-11-29, operator: "research-fleet/gpus merge into research-fleet/sandboxes"): every
 			    card, how it is split (whole / MIG slices / shares) and who has it -- for everyone, where renting happens. */}
 			<section id="gpus" className="mt-8 scroll-mt-4" data-testid="sandboxes-gpus">
-				<GpusTab admin={isAdmin ? { items: everyone.data?.items ?? [], sites: everyone.data?.sites ?? [] } : null} />
+				<GpusTab admin={isAdmin} mine />
 			</section>
 
 		</TabShell>

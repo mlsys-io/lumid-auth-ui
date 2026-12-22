@@ -99,6 +99,12 @@ export interface SbxSandbox {
 	skipped_mounts?: { volume?: string; reason?: string }[] | null;
 	/** Where the account's old home is mounted, when it is. */
 	home_dir?: string;
+	/** Create (and get): the site folders the box mounts (ADR 0057); absent from a list answer. */
+	mounted?: { volume?: string; kind?: string }[] | null;
+	/** Create only: the box pauses at its idle time instead of being deleted. sbx drops it when any folder is mounted. */
+	auto_pause?: boolean;
+	/** The sbx template it runs ("base", "gpu-cuda"). */
+	template?: string;
 }
 
 /** The ssh command out of a create answer, or null. */

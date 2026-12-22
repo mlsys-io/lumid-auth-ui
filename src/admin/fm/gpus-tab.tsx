@@ -10,22 +10,21 @@
 // AMD 395 boxes sbx rents through an old site. sandbox-control's own boxes are OLD SSH boxes: a separate list, "Old SSH
 // boxes (being retired)", never counted as sbx usage. A machine the sbx roster lists is drawn once, as its sbx tile,
 // even while its agent reports no GPU yet. Words: lib/sbx-usage.ts, lib/sbx-roster-view.ts (both tested).
+// Every number comes from sbx-data useSbxUsage → lib/sbx-usage sbxUsage (one merged read, one selector), the same call
+// the /code summary bar makes, so /code Overview, /code Users / Keys and this page count the same sandboxes.
 import { useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { SbxSection, SiteTag, siteTileCls, useSbxRoster } from "./sbx-servers";
-import { rosterHosts, sbxRunning } from "../../lib/sbx-roster-view";
-import { legacyBySite, oldBoxesNote, oldBoxesTitle, splitRentals, whoHasWhatRows, whoHasWhatTitle, type UsageRow } from "../../lib/sbx-usage";
-import { getGpuMap, SANDBOX_SITES, type AdminSandbox } from "../../api/sandboxes";
+import { SbxSection, SiteTag, siteTileCls } from "./sbx-servers";
+import { useSbxUsage } from "./sbx-data";
+import { oldBoxesNote, oldBoxesTitle, whoHasWhatTitle, type UsageRow } from "../../lib/sbx-usage";
+import { SANDBOX_SITES } from "../../api/sandboxes";
 import { machineName, siteName } from "../../lib/fleet-view";
 import { listTasksForSite, listWorkers, type FmTask, type FmWorker } from "../../api/fm";
 import { onWorkerFor, whoIs, workerJobRows } from "../../lib/worker-jobs";
 import { fetchAdminUsers } from "../../api/super-admin";
-import {
-	RENTAL_KIND_WORD, dueIn, nodeFree, nodeSplit, rentalRows, shortCard,
-	type GpuMap, type GpuMapNode, type RentalRow,
-} from "../../lib/gpu-rental";
+import { RENTAL_KIND_WORD, dueIn, nodeSplit, shortCard, type GpuMapNode, type RentalRow } from "../../lib/gpu-rental";
 
 const KIND_TONE: Record<RentalRow["kind"], string> = {
 	dedicated: "border-plum-300 bg-plum-50 text-plum-700",
@@ -92,58 +91,8 @@ function MachineCard({ n, site }: { n: GpuMapNode; site: string }) {
 	);
 }
 
-type SiteState = { map: GpuMap | null; error: string | null };
-
-// ONE read of every site's GPU map, shared by every mounted GpusTab and the /code summary (the same numbers on one page
-// come from the same answer). Polled every 30 s while anything is mounted.
-type MapsSnap = { state: Record<string, SiteState>; loading: boolean; at: number };
-let mapsSnap: MapsSnap = { state: {}, loading: true, at: 0 };
-const mapsSubs = new Set<(s: MapsSnap) => void>();
-let mapsTimer: ReturnType<typeof setInterval> | null = null;
-let mapsInFlight: Promise<void> | null = null;
-function publishMaps(next: MapsSnap) { mapsSnap = next; for (const f of mapsSubs) f(next); }
-function loadMaps(): Promise<void> {
-	if (mapsInFlight) return mapsInFlight;
-	publishMaps({ ...mapsSnap, loading: true });
-	mapsInFlight = (async () => {
-		const res = await Promise.all(SANDBOX_SITES.map(async (s) => {
-			try { return [s, { map: await getGpuMap(s), error: null }] as const; }
-			catch (e) {
-				const code = (e as { response?: { status?: number } }).response?.status;
-				return [s, { map: null, error: code ? `HTTP ${code}` : "no answer" }] as const;
-			}
-		}));
-		publishMaps({ state: Object.fromEntries(res), loading: false, at: Date.now() });
-	})().finally(() => { mapsInFlight = null; });
-	return mapsInFlight;
-}
-export function useGpuMaps(): MapsSnap & { reload: () => Promise<void> } {
-	const [snap, setSnap] = useState(mapsSnap);
-	useEffect(() => {
-		mapsSubs.add(setSnap);
-		if (!mapsTimer) { void loadMaps(); mapsTimer = setInterval(() => { void loadMaps(); }, 30_000); }
-		else setSnap(mapsSnap);
-		return () => {
-			mapsSubs.delete(setSnap);
-			if (!mapsSubs.size && mapsTimer) { clearInterval(mapsTimer); mapsTimer = null; }
-		};
-	}, []);
-	return { ...snap, reload: loadMaps };
-}
-
-/** sbx usage from the two reads every surface shares: the roster (running per server) and the GPU maps (sbx's GB10 /
- *  AMD 395 boxes at old sites). `running` is null until the roster answers. */
-export function useSbxUsage() {
-	const roster = useSbxRoster();
-	const maps = useGpuMaps();
-	const nodes = roster?.status === "ok" ? roster.roster.nodes : null;
-	const legacy = useMemo(() => {
-		const rows = rentalRows(SANDBOX_SITES.map((site) => ({ site, map: maps.state[site]?.map ?? null })), [], SANDBOX_SITES);
-		return legacyBySite(splitRentals(rows).sbx);
-	}, [maps.state]);
-	const running = useMemo(() => (nodes ? sbxRunning(nodes, legacy) : null), [nodes, legacy]);
-	return { roster, nodes, running, legacy };
-}
+// The shared reads (roster, GPU maps, admin list, your own sbx list) and the ONE usage selector live in sbx-data.ts.
+export { useGpuMaps, useSbxUsage, type AdminBoxes } from "./sbx-data";
 
 /** user id -> email + name, for naming a job's submitter. Read once, all pages (an unreadable list leaves ids as recorded). */
 function useUserDirectory(enabled: boolean) {
@@ -196,47 +145,32 @@ function useWorkerJobs(enabled: boolean) {
 	}, [enabled]);
 	return data;
 }
-export interface AdminBoxes { items: AdminSandbox[]; sites: { site: string; ok: boolean; error?: string | null }[] }
 
 /** `show` picks one half for pages that place them apart (lum.id/code: machines on Overview, "Who has what" on
  *  Users / Keys, operator 2026-11-30); the Sandboxes page shows both. */
 /** `compact` = embedded in another page (lum.id/code): headings in that page's style, no Refresh of its own (the map
  *  refreshes itself every 30 s). */
-export default function GpusTab({ admin, show = "all", compact = false }: { admin?: AdminBoxes | null; show?: "all" | "machines" | "rentals"; compact?: boolean }) {
+export default function GpusTab({ admin = false, mine = false, show = "all", compact = false }: {
+	/** The viewer is an admin: the admin box list is read too (every renter, every CPU box). */
+	admin?: boolean;
+	/** Also read the viewer's own sbx list (the Sandboxes page). */
+	mine?: boolean;
+	show?: "all" | "machines" | "rentals"; compact?: boolean;
+}) {
 	const headCls = compact ? "text-sm font-medium text-ink-800" : "text-sm font-semibold text-ink-800";
-	const { state, loading, reload: load, at } = useGpuMaps();
-	const sbxRes = useSbxRoster();
-	// The roster names no card model; sandbox-control's GPU map does (nvidia.com/gpu.product), by machine name.
-	const gpuModels = useMemo(() => {
-		const m = new Map<string, string>();
-		for (const s of Object.values(state)) for (const n of s.map?.nodes ?? []) if (n.product) m.set(machineName(n.node).toLowerCase(), shortCard(n.product));
-		return m;
-	}, [state]);
-	const nodes = sbxRes?.status === "ok" ? sbxRes.roster.nodes : null;
-	// Every name a roster server goes by, GPU or not: h0 / s0 join the roster while their agent is still CPU-only, and
-	// they must not show again under "Not in sandbox control" (coordinator 2026-12-22: never shown twice).
-	const sbxHosts = useMemo(() => rosterHosts(nodes ?? []), [nodes]);
+	// EVERY number here comes from ONE selector over ONE merged read (sbx-data useSbxUsage → lib/sbx-usage sbxUsage), the
+	// same one the /code summary bar reads, so the bar, the grid, the legend and Who has what can never disagree.
+	const { usage, roster: sbxRes, models: gpuModels, maps, adminBoxes } = useSbxUsage({ admin, mine });
+	const { state, loading, reload: load, at } = maps;
 	const now = at || Date.now();
-
-	const maps = useMemo(() => SANDBOX_SITES.map((site) => ({ site, map: state[site]?.map ?? null })), [state]);
-	const rows = useMemo(() => rentalRows(maps, admin?.items ?? [], SANDBOX_SITES), [maps, admin]);
-	const { sbx: sbxRows, old: oldRows } = useMemo(() => splitRentals(rows), [rows]);
-	const legacy = useMemo(() => legacyBySite(sbxRows), [sbxRows]);
-	const running = useMemo(() => (nodes ? sbxRunning(nodes, legacy) : null), [nodes, legacy]);
-	const usage = useMemo(() => whoHasWhatRows(nodes, sbxRows, gpuModels), [nodes, sbxRows, gpuModels]);
-	const fmJobs = useWorkerJobs(!!admin && show !== "machines");
-	const directory = useUserDirectory(!!admin && show !== "machines");
+	const running = usage.running;
+	const oldRows = usage.old;
+	const fmJobs = useWorkerJobs(admin && show !== "machines");
+	const directory = useUserDirectory(admin && show !== "machines");
 	const jobs = useMemo(() => (fmJobs ? workerJobRows(fmJobs.tasks, fmJobs.workers, SANDBOX_SITES) : null), [fmJobs]);
-	const unreadable = (admin?.sites ?? []).filter((x) => !x.ok);
-	const rest = useMemo(() => SANDBOX_SITES.flatMap((site) => (state[site]?.map?.nodes ?? [])
-		.filter((n) => !sbxHosts.has(machineName(n.node).toLowerCase()) && !sbxHosts.has(n.node.toLowerCase())).map((n) => ({ site, n }))), [state, sbxHosts]);
-	const viaApi = useMemo(() => rest.filter(({ n }) => /GB10|8060S/i.test(n.product ?? "")), [rest]);
-	const viaApiBySite = useMemo(() => {
-		const m: Record<string, number> = {};
-		for (const { site } of viaApi) m[site] = (m[site] ?? 0) + 1;
-		return m;
-	}, [viaApi]);
-	const outside = useMemo(() => rest.filter((x) => !viaApi.includes(x)), [rest, viaApi]);
+	const unreadable = (adminBoxes?.sites ?? []).filter((x) => !x.ok);
+	const viaApi = usage.wholeMachines;
+	const outside = usage.outside;
 
 	return (
 		<div className="space-y-4" data-testid="fleet-gpus">
@@ -260,10 +194,9 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 				)}
 			</div>
 
-				<SbxSection res={sbxRes} models={gpuModels}
+				<SbxSection res={sbxRes} models={gpuModels} usage={usage}
 					// GB10 and Radeon 8060S machines are created, billed and killed through the sandbox API now (their own site runs the box):
 					// they sit in the same grid as every other server, no heading of their own (operator 2026-12-22).
-					extraCount={viaApi.length} extraBySite={viaApiBySite} legacyBySite={legacy}
 					extras={viaApi.map(({ site, n }) => <MachineCard key={`${site}/${n.node}`} n={n} site={site} />)}
 					others={(() => {
 					// Machines sandbox control doesn't run (old k8s MIG / KAI maps): listed apart, same card shape.
@@ -300,7 +233,7 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 							</tr>
 						</thead>
 						<tbody className="divide-y divide-ink-100">
-							{usage.map((r) => (
+							{usage.rows.map((r) => (
 								<tr key={r.key} className="align-top" data-testid="sbx-usage-row" data-source={r.source} data-count={r.count}>
 									<td className="py-1.5 pl-3 pr-3">
 										{r.who
@@ -323,7 +256,7 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 									</td>
 								</tr>
 							))}
-							{!usage.length && (
+							{!usage.rows.length && (
 								<tr><td colSpan={8} className="px-3 py-4 text-center text-ink-600">
 									{!sbxRes || loading ? "Loading…" : running ? "No sbx sandbox is running right now." : whoHasWhatTitle(null)}
 								</td></tr>
@@ -341,7 +274,7 @@ export default function GpusTab({ admin, show = "all", compact = false }: { admi
 							</span>
 						)}
 					</div>
-					<p className="mb-2 max-w-3xl text-caption text-ink-600">{oldBoxesNote(!!admin)}</p>
+					<p className="mb-2 max-w-3xl text-caption text-ink-600">{oldBoxesNote(admin)}</p>
 					{oldRows.length > 0 && (
 					<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
 						<table className="w-full min-w-[48rem] text-caption">

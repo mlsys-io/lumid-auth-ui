@@ -2,11 +2,11 @@
 // a GPU box also shows its 8 GB slices). Data: api/sbxRoster.ts
 // (read-only roster). Words and grouping: lib/sbx-roster-view.ts (tested).
 // Until the roster is connected the section says so in one line and the GPU table carries on with the old map alone.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { getSbxRoster, type SbxRosterResult } from "../../api/sbxRoster";
-import { whoHasWhatTitle } from "../../lib/sbx-usage";
-import { flatServers, fleetWorkLine, gpuServers, runningWords, sbxRunning, siteLegend, siteSlot, totalUsageLine, unavailableNote, type ChipKind, type GpuServerView, type ServerView } from "../../lib/sbx-roster-view";
+import type { SbxRosterResult } from "../../api/sbxRoster";
+import { whoHasWhatTitle, type SbxUsage } from "../../lib/sbx-usage";
+import { flatServers, fleetWorkLine, gpuServers, runningWords, siteSlot, totalUsageLine, unavailableNote, type ChipKind, type GpuServerView, type ServerView } from "../../lib/sbx-roster-view";
 
 const STATE_TONE: Record<ServerView["stateTone"], string> = {
 	ok: "border-gold-300 bg-gold-50 text-gold-700",
@@ -76,46 +76,27 @@ export function ServerCard({ v, g, site, siteLabel }: { v: ServerView; g?: GpuSe
 	);
 }
 
-/** One roster read, refreshed every 30 s, shared by the CPU panel and the GPU rows. */
-export function useSbxRoster(): SbxRosterResult | null {
-	const [res, setRes] = useState<SbxRosterResult | null>(null);
-	useEffect(() => {
-		let alive = true;
-		const load = async () => {
-			// Dev preview only (live-data preview): ?sbxfixture=1 draws the fixture roster. Not in the production bundle.
-			if (import.meta.env.DEV && typeof location !== "undefined" && /[?&]sbxfixture=1/.test(location.search)) {
-				const f = await import("../../lib/sbx-roster.fixtures");
-				if (alive) setRes({ status: "ok", roster: { nodes: f.ROSTER_FIXTURE } });
-				return;
-			}
-			const r = await getSbxRoster();
-			if (alive) setRes(r);
-		};
-		void load();
-		const t = setInterval(() => { void load(); }, 30_000);
-		return () => { alive = false; clearInterval(t); };
-	}, []);
-	return res;
-}
+/** One roster read, refreshed every 30 s, shared by every surface on the page (sbx-data.ts). */
+export { useSbxRoster } from "./sbx-data";
 
 /** Sandbox servers, one section: a summary line (all sites, CPU and GPU together), a legend of site colours, then every
  *  server in ONE grid, ordered by site then name, each tile tagged top-right with its site. `others` = machines outside
  *  sandbox control, listed apart in the same tile shape.
- *  Running sbx sandboxes are ONE count (lib/sbx-roster-view sbxRunning): the roster's, plus `legacyBySite` = the whole
- *  GB10 / AMD 395 boxes sbx rents through an old site. The summary line, the legend and "Who has what" all say it. */
-export function SbxSection({ res, models, others, extras, extraCount = 0, extraBySite, legacyBySite }: {
+ *  Running sbx sandboxes are ONE count, read off `usage` (lib/sbx-usage sbxUsage: the roster's, plus the whole GB10 / AMD 395
+ *  boxes sbx rents through an old site, from the GPU maps, the admin list and your own sbx list). The summary line, the
+ *  legend, the /code summary bar and "Who has what" all read that same object. */
+export function SbxSection({ res, models, others, extras, usage }: {
 	res: SbxRosterResult | null; models?: Map<string, string>; others?: ReactNode;
 	/** Servers a site runs but sbx rents out (GB10, Radeon 8060S): tiles in the same grid as every server, no heading of their own. */
-	extras?: ReactNode; extraCount?: number;
-	/** Those servers per site (the legend counts them with the site's own). */
-	extraBySite?: Record<string, number>;
-	/** sbx's boxes on them that hold a machine now, per site (lib/sbx-usage legacyBySite). */
-	legacyBySite?: Record<string, number>;
+	extras?: ReactNode;
+	/** THE usage (lib/sbx-usage sbxUsage): the running count, the legend and the whole-machine servers all come from it. */
+	usage: SbxUsage;
 }) {
 	const nodes = res?.status === "ok" ? res.roster.nodes : null;
 	const flat = useMemo(() => (nodes ? flatServers(nodes) : []), [nodes]);
-	const legend = useMemo(() => (nodes ? siteLegend(nodes, { servers: extraBySite, running: legacyBySite }) : []), [nodes, extraBySite, legacyBySite]);
-	const running = useMemo(() => (nodes ? sbxRunning(nodes, legacyBySite) : null), [nodes, legacyBySite]);
+	const legend = usage.legend;
+	const running = usage.running;
+	const extraCount = usage.wholeMachines.length;
 	const gpus = useMemo(() => new Map(gpuServers(nodes ?? [], models).map((g) => [g.key, g])), [nodes, models]);
 
 	if (!res) return <p className="text-caption text-ink-600" data-testid="sbx-roster-loading">Loading sandbox servers…</p>;

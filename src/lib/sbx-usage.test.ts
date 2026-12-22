@@ -1,8 +1,12 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { parseRoster } from "../api/sbxRoster";
-import type { RentalRow } from "./gpu-rental";
+import type { AdminBoxLike, GpuMap, GpuMapNode, GpuMapRental, RentalRow } from "./gpu-rental";
+import type { SbxSandbox } from "./legacy-gpu";
 import { sbxRunning, siteLegend, totalUsageLine } from "./sbx-roster-view";
-import { isSbxBoxName, legacyBySite, oldBoxesNote, oldBoxesTitle, runningParts, splitRentals, whoHasWhatRows, whoHasWhatTitle } from "./sbx-usage";
+import {
+	isSbxBoxName, legacyBySite, legendCount, oldBoxesNote, oldBoxesTitle, rowsBySite, runningParts, sbxUsage, serverSectionCount, splitRentals,
+	summaryBarCount, whoHasWhatCount, whoHasWhatRows, whoHasWhatTitle, type SbxUsageInput,
+} from "./sbx-usage";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -77,6 +81,70 @@ check("ONE count: Who has what, the summary line, the site legend all add up the
 	eq(runningParts(running), "3 CPU · 1 GPU · 2 whole GB10 / AMD 395", "the /code summary bar's line");
 	eq(runningParts(sbxRunning(NODES)), "3 CPU · 1 GPU");
 });
+
+// ---- ONE fixture through the ONE selector: every view's number is the same ----
+const rent = (o: Partial<GpuMapRental>): GpuMapRental => ({ kind: "dedicated", user: "someone", sandbox: "x", what: "whole machine", gpus: 1, phase: "Running", since: null, ...o });
+const mapNode = (node: string, product: string, rentals: GpuMapRental[]): GpuMapNode => ({
+	node, ready: true, cordoned: false, product, memory_gb: 128, cards: 1, advertised: 1, hidden: 0,
+	whole: { total: 1, taken: rentals.length ? 1 : 0, kai_shared: 0 }, slices: [], shares: null, reslice: null, rentals,
+});
+const gpuMap = (site: string, nodes: GpuMapNode[]): GpuMap => ({ site, nodes, policy: { dedicated_evict: { enabled: false, avg_pct: 0, window_min: 0 }, share_gb: null } });
+const admin = (o: Partial<AdminBoxLike>): AdminBoxLike => ({ site: "home", user: "u", name: "x", email: null, node: null, phase: "Running", cpu: "2", memory: "4Gi", gpu: 0, ...o });
+const FIXTURE: SbxUsageInput = {
+	nodes: NODES, // roster: 3 CPU on luyao-c1, 1 GPU on h0 (site nus)
+	maps: [
+		{ site: "home", map: gpuMap("home", [mapNode("mini2", "NVIDIA GeForce RTX 3090", [rent({ sandbox: "dev", user: "u3" })])]) },
+		{ site: "office", map: gpuMap("office", [mapNode("gx10-548e", "NVIDIA GB10", [rent({ sandbox: "sbx-0123456789abcdef", user: "u1" })])]) },
+		{ site: "nus", map: null },
+		{ site: "amd", map: gpuMap("amd", [mapNode("amd-201", "AMD Radeon 8060S", [rent({ sandbox: "sbx-aaaaaaaaaaaaaaaa", user: "u2" })])]) },
+	],
+	admin: [
+		// The review's case (gpus-tab.tsx:141 vs :222): an sbx- box ONLY the admin list carries.
+		admin({ site: "office", user: "u7", name: "sbx-dddddddddddddddd", node: "gx10-548e", email: "u7@example.test" }),
+		// The same GB10 box the map lists: one row, the email added.
+		admin({ site: "office", user: "u1", name: "sbx-0123456789abcdef", email: "u1@example.test", gpu: 1 }),
+		// Old SSH boxes: listed apart, never counted.
+		admin({ site: "home", user: "u3", name: "dev" }), admin({ site: "nus", user: "u4", name: "work", node: "s0" }),
+	],
+	mine: [
+		{ id: "n1", state: "running", metadata: { "lumid.ssh.name": "dev", "lumid.ssh.user": "alice" } }, // on a roster server: already in its count
+		{ id: "l1", state: "running", ssh: { site: "amd", name: "sbx-eeeeeeeeeeeeeeee" } }, // yours, not listed by any site yet
+		{ id: "l2", state: "running", ssh: { site: "amd", name: "sbx-aaaaaaaaaaaaaaaa" } }, // the map's: never twice
+		{ id: "k1", state: "killed", ssh: { site: "amd", name: "sbx-ffffffffffffffff" } }, // gone: not counted
+	] as SbxSandbox[],
+	me: "alice",
+};
+check("one selector, one fixture: summary bar = server section = legend = Who has what, in total and per site", () => {
+	const u = sbxUsage(FIXTURE);
+	const views = { summaryBar: summaryBarCount(u), serverSection: serverSectionCount(u), legend: legendCount(u), whoHasWhat: whoHasWhatCount(u) };
+	eq(views, { summaryBar: 8, serverSection: 8, legend: 8, whoHasWhat: 8 }, "every view");
+	eq(u.running, { cpu: 3, gpu: 1, legacy: 4, total: 8, bySite: { nus: 4, office: 2, amd: 2 } });
+	const sorted = (o: Record<string, number> | undefined) => Object.fromEntries(Object.entries(o ?? {}).sort(([a], [b]) => a.localeCompare(b)));
+	eq(sorted(Object.fromEntries(u.legend.map((l) => [l.site, l.running]))), sorted(u.running?.bySite), "legend per site = running per site");
+	eq(sorted(rowsBySite(u)), sorted(u.running?.bySite), "Who has what per site = running per site");
+	eq(u.rows.filter((r) => r.source === "roster").map((r) => [r.machine, r.count]), [["luyao-c1", 3], ["h0", 1]], "per server = the roster's own count");
+	eq(u.byUser, { u1: 1, u7: 1, u2: 1, alice: 1 }, "per user, where the owner is known");
+	eq(u.old.map((r) => r.sandbox), ["dev", "work"], "old SSH boxes apart");
+	eq(u.mine, { native: 1, legacy: 2, total: 3 });
+	eq(u.wholeMachines.map((x) => x.n.node), ["gx10-548e", "amd-201"]);
+	eq(u.outside.map((x) => x.n.node), ["mini2"]);
+	eq(u.rows.find((r) => r.sandbox === "sbx-0123456789abcdef")?.email, "u1@example.test");
+});
+check("the review's case: an sbx- box only the admin list carries is in the bar AND the section (they read the same input)", () => {
+	const u = sbxUsage(FIXTURE);
+	eq(u.rows.some((r) => r.sandbox === "sbx-dddddddddddddddd" && r.count === 1), true);
+	eq(summaryBarCount(u), whoHasWhatCount(u));
+	// Without the admin list (a non-admin's page) every view loses it TOGETHER: still equal, one fewer.
+	const pub = sbxUsage({ ...FIXTURE, admin: null });
+	eq([summaryBarCount(pub), serverSectionCount(pub), legendCount(pub), whoHasWhatCount(pub)], [7, 7, 7, 7]);
+	eq(pub.old.map((r) => r.sandbox), ["dev"], "a GPU map's old box is still listed apart");
+});
+check("no roster: no running count anywhere, and Who has what still lists the boxes with known owners", () => {
+	const u = sbxUsage({ ...FIXTURE, nodes: null });
+	eq([summaryBarCount(u), serverSectionCount(u), legendCount(u)], [null, null, 0]);
+	eq(u.rows.every((r) => r.source === "legacy"), true);
+});
+
 check("old boxes: titled with their count, said to be outside sbx usage", () => {
 	eq(oldBoxesTitle(25), "Old SSH boxes (being retired) — 25");
 	eq(oldBoxesNote(true).includes("Not counted as sbx usage"), true);

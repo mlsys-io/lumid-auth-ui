@@ -12,8 +12,7 @@ import { runningParts } from "../../lib/sbx-usage";
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { modelSlots } from "../../lib/model-colors";
 import { vastCreditLine, type VastBalance } from "../../lib/vast-credit";
-import { SANDBOX_SITES, listAllSandboxesForSite } from "../../api/sandboxes";
-import GpusTab, { useSbxUsage, type AdminBoxes } from "../../admin/fm/gpus-tab";
+import GpusTab, { useSbxUsage } from "../../admin/fm/gpus-tab";
 import { plainCause } from "../../lib/activity";
 import { useAuth } from '../../hooks/useAuth';
 import { StandaloneFrame } from '@/components/studio/StandaloneFrame';
@@ -2939,8 +2938,10 @@ function TokenTotalsBar({ pub = false }: { pub?: boolean }) {
 // SandboxSummaryBar: the sandbox fleet at a glance, beside the token totals: what is running and how much of the cap is
 // in use, CPU then GPU. (Running now / servers / vCPU / GB / slices are in the Sandbox servers section below, once.) Same roster read as the Sandboxes page; renders nothing until it answers.
 function SandboxSummaryBar() {
-	// Running now = the same count as the Sandbox servers section and Who has what (lib/sbx-usage, one rule).
-	const { roster: res, running } = useSbxUsage();
+	// Running now = the same count as the Sandbox servers section and Who has what: the same shared reads (the admin
+	// list included -- the bar is admin-only) through the same selector (lib/sbx-usage sbxUsage).
+	const { roster: res, usage } = useSbxUsage({ admin: true });
+	const running = usage.running;
 	if (res?.status !== 'ok' || !res.roster.nodes.length) return null;
 	const ss = res.roster.sessions;
 	return (
@@ -3142,24 +3143,9 @@ function VastBalancePanel() {
 // lum.id/code", then "who has what move to the other tab"). The same table the Sandboxes page shows an admin, fed
 // the admin box list (GET /api/admin/sandboxes per site); a site that refuses says so in the table header.
 function WhoHasWhatPanel() {
-	const [admin, setAdmin] = useState<AdminBoxes | null>(null);
-	useEffect(() => {
-		let alive = true;
-		const load = async () => {
-			const per = await Promise.all(SANDBOX_SITES.map(async (site) => {
-				try { return { site, items: await listAllSandboxesForSite(site), error: null }; }
-				catch (e: any) {
-					return { site, items: [], error: plainCause(e?.response?.status ? `HTTP ${e.response.status}` : e?.message) };
-				}
-			}));
-			if (alive) setAdmin({ items: per.flatMap((p) => p.items), sites: per.map((p) => ({ site: p.site, ok: !p.error, error: p.error })) });
-		};
-		load();
-		const t = setInterval(load, 120_000);
-		return () => { alive = false; clearInterval(t); };
-	}, []);
-	if (!admin) return <div className="text-micro text-ink-600 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading sandboxes…</div>;
-	return <GpusTab admin={admin} show="rentals" compact />;
+	// The admin list is the shared read (admin/fm/sbx-data), so this table and the Overview tab's bar and grid count from
+	// the same answer.
+	return <GpusTab admin show="rentals" compact />;
 }
 
 export default function StudioClaudeQuota() {
@@ -3423,8 +3409,9 @@ export default function StudioClaudeQuota() {
 					</section>
 					<ThroughputPanel show="main" />
 					{/* Every GPU machine at every site and how its cards are split; who holds them is on Users / Keys.
-					    Last on the page: it is the longest table, and the quota above is what this page is for. */}
-					<GpusTab show="machines" compact />
+					    Last on the page: it is the longest table, and the quota above is what this page is for. Reads the admin list
+					    like the bar above and Who has what on Users / Keys, so all three count the same sandboxes. */}
+					<GpusTab admin show="machines" compact />
 				</>
 			)}
 

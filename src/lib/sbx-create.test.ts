@@ -1,5 +1,10 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { sbxConnect, sbxCreateBody, sbxIsLive, sbxNameProblem, sbxShells, sbxStateWord, sbxSummary, skippedWords } from "./sbx-create";
+import {
+	SBX_CARD_RATE_DEFAULT, SBX_GPU_TEMPLATE, cardRate, gpuHourly, gpuPriceWords, keyPart, lifeAsked, lifeOf, lifeWords, newNonce, sbxCardTypes,
+	sbxConnect, sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIdempotencyKey, sbxIsLive, sbxListErrorWords, sbxNameProblem, sbxShells,
+	sbxStateWord, sbxSummary, skippedWords, type SbxGpu,
+} from "./sbx-create";
+import { ROSTER_FIXTURE, ROSTER_GPU_SIZES } from "./sbx-roster.fixtures";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -7,17 +12,67 @@ const check = (name: string, run: () => void) => checks.push({ name, run });
 function eq(actual: unknown, expected: unknown, what = "") {
 	if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${what || "value"}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
 }
+const SBX_KEY_RE = /^[a-z0-9-]{1,255}$/;
+const base = { user: "alice", name: "dev", size: "c2m4" as const, idleHours: 1, gpu: "none" as SbxGpu, folders: false, nonce: "n1" };
 
-check("create body: the gateway's own shape, so ctl enter sbx/NAME finds it", () => {
-	eq(sbxCreateBody({ user: "alice", name: " dev ", size: "c4m8", idleHours: 1, gpu: "none", folders: true }), {
+check("create body: the gateway's labels, a per-submit key, folders optional", () => {
+	eq(sbxCreateBody({ ...base, name: " dev ", size: "c4m8", folders: true }), {
 		size: "c4m8", class: "interactive", timeout_s: 3600, auto_pause: true,
 		metadata: { "lumid.ssh.name": "dev", "lumid.ssh.user": "alice", "lumid.class": "interactive" },
-		idempotency_key: "ssh-alice-dev",
+		idempotency_key: "ui-alice-dev-n1",
 		mounts: [{ volume: "datasets", optional: true }, { volume: "models", optional: true }, { volume: "home", optional: true }],
 	});
-	const g = sbxCreateBody({ user: "alice", name: "gpu", size: "c2m4", idleHours: 4, gpu: "slice2", folders: false });
-	eq([g.gpu, g.auto_pause, g.mounts, g.timeout_s], [{ slices: 2 }, undefined, undefined, 14400], "a GPU box never auto-pauses; no folders asked");
-	eq(sbxCreateBody({ user: "a", name: "x", size: "c2m4", idleHours: 1, gpu: "card1", folders: false }).gpu, { count: 1 });
+});
+check("idempotency key: a new submit is a new key (a name re-used after delete is a new box), a retry is the same", () => {
+	const a = sbxCreateBody({ ...base, nonce: newNonce(() => 0.1, 1000) }).idempotency_key;
+	const b = sbxCreateBody({ ...base, nonce: newNonce(() => 0.7, 2000) }).idempotency_key;
+	eq(a === b, false, "two submits of the same name");
+	eq(sbxCreateBody({ ...base, nonce: "x9" }).idempotency_key, sbxCreateBody({ ...base, nonce: "x9" }).idempotency_key, "a retry of one submit");
+	eq(/ssh-alice-dev$/.test(String(a)), false, "never the old name-only key");
+});
+check("idempotency key: always inside sbx's alphabet, a username with '_' included", () => {
+	for (const user of ["a_b", "Bob", "x__y_", "_", "lumid_e2e_mlsys_student", "a".repeat(40)]) {
+		const k = String(sbxCreateBody({ ...base, user, nonce: newNonce() }).idempotency_key);
+		eq(SBX_KEY_RE.test(k), true, `key for ${user}: ${k}`);
+	}
+	eq(sbxIdempotencyKey("lumid_e2e", "dev", "abc"), "ui-lumid-e2e-dev-abc");
+	eq([keyPart("a_b"), keyPart("__"), keyPart("A-B")], ["a-b", "x", "a-b"]);
+	eq(sbxCreateBody({ ...base, user: "a_b" }).metadata, { "lumid.ssh.name": "dev", "lumid.ssh.user": "a_b", "lumid.class": "interactive" }, "the label keeps the real username");
+	eq(/^[a-z0-9]+$/.test(newNonce()), true);
+});
+check("GPU: the GPU template, the broker's shapes, never auto-pause", () => {
+	const g = sbxCreateBody({ ...base, gpu: "slice2", idleHours: 4 });
+	eq([g.template, g.gpu, g.auto_pause, g.mounts, g.timeout_s], [SBX_GPU_TEMPLATE, { slices: 2 }, undefined, undefined, 14400]);
+	eq(sbxCreateBody({ ...base, gpu: "slice1" }).gpu, { slices: 1 });
+	eq(sbxCreateBody({ ...base }).template, undefined, "a CPU box keeps sbx's default template");
+});
+check("whole card on every card size in the roster: {count:1} on gpu-cuda, priced at the card's own rate", () => {
+	const types = sbxCardTypes(ROSTER_GPU_SIZES);
+	eq(types.map((t) => [t.label, Math.round(t.memoryMib / 1024), t.units, t.rate]), [
+		["RTX 5080", 16, 2, 0.31], ["GPU", 24, 3, 0.31], ["H100 NVL", 94, 11, 3.56], ["H200 NVL", 140, 17, 4.42],
+	]);
+	for (const t of types) {
+		const body = sbxCreateBody({ ...base, gpu: "card1" });
+		eq([body.template, body.gpu, body.auto_pause], [SBX_GPU_TEMPLATE, { count: 1 }, undefined], `whole ${t.label}`);
+		eq(gpuHourly("card1", t), t.rate, `whole ${t.label} = the card's rate`);
+		eq(gpuHourly("slice1", t) <= t.rate && gpuHourly("slice2", t) <= t.rate, true, `slices of ${t.label} never above the card`);
+	}
+	const by = Object.fromEntries(types.map((t) => [t.label, t]));
+	// The broker's numbers (#120): a mini third $0.124, a 5080 half $0.186, its 2 of 2 = the card's $0.31.
+	eq(Number(gpuHourly("slice1", by.GPU).toFixed(3)), 0.124);
+	eq(Number(gpuHourly("slice1", by["RTX 5080"]).toFixed(3)), 0.186);
+	eq(gpuHourly("slice2", by["RTX 5080"]), 0.31);
+	eq(Number(gpuHourly("slice1", by["H200 NVL"]).toFixed(4)), Number((4.42 * 8192 / 143771 * 1.2).toFixed(4)));
+	eq(sbxCardTypes(ROSTER_FIXTURE).every((t) => t.rate === SBX_CARD_RATE_DEFAULT), true, "unnamed cards: the book rate");
+	eq([cardRate("NVIDIA H200"), cardRate("nvidia  h100 nvl"), cardRate("NVIDIA GeForce RTX 5080")], [5, 3.56, 0.31]);
+});
+check("GPU price words: one rate per card it may land on, whole = the card", () => {
+	const w = gpuPriceWords("card1", sbxCardTypes(ROSTER_GPU_SIZES));
+	eq(w.startsWith("A whole card, at the card's own rate: $0.31/h on RTX 5080 (16 GB)"), true, w);
+	eq(w.includes("$4.42/h on H200 NVL (140 GB)") && w.includes("$3.56/h on H100 NVL (94 GB)"), true, w);
+	eq(gpuPriceWords("none", []), "");
+	eq(gpuPriceWords("slice1", []), "No GPU server is taking new boxes right now.");
+	eq(sbxCardTypes(ROSTER_FIXTURE).length, 1, "lost s0 and cordoned servers are not offered");
 });
 check("names: the gateway's rule, said in words", () => {
 	eq([sbxNameProblem("dev"), sbxNameProblem("a-1")], [null, null]);
@@ -26,12 +81,52 @@ check("names: the gateway's rule, said in words", () => {
 	eq(sbxNameProblem("1dev") !== null, true);
 	eq(sbxNameProblem("a".repeat(21)), "At most 20 characters.");
 });
-check("summary and connect", () => {
-	eq(sbxConnect("dev"), "ssh -t -p 8443 gw@lum.id 'ctl enter sbx/dev'");
-	eq(sbxSummary({ size: "c2m4", idleHours: 1, gpu: "none", folders: true }).startsWith("A sandbox with 2 vCPU and 4 GiB, with /datasets, /models and your home; it pauses after 1 h"), true);
-	eq(sbxSummary({ size: "c8m16", idleHours: 8, gpu: "slice1", folders: false }).includes("and 1 slice of GPU; it stops after 8 h"), true);
+check("life: pauses only without a mounted folder; the home folder is kept only when mounted", () => {
+	eq(lifeAsked({ gpu: "none", folders: false }), { gpu: false, pauses: true, homeKept: false });
+	eq(lifeAsked({ gpu: "none", folders: true }), { gpu: false, pauses: null, homeKept: null });
+	eq(lifeAsked({ gpu: "card1", folders: false }), { gpu: true, pauses: false, homeKept: false });
+	eq(lifeOf({ auto_pause: false, mounted: [{ volume: "home", kind: "home" }, { volume: "datasets" }] }), { gpu: false, pauses: false, homeKept: true });
+	eq(lifeOf({ auto_pause: false, mounted: [{ volume: "datasets" }] }), { gpu: false, pauses: false, homeKept: false }, "home skipped");
+	eq(lifeOf({ auto_pause: true, mounted: [] }), { gpu: false, pauses: true, homeKept: false });
+	eq(lifeOf({ state: "paused" }), { gpu: false, pauses: true, homeKept: null });
+	eq(lifeOf({ template: "gpu-cuda", mounted: [] }), { gpu: true, pauses: false, homeKept: false });
+	eq(lifeOf({}), { gpu: false, pauses: null, homeKept: null });
+	eq(lifeWords({ gpu: false, pauses: false, homeKept: false }, 4),
+		"It is deleted after 4 h with nobody connected (a box with folders mounted cannot pause); its 500 MB /home/sandbox is deleted with it.");
+	eq(lifeWords({ gpu: false, pauses: true, homeKept: false }, 1).startsWith("It pauses after 1 h with nobody connected"), true);
+});
+check("summary: never promises a pause or a kept home it may not get", () => {
+	const s = sbxSummary({ size: "c2m4", idleHours: 1, gpu: "none", folders: true });
+	eq(s.startsWith("A sandbox with 2 vCPU and 4 GiB, asking for /datasets, /models and your home folder. After 1 h with nobody connected it pauses if no folder was mounted, else it is deleted"), true, s);
+	eq(s.includes("your home folder is kept if it is mounted; otherwise the box's own 500 MB /home/sandbox is deleted with it"), true, s);
+	eq(sbxSummary({ size: "c8m16", idleHours: 8, gpu: "slice1", folders: false }).includes("and 1 slice of GPU. It is deleted after 8 h with nobody connected (a GPU box cannot pause)"), true);
+	eq(sbxSummary({ size: "c2m4", idleHours: 1, gpu: "none", folders: false }).includes("It pauses after 1 h"), true);
+});
+check("delete confirmation: from what the box mounted", () => {
+	eq(sbxDeleteWords("dev", { gpu: false, pauses: false, homeKept: true }), 'Delete sandbox "dev"?\n\nEverything on its own disk goes with it. Your home folder (/home/sandbox) is kept.');
+	eq(sbxDeleteWords("dev", { gpu: false, pauses: true, homeKept: false }).endsWith("Its 500 MB /home/sandbox is deleted with it: copy out what you need first."), true);
+	eq(sbxDeleteWords("dev", { gpu: false, pauses: null, homeKept: null }).includes("kept only if this box mounted it"), true);
+});
+check("the due cell: an idle limit, said as pause or delete", () => {
+	const now = Date.parse("2026-12-22T10:00:00Z");
+	eq(sbxDueWords({ gpu: false, pauses: true, homeKept: false }, now + 3 * 3600_000 + 60_000, now), "pauses if idle 3h");
+	eq(sbxDueWords({ gpu: false, pauses: false, homeKept: true }, now + 20 * 60_000, now), "deleted if idle 20m");
+	eq(sbxDueWords({ gpu: true, pauses: false, homeKept: null }, now + 3600_000, now), "deleted if idle 1h");
+	eq(sbxDueWords({ gpu: false, pauses: null, homeKept: null }, now + 3600_000, now), "idle limit in 1h");
+	eq(sbxDueWords({ gpu: false, pauses: true, homeKept: null }, null, now), "—");
+});
+check("errors: plain words, never a pattern or a code", () => {
+	eq(sbxErrorWords(400, { message: "idempotency_key must match ^[a-z0-9-]{1,255}$" }), "The sandbox service refused this request (HTTP 400).");
+	eq(sbxErrorWords(400, { code: "bad_request", message: "gpu: at most one card per sandbox" }), "gpu: at most one card per sandbox");
+	eq(sbxErrorWords(403, { code: "not_allowlisted", message: "GPU sandboxes are internal; this account is not on the GPU allowlist" }),
+		"GPU sandboxes are for internal accounts, and this account is not one of them.");
+	eq(sbxErrorWords(503, {}), "No server has room for this sandbox right now. Try again in a little while, or pick a smaller size.");
+	eq(sbxErrorWords(409, {}).includes("already exists"), false, "a 409 is never \"name taken\" any more");
+	eq(sbxListErrorWords(503), "Your sandboxes on the sandbox service could not be read (HTTP 503). They are not gone: this page tries again every 20 s.");
+	eq(sbxListErrorWords(null).includes("GB10"), false);
 	eq(skippedWords([{ volume: "models", reason: "not_granted" }, { volume: "x", reason: "odd" }]), ["models: not granted to your account", "x: not mounted"]);
 	eq(skippedWords(null), []);
+	eq(sbxConnect("dev"), "ssh -t -p 8443 gw@lum.id 'ctl enter sbx/dev'");
 });
 check("list rows: own sbx boxes, legacy ones left to their site, API-made ones without a connect command", () => {
 	const rows = sbxShells([
@@ -39,12 +134,15 @@ check("list rows: own sbx boxes, legacy ones left to their site, API-made ones w
 		{ id: "sbx_2", state: "paused", metadata: { "lumid.ssh.name": "old", "lumid.ssh.user": "alice" } },
 		{ id: "sbx_3", state: "running", ssh: { site: "office", name: "sbx-0123456789abcdef" } },
 		{ id: "sbx_4", state: "creating", size: "c2m4", metadata: { purpose: "ci" } },
-	], "alice");
+	], "alice", { sbx_1: { auto_pause: false, mounted: [{ volume: "home", kind: "home" }] } });
 	eq(rows.map((r) => [r.key, r.site, r.kind, r.name, r.state, r.connect, r.sbxId]), [
 		["sbx:sbx_1", "sbx", "sbx", "dev", "Running", "ssh -t -p 8443 gw@lum.id 'ctl enter sbx/dev'", "sbx_1"],
 		["sbx:sbx_2", "sbx", "sbx", "old", "Paused", "ssh -t -p 8443 gw@lum.id 'ctl enter sbx/old'", "sbx_2"],
 		["sbx:sbx_4", "sbx", "sbx", "sbx_4", "Pending", null, "sbx_4"],
 	]);
+	eq(rows.map((r) => r.sbxLife), [
+		{ gpu: false, pauses: false, homeKept: true }, { gpu: false, pauses: true, homeKept: null }, { gpu: false, pauses: null, homeKept: null },
+	], "what this browser kept from create, else what the state says, else unknown");
 	eq(rows[0].expiresAt, Date.parse("2026-12-22T10:00:00Z"));
 	eq(rows[0].detail, "2 vCPU · 4 GiB");
 	eq(rows[1].detail, "paused, wakes when you connect");
