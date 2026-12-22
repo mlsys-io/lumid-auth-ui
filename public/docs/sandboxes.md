@@ -7,6 +7,13 @@ delete it.
 **Studio → Research Fleet → Sandboxes**, or the API — everything the page does is an HTTP
 call you can make yourself (§12).
 
+> **Changed 2026-12-22: home, office and NUS no longer make new boxes of the kind this guide
+> describes.** New sandboxes there come from the sandbox service instead: the **Sandboxes** page,
+> `ssh -t -p 8443 gw@lum.id 'ctl new sbx/NAME'`, or its own API
+> ([quickstart](https://runmesh.ai/docs/sandboxes)). Creating one the old way answers **`410`**.
+> Boxes that already run keep running, and you can still enter, extend, save and delete them.
+> **Still open the old way:** the whole **GB10** at office, and the **AMD** lab. §12 has the details.
+
 ---
 
 ## 1. Before anything else: add an SSH key
@@ -35,9 +42,12 @@ immediately, so it works the moment it is saved.
 
 ## 2. Create one
 
+These fields are for the boxes that are still made this way (a GB10 at office, the AMD lab), and
+explain what an existing box was made with. For anything else see the note at the top.
+
 | field | what to know |
 |---|---|
-| **Site** | `home`, `office` and `amd` are open to every signed-in user. `nus` is admin+. |
+| **Site** | `amd`, and `office` for a GB10. `home`, `nus` and the rest of `office` make no new boxes (410). |
 | **Name** | yours, per site. Re-creating the same name after a delete reuses your home directory. |
 | **CPU cores** | a CPU sandbox comes in **1, 2, 4 or 8** cores, with 4 GiB of memory per core. Any other size is refused. |
 | **GPUs** | see §4 — the ceiling is **per machine**, not per site. |
@@ -63,17 +73,16 @@ ssh -t -p 8443 gw@lum.id 'ctl enter NAME'      # a shell in your sandbox NAME (-
 ```
 ctl ls                list your sandboxes at every site (SITE, NAME, state); NAME is exactly what this prints
 ctl enter [SITE/]NAME shell into one (a bare ssh with no command is `ctl enter`)
-ctl new   SITE/NAME [--image I --cpu N --mem N --gpu N --ttl H --home auto|host|volume]   create one
+ctl new   sbx/NAME    create one in the sandbox service (home, office and NUS make no new boxes themselves)
 ctl rm    [SITE/]NAME delete one (your home volume is kept)
 ctl logs  NAME        its output
 ctl quota SITE        your limits and use at that site
 ctl data              how to query the attached stores without copying them
 ```
 
-`ctl new` and `ctl quota` never guess a site: write `ctl new home/train --cpu 2 --ttl 8` and `ctl quota office`. Only the options you
-give are sent, so each site's own defaults and limits apply, exactly as in the page. At home and office your **first** sandbox
-is created in Studio (that sets up your namespace); after that `ctl new` works. NUS is for admin+ accounts and does not appear
-for anyone else.
+`ctl new home/NAME`, `office/NAME` and `nus/NAME` no longer create anything (since 2026-12-22): they answer with the
+`ctl new sbx/NAME` command instead. `ctl quota` never guesses a site: write `ctl quota office`. NUS is for admin+ accounts
+and does not appear for anyone else.
 
 If two sites each have a sandbox called `train`, say which: `ctl enter office/train`. `sbx ...` is accepted as a spelling of the
 same commands.
@@ -516,6 +525,10 @@ outside `/home`.
 A third site on the NUS campus InfiniBand segment. **Admin+ only**: the site is gated at the edge
 and the GPU quota for other users is zero.
 
+> **No new boxes here since 2026-12-22.** `POST /sbx/nus/api/sandboxes` and `ctl new nus/NAME` answer `410` / a
+> pointer to the sandbox service (see the note at the top and §12, *Rent*). This section is for boxes that already
+> run here; you can still enter, extend and delete them.
+
 | | |
 |---|---|
 | **GPUs** | 2 × **H100 NVL 94 GB** in one machine (`h0`). Each card is rented on its own — one box can hold 1 or both, and two boxes can share the machine. **Changed 2026-10-27:** s0's 4 × H200 are no longer rentable — they serve `deepseek-v4.1-flash` for `lum.id/llm` — and h0's H100s, which used to serve, took their place. |
@@ -530,12 +543,11 @@ and the GPU quota for other users is zero.
 | **Limits** | Up to 4 whole GPUs in one box and 8 sandboxes per admin; 48h for a CPU box, 24h with a GPU. Whole H100/H200 cards need a Studio session or a token with scope `*`. |
 
 **Getting a shell — `ssh -p 8443 gw@lum.id`.** (8443 is the only NUS port: the old `-p 31222` and `-p 2222` were retired on 2026-12-16, and 8443 works from the NUS campus network.) Same key rules as the other sites (§1): your lum.id
-key, pushed to NUS when you create a sandbox there or with `POST /sbx/nus/api/keys/sync`. NUS is for admin+ accounts. The same
+key, pushed to NUS with `POST /sbx/nus/api/keys/sync`. NUS is for admin+ accounts. The same
 `ctl` commands as at every site, with the site written out:
 
 ```
 ctl ls                              your boxes (every site; NUS rows are the ones with SITE nus)
-ctl new nus/NAME [--gpu N] [--cpu N] [--mem N] [--ttl H] [--host h0] [--home volume]   create one (GPU: admins, see below)
 ctl enter nus/NAME                  shell into one
 ctl rm nus/NAME                     delete one
 ctl logs nus/NAME                   its output
@@ -543,28 +555,15 @@ ctl quota nus                       what you are using
 ```
 
 Anything that is not `ctl …` runs in your **default** box if you have one, otherwise in your
-**newest running** box — so a box you just created in the page is where a plain
-`ssh -p 8443 gw@lum.id` lands. A plain `ssh` no longer creates a `default` box for you: with no running box, make one
-with `ctl new nus/NAME` (or in the page). `ssh -p 8443 gw@lum.id '<command>'`, `scp -O -P 8443` and
+**newest running** box. `ssh -p 8443 gw@lum.id '<command>'`, `scp -O -P 8443` and
 `rsync -e 'ssh -p 8443'` work as on the other sites (NUS has no sftp: use `scp -O` or `rsync`). To use a box other than
 the default, name it: `ssh -t -p 8443 gw@lum.id 'ctl enter NAME'` (`ctl ls` lists yours). Plain `ssh`, `scp` and
 `rsync` cannot take a name.
 
-**GPU boxes over SSH are for admins.** The H100s are admin-only, and an SSH session counts as admin
-when your NUS user belongs to an account on the site's admin list. Then `ctl new` takes `--gpu`
-directly; anyone else creates GPU boxes in the page or the API (NUS itself is admin+ only). Either way, enter it with `-t` —
-an interactive shell needs a TTY:
-
 ```bash
-ssh -p 8443 gw@lum.id 'ctl new nus/train --gpu 1 --cpu 8 --mem 32 --ttl 8'
 ssh -t -p 8443 gw@lum.id 'ctl enter nus/train'      # -t: an interactive shell needs a TTY
-```
-
-```bash
 T=…            # an admin session token or an admin PAT with scope '*'
-curl -s -H "Authorization: Bearer $T" https://lum.id/sbx/nus/api/sandboxes | jq '.gpu.products'
-curl -s -X POST -H "Authorization: Bearer $T" -H 'content-type: application/json' \
-  https://lum.id/sbx/nus/api/sandboxes -d '{"name":"train","gpu":2,"cpu":16,"memory_gi":64,"ttl_hours":8}'
+curl -s -H "Authorization: Bearer $T" https://lum.id/sbx/nus/api/sandboxes | jq '.create, .sandboxes'
 ```
 
 **NUS's own registry — `registry.lum.id`.** Images pushed here live on the NUS storage array, so a
@@ -577,7 +576,6 @@ access from the internet.
 docker login registry.lum.id -u <your-nus-user>                  # the password the operator gave you
 docker build --platform linux/amd64 -t registry.lum.id/<your-nus-user>/train:v1 .
 docker push registry.lum.id/<your-nus-user>/train:v1
-# then create a NUS box with "image": "registry.lum.id/<your-nus-user>/train:v1"
 ```
 
 `401` on `docker login` means the user name or password is wrong; `403` on push means you are
@@ -638,25 +636,42 @@ create — so a script never hardcodes a site's hardware:
 | `gpu.products[]` | each card: `product`, `max_per_sandbox`, `memory_gb`, `rentable_now`, `free_now`, `busy_reason` |
 | `images` | the site's image shortlist and its CPU / GPU defaults |
 | `data_sources`, `datasets` | what you can attach (§5) |
+| `create` | whether this site still makes boxes here: `frozen`, `use` (where to go instead), `end_at`, `exempt_products` |
 | `ports` | the public-port pool: `enabled`, `pool_size`, `free` (§9) |
 
 `GET /quota` shows your namespace's `used` and `hard` limits.
 
 ### Rent
 
+**Which sites still take a create.** `POST /sandboxes` works at **amd**, and at **office** for a
+whole GB10 (`"gpu":1,"gpu_product":"NVIDIA GB10"`). Everywhere else it answers:
+
+```json
+{"detail": "New SSH boxes are no longer made at …", "code": "retired",
+ "use": "https://lum.id/studio/research-fleet/sandboxes"}
+```
+
+with status **`410`**. Do not retry it. To check first, read `create` in `GET /sandboxes`:
+`{"frozen": true, "use": …, "end_at": …, "exempt_products": […]}`. When `frozen` is `true`, only a
+card listed in `exempt_products` can be created there.
+
+**The replacement** is the sandbox service. It has its own API and key (`bk_live_…`, from
+runmesh.ai → Console → Keys), not your lum.id token:
+
 ```bash
-# CPU: 4 cores, 16 GiB, 8 hours
-curl -s -X POST -H "$H" -H 'content-type: application/json' $SBX/sandboxes \
-  -d '{"name":"dev","cpu":4,"memory_gi":16,"ttl_hours":8}'
+pip install e2b
+export E2B_DOMAIN=sbx.runmesh.ai E2B_API_KEY=bk_live_…
+python -c 'from e2b import Sandbox; s = Sandbox.create(timeout=600); print(s.commands.run("uname -a").stdout); s.kill()'
+```
 
-# GPU: one card, a named product, a data source, one public port
-curl -s -X POST -H "$H" -H 'content-type: application/json' $SBX/sandboxes \
-  -d '{"name":"train","gpu":1,"gpu_product":"NVIDIA GeForce RTX 5080",
-       "data_sources":["findata"],"ports":[8888],"ttl_hours":4}'
+Sizes, GPUs, prices and lifetimes: [runmesh.ai/docs/sandboxes](https://runmesh.ai/docs/sandboxes).
 
-# SHARED: a ~8 GB share of an RTX 5090 (office) -- ids are in gpu.slices of GET /sandboxes
-curl -s -X POST -H "$H" -H 'content-type: application/json' $SBX/sandboxes \
-  -d '{"name":"nb","gpu_slice":"share8@nvidia-geforce-rtx-5090","ttl_hours":8}'
+**Where the old create is still open:**
+
+```bash
+# office: a whole GB10, 8 hours
+curl -s -X POST -H "$H" -H 'content-type: application/json' https://lum.id/sbx/office/api/sandboxes \
+  -d '{"name":"train","gpu":1,"gpu_product":"NVIDIA GB10","ttl_hours":8}'
 ```
 
 | field | default | notes |
@@ -683,6 +698,7 @@ Refusals say why, and are worth handling rather than retrying blindly:
 |---|---|
 | `400` | an invalid name, a CPU size not in `cpu.sizes`, or more GPUs than one machine holds |
 | `403` | read-only token; or a GPU reserved for admins |
+| `410` | `code: "retired"`: this site makes no new boxes of this kind; go to `use` |
 | `409` | no GPU free right now (with the reason and counts), a name you already have, or you are at your sandbox limit |
 | `422` | a field out of range — the body names it |
 
