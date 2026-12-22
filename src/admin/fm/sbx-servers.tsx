@@ -5,7 +5,7 @@
 import { Fragment, useMemo, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { SbxRosterResult } from "../../api/sbxRoster";
-import { whoHasWhatTitle, type SbxUsage } from "../../lib/sbx-usage";
+import { olderRunningWords, whoHasWhatTitle, type SbxUsage } from "../../lib/sbx-usage";
 import { cpuPools, flatServers, fleetWorkLine, gpuServers, runningWords, serverCountWords, siteSlot, totalUsageLine, unavailableNote, type ChipKind, type CpuPool, type GpuServerView, type ServerView, type SliceCell } from "../../lib/sbx-roster-view";
 
 const STATE_TONE: Record<ServerView["stateTone"], string> = {
@@ -158,7 +158,7 @@ export function SbxSection({ res, models, others, extras, usage }: {
 			</p>
 			<CpuPoolBars pools={pools} />
 			<p className="text-caption text-ink-700" data-testid="sbx-running-total" data-count={running?.total ?? 0}>
-				Now: <span className="font-medium text-ink-900">{whoHasWhatTitle(running)}</span>
+				Now: <span className="font-medium text-ink-900">{whoHasWhatTitle(running)}</span>{olderRunningWords(usage) && ` ${olderRunningWords(usage)}`}
 			</p>
 			{legend.length > 0 && (
 				<ul className="flex flex-wrap gap-x-3 gap-y-1 text-micro text-ink-800" data-testid="sbx-site-legend">

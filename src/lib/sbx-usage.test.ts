@@ -7,6 +7,7 @@ import { sbxRunning, siteLegend, totalUsageLine } from "./sbx-roster-view";
 import {
 	isSbxBoxName, legacyBySite, legendCount, oldBoxesNote, oldBoxesTitle, rowsBySite, runningParts, sbxUsage, serverSectionCount, splitRentals,
 	summaryBarCount, whoHasWhatCount, whoHasWhatRows, whoHasWhatTitle, type SbxUsageInput,
+	olderRunningWords,
 } from "./sbx-usage";
 
 type Check = { name: string; run: () => void };
@@ -126,6 +127,8 @@ check("one selector, one fixture: summary bar = server section = legend = Who ha
 	eq(u.rows.filter((r) => r.source === "roster").map((r) => [r.machine, r.count]), [["luyao-c1", 3], ["h0", 1]], "per server = the roster's own count");
 	eq(u.byUser, { u1: 1, u7: 1, u2: 1, alice: 1 }, "per user, where the owner is known");
 	eq(u.old.map((r) => r.sandbox), ["dev", "work"], "old SSH boxes apart");
+	eq(olderRunningWords(u), "+ 2 older SSH boxes running");
+	eq(olderRunningWords({ ...u, old: [] }), "");
 	eq(u.mine, { native: 1, legacy: 2, total: 3 });
 	eq(u.wholeMachines.map((x) => x.n.node), ["gx10-548e", "amd-201"]);
 	eq(u.outside.map((x) => x.n.node), ["mini2"]);

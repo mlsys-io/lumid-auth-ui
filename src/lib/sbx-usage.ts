@@ -236,6 +236,12 @@ export function sbxUsage(i: SbxUsageInput): SbxUsage {
 // gives the same count in every view).
 /** /code Overview, the summary bar: "sbx sandboxes running now · N". */
 export const summaryBarCount = (u: SbxUsage): number | null => u.running?.total ?? null;
+/** Older SSH boxes still running, said beside every "running now" count: they are not sbx usage, but a bare 0 read as an
+ *  idle fleet while five of them were busy (operator, 2026-12-23). "" when there are none. */
+export function olderRunningWords(u: SbxUsage): string {
+	const n = u.old.filter((r) => holdsSomething(r.phase)).length;
+	return n ? `+ ${countOf(n, "older SSH box", "older SSH boxes")} running` : "";
+}
 /** "Sandbox servers at every site": the "Now:" line. */
 export const serverSectionCount = (u: SbxUsage): number | null => u.running?.total ?? null;
 /** The site legend under it: the chips added up. */

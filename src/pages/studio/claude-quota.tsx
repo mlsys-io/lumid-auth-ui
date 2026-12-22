@@ -8,7 +8,7 @@
 // The page auto-refreshes every 2 minutes. Stale/errored accounts show
 // the last known snapshot with a warning badge.
 
-import { runningParts } from "../../lib/sbx-usage";
+import { olderRunningWords, runningParts } from "../../lib/sbx-usage";
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { modelSlots } from "../../lib/model-colors";
 import { vastCreditLine, type VastBalance } from "../../lib/vast-credit";
@@ -2946,30 +2946,27 @@ function SandboxSummaryBar() {
 	const ss = res.roster.sessions;
 	return (
 		<div className="h-full rounded-lg border border-border bg-card px-4 py-3" data-testid="sandbox-summary">
+			{/* Four lines, like the token card beside it (operator, 2026-12-23): running now and its breakdown, then one line each
+			    for all time and the last 30 days with CPU / GPU on the same line. */}
 			{running && (
-				<div className="mb-2" data-testid="sandbox-summary-running" data-count={running.total}>
+				<div data-testid="sandbox-summary-running" data-count={running.total}>
 					<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
 						<span className="eyebrow text-ink-600">sbx sandboxes running now</span>
 						<span className="font-display text-h2 tabular-nums text-ink-900">{running.total}</span>
 					</div>
-					<div className="mt-0.5 text-meta tabular-nums text-ink-700">{runningParts(running)}</div>
+					<div className="mt-0.5 text-meta tabular-nums text-ink-700">{[runningParts(running), olderRunningWords(usage)].filter(Boolean).join(' ')}</div>
 				</div>
 			)}
-			<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-				<span className="eyebrow text-ink-600">Sandbox sessions, all time</span>
-				<span className="font-display text-h2 tabular-nums text-ink-900" title={ss ? `${ss.total.toLocaleString()} sessions` : undefined}>{ss ? fmtBig(ss.total) : '—'}</span>
+			<div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1" data-testid="sandbox-summary-all">
+				<span className="eyebrow text-ink-600">Sessions, all time</span>
+				<span className="font-display text-h3 tabular-nums text-ink-900" title={ss ? `${ss.total.toLocaleString()} sessions` : undefined}>{ss ? fmtBig(ss.total) : '—'}</span>
+				{ss && <span className="text-meta tabular-nums text-ink-700">{fmtBig(ss.total - ss.gpuTotal)} CPU · {fmtBig(ss.gpuTotal)} GPU</span>}
 			</div>
 			{ss && (
-				<div className="mt-0.5 text-meta tabular-nums text-ink-700">{fmtBig(ss.total - ss.gpuTotal)} CPU · {fmtBig(ss.gpuTotal)} GPU</div>
-			)}
-			{ss && (
-				<div className="mt-2" data-testid="sandbox-summary-30d">
-					<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-						<span className="eyebrow text-ink-600">Last 30 days</span>
-						<span className="font-display text-h3 tabular-nums text-ink-900" title={`${ss.last30d.toLocaleString()} sessions`}>{fmtBig(ss.last30d)}</span>
-						{ss.total > 0 && <span className="text-caption tabular-nums text-ink-600">{Math.round((ss.last30d / ss.total) * 100)}% of all time</span>}
-					</div>
-					<div className="mt-0.5 text-meta tabular-nums text-ink-700">{fmtBig(ss.last30d - ss.gpuLast30d)} CPU · {fmtBig(ss.gpuLast30d)} GPU</div>
+				<div className="mt-0.5 flex flex-wrap items-baseline gap-x-4 gap-y-1" data-testid="sandbox-summary-30d">
+					<span className="eyebrow text-ink-600">Last 30 days</span>
+					<span className="font-display text-h3 tabular-nums text-ink-900" title={`${ss.last30d.toLocaleString()} sessions`}>{fmtBig(ss.last30d)}</span>
+					<span className="text-meta tabular-nums text-ink-700">{fmtBig(ss.last30d - ss.gpuLast30d)} CPU · {fmtBig(ss.gpuLast30d)} GPU</span>
 				</div>
 			)}
 		</div>
