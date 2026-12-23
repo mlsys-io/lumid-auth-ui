@@ -159,6 +159,11 @@ check("sbxRunning: ONE count, CPU + GPU servers + whole GB10 / AMD 395 boxes, pe
 	const r = sbxRunning(ns, { office: 1, amd: 2 });
 	eq([r.cpu, r.gpu, r.legacy, r.total], [3, 2, 3, 8]);
 	eq(r.bySite, { nus: 3, office: 3, amd: 2 });
+	// A CPU sandbox on a GPU server counts as CPU (operator 2026-12-23: the bar said "0 CPU · 1 GPU").
+	const g = ns.find((n) => n.gpu)!;
+	const held = (id: string, gpu: unknown) => ({ id, accountId: "a", name: id, state: "running", vcpu: 2, memMib: 4096, gpu }) as never;
+	const m = sbxRunning([{ ...g, liveSandboxes: 2, sandboxes: [held("c", null), held("g", { slices: 1, memMib: 8192 })] }]);
+	eq([m.cpu, m.gpu, m.total], [1, 1, 2]);
 	eq(sbxRunning([]).total, 0);
 	eq([runningWords(0), runningWords(1), runningWords(4)], ["none running", "1 sandbox running", "4 sandboxes running"]);
 });

@@ -242,7 +242,7 @@ export function fleetTotals(nodes: SbxNode[]): FleetTotals {
 	const cpuNodes = up;
 	const capCores = cpuNodes.reduce((a, n) => a + capOf(n).cpu, 0), usedCores = cpuNodes.reduce((a, n) => a + n.vcpuUsed, 0);
 	const capMem = cpuNodes.reduce((a, n) => a + capOf(n).mem, 0), usedMem = cpuNodes.reduce((a, n) => a + n.memMibUsed, 0);
-	const cpuRunning = nodes.filter((n) => !n.gpu).reduce((a, n) => a + n.liveSandboxes, 0);
+	const cpuRunning = nodes.reduce((a, n) => a + n.liveSandboxes - gpuLive(n), 0);
 	const gpuNodes = nodes.filter((n) => n.gpu);
 	let gpu: FleetTotals["gpu"] = null;
 	if (gpuNodes.length) {
@@ -252,7 +252,7 @@ export function fleetTotals(nodes: SbxNode[]): FleetTotals {
 			const healthy = (n.gpu?.cards ?? []).filter((x) => x.healthy);
 			cT += healthy.length; cU += healthy.filter((x) => x.inUse || x.shared).length;
 		}
-		const running = gpuNodes.reduce((a, n) => a + n.liveSandboxes, 0);
+		const running = gpuNodes.reduce((a, n) => a + gpuLive(n), 0);
 		gpu = {
 			servers: gpuNodes.length, slicesTotal: sT, slicesUsed: sT - sF, cardsTotal: cT, cardsUsed: cU, running,
 			slicesText: `${sT - sF} of ${sT} slices in use`, cardsText: `${cU} of ${countOf(cT, "card")} touched (whole or sliced)`,
@@ -431,13 +431,17 @@ export function totalUsageLine(nodes: SbxNode[]): string {
 
 // ---- sbx sandboxes running now: ONE count for the summary line, the site legend, "Who has what" and the Sandboxes page ----
 
-/** Running sbx sandboxes: the roster's live sandboxes (CPU servers, GPU servers), plus `legacy` = per site, the whole GB10 /
+/** A server's live sandboxes that hold a GPU: by the sandbox, since a GPU server also runs CPU sandboxes. A broker that only
+ *  counts (no list) falls back to the kind of server. */
+const gpuLive = (n: SbxNode) => (n.sandboxes ? Math.min(n.sandboxes.filter((b) => !!b.gpu).length, n.liveSandboxes) : n.gpu ? n.liveSandboxes : 0);
+
+/** Running sbx sandboxes: the roster's live sandboxes (without and with a GPU), plus `legacy` = per site, the whole GB10 /
  *  AMD 395 boxes sbx rents through an old site's sandbox-control (they are on no roster server). */
 export interface SbxRunning { cpu: number; gpu: number; legacy: number; total: number; bySite: Record<string, number> }
 export function sbxRunning(nodes: SbxNode[], legacyBySite: Record<string, number> = {}): SbxRunning {
 	const r: SbxRunning = { cpu: 0, gpu: 0, legacy: 0, total: 0, bySite: {} };
 	for (const n of nodes) {
-		if (n.gpu) r.gpu += n.liveSandboxes; else r.cpu += n.liveSandboxes;
+		r.gpu += gpuLive(n); r.cpu += n.liveSandboxes - gpuLive(n);
 		r.bySite[n.site] = (r.bySite[n.site] ?? 0) + n.liveSandboxes;
 	}
 	for (const [site, k] of Object.entries(legacyBySite)) {
