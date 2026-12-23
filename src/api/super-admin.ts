@@ -526,6 +526,19 @@ export interface OpenRouterBalanceResp {
 	error?: string;
 }
 
+/** What each person has left for sandboxes and GPU machines (admin; the broker's ledger). */
+export async function fetchUserCredits(): Promise<import("../lib/user-credit").UserCredit[]> {
+	const r = await apiClient.get<{ accounts: import("../lib/user-credit").UserCredit[] }>('/api/v1/admin/user-credits');
+	return r.data.accounts ?? [];
+}
+
+/** Add credit to one person. super_admin only. The same `key` twice adds it once (the second answers 409). */
+export async function adminAddUserCredit(email: string, usd: number, note: string, key: string): Promise<{ available_usd: number; held_usd: number }> {
+	const r = await apiClient.post<{ available_usd: number; held_usd: number }>(
+		`/api/v1/admin/user-credits/${encodeURIComponent(email)}/grant`, { amount_usd: usd, note, idempotency_key: key });
+	return r.data;
+}
+
 /** Vast.ai prepaid credit, what is burning and the runway (identity >= v0.5.540). */
 export async function fetchVastBalance(): Promise<import("../lib/vast-credit").VastBalance> {
 	const r = await apiClient.get<DataResponse<import("../lib/vast-credit").VastBalance>>('/api/v1/admin/vast-balance');
