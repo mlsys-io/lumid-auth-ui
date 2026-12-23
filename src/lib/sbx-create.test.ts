@@ -261,3 +261,10 @@ export function run(): number {
 	return failed;
 }
 export const caseCount = checks.length;
+
+check("a size over 8 vCPU is sent as vcpu and mem_mib, never with a size name", () => {
+	const b = sbxCreateBody({ ...base, size: "c64m256" });
+	eq([b.vcpu, b.mem_mib, "size" in b].join(), "64,262144,false");
+	const n = sbxCreateBody(base);
+	eq([n.size, "vcpu" in n].join(), "c2m4,false");
+});
