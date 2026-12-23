@@ -387,7 +387,7 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 					<input type="checkbox" className="mt-0.5" checked={folders} onChange={(e) => setFolders(e.target.checked)} data-testid="sbx-folders" />
 					<span>
 						{SBX_FOLDERS.map((f, i) => (
-							<Fragment key={f.volume}>{i > 0 && " · "}<code className="rounded bg-ink-50 px-1">{f.path}</code> {f.words}</Fragment>
+							<Fragment key={f.path}>{i > 0 && " · "}<code className="rounded bg-ink-50 px-1">{f.path}</code> {f.words}</Fragment>
 						))}
 						<span className="block text-ink-600" data-testid="sbx-folders-note">{foldersNote()}</span>
 					</span>

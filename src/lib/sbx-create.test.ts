@@ -20,7 +20,8 @@ check("create body: the gateway's labels, a per-submit key, folders optional", (
 		size: "c4m8", class: "interactive", timeout_s: 3600, auto_pause: true,
 		metadata: { "lumid.ssh.name": "dev", "lumid.ssh.user": "alice", "lumid.class": "interactive" },
 		idempotency_key: "ui-alice-dev-n1",
-		mounts: [{ volume: "datasets", optional: true }, { volume: "models", optional: true }, { volume: "home", optional: true }],
+		mounts: ["home", "scratch", "mnt-datasets", "mnt-datasets-own", "mnt-models", "mnt-models-own", "mnt-images", "mnt-images-own"]
+			.map((volume) => ({ volume, optional: true })),
 	});
 });
 check("idempotency key: a new submit is a new key (a name re-used after delete is a new box), a retry is the same", () => {

@@ -30,17 +30,22 @@ export const SBX_IDLE_HOURS = [1, 4, 8] as const;
 /** The box's own home ($HOME in every template), on its own disk: always deleted with the box, whatever is mounted. */
 export const SBX_OWN_HOME = "/home/user";
 
-/** The site folders a box asks for, optional each (the box starts without one it may not have, and says which). */
+/** The site folders a box asks for, optional each (the box starts without one it may not have, and says which).
+ *  Eight is the most a create may name (lumid-broker internal/sbx/api/volumes.go maxMounts); an `-own` volume opens the
+ *  person's own writable folder inside the read-only store before it, so it comes right after that store. */
 export const SBX_FOLDERS = [
-	{ volume: "datasets", path: "/datasets", words: "shared datasets, read-only" },
-	{ volume: "models", path: "/models", words: "shared model weights, read-only" },
-	{ volume: "home", path: "/home/<old username>", words: "your old home folder at that site, kept after the box is deleted" },
+	{ volumes: ["home"], path: "/home/<old username>", words: "your home folder at that site, kept after the box is deleted" },
+	{ volumes: ["scratch"], path: "/scratch", words: "your fast space on that server, cleared after 30 days without use" },
+	{ volumes: ["mnt-datasets", "mnt-datasets-own"], path: "/mnt/datasets", words: "shared datasets" },
+	{ volumes: ["mnt-models", "mnt-models-own"], path: "/mnt/models", words: "shared model weights" },
+	{ volumes: ["mnt-images", "mnt-images-own"], path: "/mnt/images", words: "shared container images" },
 ] as const;
 
 /** The line under the folder choice: what happens to the box and its files, mounted or not. */
 export function foldersNote(): string {
 	return "A folder your account may not have yet is left out, and you are told which. " +
-		`Only what you save in /home/<old username> is kept. ${SBX_OWN_HOME} is the box's own disk and is always deleted with the box. ` +
+		"Shared folders are read-only, except your own folder inside each, such as /mnt/datasets/<old username>. " +
+		`Your home, scratch and own folders stay when the box is deleted. ${SBX_OWN_HOME} is the box's own disk and is always deleted with the box. ` +
 		"A box with any folder mounted cannot pause: it is deleted when it sits idle.";
 }
 
@@ -230,7 +235,7 @@ export function sbxCreateBody(o: SbxCreateInput): Record<string, unknown> {
 		...(gpu ? { template: SBX_GPU_TEMPLATE, gpu } : { auto_pause: true }),
 		metadata: { "lumid.ssh.name": name, "lumid.ssh.user": o.user, "lumid.class": "interactive" },
 		idempotency_key: sbxIdempotencyKey(o.user, name, o.nonce),
-		...(o.folders ? { mounts: SBX_FOLDERS.map((f) => ({ volume: f.volume, optional: true })) } : {}),
+		...(o.folders ? { mounts: SBX_FOLDERS.flatMap((f) => f.volumes.map((volume) => ({ volume, optional: true }))) } : {}),
 	};
 }
 
