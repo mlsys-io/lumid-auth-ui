@@ -49,16 +49,29 @@ export function foldersNote(): string {
 		"A box with any folder mounted cannot pause: it is deleted when it sits idle.";
 }
 
-/** GPU: none, 8 GB slices, or one whole card. Offered to every signed-in account (operator 2026-12-22, lumid-broker
+/** GPU: none, 8 GB slices of one card, or whole cards of one server (lumid-broker ADR 0072). Offered to every signed-in account (operator 2026-12-22, lumid-broker
  *  ADR 0068: SBX_GPU_ACCOUNTS=*). The server decides: a GPU create takes a free card the wallet, the account's hourly
  *  cap and the key's budget and hourly cap cover (its hold is that card's, lumid-broker #126), and a refusal is said in words (sbxErrorWords) with its next step (sbxRefusalAction). */
-export type SbxGpu = "none" | "slice1" | "slice2" | "card1";
-export const SBX_GPU_CHOICES: { value: SbxGpu; label: string; detail: string }[] = [
-	{ value: "none", label: "No GPU", detail: "CPU only" },
-	{ value: "slice1", label: "1 slice", detail: "8 GB of a card" },
-	{ value: "slice2", label: "2 slices", detail: "16 GB of a card" },
-	{ value: "card1", label: "1 whole card", detail: "yours alone" },
+export type SbxGpu = "none" | `slice${number}` | `card${number}`;
+export const SBX_GPU_CHOICES: { kind: "none" | "slice" | "card"; label: string; detail: string }[] = [
+	{ kind: "none", label: "No GPU", detail: "CPU only" },
+	{ kind: "slice", label: "Part of a card", detail: "in 8 GB slices" },
+	{ kind: "card", label: "Whole cards", detail: "yours alone" },
 ];
+/** The kind and number of a GPU choice ("card4" = 4 whole cards). */
+export function gpuParts(g: SbxGpu): { kind: "none" | "slice" | "card"; n: number } {
+	const m = /^(slice|card)(\d+)$/.exec(g);
+	return m ? { kind: m[1] as "slice" | "card", n: Math.max(Number(m[2]), 1) } : { kind: "none", n: 0 };
+}
+/** The broker's request shapes (lumid-broker internal/sbx/api/gpu.go): {"count":N} = N whole cards, {"slices":N} = N units. */
+export function gpuAsk(g: SbxGpu): { count: number } | { slices: number } | null {
+	const { kind, n } = gpuParts(g);
+	return kind === "card" ? { count: n } : kind === "slice" ? { slices: n } : null;
+}
+export function gpuLabel(g: SbxGpu): string {
+	const { kind, n } = gpuParts(g);
+	return kind === "card" ? `${n} whole card${n === 1 ? "" : "s"}` : kind === "slice" ? `${n} slice${n === 1 ? "" : "s"} of GPU (${n * 8} GB)` : "";
+}
 /** The sbx template a GPU box runs (kind gpu; `base`, the default, is CPU and refuses a GPU). */
 export const SBX_GPU_TEMPLATE = "gpu-cuda";
 
@@ -133,10 +146,10 @@ export function sbxCardTypes(nodes: SbxNode[], takingWorkOnly = true): SbxCardTy
 /** What a GPU choice costs per hour on one card type: the whole card is its rate; a slice its share x 1.20, capped there.
  *  null = the card's rate is not known. */
 export function gpuHourly(gpu: SbxGpu, t: Pick<SbxCardType, "memoryMib" | "units" | "rate">): number | null {
-	if (gpu === "none") return 0;
+	const { kind, n } = gpuParts(gpu);
+	if (kind === "none") return 0;
 	if (t.rate === null) return null;
-	if (gpu === "card1") return t.rate;
-	const n = gpu === "slice2" ? 2 : 1;
+	if (kind === "card") return n * t.rate;
 	if (n >= t.units) return t.rate;
 	const sliceMib = t.memoryMib >= FIXED_UNIT_FROM_MIB ? n * SLICE_MIB : (n * t.memoryMib) / t.units;
 	return Math.min(t.rate * (sliceMib / t.memoryMib) * SBX_SLICE_MARGIN, t.rate);
@@ -147,13 +160,20 @@ const usd = (v: number) => `$${v.toFixed(2)}`;
 /** The cards the price book names, cheapest first, for the line said without the roster. */
 const BOOK_CARDS: [key: string, label: string][] = [["H100 80GB HBM3", "H100 80GB"], ["H100 NVL", "H100 NVL"], ["H200 NVL", "H200 NVL"]];
 
+const takesWords = (gpu: SbxGpu): string => {
+	const { kind, n } = gpuParts(gpu);
+	return kind === "card" && n > 1
+		? "It takes free cards your balance and spending caps cover: you pay each card's rate, per minute, on top of the CPU."
+		: "It takes a free card your balance and spending caps cover: you pay that card's rate, per minute, on top of the CPU, and its hold is for that card.";
+};
+
 /** The GPU price line when the roster cannot be read (it is admin-only): the price book, not what is free. */
 export function gpuBookWords(gpu: SbxGpu): string {
 	if (gpu === "none") return "";
 	const cards = BOOK_CARDS.map(([k, label]) => `${label} ${usd(SBX_CARD_RATES[k])}`).join(", ");
 	const book = `A whole card is ${usd(SBX_CARD_RATE_DEFAULT)}/h on the standard cards; ${cards} per hour.`;
 	const slice = `A slice is the card's rate times its share of the card's memory, plus ${Math.round((SBX_SLICE_MARGIN - 1) * 100)}%, never more than the whole card.`;
-	return `${gpu === "card1" ? book : `${slice} ${book}`} It takes a free card your balance and spending caps cover: you pay that card's rate, per minute, on top of the CPU, and its hold is for that card.`;
+	return `${gpuParts(gpu).kind === "card" ? book : `${slice} ${book}`} ${takesWords(gpu)}`;
 }
 
 /** The GPU price line under the choice: per card type, since sbx places the box on any card that has room.
@@ -162,14 +182,15 @@ export function gpuPriceWords(gpu: SbxGpu, types: SbxCardType[] | null): string 
 	if (gpu === "none") return "";
 	if (types === null) return gpuBookWords(gpu);
 	if (!types.length) return "No GPU server is taking new boxes right now.";
-	const fits = gpu === "card1" ? types : types.filter((t) => (gpu === "slice2" ? 2 : 1) <= t.units);
+	const { kind, n } = gpuParts(gpu);
+	const fits = kind === "card" ? types : types.filter((t) => n <= t.units);
 	if (!fits.length) return "No card offers that many slices.";
 	const each = fits.map((t) => {
 		const h = gpuHourly(gpu, t);
 		return `${h === null ? "price unavailable" : `${usd(h)}/h`} on ${t.label} (${Math.round(t.memoryMib / 1024)} GB)`;
 	}).join(" · ");
-	const what = gpu === "card1" ? "A whole card, at the card's own rate" : "GPU slices, never more than the whole card";
-	return `${what}: ${each}. It takes a free card your balance and spending caps cover: you pay that card's rate, per minute, on top of the CPU, and its hold is for that card.`;
+	const what = kind === "card" ? (n > 1 ? `${n} whole cards of one server, all together` : "A whole card, at the card's own rate") : "GPU slices, never more than the whole card";
+	return `${what}: ${each}. ${takesWords(gpu)}`;
 }
 
 /** Same rule as the gateway and sandbox-control: a letter, then letters, digits and '-', 20 at most. */
@@ -218,6 +239,9 @@ export interface SbxCreateInput {
 	idleHours: number;
 	gpu: SbxGpu;
 	folders: boolean;
+	/** Where it must run (lib/sbx-hardware hwBody); absent = anywhere. */
+	where?: { site?: string; server?: string; cpu_model?: string };
+	gpuModel?: string;
 	/** One per submit (newNonce), kept for a retry of that submit. */
 	nonce: string;
 }
@@ -225,11 +249,12 @@ export interface SbxCreateInput {
 /** The native create (identity POST /api/v1/me/sbx/sandboxes → the broker's sandbox_create → sbx-api NativeCreate). */
 export function sbxCreateBody(o: SbxCreateInput): Record<string, unknown> {
 	const name = o.name.trim();
-	// The broker's request shapes (lumid-broker internal/sbx/api/gpu.go): {"count":1} = the whole card, {"slices":N} = N units.
-	const gpu = o.gpu === "none" ? null : o.gpu === "card1" ? { count: 1 } : { slices: o.gpu === "slice2" ? 2 : 1 };
+	const ask = gpuAsk(o.gpu);
+	const gpu = ask && { ...ask, ...(o.gpuModel ? { model: o.gpuModel } : {}) };
 	return {
 		size: o.size,
 		class: "interactive",
+		...(o.where ?? {}),
 		timeout_s: Math.round(o.idleHours * 3600),
 		// A GPU box runs the GPU template (the default one is CPU and refuses a GPU), and can only be killed, never paused.
 		...(gpu ? { template: SBX_GPU_TEMPLATE, gpu } : { auto_pause: true }),
@@ -277,9 +302,8 @@ export function lifeWords(l: SbxLife, hours: number): string {
 /** The line beside Create: what you are about to make. */
 export function sbxSummary(o: Pick<SbxCreateInput, "size" | "idleHours" | "gpu" | "folders">): string {
 	const s = SBX_SIZES.find((x) => x.size === o.size) ?? SBX_SIZES[0];
-	const gpu = SBX_GPU_CHOICES.find((g) => g.value === o.gpu);
-	return `A sandbox with ${s.vcpu} vCPU and ${s.memGi} GiB${o.gpu !== "none" && gpu ? ` and ${gpu.label} of GPU` : ""}` +
-		`${o.folders ? ", asking for /datasets, /models and your home folder" : ""}. ${lifeWords(lifeAsked(o), o.idleHours)} Billed per minute while it runs.`;
+	return `A sandbox with ${s.vcpu} vCPU and ${s.memGi} GiB${o.gpu !== "none" ? ` and ${gpuLabel(o.gpu)}` : ""}` +
+		`${o.folders ? ", asking for your site folders" : ""}. ${lifeWords(lifeAsked(o), o.idleHours)} Billed per minute while it runs.`;
 }
 
 /** The Delete confirmation for a sandbox-service box: what goes, and whether the home folder stays. */
@@ -417,6 +441,11 @@ export function sbxErrorWords(status: number, body: unknown): string {
 	}
 	if (sbxKeyReused(status, body)) return SBX_KEY_REUSED_WORDS;
 	if (status === 403 || /not.?allowed|forbidden|permission/.test(hay)) return "This account may not make this sandbox.";
+	// The service names the machine you chose and why it did not take the box (ADR 0073).
+	if (code === "no_capacity" && / on (site|server|cpu_model|gpu\.model) "/.test(msg)) {
+		const why = /\(([^()]*(?:no room on|not taking new sandboxes)[^()]*)\)/.exec(msg)?.[1];
+		return `The hardware you chose is not free right now${why ? `: ${why}` : ""}. Try again later, or set one of the menus back to Any.`;
+	}
 	if (status === 503 || /capacity|no.?node|no.?free|sold.?out/.test(hay)) return "No server has room for this sandbox right now. Try again in a little while, or pick a smaller size.";
 	if (status === 409) return "The sandbox service is still making your last request. Wait a moment, then look at the list below.";
 	if (status === 429) return "Too many requests. Wait a moment and try again.";
