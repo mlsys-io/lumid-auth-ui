@@ -24,6 +24,7 @@
 // reach home's service as the path `/home/api/...`, which 404s. Always build the
 // URL with sbxUrl().
 
+import type { HwServer } from "../lib/sbx-hardware";
 import axios, { AxiosError, type AxiosInstance } from "axios";
 import { getFlowmeshBearer } from "./flowmesh";
 import type { FmSshInfo, FmTask, FmWorker } from "./fm";
@@ -813,8 +814,8 @@ export class SbxError extends Error {
 // Same origin rule as api/me.ts ME_BASE (not imported: me.ts needs vite's env, which the node tests lack).
 const SBX_FRONT_BASE = ((import.meta as any).env?.VITE_ME_API_BASE as string | undefined) || "https://lum.id";
 
-async function sbxFront<T>(method: string, path: string, body?: unknown): Promise<T> {
-	const r = await fetch(`${SBX_FRONT_BASE}/api/v1/me/sbx/sandboxes${path}`, {
+async function sbxFront<T>(method: string, path: string, body?: unknown, what = "sandboxes"): Promise<T> {
+	const r = await fetch(`${SBX_FRONT_BASE}/api/v1/me/sbx/${what}${path}`, {
 		method,
 		headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
 		body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -840,6 +841,12 @@ export function createSbxSandbox(body: SbxCreateBody | Record<string, unknown>):
 export async function listSbxSandboxes(): Promise<SbxSandbox[]> {
 	const r = await sbxFront<{ sandboxes?: SbxSandbox[] }>("GET", "?state=live");
 	return r.sandboxes ?? [];
+}
+
+/** The servers this account's sandboxes may run on now, and what is free on each. */
+export async function listSbxHardware(): Promise<HwServer[]> {
+	const r = await sbxFront<{ servers?: HwServer[] }>("GET", "", undefined, "hardware");
+	return r.servers ?? [];
 }
 
 /** Kill an sbx sandbox by its sbx id. */

@@ -47,6 +47,17 @@ check("GPU: the GPU template, the broker's shapes, never auto-pause", () => {
 	eq(sbxCreateBody({ ...base, gpu: "slice1" }).gpu, { slices: 1 });
 	eq(sbxCreateBody({ ...base }).template, undefined, "a CPU box keeps sbx's default template");
 });
+check("several cards, any number of slices, and the hardware chosen", () => {
+	const b = sbxCreateBody({ ...base, gpu: "card4", gpuModel: "H200 NVL", where: { site: "nus", server: "s0", cpu_model: "AMD EPYC 9554" } });
+	eq([b.gpu, b.site, b.server, b.cpu_model], [{ count: 4, model: "H200 NVL" }, "nus", "s0", "AMD EPYC 9554"]);
+	eq(sbxCreateBody({ ...base, gpu: "slice5" }).gpu, { slices: 5 });
+	const plain = sbxCreateBody(base);
+	eq(["site", "server", "cpu_model", "gpu"].filter((k) => k in plain), []);
+	eq(gpuHourly("card4", { memoryMib: 143771, units: 17, rate: 4.42 }), 17.68);
+	eq(gpuHourly("slice17", { memoryMib: 143771, units: 17, rate: 4.42 }), 4.42);
+	const full = { code: "no_capacity", detail: 'no server has 4 free GPUs for gpu-cuda right now on server "s0" (no room on s0); retry later or ask for fewer' };
+	eq(sbxErrorWords(503, full), "The hardware you chose is not free right now: no room on s0. Try again later, or set one of the menus back to Any.");
+});
 check("whole card on every card size in the roster: {count:1} on gpu-cuda, priced at the card's own rate", () => {
 	const types = sbxCardTypes(ROSTER_GPU_SIZES);
 	eq(types.map((t) => [t.label, Math.round(t.memoryMib / 1024), t.units, t.rate]), [
@@ -136,9 +147,9 @@ check("life: pauses only without a mounted folder; the home folder is kept only 
 });
 check("summary: never promises a pause or a kept home it may not get", () => {
 	const s = sbxSummary({ size: "c2m4", idleHours: 1, gpu: "none", folders: true });
-	eq(s.startsWith("A sandbox with 2 vCPU and 4 GiB, asking for /datasets, /models and your home folder. After 1 h with nobody connected it pauses if no folder was mounted, else it is deleted"), true, s);
+	eq(s.startsWith("A sandbox with 2 vCPU and 4 GiB, asking for your site folders. After 1 h with nobody connected it pauses if no folder was mounted, else it is deleted"), true, s);
 	eq(s.includes("your old home folder is kept if it is mounted; /home/user is deleted with it either way"), true, s);
-	eq(sbxSummary({ size: "c8m16", idleHours: 8, gpu: "slice1", folders: false }).includes("and 1 slice of GPU. It is deleted after 8 h with nobody connected (a GPU box cannot pause)"), true);
+	eq(sbxSummary({ size: "c8m16", idleHours: 8, gpu: "slice1", folders: false }).includes("and 1 slice of GPU (8 GB). It is deleted after 8 h with nobody connected (a GPU box cannot pause)"), true);
 	eq(sbxSummary({ size: "c2m4", idleHours: 1, gpu: "none", folders: false }).includes("It pauses after 1 h"), true);
 });
 check("delete confirmation: from what the box mounted", () => {

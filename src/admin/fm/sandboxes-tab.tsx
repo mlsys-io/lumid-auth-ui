@@ -50,6 +50,7 @@ import {
 	deleteDataset,
 	deleteSandbox,
 	createSbxSandbox,
+	listSbxHardware,
 	deleteSbxSandbox,
 	listSbxSandboxes,
 	SbxError,
@@ -110,11 +111,12 @@ import { PUBLIC_SITE } from "./fleet-tab";
 import { AMD_SITE } from "./amd-notice";
 import { LEGACY_GPU_RATES, LEGACY_MAX_HOURS, LEGACY_OPTIONS_NOTE, createBodyFor, errorWords, isSbxBox, legacyGpuRate, legacyPriceWords, sbxIdFor, sshCommandOf, type SbxSandbox } from "../../lib/legacy-gpu";
 import {
-	SBX_FOLDERS, SBX_GPU_CHOICES, SBX_IDLE_HOURS, SBX_SIZES, foldersNote, gpuPriceWords, lifeOf, lifeWords, newNonce, sbxCardTypes, sbxConnect,
+	SBX_FOLDERS, SBX_GPU_CHOICES, SBX_IDLE_HOURS, SBX_SIZES, foldersNote, gpuParts, gpuPriceWords, lifeOf, lifeWords, newNonce, sbxCardTypes, sbxConnect,
 	sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIsLive, sbxRefusalAction, sbxKeyReused, sbxListErrorWords, sbxNameProblem, sbxNameTaken, sbxShells,
 	sbxStateWord, sbxSummary, skippedWords, SBX_KEY_REUSED_WORDS,
 	type SbxGpu, type SbxLife, type SbxSize,
 } from "../../lib/sbx-create";
+import { ANY_HW, cpuName, hwBody, hwCardTypes, hwMost, hwOptions, hwRoomWords, serverName, shortModel, siteName, type HwPick, type HwServer } from "../../lib/sbx-hardware";
 import { getMyUsername } from "../../api/username";
 import { currentMySbx, reloadAdminBoxes, reloadMySbx, useMySbx, useSbxRoster } from "./sbx-data";
 
@@ -306,6 +308,20 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 	const [idle, setIdle] = useState<number>(SBX_IDLE_HOURS[0]);
 	const [gpu, setGpu] = useState<SbxGpu>("none");
 	const [folders, setFolders] = useState(true);
+	// Where it must run ("" = any). The servers this account may use, read again every 20 s; null = not known (yet).
+	const [hw, setHw] = useState<HwServer[] | null>(null);
+	const [pick, setPick] = useState<HwPick>(ANY_HW);
+	useEffect(() => {
+		let alive = true;
+		const load = () => { listSbxHardware().then((l) => { if (alive) setHw(l); }).catch(() => undefined); };
+		load();
+		const t = setInterval(() => { if (!document.hidden) load(); }, 20_000);
+		return () => { alive = false; clearInterval(t); };
+	}, []);
+	const most = useMemo(() => (hw?.length ? hwMost(hw, pick) : { cards: 1, slices: 2 }), [hw, pick]);
+	const { kind: gpuKind, n: gpuN } = gpuParts(gpu);
+	const gpuMost = gpuKind === "card" ? most.cards : most.slices;
+	const box = SBX_SIZES.find((z) => z.size === size)!;
 	const [busy, setBusy] = useState(false);
 	const [made, setMade] = useState<{ name: string; connect: string; skipped: string[]; homeDir: string | null; life: SbxLife; hours: number } | null>(null);
 	// One nonce per submit: a second press after a failed or unanswered one re-sends the SAME create (sbx answers with
@@ -313,10 +329,10 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 	const nonce = useRef<string | null>(null);
 	// The last refusal, said under the Create button until the form changes (a toast was gone before "top up" could be read).
 	const [refused, setRefused] = useState<{ words: string; action: ReturnType<typeof sbxRefusalAction> } | null>(null);
-	useEffect(() => { nonce.current = null; setRefused(null); }, [name, size, idle, gpu, folders]);
+	useEffect(() => { nonce.current = null; setRefused(null); }, [name, size, idle, gpu, folders, pick]);
 	const roster = useSbxRoster();
-	// The roster is admin-only: anyone else (or a roster that did not answer) gets the price book instead (null).
-	const cardTypes = useMemo(() => (roster?.status === "ok" ? sbxCardTypes(roster.roster.nodes) : null), [roster]);
+	// Prices come from the servers the choices leave; without that list, the roster (admins only), then the price book (null).
+	const cardTypes = useMemo(() => (hw?.length ? hwCardTypes(hw, pick) : roster?.status === "ok" ? sbxCardTypes(roster.roster.nodes) : null), [hw, pick, roster]);
 	// Your live boxes: a name one of them already has is refused here (the gateway enters a box by its name). sbx itself
 	// does not check names, and the gateway's per-person box limit is its own setting, which no API reads.
 	const mySbx = useMySbx();
@@ -332,7 +348,7 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 		setBusy(true); setMade(null); setRefused(null);
 		if (!nonce.current) nonce.current = newNonce();
 		try {
-			const res = await createSbxSandbox(sbxCreateBody({ user, name, size, idleHours: idle, gpu, folders, nonce: nonce.current }));
+			const res = await createSbxSandbox(sbxCreateBody({ user, name, size, idleHours: idle, gpu, folders, where: hwBody(pick), gpuModel: pick.gpuModel, nonce: nonce.current }));
 			nonce.current = null;
 			if (res?.id) rememberMade(user, res);
 			const n = name.trim();
@@ -377,11 +393,47 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 			<Section title="GPU">
 				<Choices aria-label="GPU">
 					{SBX_GPU_CHOICES.map((g) => (
-						<Choice key={g.value} selected={gpu === g.value} onClick={() => setGpu(g.value)} title={g.label} detail={g.detail} />
+						<Choice key={g.kind} selected={gpuKind === g.kind} title={g.label} detail={g.detail}
+							onClick={() => setGpu(g.kind === "none" ? "none" : gpuKind === g.kind ? gpu : `${g.kind}1`)} />
 					))}
 				</Choices>
+				{gpuKind !== "none" && (
+					<label className="mt-2 block text-xs text-ink-600">
+						{gpuKind === "card" ? "How many cards" : "How much of a card"}
+						<select value={gpuN} onChange={(e) => setGpu(`${gpuKind}${Number(e.target.value)}`)} data-testid="sbx-gpu-count"
+							className="mt-1 block rounded-md border border-ink-300 px-2 py-1 text-sm">
+							{Array.from({ length: Math.max(gpuMost, gpuN) }, (_, i) => i + 1).map((n) => (
+								<option key={n} value={n}>{gpuKind === "card" ? `${n} card${n === 1 ? "" : "s"}` : `${n} slice${n === 1 ? "" : "s"}, ${n * 8} GB`}{n > gpuMost ? " (more than any matching server has)" : ""}</option>
+							))}
+						</select>
+					</label>
+				)}
 				{gpu !== "none" && <p className="mt-1.5 max-w-2xl text-xs text-ink-700" data-testid="sbx-gpu-price">{gpuPriceWords(gpu, cardTypes)}</p>}
 			</Section>
+			{hw && hw.length > 0 && (
+				<Section title="Where it runs">
+					<div className="flex flex-wrap items-end gap-3" data-testid="sbx-where">
+						{([
+							["site", "Cluster", siteName], ["server", "Server", serverName],
+							["cpu", "CPU model", cpuName], ...(gpuKind !== "none" ? [["gpuModel", "GPU model", shortModel] as const] : []),
+						] as const).map(([key, label, words]) => {
+							const opts = hwOptions(hw, pick, gpu, key, box.vcpu, box.memGi);
+							return (
+								<label key={key} className="min-w-0 text-xs text-ink-600">
+									{label}
+									<select value={pick[key]} onChange={(e) => setPick({ ...pick, [key]: e.target.value })} data-testid={`sbx-where-${key}`}
+										className="mt-1 block max-w-[16rem] rounded-md border border-ink-300 px-2 py-1 text-sm">
+										<option value="">Any</option>
+										{pick[key] && !opts.some((o) => o.value === pick[key]) && <option value={pick[key]}>{words(pick[key])} (does not match)</option>}
+										{opts.map((o) => <option key={o.value} value={o.value}>{words(o.value)}{o.room ? "" : " (no room now)"}</option>)}
+									</select>
+								</label>
+							);
+						})}
+					</div>
+					<p className="mt-1.5 max-w-2xl text-xs text-ink-700" data-testid="sbx-where-room">{hwRoomWords(hw, pick, gpu, box.vcpu, box.memGi)}</p>
+				</Section>
+			)}
 			<Section title="Folders">
 				<label className="flex max-w-2xl items-start gap-2 text-xs text-ink-700">
 					<input type="checkbox" className="mt-0.5" checked={folders} onChange={(e) => setFolders(e.target.checked)} data-testid="sbx-folders" />
