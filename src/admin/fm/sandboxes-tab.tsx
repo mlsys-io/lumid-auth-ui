@@ -111,7 +111,7 @@ import { PUBLIC_SITE } from "./fleet-tab";
 import { AMD_SITE } from "./amd-notice";
 import { LEGACY_GPU_RATES, LEGACY_MAX_HOURS, LEGACY_OPTIONS_NOTE, createBodyFor, errorWords, isSbxBox, legacyGpuRate, legacyPriceWords, sbxIdFor, sshCommandOf, type SbxSandbox } from "../../lib/legacy-gpu";
 import {
-	SBX_FOLDERS, SBX_GPU_CHOICES, SBX_IDLE_HOURS, SBX_SIZES, foldersNote, gpuParts, gpuPriceWords, lifeOf, lifeWords, newNonce, sbxCardTypes, sbxConnect,
+	SBX_FOLDERS, SBX_GPU_CHOICES, SBX_IDLE_HOURS, SBX_SIZES, foldersNote, gpuParts, gpuPriceWords, lifeOf, lifeWords, matchedWords, newNonce, sizeNeeds, sbxCardTypes, sbxConnect,
 	sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIsLive, sbxRefusalAction, sbxKeyReused, sbxListErrorWords, sbxNameProblem, sbxNameTaken, sbxShells,
 	sbxStateWord, sbxSummary, skippedWords, SBX_KEY_REUSED_WORDS,
 	type SbxGpu, type SbxLife, type SbxSize,
@@ -321,7 +321,7 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 	const most = useMemo(() => (hw?.length ? hwMost(hw, pick) : { cards: 1, slices: 2 }), [hw, pick]);
 	const { kind: gpuKind, n: gpuN } = gpuParts(gpu);
 	const gpuMost = gpuKind === "card" ? most.cards : most.slices;
-	const box = SBX_SIZES.find((z) => z.size === size)!;
+	const box = sizeNeeds(size);
 	const [busy, setBusy] = useState(false);
 	const [made, setMade] = useState<{ name: string; connect: string; skipped: string[]; homeDir: string | null; life: SbxLife; hours: number } | null>(null);
 	// One nonce per submit: a second press after a failed or unanswered one re-sends the SAME create (sbx answers with
@@ -384,6 +384,7 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 		<div className="space-y-4" data-testid="sbx-create">
 			<Section title="Size">
 				<Choices aria-label="sandbox size">
+					{gpu !== "none" && <Choice selected={size === "gpu"} onClick={() => setSize("gpu")} title="Matched to the GPU" detail={matchedWords(gpu)} />}
 					{SBX_SIZES.map((z) => (
 						<Choice key={z.size} selected={size === z.size} onClick={() => setSize(z.size)}
 							title={`${z.vcpu} vCPU`} detail={`${z.memGi} GiB memory`} />
@@ -394,7 +395,11 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 				<Choices aria-label="GPU">
 					{SBX_GPU_CHOICES.map((g) => (
 						<Choice key={g.kind} selected={gpuKind === g.kind} title={g.label} detail={g.detail}
-							onClick={() => setGpu(g.kind === "none" ? "none" : gpuKind === g.kind ? gpu : `${g.kind}1`)} />
+							onClick={() => {
+								// The size follows the GPU until you pick one: matched with a GPU, the smallest without.
+								if (g.kind === "none") { if (size === "gpu") setSize("c2m4"); } else if (gpu === "none") setSize("gpu");
+								setGpu(g.kind === "none" ? "none" : gpuKind === g.kind ? gpu : `${g.kind}1`);
+							}} />
 					))}
 				</Choices>
 				{gpuKind !== "none" && (

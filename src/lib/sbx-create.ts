@@ -26,10 +26,27 @@ export const SBX_SIZES = [
 	{ size: "c32m128", vcpu: 32, memGi: 128 },
 	{ size: "c64m256", vcpu: 64, memGi: 256 },
 ] as const;
-export type SbxSize = (typeof SBX_SIZES)[number]["size"];
+/** "gpu" = matched to the GPU: the create names no size and the service gives 4 vCPU and 6 GiB per slice, a whole card
+ *  counting as the slices sold of it (lumid-broker ADR 0075). Only with a GPU. */
+export type SbxSize = (typeof SBX_SIZES)[number]["size"] | "gpu";
+export const GPU_SLICE_VCPU = 4;
+export const GPU_SLICE_MEM_GI = 6;
+
+/** The vCPU and memory a size needs at least: what a server must have free to be offered. The matched size is cut to
+ *  the server's room, down to the service's smallest default. */
+export function sizeNeeds(size: SbxSize): { vcpu: number; memGi: number } {
+	return SBX_SIZES.find((z) => z.size === size) ?? { vcpu: 2, memGi: 2 };
+}
+
+/** The matched size in words. A slice count gives exact numbers; a whole card depends on the card it lands on. */
+export function matchedWords(gpu: SbxGpu): string {
+	const { kind, n } = gpuParts(gpu);
+	return kind === "slice" ? `${n * GPU_SLICE_VCPU} vCPU, ${n * GPU_SLICE_MEM_GI} GiB memory` : `${GPU_SLICE_VCPU} vCPU, ${GPU_SLICE_MEM_GI} GiB per slice of each card`;
+}
 
 /** The size fields of a create: a named size, or vcpu and mem_mib for one that has no name. */
-export function sizeBody(size: SbxSize): { size: string } | { vcpu: number; mem_mib: number } {
+export function sizeBody(size: SbxSize): { size?: string } | { vcpu: number; mem_mib: number } {
+	if (size === "gpu") return {};
 	const s = SBX_SIZES.find((x) => x.size === size)!;
 	return s.vcpu <= 8 ? { size } : { vcpu: s.vcpu, mem_mib: s.memGi * 1024 };
 }
@@ -312,7 +329,7 @@ export function lifeWords(l: SbxLife, hours: number): string {
 /** The line beside Create: what you are about to make. */
 export function sbxSummary(o: Pick<SbxCreateInput, "size" | "idleHours" | "gpu" | "folders">): string {
 	const s = SBX_SIZES.find((x) => x.size === o.size) ?? SBX_SIZES[0];
-	return `A sandbox with ${s.vcpu} vCPU and ${s.memGi} GiB${o.gpu !== "none" ? ` and ${gpuLabel(o.gpu)}` : ""}` +
+	return `A sandbox with ${o.size === "gpu" ? "CPU and memory matched to its GPU" : `${s.vcpu} vCPU and ${s.memGi} GiB`}${o.gpu !== "none" ? ` and ${gpuLabel(o.gpu)}` : ""}` +
 		`${o.folders ? ", asking for your site folders" : ""}. ${lifeWords(lifeAsked(o), o.idleHours)} Billed per minute while it runs.`;
 }
 
