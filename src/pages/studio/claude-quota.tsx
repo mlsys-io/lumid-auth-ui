@@ -14,6 +14,7 @@ import { modelSlots } from "../../lib/model-colors";
 import { vastCreditLine, type VastBalance } from "../../lib/vast-credit";
 import GpusTab, { useSbxUsage } from "../../admin/fm/gpus-tab";
 import { plainCause } from "../../lib/activity";
+import { AddCreditDialog, CreditChip, UserCreditPanel, useUserCredits, type UserCredits } from "./user-credit";
 import { useAuth } from '../../hooks/useAuth';
 import { StandaloneFrame } from '@/components/studio/StandaloneFrame';
 import { PageHeader } from '@/components/ui/page-header';
@@ -2320,6 +2321,8 @@ function UserUsageSection({
 	onReset,
 	isSuper,
 	pools,
+	credits,
+	onAddCredit,
 }: {
 	usage: ClaudeUserUsageResp;
 	countdown: number;
@@ -2332,6 +2335,9 @@ function UserUsageSection({
 	// For the pool filter — client-side only, this table's row count doesn't
 	// warrant a server round-trip per filter change.
 	pools: ClaudePool[];
+	// Prepaid sandbox / GPU credit, shown on each person's row; adding is super_admin only.
+	credits: UserCredits;
+	onAddCredit: (email: string) => void;
 }) {
 	const [poolFilter, setPoolFilter] = useState('');
 	if (!usage.users.length) return null;
@@ -2554,6 +2560,7 @@ function UserUsageSection({
 								</div>}
 								{(u.opus_seven_day_limit ?? 0) > 0 && <OpusCapChip u={u} shortWin={shortWin} />}
 								{usesPool && <ResetWindowButtons isSuper={isSuper} email={u.email} shortLabel={shortWin} onDone={onReset} />}
+								<CreditChip email={u.email} credits={credits} onAdd={isSuper ? () => onAddCredit(u.email) : undefined} />
 								<span className="shrink-0 text-nano text-ink-600">{fmtTs(u.last_ts)}</span>
 							</div>
 							{/* SECOND LINE — usage detail.
@@ -3190,6 +3197,9 @@ export default function StudioClaudeQuota() {
 			.catch((e: any) => setUserUsageErr(plainCause(e?.response?.status ? `HTTP ${e.response.status}` : e?.message)));
 	}, [isAdmin]);
 
+	const credits = useUserCredits(isAdmin && tab === 'users');
+	const [addCreditTo, setAddCreditTo] = useState<string | null>(null);
+
 	const loadPools = useCallback(() => {
 		if (!isAdmin) return;
 		fetchClaudePools().then(setPools).catch(() => {});
@@ -3238,6 +3248,9 @@ export default function StudioClaudeQuota() {
 	return (
 		<StandaloneFrame>
 		<div className="space-y-4">
+			{addCreditTo !== null && isSuper && (
+				<AddCreditDialog email={addCreditTo} credits={credits} onClose={() => setAddCreditTo(null)} />
+			)}
 			{showAdd && (
 				<AddAccountModal
 					onClose={() => { setShowAdd(false); setReAddEmail(undefined); }}
@@ -3439,7 +3452,10 @@ export default function StudioClaudeQuota() {
 							<button type="button" className="underline" onClick={() => loadUserUsage()}>retry now</button>.
 						</p>
 					)}
-					{userUsage && <UserUsageSection usage={userUsage} countdown={countdown} onReset={() => loadUserUsage(true)} isSuper={isSuper} pools={pools} />}
+					{userUsage && <UserUsageSection usage={userUsage} countdown={countdown} onReset={() => loadUserUsage(true)} isSuper={isSuper} pools={pools} credits={credits} onAddCredit={setAddCreditTo} />}
+
+					{/* Everyone's credit, people who never used the Claude pool included (operator 2026-12-23). */}
+					<UserCreditPanel credits={credits} onAdd={isSuper ? setAddCreditTo : undefined} />
 
 					{/* On-prem GPU backends' throughput (moved here from Overview, operator 2026-12-15). */}
 					<ThroughputPanel show="onprem" />
