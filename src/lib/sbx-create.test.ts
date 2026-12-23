@@ -2,7 +2,7 @@
 import {
 	SBX_CARD_RATE_DEFAULT, SBX_GPU_TEMPLATE, SBX_KEYS_URL, SBX_KEY_REUSED_WORDS, SBX_TOP_UP_PATH, cardRate, gpuBookWords, gpuHourly, gpuPriceWords, sbxRefusalAction, keyPart, lifeAsked, lifeOf, lifeWords, newNonce, sbxCardTypes,
 	sbxConnect, sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIdempotencyKey, sbxIsLive, sbxKeyReused, sbxListErrorWords, sbxNameProblem, sbxNameTaken, sbxShells,
-	sbxStateWord, sbxSummary, skippedWords, type SbxGpu,
+	sbxStateWord, sbxSummary, skippedWords, type SbxGpu, matchedWords, sizeNeeds,
 } from "./sbx-create";
 import { ROSTER_FIXTURE, ROSTER_GPU_SIZES } from "./sbx-roster.fixtures";
 
@@ -151,6 +151,16 @@ check("summary: never promises a pause or a kept home it may not get", () => {
 	eq(s.includes("your old home folder is kept if it is mounted; /home/user is deleted with it either way"), true, s);
 	eq(sbxSummary({ size: "c8m16", idleHours: 8, gpu: "slice1", folders: false }).includes("and 1 slice of GPU (8 GB). It is deleted after 8 h with nobody connected (a GPU box cannot pause)"), true);
 	eq(sbxSummary({ size: "c2m4", idleHours: 1, gpu: "none", folders: false }).includes("It pauses after 1 h"), true);
+});
+check("matched size: names no size, and says what it gives", () => {
+	const b = sbxCreateBody({ user: "a", name: "dev", size: "gpu", idleHours: 1, gpu: "slice3", folders: false, nonce: "n" });
+	eq(["size", "vcpu", "mem_mib"].some((k) => k in b), false);
+	eq(b.gpu, { slices: 3 });
+	eq(matchedWords("slice3"), "12 vCPU, 18 GiB memory");
+	eq(matchedWords("card2"), "4 vCPU, 6 GiB per slice of each card");
+	eq(sbxSummary({ size: "gpu", idleHours: 1, gpu: "card2", folders: false }).startsWith("A sandbox with CPU and memory matched to its GPU and 2 whole cards."), true);
+	eq(sizeNeeds("gpu").vcpu, 2);
+	eq(sizeNeeds("c8m16").memGi, 16);
 });
 check("delete confirmation: from what the box mounted", () => {
 	eq(sbxDeleteWords("dev", { gpu: false, pauses: false, homeKept: true }), 'Delete sandbox "dev"?\n\nEverything on its own disk goes with it. Your mounted home folder is kept. /home/user is not: copy out what you need first.');

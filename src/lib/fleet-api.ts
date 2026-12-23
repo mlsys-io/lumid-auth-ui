@@ -109,7 +109,7 @@ export const FLEET_API: FleetApiGroup[] = [
 		id: "sbx", title: "Sandbox service: create, list and delete with your lum.id token", service: "identity",
 		intro: "The same sandboxes as the New sandbox form. Folders go in `mounts`, by name; the table above says which name opens which path. To run commands inside one, use SSH or the E2B SDK.",
 		endpoints: [
-			{ method: "POST", path: "/api/v1/me/sbx/sandboxes", does: "create one. `server`, `site`, `cpu_model` and `gpu.model` are optional and use the words GET /api/v1/me/sbx/hardware answers with. Size: `vcpu` (1 to 128, never more than the server's cores) with `mem_mib` (up to 8 GiB per vCPU, 512 GiB at most)", body: JSON.stringify(SBX_CREATE_EXAMPLE) },
+			{ method: "POST", path: "/api/v1/me/sbx/sandboxes", does: "create one. `server`, `site`, `cpu_model` and `gpu.model` are optional and use the words GET /api/v1/me/sbx/hardware answers with. Size: `vcpu` (1 to 128, never more than the server's cores) with `mem_mib` (up to 8 GiB per vCPU, 512 GiB at most). With `gpu` and no size you get 4 vCPU and 6 GiB per slice, a whole card counting as the slices sold of it", body: JSON.stringify(SBX_CREATE_EXAMPLE) },
 			{ method: "GET", path: "/api/v1/me/sbx/sandboxes", does: "your sandboxes" },
 			{ method: "DELETE", path: "/api/v1/me/sbx/sandboxes/{id}", does: "delete one; your home, scratch and own folders are kept" },
 			{ method: "GET", path: "/api/v1/me/sbx/hardware", does: "the servers you can choose now: site, server, CPU model, GPU model, and what is free" },
