@@ -16,13 +16,23 @@ import { shortCard } from "./gpu-rental";
 
 export const SBX_SITE = "sbx";
 
-/** The gateway's sizes (sshgw sizeName): 2 vCPU with 4 GiB, 4 with 8, 8 with 16. */
+/** The gateway's sizes (sshgw sizeName). Up to 8 vCPU they are the service's named sizes; the larger ones go as vcpu and
+ *  mem_mib (lumid-broker ADR 0054), and only run on a server with that many cores. */
 export const SBX_SIZES = [
 	{ size: "c2m4", vcpu: 2, memGi: 4 },
 	{ size: "c4m8", vcpu: 4, memGi: 8 },
 	{ size: "c8m16", vcpu: 8, memGi: 16 },
+	{ size: "c16m64", vcpu: 16, memGi: 64 },
+	{ size: "c32m128", vcpu: 32, memGi: 128 },
+	{ size: "c64m256", vcpu: 64, memGi: 256 },
 ] as const;
 export type SbxSize = (typeof SBX_SIZES)[number]["size"];
+
+/** The size fields of a create: a named size, or vcpu and mem_mib for one that has no name. */
+export function sizeBody(size: SbxSize): { size: string } | { vcpu: number; mem_mib: number } {
+	const s = SBX_SIZES.find((x) => x.size === size)!;
+	return s.vcpu <= 8 ? { size } : { vcpu: s.vcpu, mem_mib: s.memGi * 1024 };
+}
 
 /** How long a box may sit with nobody connected (sbx's timeout_s). */
 export const SBX_IDLE_HOURS = [1, 4, 8] as const;
@@ -252,7 +262,7 @@ export function sbxCreateBody(o: SbxCreateInput): Record<string, unknown> {
 	const ask = gpuAsk(o.gpu);
 	const gpu = ask && { ...ask, ...(o.gpuModel ? { model: o.gpuModel } : {}) };
 	return {
-		size: o.size,
+		...sizeBody(o.size),
 		class: "interactive",
 		...(o.where ?? {}),
 		timeout_s: Math.round(o.idleHours * 3600),

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Bot, Copy, KeyRound } from "lucide-react";
-import { AMD_ACCESS, AMD_FLEET_BASE, FLEET_API, SBX_QUICKSTART, FLEET_SITES, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls, type FleetSite } from "../../lib/fleet-api";
+import { AMD_ACCESS, AMD_FLEET_BASE, FLEET_API, SBX_MOUNTS_INTRO, SBX_MOUNT_TABLE, SBX_QUICKSTART, FLEET_SITES, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls, type FleetSite } from "../../lib/fleet-api";
 
 const METHOD_TONE: Record<string, string> = {
 	GET: "bg-lagoon-50 text-lagoon-700", POST: "bg-gold-50 text-gold-700",
@@ -61,6 +61,22 @@ export default function ApiTab() {
 						className="mt-1 shrink-0 rounded p-1 text-ink-600 hover:bg-ink-100 hover:text-ink-900">
 						<Copy className="h-3.5 w-3.5" aria-hidden />
 					</button>
+				</div>
+				<h4 className="mt-3 text-body font-medium text-ink-900">Folders in a sandbox</h4>
+				<p className="mt-1 max-w-3xl text-caption text-ink-700">{SBX_MOUNTS_INTRO.replaceAll("`", "")}</p>
+				<div className="mt-2 overflow-x-auto" data-testid="api-sbx-mounts">
+					<table className="w-full max-w-3xl text-left text-caption text-ink-800">
+						<thead className="text-ink-600"><tr><th className="py-1 pr-4 font-medium">Names in mounts</th><th className="py-1 pr-4 font-medium">Path</th><th className="py-1 font-medium">Access</th></tr></thead>
+						<tbody>
+							{SBX_MOUNT_TABLE.map((m) => (
+								<tr key={m.path} className="border-t border-ink-100 align-top">
+									<td className="py-1 pr-4 font-mono">{m.volumes.join(" + ")}</td>
+									<td className="py-1 pr-4 font-mono">{m.path}</td>
+									<td className="py-1">{m.access}</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
 				</div>
 			</section>
 

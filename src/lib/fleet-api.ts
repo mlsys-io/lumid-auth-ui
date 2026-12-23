@@ -30,6 +30,12 @@ export interface FleetApiGroup {
 	endpoints: FleetEndpoint[];
 }
 
+/** A create with folders, for the API page. `optional` = start without a folder the account does not have, and say which. */
+export const SBX_CREATE_EXAMPLE = {
+	vcpu: 16, mem_mib: 65536, timeout_s: 3600, server: "s0", template: "gpu-cuda", gpu: { count: 1 },
+	mounts: ["home", "scratch", "mnt-datasets", "mnt-datasets-own", "mnt-models", "mnt-models-own"].map((volume) => ({ volume, optional: true })),
+};
+
 export const FLEET_API: FleetApiGroup[] = [
 	{
 		id: "fleet", title: "Nodes, workers and jobs (FlowMesh)", service: "fleet",
@@ -100,9 +106,13 @@ export const FLEET_API: FleetApiGroup[] = [
 		],
 	},
 	{
-		id: "sbx", title: "Sandbox service: the fleet's servers and your usage", service: "identity",
-		intro: "CPU and GPU sandboxes on runmesh.ai are created with the E2B SDK (see the box above), not with these routes. This one read tells you what the fleet has right now.",
+		id: "sbx", title: "Sandbox service: create, list and delete with your lum.id token", service: "identity",
+		intro: "The same sandboxes as the New sandbox form. Folders go in `mounts`, by name; the table above says which name opens which path. To run commands inside one, use SSH or the E2B SDK.",
 		endpoints: [
+			{ method: "POST", path: "/api/v1/me/sbx/sandboxes", does: "create one. `server`, `site`, `cpu_model` and `gpu.model` are optional and use the words GET /api/v1/me/sbx/hardware answers with. Size: `vcpu` (1 to 128, never more than the server's cores) with `mem_mib` (up to 8 GiB per vCPU, 512 GiB at most)", body: JSON.stringify(SBX_CREATE_EXAMPLE) },
+			{ method: "GET", path: "/api/v1/me/sbx/sandboxes", does: "your sandboxes" },
+			{ method: "DELETE", path: "/api/v1/me/sbx/sandboxes/{id}", does: "delete one; your home, scratch and own folders are kept" },
+			{ method: "GET", path: "/api/v1/me/sbx/hardware", does: "the servers you can choose now: site, server, CPU model, GPU model, and what is free" },
 			{ method: "GET", path: "/api/v1/me/fleet/sbx-roster", does: "every sandbox server (CPU vCPU in use of total; GPU cards and 8 GB slices free), per supplier, plus sandbox sessions started all time and in the last 30 days" },
 		],
 	},
@@ -157,6 +167,20 @@ export const SBX_QUICKSTART = {
 		"  -d '{\"template\":\"gpu-cuda\",\"gpu\":{\"slices\":1},\"timeout_s\":900}'     # whole card: \"gpu\":{\"count\":1}",
 	].join("\n"),
 };
+
+/** The folders of a sandbox-service box: which volume name opens which path, and who may write there. */
+export const SBX_MOUNTS_INTRO =
+	"Name the folders you want in `mounts` when you create a sandbox; without it, no folder is there. For your own files in a shared store, ask for " +
+	"two names together: the store and its `-own` partner. The store alone is read-only and shows your own files with their original owner, " +
+	"so private ones answer \"Permission denied\". The older names `datasets` and `models` open /datasets and /models, always read-only, and have no " +
+	"`-own` partner: use the `mnt-` names. At most 8 names per sandbox. `<you>` is your username on the servers.";
+export const SBX_MOUNT_TABLE: { volumes: string[]; path: string; access: string }[] = [
+	{ volumes: ["home"], path: "/home/<you>", access: "read and write; kept" },
+	{ volumes: ["scratch"], path: "/scratch", access: "read and write; one server's fast disk, cleared after 30 days without use" },
+	{ volumes: ["mnt-datasets", "mnt-datasets-own"], path: "/mnt/datasets", access: "read-only; read and write in /mnt/datasets/<you>" },
+	{ volumes: ["mnt-models", "mnt-models-own"], path: "/mnt/models", access: "read-only; read and write in /mnt/models/<you>" },
+	{ volumes: ["mnt-images", "mnt-images-own"], path: "/mnt/images", access: "read-only; read and write in /mnt/images/<you>" },
+];
 
 /** The SSH front door answers on 8443 for every site (the old per-site ports still work as a fallback). */
 const GATEWAY: Record<FleetSite, number> = { home: 8443, office: 8443, nus: 8443 };
@@ -242,10 +266,14 @@ ${site === "nus" ? "- NUS is admin+: other accounts get 403 from every call exce
 ## Sandbox service (CPU and GPU, E2B-compatible): use this for new work
 - From code: the E2B SDK with E2B_DOMAIN=sbx.runmesh.ai and a runmesh key (bk_live_…, not a lum.id token) in E2B_API_KEY. GPU:
   a whole card or ~8 GB slices, no pause. What the fleet has free right now: GET https://lum.id/api/v1/me/fleet/sbx-roster.
+- With a lum.id token: POST https://lum.id/api/v1/me/sbx/sandboxes ${JSON.stringify(SBX_CREATE_EXAMPLE)}
+  (leave out \`server\`, \`template\` and \`gpu\` for a CPU box anywhere; GET /api/v1/me/sbx/hardware lists what you can choose).
+- Folders: ${SBX_MOUNTS_INTRO}
+${SBX_MOUNT_TABLE.map((m) => `  - ${m.volumes.join(" + ")} -> ${m.path} (${m.access})`).join("\n")}
 - The rest of this brief is about this site's older boxes, which are being retired: list, extend, save and delete still
   work on ones already running, until the site's end date (\`create.end_at\` in GET /sandboxes; null = none set).${site === "office" ? " GB10 machines stay." : ""}
 
-## Where files go (same paths on every cluster)
+## Where files go in the older boxes (same paths on every cluster)
 Inside a sandbox:
 - \`/home/<you>\` — KEEP WORK HERE. ${SANDBOX_HOME[site]}. Survives deleting the sandbox; per site.
 - \`/scratch\` — ${SCRATCH[site]}. Fast, temporary, not backed up; tied to one machine; deleted after 30 days with no box of yours on that machine.

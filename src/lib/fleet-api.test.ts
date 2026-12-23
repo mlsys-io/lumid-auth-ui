@@ -1,6 +1,7 @@
 // Research Fleet API reference. Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { OFFICE_GPU_MOVED_NOTE, SBX_QUICKSTART, FLEET_API, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls } from "./fleet-api";
+import { OFFICE_GPU_MOVED_NOTE, SBX_CREATE_EXAMPLE, SBX_MOUNTS_INTRO, SBX_MOUNT_TABLE, SBX_QUICKSTART, FLEET_API, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls } from "./fleet-api";
 import { headingId } from "./heading-id";
+import { SBX_FOLDERS } from "./sbx-create";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -23,9 +24,9 @@ check("curl lines carry a token VARIABLE, the method and the body", () => {
 	const id = FLEET_API.find((g) => g.id === "identity")!;
 	eq(curlFor(id, id.endpoints[0], "nus"), 'curl -s -H "Authorization: Bearer $LUMID_TOKEN" "https://lum.id/api/v1/user/username"');
 });
-check("every write names the token scope it needs (or is identity's own)", () => {
+check("every write names the token scope it needs (or is identity's own, or the sandbox service's, which any signed-in caller may use)", () => {
 	for (const g of FLEET_API) for (const e of g.endpoints)
-		if (e.method !== "GET" && g.id !== "identity" && e.path !== "/keys/sync") eq(!!e.scope, true, `${e.method} ${e.path}`);
+		if (e.method !== "GET" && g.id !== "identity" && g.id !== "sbx" && e.path !== "/keys/sync") eq(!!e.scope, true, `${e.method} ${e.path}`);
 });
 
 check("agent brief: per-site base, gateway, storage rules, never a real token", () => {
@@ -111,4 +112,11 @@ check("home, office and NUS make no new old-style boxes (410): the page and the 
 
 check("the office note names the cards that moved and what the form still offers", () => {
 	eq(["5080", "5090", "6000 Ada", "runmesh.ai", "GB10"].every((w) => OFFICE_GPU_MOVED_NOTE.includes(w)), true);
+});
+
+check("the API page names the same folders the form asks for, and says the own folders need two names", () => {
+	eq(SBX_MOUNT_TABLE.flatMap((m) => m.volumes).join(), SBX_FOLDERS.flatMap((f) => f.volumes).join());
+	eq(SBX_MOUNTS_INTRO.includes("-own") && SBX_MOUNTS_INTRO.includes("Permission denied"), true);
+	eq(SBX_CREATE_EXAMPLE.mounts.length <= 8 && !SBX_CREATE_EXAMPLE.mounts.some((m) => ["datasets", "models"].includes(m.volume)), true);
+	for (const site of ["home", "office", "nus"] as const) eq(agentGuide(site).includes("mnt-datasets + mnt-datasets-own"), true, site);
 });
