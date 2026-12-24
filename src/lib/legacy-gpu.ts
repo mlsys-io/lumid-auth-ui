@@ -87,6 +87,8 @@ export function createBodyFor(o: {
 export interface SbxSandbox {
 	id: string;
 	state?: string;
+	/** "cpu" or "gpu" (sbx's list says so). */
+	kind?: string;
 	ssh?: { site?: string; name?: string; command?: string } | null;
 	node_id?: string | null;
 	end_at?: string | number | null;

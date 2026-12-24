@@ -538,6 +538,7 @@ export function sbxShells(list: SbxSandbox[], user: string | null, known: Record
 			owner: null,
 			detail: [size, state === "Paused" ? "paused, wakes when you connect" : "", viaGateway ? "" : "made through the API"].filter(Boolean).join(" · ") || null,
 			gpu: null,
+			gpuKind: s.kind === "gpu" || life.gpu ? "gpu" as const : "cpu" as const,
 			node: null,
 			sbxId: s.id,
 			sbxLife: life,

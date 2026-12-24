@@ -82,6 +82,7 @@ import {
 	isSshTaskActive,
 	listSandboxesForSite,
 	idleWorkerShells,
+	workerToShell,
 	sandboxToShell,
 	sshCommandForSite,
 	sshTaskToShell,
@@ -118,7 +119,10 @@ import {
 } from "../../lib/sbx-create";
 import { ANY_HW, cpuName, hwBody, hwCardTypes, hwMost, hwOptions, hwRoomWords, serverName, shortModel, siteName, type HwPick, type HwServer } from "../../lib/sbx-hardware";
 import { getMyUsername } from "../../api/username";
-import { currentMySbx, reloadAdminBoxes, reloadMySbx, useMySbx, useSbxRoster } from "./sbx-data";
+import { currentMySbx, reloadAdminBoxes, reloadMySbx, useGpuMaps, useMySbx, useSbxRoster } from "./sbx-data";
+import { fetchSandboxRuns } from "@/api/super-admin";
+import { ariaSort, SortButton } from "@/components/ui/sort-head";
+import { cardWords, listView, nextSort, NO_QUERY, type ListQuery, type ListSort, type ShellType } from "../../lib/sandbox-list";
 
 /** Sites whose shells come from FlowMesh rather than sandbox-control. Admin-only:
  *  vast bills by the hour, which is exactly why it is not on the public tier. */
@@ -797,6 +801,63 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 		});
 	}, [boxes.data, shells.data, boxRoster.data, mySbx.data]);
 	const sbxListError = mySbx.data?.error ? sbxListErrorWords(mySbx.data.error.status) : null;
+
+	// TYPE OF EACH ROW. A site's box says its card count; the model is its machine's, from the GPU map the section
+	// below already reads. An sbx list says only cpu or gpu, so for a GPU one the count and model come from the runs view.
+	const gpuMaps = useGpuMaps();
+	const [sbxCards, setSbxCards] = useState<Map<string, { cards: number; model: string }>>(new Map());
+	const sbxGpuIds = rows.filter((r) => r.kind === "sbx" && r.gpuKind === "gpu").map((r) => r.sbxId).sort().join(",");
+	useEffect(() => {
+		if (!sbxGpuIds) return;
+		let gone = false;
+		void fetchSandboxRuns("", 200, { type: "gpu", state: "running" })
+			.then((p) => { if (!gone) setSbxCards(new Map(p.runs.map((x) => [x.id, { cards: x.gpu_cards, model: x.gpu_model ?? "" }]))); })
+			.catch(() => {}); // the row then says GPU without the card
+		return () => { gone = true; };
+	}, [sbxGpuIds]);
+	const hardware = useMemo(() => {
+		const models = new Map<string, string>();
+		for (const s of Object.values(gpuMaps.state)) for (const n of s.map?.nodes ?? []) if (n.product) models.set(machineName(n.node).toLowerCase(), n.product);
+		return new Map(rows.map((r): [string, { type: ShellType | null; gpuText: string }] => {
+			if (r.kind === "sandbox") {
+				const b = r.sandbox;
+				if (!b?.gpu && !b?.gpu_slice) return [r.key, { type: "CPU", gpuText: "" }];
+				const model = models.get(machineName(r.node ?? "").toLowerCase()) ?? "";
+				return [r.key, { type: "GPU", gpuText: b.gpu_slice ? b.gpu_slice_label ?? `slice ${b.gpu_slice}` : cardWords(b.gpu, model) }];
+			}
+			if (r.kind === "sbx") {
+				const c = sbxCards.get(r.sbxId ?? "");
+				return [r.key, r.gpuKind === "gpu" ? { type: "GPU", gpuText: c ? cardWords(c.cards, c.model) : "" } : { type: "CPU", gpuText: "" }];
+			}
+			// A FlowMesh session runs on the machine its worker names.
+			const w = r.gpuKind ? undefined : boxRoster.data?.items.find((x) => [x.id, x.alias, x.node_alias].includes(r.node ?? ""));
+			const box = w ? workerToShell(w) : r;
+			return [r.key, { type: box.gpuKind === "gpu" ? "GPU" : box.gpuKind === "cpu" ? "CPU" : null,
+				gpuText: box.gpuKind === "gpu" ? cardWords(box.gpu ?? 0, box.gpuModel ?? "") : "" }];
+		}));
+	}, [rows, gpuMaps.state, sbxCards, boxRoster.data]);
+
+	const [listQuery, setListQuery] = useState<ListQuery>(NO_QUERY);
+	const shown = listView(rows.map((r) => ({
+		key: r.key, site: r.site, name: r.name, state: r.state, ...hardware.get(r.key)!, connect: r.connect, owner: r.owner,
+		expiresAt: r.expiresAt,
+		more: [r.sandbox?.pod, r.detail, r.node && machineName(r.node), ...(r.ports ?? []).flatMap((x) => [x.connect, x.label])],
+	})), listQuery).map((i) => rows[i]);
+	// A picked choice stays listed even when its last row has gone, so the filter never hides itself.
+	const choices = (values: string[], picked: string) => [...new Set([...values, ...(picked ? [picked] : [])])].sort();
+	// One column can hold two values, each with its own sort.
+	const sortHead = (...keys: [ListSort, string][]) => {
+		const on = keys.find(([k]) => listQuery.sort === k);
+		return (
+			<th className="px-2 py-2 align-bottom" aria-sort={ariaSort(on ? listQuery.dir : null)}>
+				<span className="flex flex-wrap gap-x-2">
+					{keys.map(([k, words]) => (
+						<SortButton key={k} dir={listQuery.sort === k ? listQuery.dir : null} onClick={() => setListQuery(nextSort(listQuery, k))}>{words}</SortButton>
+					))}
+				</span>
+			</th>
+		);
+	};
 
 	// One strip over both sources: a site that did not answer must be VISIBLE as
 	// unanswered, or an empty table and a 403 look identical.
@@ -2113,27 +2174,59 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 					</Button>
 				</div>
 			) : !rows.length ? null : (
+			<>
+			<div className="mb-2 flex flex-wrap items-center gap-2" data-testid="sandbox-list-filters">
+				<input type="search" aria-label="Search sandboxes" value={listQuery.q} onChange={(e) => setListQuery({ ...listQuery, q: e.target.value })}
+					placeholder="Search name, machine, card, owner, connect"
+					className="w-full rounded-md border border-ink-300 bg-card px-2 py-1 text-sm sm:w-72" />
+				<select aria-label="Type" value={listQuery.type} onChange={(e) => setListQuery({ ...listQuery, type: e.target.value as ListQuery["type"] })}
+					className="rounded-md border border-ink-200 bg-card px-2 py-1 text-sm">
+					<option value="">Type: any</option>
+					<option value="CPU">CPU</option>
+					<option value="GPU">GPU</option>
+				</select>
+				<select aria-label="State" value={listQuery.state} onChange={(e) => setListQuery({ ...listQuery, state: e.target.value })}
+					className="rounded-md border border-ink-200 bg-card px-2 py-1 text-sm">
+					<option value="">State: any</option>
+					{choices(rows.map((r) => r.state.toLowerCase()), listQuery.state).map((v) => <option key={v} value={v}>{v}</option>)}
+				</select>
+				<select aria-label="Site" value={listQuery.site} onChange={(e) => setListQuery({ ...listQuery, site: e.target.value })}
+					className="rounded-md border border-ink-200 bg-card px-2 py-1 text-sm">
+					<option value="">Site: any</option>
+					{choices(rows.map((r) => r.site), listQuery.site).map((v) => <option key={v} value={v}>{v}</option>)}
+				</select>
+				{(listQuery.q || listQuery.type || listQuery.state || listQuery.site) && (
+					<>
+						<span className="text-xs tabular-nums text-ink-600">{shown.length} of {rows.length}</span>
+						<button type="button" className="text-xs text-plum-700 hover:underline"
+							onClick={() => setListQuery({ ...NO_QUERY, sort: listQuery.sort, dir: listQuery.dir })}>Clear</button>
+					</>
+				)}
+			</div>
 			<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
-				<table className="w-full text-sm">
-					<thead className="bg-ink-50 text-left text-xs uppercase text-ink-600">
+				<table className="w-full table-fixed text-sm max-lg:block">
+					<colgroup><col className="w-[23%]" /><col className="w-[13%]" /><col className="w-[16%]" /><col className="w-[24%]" /><col className="w-[12%]" /><col className="w-[12%]" /></colgroup>
+					<thead className="bg-ink-50 text-left text-xs uppercase text-ink-600 max-lg:hidden">
 						<tr>
-							<th className="px-3 py-2">Site</th>
-							<th className="px-3 py-2">Shell</th>
-							<th className="px-3 py-2">State</th>
-							<th className="px-3 py-2">Connect</th>
-							<th className="px-3 py-2">Owner</th>
-							<th className="px-3 py-2">Expires in</th>
-							<th className="px-3 py-2"></th>
+							{sortHead(["site", "Site"], ["name", "Shell"])}
+							{sortHead(["type", "Type"])}
+							{sortHead(["state", "State"])}
+							{sortHead(["connect", "Connect"])}
+							{sortHead(["expires", "Expires in"], ["owner", "Owner"])}
+							<th className="px-2 py-2"></th>
 						</tr>
 					</thead>
-					<tbody className="divide-y divide-ink-100">
-						{rows.map((r) => (
+					<tbody className="divide-y divide-ink-100 max-lg:block">
+						{!shown.length && (
+							<tr className="max-lg:block"><td colSpan={6} className="px-3 py-2 text-ink-600 max-lg:block">No sandboxes match.</td></tr>
+						)}
+						{shown.map((r) => (
 							<Fragment key={r.key}>
-							<tr className={`hover:bg-ink-50 ${isLive(r) ? "" : "opacity-60"}`}>
-								<td className="px-3 py-2"><SiteBadge site={r.site} /></td>
-								<td className="px-3 py-2">
+							<tr className={`hover:bg-ink-50 max-lg:grid max-lg:grid-cols-2 ${isLive(r) ? "" : "opacity-60"}`}>
+								<td className="min-w-0 break-words px-2 py-2 max-lg:col-span-2 max-lg:block">
+									<SiteBadge site={r.site} />
 									<div className="font-medium text-ink-900">{r.name}</div>
-									<div className="font-mono text-xs text-ink-600">
+									<div className="break-words font-mono text-xs text-ink-600">
 										{r.kind === "sandbox" ? r.sandbox?.pod : r.kind === "sbx" ? r.detail : "flowmesh ssh task"}
 										{r.sandbox?.gpu_slice
 											? ` · ${r.sandbox.gpu_slice_label ?? `GPU slice ${r.sandbox.gpu_slice}`}`
@@ -2145,7 +2238,11 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 										<div className="text-micro text-ember-700" data-testid="old-box-note">Old SSH box: {r.site} makes no new ones; it runs until it expires. New boxes come from the sandbox service.</div>
 									)}
 								</td>
-								<td className="px-3 py-2">
+								<td className="min-w-0 break-words px-2 py-2 text-ink-800 max-lg:block" data-testid="sandbox-type">
+									{hardware.get(r.key)?.type ?? "—"}
+									{hardware.get(r.key)?.gpuText && <div className="text-xs text-ink-600">{hardware.get(r.key)!.gpuText}</div>}
+								</td>
+								<td className="min-w-0 break-words px-2 py-2 max-lg:block">
 									<StatePill r={r} />
 									{/* A queued sandbox says what it is waiting for. Leaving it as a
 									    bare "Pending" with no reason is the thing this avoids. */}
@@ -2166,7 +2263,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 										</div>
 									)}
 								</td>
-								<td className="px-3 py-2 font-mono text-xs text-ink-700">
+								<td className="min-w-0 break-words px-2 py-2 font-mono text-xs text-ink-700 max-lg:col-span-2 max-lg:block">
 									{r.connect ?? "—"}
 									{/* The assigned port is the ONLY way to reach a published
 									    service, and it is chosen by the server from a shared
@@ -2200,8 +2297,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 										)
 									)}
 								</td>
-								<td className="px-3 py-2 text-xs text-ink-600">{r.owner ?? "you"}</td>
-								<td className="px-3 py-2 text-xs text-ink-600" data-testid={r.kind === "sbx" ? "sbx-due" : undefined}>
+								<td className="min-w-0 break-words px-2 py-2 text-xs text-ink-600 max-lg:block" data-testid={r.kind === "sbx" ? "sbx-due" : undefined}>
 									{/* A sandbox-service box has no expiry: its time is an IDLE limit, and it pauses or is deleted then. */}
 									{r.kind === "sbx" && r.sbxLife ? sbxDueWords(r.sbxLife, r.expiresAt) : expiresIn(r.expiresAt)}
 									{(() => {
@@ -2214,8 +2310,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 											</div>
 										) : null;
 									})()}
+									<div className="truncate" title={r.owner ?? "you"} data-testid="sandbox-owner">{r.owner ?? "you"}</div>
 								</td>
-								<td className="px-3 py-2 text-right">
+								<td className="min-w-0 px-2 py-2 text-right max-lg:block">
 									{r.kind === "sbx" ? (
 										/* A sandbox-service box: Delete kills it through sbx. There is no Extend (its time is an idle limit) and
 										   no Why? (that is sandbox-control's). */
@@ -2281,8 +2378,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 								</td>
 							</tr>
 							{whyOpen === `${r.site}/${r.name}` && (
-								<tr data-testid="why-panel">
-									<td colSpan={99} className="bg-ink-50/60 px-4 py-3 text-xs text-ink-800">
+								<tr data-testid="why-panel" className="max-lg:block">
+									<td colSpan={6} className="break-words bg-ink-50/60 px-4 py-3 text-xs text-ink-800 max-lg:block">
 										{whyErr && <p className="text-brick-700">{whyErr}</p>}
 										{!why && !whyErr && <p className="text-ink-600">Asking {r.site}…</p>}
 										{why && (
@@ -2323,6 +2420,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 					</tbody>
 				</table>
 			</div>
+			</>
 			)}
 
 			{/* B5 (2026-11-29): boxes that ended, and why -- the reaper leaves no trace otherwise. */}
