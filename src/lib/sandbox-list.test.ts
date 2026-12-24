@@ -47,6 +47,7 @@ check("cards in words", () => {
 	eq(cardWords(2, "NVIDIA GeForce RTX 5090"), "2 × RTX 5090");
 	eq(cardWords(0.5, ""), "0.50 card");
 	eq(cardWords(3, ""), "3 cards");
+	eq(cardWords(0.9999, "H100"), "1 × H100");
 	eq(cardWords(0, ""), "");
 });
 

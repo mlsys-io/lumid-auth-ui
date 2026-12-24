@@ -23,7 +23,7 @@ export interface ListRow {
 export function cardWords(cards: number, model: string): string {
 	const m = model.replace(/^NVIDIA\s+/i, '').replace(/^GeForce\s+/i, '');
 	if (!cards) return m;
-	const n = Number.isInteger(cards) ? `${cards}` : cards.toFixed(2);
+	const n = Number.isInteger(Math.round(cards * 100) / 100) ? `${Math.round(cards)}` : cards.toFixed(2);
 	return m ? `${n} × ${m}` : `${n} card${cards > 1 ? 's' : ''}`;
 }
 

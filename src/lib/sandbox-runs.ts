@@ -157,7 +157,7 @@ export const typeWordsOfRun = (r: SandboxRun): 'GPU' | 'CPU' => (r.gpu_cards ? '
 /** Cards and model of a GPU run ('' for CPU). A share of one card is a fraction. */
 export function gpuWordsOfRun(r: SandboxRun): string {
 	if (!r.gpu_cards) return '';
-	const cards = Number.isInteger(r.gpu_cards) ? `${r.gpu_cards}` : r.gpu_cards.toFixed(2);
+	const cards = Number.isInteger(Math.round(r.gpu_cards * 100) / 100) ? `${Math.round(r.gpu_cards)}` : r.gpu_cards.toFixed(2);
 	const model = (r.gpu_model ?? '').replace(/^NVIDIA /, '');
 	return model ? `${cards} × ${model}` : `${cards} card${r.gpu_cards > 1 ? 's' : ''}`;
 }
