@@ -845,11 +845,16 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	})), listQuery).map((i) => rows[i]);
 	// A picked choice stays listed even when its last row has gone, so the filter never hides itself.
 	const choices = (values: string[], picked: string) => [...new Set([...values, ...(picked ? [picked] : [])])].sort();
-	const sortHead = (key: ListSort, words: string) => {
-		const dir = listQuery.sort === key ? listQuery.dir : null;
+	// One column can hold two values, each with its own sort.
+	const sortHead = (...keys: [ListSort, string][]) => {
+		const on = keys.find(([k]) => listQuery.sort === k);
 		return (
-			<th className="px-3 py-2" aria-sort={ariaSort(dir)}>
-				<SortButton dir={dir} onClick={() => setListQuery(nextSort(listQuery, key))}>{words}</SortButton>
+			<th className="px-2 py-2 align-bottom" aria-sort={ariaSort(on ? listQuery.dir : null)}>
+				<span className="flex flex-wrap gap-x-2">
+					{keys.map(([k, words]) => (
+						<SortButton key={k} dir={listQuery.sort === k ? listQuery.dir : null} onClick={() => setListQuery(nextSort(listQuery, k))}>{words}</SortButton>
+					))}
+				</span>
 			</th>
 		);
 	};
@@ -2199,30 +2204,29 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				)}
 			</div>
 			<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">
-				<table className="w-full text-sm">
-					<thead className="bg-ink-50 text-left text-xs uppercase text-ink-600">
+				<table className="w-full table-fixed text-sm max-lg:block">
+					<colgroup><col className="w-[23%]" /><col className="w-[13%]" /><col className="w-[16%]" /><col className="w-[24%]" /><col className="w-[12%]" /><col className="w-[12%]" /></colgroup>
+					<thead className="bg-ink-50 text-left text-xs uppercase text-ink-600 max-lg:hidden">
 						<tr>
-							{sortHead("site", "Site")}
-							{sortHead("name", "Shell")}
-							{sortHead("type", "Type")}
-							{sortHead("state", "State")}
-							{sortHead("connect", "Connect")}
-							{sortHead("owner", "Owner")}
-							{sortHead("expires", "Expires in")}
-							<th className="px-3 py-2"></th>
+							{sortHead(["site", "Site"], ["name", "Shell"])}
+							{sortHead(["type", "Type"])}
+							{sortHead(["state", "State"])}
+							{sortHead(["connect", "Connect"])}
+							{sortHead(["expires", "Expires in"], ["owner", "Owner"])}
+							<th className="px-2 py-2"></th>
 						</tr>
 					</thead>
-					<tbody className="divide-y divide-ink-100">
+					<tbody className="divide-y divide-ink-100 max-lg:block">
 						{!shown.length && (
-							<tr><td colSpan={99} className="px-3 py-2 text-ink-600">No sandboxes match.</td></tr>
+							<tr className="max-lg:block"><td colSpan={6} className="px-3 py-2 text-ink-600 max-lg:block">No sandboxes match.</td></tr>
 						)}
 						{shown.map((r) => (
 							<Fragment key={r.key}>
-							<tr className={`hover:bg-ink-50 ${isLive(r) ? "" : "opacity-60"}`}>
-								<td className="px-3 py-2"><SiteBadge site={r.site} /></td>
-								<td className="px-3 py-2">
+							<tr className={`hover:bg-ink-50 max-lg:grid max-lg:grid-cols-2 ${isLive(r) ? "" : "opacity-60"}`}>
+								<td className="min-w-0 break-words px-2 py-2 max-lg:col-span-2 max-lg:block">
+									<SiteBadge site={r.site} />
 									<div className="font-medium text-ink-900">{r.name}</div>
-									<div className="font-mono text-xs text-ink-600">
+									<div className="break-words font-mono text-xs text-ink-600">
 										{r.kind === "sandbox" ? r.sandbox?.pod : r.kind === "sbx" ? r.detail : "flowmesh ssh task"}
 										{r.sandbox?.gpu_slice
 											? ` · ${r.sandbox.gpu_slice_label ?? `GPU slice ${r.sandbox.gpu_slice}`}`
@@ -2234,11 +2238,11 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 										<div className="text-micro text-ember-700" data-testid="old-box-note">Old SSH box: {r.site} makes no new ones; it runs until it expires. New boxes come from the sandbox service.</div>
 									)}
 								</td>
-								<td className="whitespace-nowrap px-3 py-2 text-ink-800" data-testid="sandbox-type">
+								<td className="min-w-0 break-words px-2 py-2 text-ink-800 max-lg:block" data-testid="sandbox-type">
 									{hardware.get(r.key)?.type ?? "—"}
 									{hardware.get(r.key)?.gpuText && <div className="text-xs text-ink-600">{hardware.get(r.key)!.gpuText}</div>}
 								</td>
-								<td className="px-3 py-2">
+								<td className="min-w-0 break-words px-2 py-2 max-lg:block">
 									<StatePill r={r} />
 									{/* A queued sandbox says what it is waiting for. Leaving it as a
 									    bare "Pending" with no reason is the thing this avoids. */}
@@ -2259,7 +2263,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 										</div>
 									)}
 								</td>
-								<td className="px-3 py-2 font-mono text-xs text-ink-700">
+								<td className="min-w-0 break-words px-2 py-2 font-mono text-xs text-ink-700 max-lg:col-span-2 max-lg:block">
 									{r.connect ?? "—"}
 									{/* The assigned port is the ONLY way to reach a published
 									    service, and it is chosen by the server from a shared
@@ -2293,8 +2297,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 										)
 									)}
 								</td>
-								<td className="px-3 py-2 text-xs text-ink-600">{r.owner ?? "you"}</td>
-								<td className="px-3 py-2 text-xs text-ink-600" data-testid={r.kind === "sbx" ? "sbx-due" : undefined}>
+								<td className="min-w-0 break-words px-2 py-2 text-xs text-ink-600 max-lg:block" data-testid={r.kind === "sbx" ? "sbx-due" : undefined}>
 									{/* A sandbox-service box has no expiry: its time is an IDLE limit, and it pauses or is deleted then. */}
 									{r.kind === "sbx" && r.sbxLife ? sbxDueWords(r.sbxLife, r.expiresAt) : expiresIn(r.expiresAt)}
 									{(() => {
@@ -2307,8 +2310,9 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 											</div>
 										) : null;
 									})()}
+									<div className="truncate" title={r.owner ?? "you"} data-testid="sandbox-owner">{r.owner ?? "you"}</div>
 								</td>
-								<td className="px-3 py-2 text-right">
+								<td className="min-w-0 px-2 py-2 text-right max-lg:block">
 									{r.kind === "sbx" ? (
 										/* A sandbox-service box: Delete kills it through sbx. There is no Extend (its time is an idle limit) and
 										   no Why? (that is sandbox-control's). */
@@ -2374,8 +2378,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 								</td>
 							</tr>
 							{whyOpen === `${r.site}/${r.name}` && (
-								<tr data-testid="why-panel">
-									<td colSpan={99} className="bg-ink-50/60 px-4 py-3 text-xs text-ink-800">
+								<tr data-testid="why-panel" className="max-lg:block">
+									<td colSpan={6} className="break-words bg-ink-50/60 px-4 py-3 text-xs text-ink-800 max-lg:block">
 										{whyErr && <p className="text-brick-700">{whyErr}</p>}
 										{!why && !whyErr && <p className="text-ink-600">Asking {r.site}…</p>}
 										{why && (
