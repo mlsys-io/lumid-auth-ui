@@ -66,15 +66,11 @@ assert(/● 15 live/.test(text), `live total sums both sources (3 + 12 = 15) —
 const rects = await svgs.locator('rect').count();
 assert(rects >= 3, `chart draws stacked bars (${rects} rects)`);
 await page.screenshot({ path: `${OUT}/overview.png`, fullPage: true });
-// Users / Keys tab: the on-prem block stays single-source, with its long title and no Source column.
+// Users / Keys tab: the on-prem throughput, API keys, credit list and field-box panels are gone.
 await page.getByRole('tab', { name: 'Users / Keys' }).click();
-const onprem = page.getByTestId('throughput-block');
-await onprem.waitFor({ timeout: 10000 });
-const ot = await onprem.innerText();
-assert(/On-prem GPU throughput/.test(await page.locator('section', { has: onprem }).innerText()), 'Users / Keys keeps the On-prem GPU throughput heading');
-assert(/On-prem GPUs \(lumid-llm backends\)/.test(ot), 'single-source block keeps its long title');
-assert(!/Source/.test(ot), 'single-source table has no Source column');
-assert(await onprem.locator('svg[role="img"]').count() === 1, 'single-source block has one chart');
+await page.waitForTimeout(1500);
+const users = await page.locator('body').innerText();
+assert(!/On-prem GPU throughput|Claude API keys|Credit left|Field box/i.test(users), 'removed panels stay off Users / Keys');
 await page.screenshot({ path: `${OUT}/users.png`, fullPage: true });
 assert(offsite.length === 0, `no request left localhost (${offsite.length})`);
 assert(errs.length === 0, `no page errors ${errs.join(' | ').slice(0, 300)}`);
