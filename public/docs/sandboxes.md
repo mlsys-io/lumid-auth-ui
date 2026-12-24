@@ -56,7 +56,7 @@ explain what an existing box was made with. For anything else see the note at th
 | **Image** | pick from the site's list, or `custom…` for any reference — including our own `harbor.lum.id/<project>/<name>:<tag>` (§8). |
 | **Data** | attach live stores — Lumid Data, FinData, LQT — see §5. Nothing is mounted or copied. File datasets need no selection: `/datasets` is already mounted. |
 | **Ports** | publish up to **2** services on a real public TCP port — see §9. |
-| **Docker inside** | **existing boxes only**: no site makes a new box with Docker today, and the sandbox service does not run it. It was for a CPU sandbox that can run `docker run`, `docker build` and Compose — see [Docker inside](#docker-inside-a-sandbox). |
+| **Docker inside** | **existing boxes only**: no site makes a new box with Docker today; a sandbox-service box can run it with host networking only (see below). The site option was for a CPU sandbox that can run `docker run`, `docker build` and Compose — see [Docker inside](#docker-inside-a-sandbox). |
 | **Expires after** | max **48h** for a CPU sandbox, **24h** with a GPU. The container goes; your home directory does not. |
 
 ---
@@ -358,8 +358,11 @@ logins and FlowMesh sessions: [Where your files live](/studio/docs/storage).
 
 ### Docker inside a sandbox
 
-> **For boxes that already have it.** Home, office and NUS make no new boxes of this kind, GB10 and
-> AMD never had Docker, and boxes from the sandbox service cannot run it yet.
+> **Sandbox-service boxes:** Docker runs in a CPU sandbox on the on-prem hosts (Firecracker, the default), installed by
+> you as root, with `--network host` only. Steps: [runmesh.ai/docs/sandboxes#docker](https://runmesh.ai/docs/sandboxes#docker).
+>
+> The rest of this section is **for site boxes that already have Docker**. Home, office and NUS make no new ones; GB10
+> and AMD never had it.
 
 A box made with **Docker inside** (API: `"docker": true`) runs its
 own Docker daemon — `docker run`, `docker build`, `docker compose`, published ports — without
