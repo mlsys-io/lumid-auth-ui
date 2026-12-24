@@ -110,10 +110,17 @@ export function costWords(micro: number): string {
 
 export function sizeWordsOfRun(r: SandboxRun): string {
 	const gib = r.mem_mib / 1024;
-	const cpu = `${r.vcpu} vCPU · ${Number.isInteger(gib) ? gib : gib.toFixed(1)} GiB`;
-	if (!r.gpu_cards) return cpu;
+	return `${r.vcpu} vCPU · ${Number.isInteger(gib) ? gib : gib.toFixed(1)} GiB`;
+}
+
+export const typeWordsOfRun = (r: SandboxRun): 'GPU' | 'CPU' => (r.gpu_cards ? 'GPU' : 'CPU');
+
+/** Cards and model of a GPU run ('' for CPU). A share of one card is a fraction. */
+export function gpuWordsOfRun(r: SandboxRun): string {
+	if (!r.gpu_cards) return '';
 	const cards = Number.isInteger(r.gpu_cards) ? `${r.gpu_cards}` : r.gpu_cards.toFixed(2);
-	return `${cpu} · ${cards} GPU${r.gpu_model ? ` (${r.gpu_model.replace(/^NVIDIA /, '')})` : ''}`;
+	const model = (r.gpu_model ?? '').replace(/^NVIDIA /, '');
+	return model ? `${cards} × ${model}` : `${cards} card${r.gpu_cards > 1 ? 's' : ''}`;
 }
 
 /** State and exit in one line. "Ended" says the sandbox closed normally, not that its work succeeded. */

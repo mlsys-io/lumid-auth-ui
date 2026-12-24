@@ -8,7 +8,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { StatTile } from '@/components/ui/stat-tile';
 import { plainCause } from '@/lib/activity';
 import {
-	costWords, durationWords, hoursWords, siteName, sizeWordsOfRun, startedByWords, stateWords,
+	costWords, durationWords, gpuWordsOfRun, hoursWords, siteName, sizeWordsOfRun, startedByWords, stateWords, typeWordsOfRun,
 	type SandboxBucket, type SandboxRunsPage, type SandboxStats, type SandboxWindowKey,
 } from '@/lib/sandbox-runs';
 
@@ -122,7 +122,7 @@ function Runs() {
 		const t = window.setInterval(load, REFRESH_MS);
 		return () => window.clearInterval(t);
 	}, [load, cursor]);
-	const cols = page?.all ? 9 : 8;
+	const cols = page?.all ? 10 : 9;
 	return (
 		<section className="space-y-1.5" data-testid="sandbox-runs">
 			<h3 className="eyebrow text-ink-600">Runs, newest first</h3>
@@ -130,7 +130,7 @@ function Runs() {
 			<DataTable>
 				<DTHead>
 					<tr>
-						<DTh>When</DTh>{page?.all && <DTh>Who</DTh>}<DTh>Started by</DTh><DTh>Size</DTh><DTh>Where</DTh>
+						<DTh>When</DTh>{page?.all && <DTh>Who</DTh>}<DTh>Started by</DTh><DTh>Type</DTh><DTh>Size</DTh><DTh>Where</DTh>
 						<DTh align="right">Duration</DTh><DTh>State</DTh><DTh align="right">Cost</DTh><DTh>Sandbox</DTh>
 					</tr>
 				</DTHead>
@@ -147,6 +147,7 @@ function Runs() {
 								{startedByWords(r.started_by)}
 								{(r.job || r.app) && <span className="block max-w-[14rem] truncate text-nano text-ink-600">{r.job || r.app}</span>}
 							</DTd>
+							<DTd className="whitespace-nowrap">{typeWordsOfRun(r)}{r.gpu_cards > 0 && <span className="block text-nano text-ink-600">{gpuWordsOfRun(r)}</span>}</DTd>
 							<DTd className="whitespace-nowrap">{sizeWordsOfRun(r)}<span className="block text-nano text-ink-600">{r.template}</span></DTd>
 							<DTd className="whitespace-nowrap">{siteName(r.site)}{r.server && <span className="block text-nano text-ink-600">{r.server}</span>}</DTd>
 							<DTd align="right" className="whitespace-nowrap">{durationWords(r.seconds)}</DTd>
