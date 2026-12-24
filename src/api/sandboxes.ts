@@ -950,6 +950,10 @@ export interface ComputeShell {
 	detail: string | null;
 	gpu: number | null;
 	node: string | null;
+	/** What it runs on, where the source says so without the GPU fields above (sbx rows, idle machines). */
+	gpuKind?: "cpu" | "gpu";
+	/** The card model of an idle machine ("" / null = not said). */
+	gpuModel?: string | null;
 	/** Public TCP ports, sandbox-only — a FlowMesh SSH task publishes none. */
 	ports?: SandboxPort[] | null;
 	/** Epoch MILLISECONDS of the last sweep that saw this box busy, or could not
@@ -1103,6 +1107,8 @@ export function workerToShell(w: FmWorker): ComputeShell {
 			memGb ? `${memGb} GiB` : null,
 		].filter(Boolean).join(" · "),
 		gpu: w.hardware?.gpu?.devices?.length || null,
+		gpuKind: w.hardware?.gpu?.devices?.length ? "gpu" : w.hardware?.cpu ? "cpu" : undefined,
+		gpuModel: gpuName,
 		node: alias,
 	};
 }

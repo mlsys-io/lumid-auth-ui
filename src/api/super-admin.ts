@@ -1217,8 +1217,8 @@ export async function fetchTokenTotals(pub = false): Promise<TokenTotalsResp> {
 }
 
 // ── Sandbox runs: own for a person, everyone's for an admin (identity decides).
-export async function fetchSandboxRuns(cursor = '', limit = 25): Promise<SandboxRunsPage> {
-	const r = await apiClient.get<DataResponse<SandboxRunsPage>>('/api/v1/me/code/sandbox-runs', { params: { limit, cursor: cursor || undefined } });
+export async function fetchSandboxRuns(cursor = '', limit = 25, query: Record<string, string> = {}): Promise<SandboxRunsPage> {
+	const r = await apiClient.get<DataResponse<SandboxRunsPage>>('/api/v1/me/code/sandbox-runs', { params: { ...query, limit, cursor: cursor || undefined } });
 	return r.data.data;
 }
 

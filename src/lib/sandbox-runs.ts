@@ -28,10 +28,47 @@ export interface SandboxRun {
 	start_ms?: number;
 }
 
+export type SandboxRunsSort = 'created' | 'who' | 'started_by' | 'type' | 'size' | 'where' | 'duration' | 'state' | 'cost' | 'sandbox';
+
+/** What the list is asked for; identity and the broker filter and sort over every run. '' = any / default. */
+export interface SandboxRunsQuery {
+	sort: SandboxRunsSort;
+	order: 'asc' | 'desc';
+	type: '' | 'cpu' | 'gpu';
+	state: '' | 'running' | 'paused' | 'ok' | 'failed' | 'never_started';
+	site: string;
+	started_by: string;
+	q: string;
+}
+
+export const DEFAULT_RUNS_QUERY: SandboxRunsQuery = { sort: 'created', order: 'desc', type: '', state: '', site: '', started_by: '', q: '' };
+
+const BIG_FIRST: SandboxRunsSort[] = ['created', 'duration', 'cost', 'size'];
+
+/** A header click: flip the column shown, or take a new one in its natural direction. */
+export function sortRunsBy(q: SandboxRunsQuery, sort: SandboxRunsSort): SandboxRunsQuery {
+	if (q.sort === sort) return { ...q, order: q.order === 'asc' ? 'desc' : 'asc' };
+	return { ...q, sort, order: BIG_FIRST.includes(sort) ? 'desc' : 'asc' };
+}
+
+export const isFiltered = (q: SandboxRunsQuery): boolean => !!(q.type || q.state || q.site || q.started_by || q.q.trim());
+
+/** The query's params, leaving out what is default. */
+export function runsParams(q: SandboxRunsQuery): Record<string, string> {
+	const out: Record<string, string> = {};
+	if (q.sort !== DEFAULT_RUNS_QUERY.sort || q.order !== DEFAULT_RUNS_QUERY.order) Object.assign(out, { sort: q.sort, order: q.order });
+	for (const k of ['type', 'state', 'site', 'started_by'] as const) if (q[k]) out[k] = q[k];
+	if (q.q.trim()) out.q = q.q.trim();
+	return out;
+}
+
 export interface SandboxRunsPage {
 	runs: SandboxRun[];
 	next: string;
 	all: boolean;
+	/** Matches and the choices in scope; absent from a backend that cannot filter yet. */
+	total?: number;
+	facets?: { sites: string[]; started_by: string[] };
 }
 
 export interface SandboxBucket {
@@ -48,6 +85,8 @@ export interface SandboxBucket {
 }
 
 export interface SandboxWindow {
+	/** Sandboxes that never started, in no other figure; absent from an older backend, which counts them in total. */
+	never_started?: number;
 	total: SandboxBucket;
 	by_started: SandboxBucket[];
 	by_site: SandboxBucket[];
@@ -83,7 +122,7 @@ export const startedByWords = (k: string): string => STARTED_BY[k] ?? k;
 
 const siteWords: Record<string, string> = { cloud: 'Cloud', nus: 'NUS', office: 'Office', home: 'Home', 'gpu-office': 'Office GPU', amd: 'AMD' };
 
-export const siteName = (s?: string): string => (s ? siteWords[s] ?? s : 'Not placed');
+export const siteName = (s?: string): string => (s && s !== 'none' ? siteWords[s] ?? s : 'Not placed');
 
 export function durationWords(seconds: number): string {
 	if (!seconds || seconds < 0) return '—';
