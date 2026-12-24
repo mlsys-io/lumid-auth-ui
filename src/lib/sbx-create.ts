@@ -516,11 +516,14 @@ function epochMs(v: string | number | null | undefined): number | null {
 }
 
 /** The person's own sbx sandboxes as rows of the page's list. A GB10 / AMD 395 box (it carries `ssh`: it runs at an old
- *  site) is left out: it is already listed under its own site. A box made outside SSH (the API, MCP) has no ssh name;
+ *  site) is left out when that site's own list has it (`atSites`, "site:name"); one the site does not list is shown here,
+ *  or it would be nowhere (the site can file the same person under another username). Until the sites answer (`atSites`
+ *  null) all of them are left out. A box made outside SSH (the API, MCP) has no ssh name;
  *  it is listed under its id with no connect command. `user` = the lum.id username (null while unknown). `known` = what
  *  this browser kept from create answers (sbx's list carries no `auto_pause` / `mounted`), by sbx id. */
-export function sbxShells(list: SbxSandbox[], user: string | null, known: Record<string, Partial<SbxSandbox>> = {}): ComputeShell[] {
-	return list.filter((s) => !s.ssh).map((s) => {
+export function sbxShells(list: SbxSandbox[], user: string | null, known: Record<string, Partial<SbxSandbox>> = {}, atSites: Set<string> | null = null): ComputeShell[] {
+	return list.filter((s) => !s.ssh || (atSites != null && !atSites.has(`${s.ssh.site}:${s.ssh.name}`))).map((s) => {
+		const old = s.ssh;
 		const md = s.metadata ?? {};
 		const sshName = md["lumid.ssh.name"] ?? "";
 		const viaGateway = !!sshName && (!user || md["lumid.ssh.user"] === user);
@@ -529,16 +532,17 @@ export function sbxShells(list: SbxSandbox[], user: string | null, known: Record
 		const life = lifeOf({ ...known[s.id], ...s, auto_pause: s.auto_pause ?? known[s.id]?.auto_pause, mounted: s.mounted ?? known[s.id]?.mounted });
 		return {
 			key: `${SBX_SITE}:${s.id}`,
-			site: SBX_SITE,
+			site: old?.site ?? SBX_SITE,
 			kind: "sbx" as const,
-			name: sshName || md.name || s.id,
+			name: old?.name ?? (sshName || md.name || s.id),
 			state,
 			connect: viaGateway ? sbxConnect(sshName) : null,
 			expiresAt: epochMs(s.end_at),
 			owner: null,
-			detail: [size, state === "Paused" ? "paused, wakes when you connect" : "", viaGateway ? "" : "made through the API"].filter(Boolean).join(" · ") || null,
+			detail: old ? "not in this site's own list"
+				: [size, state === "Paused" ? "paused, wakes when you connect" : "", viaGateway ? "" : "made through the API"].filter(Boolean).join(" · ") || null,
 			gpu: null,
-			gpuKind: s.kind === "gpu" || life.gpu ? "gpu" as const : "cpu" as const,
+			gpuKind: old || s.kind === "gpu" || life.gpu ? "gpu" as const : "cpu" as const,
 			node: null,
 			sbxId: s.id,
 			sbxLife: life,

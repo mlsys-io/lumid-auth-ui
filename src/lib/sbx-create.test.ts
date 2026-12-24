@@ -254,6 +254,13 @@ check("list rows: own sbx boxes, legacy ones left to their site, API-made ones w
 	eq(rows[2].detail, "c2m4 · made through the API");
 	eq(sbxShells([{ id: "x", metadata: { "lumid.ssh.name": "dev", "lumid.ssh.user": "bob" } }], "alice")[0].connect, null, "another username's label: the gateway would not find it");
 });
+check("list rows: an old-site box its site does not list is shown, one it does list is not", () => {
+	const list = [{ id: "sbx_3", state: "running", vcpu: 1, mem_mib: 1024, ssh: { site: "amd", name: "sbx-0123456789abcdef" } }];
+	eq(sbxShells(list, "alice").length, 0, "sites not read yet");
+	eq(sbxShells(list, "alice", {}, new Set(["amd:sbx-0123456789abcdef"])).length, 0);
+	eq(sbxShells(list, "alice", {}, new Set(["office:sbx-0123456789abcdef"])).map((r) => [r.site, r.name, r.kind, r.connect, r.gpuKind, r.sbxId, r.detail]),
+		[["amd", "sbx-0123456789abcdef", "sbx", null, "gpu", "sbx_3", "not in this site's own list"]]);
+});
 check("states", () => {
 	eq(["running", "paused", "creating", "killed", "failed", undefined].map(sbxStateWord), ["Running", "Paused", "Pending", "Ended", "Failed", "Unknown"]);
 	eq(["Running", "Paused", "Pending", "Ended"].map(sbxIsLive), [true, true, true, false]);
