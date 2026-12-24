@@ -14,7 +14,7 @@ import { modelSlots } from "../../lib/model-colors";
 import { vastCreditLine, type VastBalance } from "../../lib/vast-credit";
 import GpusTab, { useSbxUsage } from "../../admin/fm/gpus-tab";
 import { plainCause } from "../../lib/activity";
-import { AddCreditDialog, CreditChip, UserCreditPanel, useUserCredits, type UserCredits } from "./user-credit";
+import { AddCreditDialog, CreditChip, useUserCredits, type UserCredits } from "./user-credit";
 import { useAuth } from '../../hooks/useAuth';
 import SandboxRunsSection from './sandbox-runs';
 import { StandaloneFrame } from '@/components/studio/StandaloneFrame';
@@ -25,9 +25,6 @@ import { RefreshCw, AlertTriangle, CheckCircle, Loader2, UserPlus, X, Trash2, Ro
 import {
 	fetchClaudeQuota,
 	fetchClaudeUserUsage,
-	fetchClaudeApiKeyUsage,
-	adminClearClaudeApiKeyUsage,
-	type ClaudeApiKeyUsageResp,
 	adminAddClaudeToken,
 	adminDeleteClaudeToken,
 	adminSetClaudeAccountDrain,
@@ -43,7 +40,6 @@ import {
 	adminRemoveClaudePoolMember,
 	adminSetClaudePoolPrimary,
 	adminSetClaudePoolManager,
-	fetchClaudeFieldBoxes,
 	fetchOpenRouterBalance,
 	fetchPublicClaudeQuota,
 	type PublicQuotaAccount,
@@ -60,7 +56,6 @@ import {
 	type SocRelayExit,
 	type SocUsageResp,
 	type SocErrorReason,
-	type ClaudeFieldBoxResp,
 	type ClaudeQuotaAccount,
 	type ClaudeUserUsageResp,
 	type ClaudeUserUsage,
@@ -68,7 +63,7 @@ import {
 	type ClaudePool,
 	type ClaudePoolMember,
 } from '@/api/super-admin';
-import { ink, gold, brick, lagoon, plum, chart } from "@/styles/palette";
+import { ink, chart } from "@/styles/palette";
 import { pauseState, pauseLabel, pauseExplain, pauseConfirmText } from '@/lib/claude-pause';
 
 const USER_USAGE_REFRESH_MS = 2 * 60 * 1000; // 2 min auto-refresh for per-user section
@@ -512,24 +507,6 @@ function AccountRow({
 	);
 }
 
-// fmtBytes renders a byte count at human scale. Raw byte counts are unreadable
-// at a glance and the interesting range here spans six orders of magnitude
-// (a single turn is ~KB, a busy box does GB/day), so the unit has to float.
-// Binary units (1024) to match how the wire figures are actually measured.
-function fmtBytes(n: number): string {
-	if (!n || n < 0) return '0 B';
-	const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-	let v = n;
-	let i = 0;
-	while (v >= 1024 && i < units.length - 1) {
-		v /= 1024;
-		i++;
-	}
-	// Sub-10 values keep a decimal so 1.4 GB doesn't collapse to "1 GB";
-	// above that the decimal is noise.
-	return `${v < 10 && i > 0 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
-}
-
 function fmtCount(n: number): string {
 	if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
 	if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
@@ -917,8 +894,8 @@ function ThroughputSource({ sources }: { sources: ThroughputEntry[] }) {
 }
 
 // ThroughputPanel — what every serving path is doing right now, in one place:
-// the Anthropic account pool, the NUS SoC gateway (lumid-llm tier 0 for
-// deepseek/qwen), and the on-prem GPU backends. Self-contained (own fetches and
+// the Anthropic account pool and the NUS SoC gateway (lumid-llm tier 0 for
+// deepseek/qwen). Self-contained (own fetches and
 // poll) so a slow source can't blank the page; each source hides on its own failure.
 const THROUGHPUT_WINDOWS = [
 	[60, '1h'],
@@ -926,7 +903,7 @@ const THROUGHPUT_WINDOWS = [
 	[1440, '24h'],
 ] as const;
 
-function ThroughputPanel({ show, pub = false }: { show: 'main' | 'onprem'; pub?: boolean }) {
+function ThroughputPanel({ pub = false }: { pub?: boolean }) {
 	const [minutes, setMinutes] = useState<number>(() => {
 		try {
 			const v = Number(localStorage.getItem('code.throughputMinutes'));
@@ -945,56 +922,32 @@ function ThroughputPanel({ show, pub = false }: { show: 'main' | 'onprem'; pub?:
 	};
 	const [claude, setClaude] = useState<SocUsageResp | null>(null);
 	const [soc, setSoc] = useState<SocUsageResp | null>(null);
-	const [onprem, setOnprem] = useState<SocUsageResp | null>(null);
 	const load = useCallback(() => {
-		// 'main' (Overview) = Claude pool + SoC gateway; 'onprem' (Users / Keys) = the on-prem GPU backends.
-		if (show === 'main') {
-			fetchModelUsage('claude', minutes, pub).then(setClaude).catch(() => setClaude(null));
-			// pub = redacted: no per-key ids, exits or error reasons (identity /me/code/soc-usage).
-			fetchSocUsage(minutes, pub).then(setSoc).catch(() => setSoc(null));
-			return;
-		}
-		fetchModelUsage('onprem', minutes)
-			.then((u) => {
-				// gmk-vl is hidden by operator request (2026-11-07), like the old on-prem panel.
-				const keep = (m: string) => m !== 'gmk-vl';
-				const streams = Object.fromEntries(Object.entries(u.live?.streams || {}).filter(([m]) => keep(m)));
-				setOnprem({
-					...u,
-					// Same nil-slice-as-null trap as ThroughputSource. Without the
-					// guard a null here rejects this handler and the on-prem panel
-					// silently blanks (the network request itself succeeded).
-					series: (u.series ?? []).filter((p) => keep(p.model)),
-					summary: (u.summary ?? []).filter((p) => keep(p.model)),
-					live: u.live ? ({ ...u.live, streams } as any) : null,
-				});
-			})
-			.catch(() => setOnprem(null));
-	}, [minutes, show, pub]);
+		fetchModelUsage('claude', minutes, pub).then(setClaude).catch(() => setClaude(null));
+		// pub = redacted: no per-key ids, exits or error reasons (identity /me/code/soc-usage).
+		fetchSocUsage(minutes, pub).then(setSoc).catch(() => setSoc(null));
+	}, [minutes, pub]);
 	useEffect(() => {
 		load();
 		const t = setInterval(load, 30000);
 		return () => clearInterval(t);
 	}, [load]);
 	// Sources on this instance together, last 5 min. Output alone is ~1% of what is served; show input beside it.
-	const allSummary = (show === 'main' ? [claude, soc] : [onprem]).flatMap((u) => u?.summary ?? []);
+	const allSummary = [claude, soc].flatMap((u) => u?.summary ?? []);
 	const outNow = allSummary.reduce((a, r) => a + r.agg_out_tps, 0);
 	const inNow = allSummary.reduce((a, r) => a + inTps(r), 0);
 	// Overview draws Claude pool + SoC gateway as ONE table and ONE stacked chart (they share the
 	// same model list, so two side-by-side blocks repeated the same axes twice); the Source column
-	// and legend keep the two apart. Users / Keys keeps the single on-prem GPU block.
-	const entries: ThroughputEntry[] = (show === 'main'
-		? [
-				claude && { id: 'claude', name: 'Claude pool', long: 'Claude pool (Anthropic accounts)', usage: claude },
-				soc && { id: 'soc', name: 'SoC gateway', long: 'SoC gateway (lumid-llm tier 0)', usage: soc },
-			]
-		: [onprem && { id: 'onprem', name: 'On-prem GPUs', long: 'On-prem GPUs (lumid-llm backends)', usage: onprem }]
-	).filter((e): e is ThroughputEntry => !!e);
+	// and legend keep the two apart.
+	const entries: ThroughputEntry[] = [
+		claude && { id: 'claude', name: 'Claude pool', long: 'Claude pool (Anthropic accounts)', usage: claude },
+		soc && { id: 'soc', name: 'SoC gateway', long: 'SoC gateway (lumid-llm tier 0)', usage: soc },
+	].filter((e): e is ThroughputEntry => !!e);
 	return (
 		<section className="space-y-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<h2 className="text-sm font-medium text-ink-800">
-					{show === 'main' ? 'Throughput' : 'On-prem GPU throughput'}
+					Throughput
 					<span className="ml-2 text-micro font-normal text-ink-600">
 						table: last 5 min · chart: output tok/s
 					</span>
@@ -1003,7 +956,7 @@ function ThroughputPanel({ show, pub = false }: { show: 'main' | 'onprem'; pub?:
 							className="ml-2 text-micro font-normal tabular-nums text-ink-700"
 							title="All sources, average over the last 5 min. Input counts every prompt token, cache re-reads included, which is why it dwarfs output and why the all-time total grows far faster than output tok/s suggests."
 						>
-							· {show === 'main' ? 'Claude + SoC' : 'on-prem'}: {fmtTps(outNow)} out + {fmtTps(inNow)} in tok/s
+							· Claude + SoC: {fmtTps(outNow)} out + {fmtTps(inNow)} in tok/s
 						</span>
 					)}
 				</h2>
@@ -1199,208 +1152,6 @@ function SocKeysPanel() {
 					</table>
 				</div>
 			)}
-		</section>
-	);
-}
-
-// FieldBoxPanel — per-field-box traffic + relay health.
-//
-// The via_relay column is the operational point, not the bytes: a labelled box
-// showing "direct" turns means its account egressed from the CLUSTER, not the
-// box, and the whole reason the field boxes exist is silently not happening.
-// Nothing else in the product surfaces that.
-function FieldBoxPanel() {
-	const [data, setData] = useState<ClaudeFieldBoxResp | null>(null);
-	// 1h by default: this panel is read to answer "what is happening now" —
-	// is a box carrying traffic, is anything bypassing its relay. A 24h window
-	// buries a routing regression that started ten minutes ago under a day of
-	// healthy history. Wider windows stay one click away.
-	const [hours, setHours] = useState(1);
-	const [err, setErr] = useState('');
-
-	useEffect(() => {
-		let alive = true;
-		fetchClaudeFieldBoxes(hours)
-			.then((d) => { if (alive) { setData(d); setErr(''); } })
-			.catch((e) => { if (alive) setErr(String(e)); });
-		return () => { alive = false; };
-	}, [hours]);
-
-	if (err) return <div className="text-micro text-brick-600">Field-box traffic unavailable: {err}</div>;
-	if (!data) return <div className="text-micro text-ink-600">Loading field-box traffic…</div>;
-
-	const degraded = data.totals.degraded_turns;
-
-	return (
-		<section className="space-y-2">
-			<div className="flex items-center justify-between">
-				<h2 className="text-sm font-medium text-ink-800">
-					Field-box traffic
-					<span className="ml-2 text-micro font-normal text-ink-600">
-						{fmtCount(data.totals.homed_users)} users placed ·{' '}
-						{fmtCount(data.totals.active_users)} active ·{' '}
-						{fmtBytes(data.totals.request_bytes + data.totals.response_bytes)} over {data.window_hours}h
-					</span>
-				</h2>
-				<select
-					value={hours}
-					onChange={(e) => setHours(Number(e.target.value))}
-					className="rounded border border-ink-300 px-1.5 py-0.5 text-micro"
-				>
-					<option value={1}>1h</option>
-					<option value={24}>24h</option>
-					<option value={168}>7d</option>
-				</select>
-			</div>
-
-			{degraded > 0 && (
-				<div className="rounded border border-ember-300 bg-ember-50 px-2.5 py-1.5 text-micro text-ember-900">
-					<span className="font-medium">{fmtCount(degraded)} turns bypassed their field box.</span>{' '}
-					Those requests left from the cluster IP, not the box the account is labelled for —
-					check <code>LUMID_CLAUDE_FIELD_RELAYS</code> and the relay containers. (Accounts on
-					<span className="font-mono"> central</span> egress from the cluster by design and are not counted here.)
-				</div>
-			)}
-
-			<div className="rounded border border-ink-200 overflow-x-auto">
-				<table className="w-full min-w-[640px] text-micro">
-					<thead className="bg-ink-50 text-ink-600">
-						<tr>
-							<th className="text-left  font-medium px-2.5 py-1">Box</th>
-							{/* Users before the byte columns on purpose: rebalancing is
-							    decided on people first, load second. Rendered
-							    "homed/active" — placement, then who actually showed up. */}
-							<th className="text-right font-medium px-2.5 py-1" title="Homed / active users">
-								Users
-							</th>
-							<th className="text-right font-medium px-2.5 py-1">In</th>
-							<th className="text-right font-medium px-2.5 py-1">Out</th>
-							<th className="text-right font-medium px-2.5 py-1">Turns</th>
-							{/* NOT the quota number, and deliberately not called "Tokens".
-							    This column is raw input+output from claude_session_turns,
-							    which (a) is only written for users who have session
-							    recording ON, (b) has no cache columns at all, so cached
-							    prompt tokens land inside "input", and (c) applies no model
-							    weighting. The per-user table and the caps use
-							    ClaudeWeightedTokensSQL over usage_events instead — the same
-							    expression the proxy's admission gate uses. Over one 7-day
-							    window the two read 1.55B vs 94.7M on "input" alone, so
-							    presenting both as "Tokens" invited exactly the comparison
-							    that cannot hold. */}
-							<th
-								className="text-right font-medium px-2.5 py-1"
-								title={
-									'Raw input+output from RECORDED turns only — not a quota figure.\n' +
-									'• Only counts users with session recording enabled\n' +
-									'• Excludes cache read/write tokens (usually the bulk of the draw)\n' +
-									'• No model weighting\n' +
-									'For quota, read the per-user table below.'
-								}
-							>
-								Recorded tok
-							</th>
-							<th className="text-left  font-medium px-2.5 py-1">Routing</th>
-						</tr>
-					</thead>
-					<tbody>
-						{data.boxes.length === 0 && (
-							<tr><td colSpan={7} className="px-2.5 py-2 text-ink-600">No recorded turns in this window.</td></tr>
-						)}
-						{data.boxes.map((b) => {
-							const labelled = b.field_box !== '';
-							const idle = b.turns === 0;
-								const isCentral = b.field_box === 'central';
-								const bad = labelled && !isCentral && b.not_via_relay > 0;
-							return (
-								<tr
-										key={b.field_box || '(direct)'}
-										className={`border-t border-ink-100 ${idle ? 'opacity-60' : ''}`}
-									>
-									<td className="px-2.5 py-1 font-medium text-ink-800">
-										{b.field_box || <span className="text-ink-600">(direct)</span>}
-										{b.fingerprint && (
-											<span
-												className="ml-1.5 rounded bg-ink-100 px-1 py-0.5 font-mono text-nano font-normal text-ink-600 cursor-default"
-												title={
-													`${b.fingerprint.user_agent}\n` +
-													`${b.fingerprint.os}/${b.fingerprint.arch} · ${b.fingerprint.runtime}\n` +
-													(b.fingerprint.override
-														? 'explicit override — does not rotate'
-														: b.fingerprint.rotates_at
-															? `rotates ${new Date(b.fingerprint.rotates_at).toLocaleDateString()}`
-															: '')
-												}
-											>
-												{b.fingerprint.package_version}
-											</span>
-										)}
-									</td>
-									<td
-										className={`px-2.5 py-1 text-right font-mono ${b.homed_users > 0 ? 'text-ink-800' : 'text-ink-600'}`}
-										title={
-											`${b.homed_users} user(s) homed on this box's account (current placement) · ` +
-											`${b.active_users} distinct user(s) actually routed through it in this window`
-										}
-									>
-										{fmtCount(b.homed_users)}
-										<span className="ml-1 font-normal text-ink-600">/{fmtCount(b.active_users)}</span>
-									</td>
-									<td className="px-2.5 py-1 text-right font-mono text-ink-600">{fmtBytes(b.request_bytes)}</td>
-									<td className="px-2.5 py-1 text-right font-mono text-ink-600">{fmtBytes(b.response_bytes)}</td>
-									<td className="px-2.5 py-1 text-right font-mono text-ink-600">{fmtCount(b.turns)}</td>
-									<td
-										className="px-2.5 py-1 text-right font-mono text-ink-600"
-										title={
-											'Recorded turns only, raw input+output, no cache, no model weighting — ' +
-											'not comparable to the per-user token figures below.'
-										}
-									>
-										{fmtCount(b.input_tokens + b.output_tokens)}
-									</td>
-									<td className="px-2.5 py-1">
-										{idle ? (
-											// A configured box with no turns in this window. Must NOT
-											// render "all relayed" — that would be a health claim about
-											// traffic that never happened.
-											<span className="text-ink-600">no traffic</span>
-										) : !labelled ? (
-											<span className="text-ink-600">direct by design</span>
-										) : isCentral ? (
-											// central is cluster-direct by design — via_relay is always
-											// false, so "direct" is the honest neutral rendering, not a
-											// degradation flag.
-											<span className="text-ink-600">direct</span>
-										) : bad ? (
-											<span className="text-ember-600">
-												{fmtCount(b.via_relay)} relayed · {fmtCount(b.not_via_relay)} direct
-											</span>
-										) : (
-											<span className="text-gold-700">all relayed</span>
-										)}
-									</td>
-								</tr>
-							);
-						})}
-					</tbody>
-				</table>
-			</div>
-			<details className="text-nano text-ink-600">
-				<summary className="cursor-pointer select-none hover:text-ink-600">What these columns mean</summary>
-				<p className="mt-1">
-				Users read <span className="font-mono">homed/active</span>: homed is who is assigned to the
-				box's account right now (the balancing number, not windowed); active is who actually routed
-				through it in the window. Active overlaps between boxes because leases rotate, and misses
-				users who opted out of transcript recording — read it as a floor.
-				Sizes are true wire bytes, unaffected by the transcript cap.
-				{' '}<span className="font-mono">Recorded tok</span> is raw input+output from those same
-				recorded turns — it excludes cache tokens and applies no model weighting, so it is a
-				traffic-shape indicator and <strong>not</strong> a quota figure. Quota is the weighted
-				per-user number below, computed with the same expression the proxy's admission gate uses.
-				{data.signal_since
-					? ` Routing verified for turns since ${new Date(data.signal_since).toLocaleString()}.`
-					: ' Routing verification has no data yet.'}
-				</p>
-			</details>
 		</section>
 	);
 }
@@ -3026,90 +2777,6 @@ function OpenRouterBalancePanel() {
 	);
 }
 
-// ClaudeApiKeysPanel — direct Anthropic API keys (not pooled accounts): input/output tokens per key and whether the
-// key still has balance. Anthropic exposes neither without an Admin key, so the numbers are counted from calls made
-// through the operator's claude-call helper (only a label like "key1" and token counts reach us, never the key).
-// Clear zeroes the counters; usage history is kept server-side. Hidden until the first call is reported.
-const API_KEY_STATUS: Record<string, { label: string; cls: string }> = {
-	working: { label: 'working', cls: 'text-ink-700' },
-	no_balance: { label: 'no balance', cls: 'text-brick-700 font-medium' },
-	rate_limited: { label: 'rate limited', cls: 'text-ember-700' },
-	rejected: { label: 'rejected', cls: 'text-brick-700 font-medium' },
-	error: { label: 'error', cls: 'text-ember-700' },
-};
-
-function ClaudeApiKeysPanel() {
-	const [data, setData] = useState<ClaudeApiKeyUsageResp | null>(null);
-	const [busy, setBusy] = useState(false);
-
-	const load = useCallback(() => {
-		fetchClaudeApiKeyUsage().then(setData).catch(() => { /* degrade silently — panel stays hidden */ });
-	}, []);
-	useEffect(() => {
-		load();
-		const t = window.setInterval(load, 15_000);
-		return () => window.clearInterval(t);
-	}, [load]);
-
-	if (!data || data.keys.length === 0) return null;
-
-	const clear = async () => {
-		if (!window.confirm('Reset all API-key token counters to zero? Per-key status is kept.')) return;
-		setBusy(true);
-		try { await adminClearClaudeApiKeyUsage(); load(); } finally { setBusy(false); }
-	};
-
-	const working = data.keys.filter((k) => k.status === 'working').length;
-	const since = data.cleared_at ? new Date(data.cleared_at).toLocaleString() : 'the first call';
-
-	return (
-		<section className="h-full rounded-lg border border-border bg-card px-4 py-3" data-testid="claude-api-keys">
-			<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-				<span className="eyebrow text-ink-600">Claude API keys</span>
-				<span className="text-meta tabular-nums text-ink-700">{working} of {data.keys.length} working</span>
-				<span className="text-caption text-ink-600">since {since}</span>
-				<button
-					type="button"
-					onClick={clear}
-					disabled={busy}
-					className="ml-auto text-micro rounded border border-border px-2 py-0.5 text-ink-700 hover:bg-plum-100 disabled:opacity-50"
-				>
-					{busy ? 'Clearing…' : 'Clear'}
-				</button>
-			</div>
-			<div className="mt-2 overflow-x-auto">
-				<table className="w-full text-micro">
-					<thead>
-						<tr className="text-ink-600">
-							<th className="text-left font-normal pr-3">Key</th>
-							<th className="text-right font-normal px-2">Input</th>
-							<th className="text-right font-normal px-2">Output</th>
-							<th className="text-right font-normal px-2">Calls</th>
-							<th className="text-left font-normal px-2">Status</th>
-							<th className="text-left font-normal pl-2">Last used</th>
-						</tr>
-					</thead>
-					<tbody>
-						{data.keys.map((k) => {
-							const st = API_KEY_STATUS[k.status] ?? { label: k.status, cls: 'text-ink-700' };
-							return (
-								<tr key={k.key} className="border-t border-border">
-									<td className="pr-3 py-0.5 font-mono text-ink-800">{k.key === 'pat' ? 'lum.id PAT' : k.key}</td>
-									<td className="text-right px-2 font-mono tabular-nums">{fmtTokens(k.in)}</td>
-									<td className="text-right px-2 font-mono tabular-nums">{fmtTokens(k.out)}</td>
-									<td className="text-right px-2 font-mono tabular-nums">{k.calls}</td>
-									<td className={`px-2 ${st.cls}`}>{st.label}</td>
-									<td className="pl-2 text-ink-600">{k.last ? new Date(k.last).toLocaleString() : '—'}</td>
-								</tr>
-							);
-						})}
-					</tbody>
-				</table>
-			</div>
-		</section>
-	);
-}
-
 // VastBalancePanel — the prepaid GPU side (2026-11-29, operator: "lum.id/code shows vast credit balance, replaced
 // the 'pooled accounts' tab"). Vast stops every instance when the credit is gone, so it says what is left, what is
 // burning and how long that lasts. Words from lib/vast-credit.ts (tested); the key never leaves identity.
@@ -3372,7 +3039,7 @@ export default function StudioClaudeQuota() {
 							</div>
 						)}
 					</section>
-					<ThroughputPanel show="main" pub />
+					<ThroughputPanel pub />
 					{/* Machines only: how every site's GPUs are split and what is free. No renters (that half is admin). */}
 					<GpusTab show="machines" compact />
 				</>
@@ -3423,7 +3090,7 @@ export default function StudioClaudeQuota() {
 							</div>
 						) : null}
 					</section>
-					<ThroughputPanel show="main" />
+					<ThroughputPanel />
 					{/* Every GPU machine at every site and how its cards are split; who holds them is on Users / Keys.
 					    Last on the page: it is the longest table, and the quota above is what this page is for. Reads the admin list
 					    like the bar above and Who has what on Users / Keys, so all three count the same sandboxes. */}
@@ -3438,7 +3105,6 @@ export default function StudioClaudeQuota() {
 						<OpenRouterBalancePanel />
 						<VastBalancePanel />
 					</div>
-					<ClaudeApiKeysPanel />
 
 					{/* Pooled NUS SoC LLM gateway keys (management; throughput is on Overview). */}
 					<SocKeysPanel />
@@ -3459,15 +3125,6 @@ export default function StudioClaudeQuota() {
 						</p>
 					)}
 					{userUsage && <UserUsageSection usage={userUsage} countdown={countdown} onReset={() => loadUserUsage(true)} isSuper={isSuper} pools={pools} credits={credits} onAddCredit={setAddCreditTo} />}
-
-					{/* Everyone's credit, people who never used the Claude pool included (operator 2026-12-23). */}
-					<UserCreditPanel credits={credits} onAdd={isSuper ? setAddCreditTo : undefined} />
-
-					{/* On-prem GPU backends' throughput (moved here from Overview, operator 2026-12-15). */}
-					<ThroughputPanel show="onprem" />
-
-					{/* Per-field-box traffic + relay health (which box each user's account egresses through). */}
-					<FieldBoxPanel />
 
 					{/* Every sandbox renter at every site (operator 2026-11-30: "who has what move to the other tab"). */}
 					<WhoHasWhatPanel />
