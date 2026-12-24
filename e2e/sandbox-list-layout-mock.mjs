@@ -20,7 +20,9 @@ const MAP = (site) => ({ site, policy: { dedicated_evict: null, share_gb: null }
 	node: 'luyao-gpu-node-with-a-long-name', ready: true, product: 'NVIDIA RTX PRO 6000 Blackwell Server Edition', memory_gb: 96, cards: 2, advertised: 2, hidden: 0,
 	whole: { total: 2, taken: 2, kai_shared: 0 }, slices: [], shares: null, reslice: null, rentals: [] }] : [] });
 const SBX = [{ id: 'sbx_gpu1', kind: 'gpu', state: 'running', vcpu: 16, mem_mib: 65536, end_at: new Date(Date.now() + 7200_000).toISOString(), metadata: { 'lumid.ssh.name': 'gpu-dev', 'lumid.ssh.user': 'op' } },
-	{ id: 'sbx_cpu1', kind: 'cpu', state: 'paused', vcpu: 2, mem_mib: 4096, end_at: new Date(Date.now() + 3600_000).toISOString(), metadata: { 'lumid.ssh.name': 'nap', 'lumid.ssh.user': 'op' } }];
+	{ id: 'sbx_cpu1', kind: 'cpu', state: 'paused', vcpu: 2, mem_mib: 4096, end_at: new Date(Date.now() + 3600_000).toISOString(), metadata: { 'lumid.ssh.name': 'nap', 'lumid.ssh.user': 'op' } },
+	// An AMD box the AMD site's own list does not return: it must still be on the page.
+	{ id: 'sbx_old', state: 'running', vcpu: 1, mem_mib: 1024, ssh: { site: 'amd', name: 'sbx-unlisted-amd' }, end_at: new Date(Date.now() + 1800_000).toISOString() }];
 
 let failed = 0;
 const expect = (cond, what) => { console.log(`${cond ? '  ✓' : '  ✗'} ${what}`); if (!cond) failed++; };
@@ -51,6 +53,7 @@ try {
 		expect(/2 × RTX PRO 6000 Blackwell Server Edition/.test(types), 'a site box: card count and model');
 		expect(/GPU 1 × H200 NVL/.test(types), 'an sbx GPU box: card count and model');
 		expect(/CPU/.test(types), 'a CPU box says CPU');
+		expect(await page.getByText('sbx-unlisted-amd', { exact: true }).count() === 1, 'an old-site box its site does not list is shown');
 		const over = await table.evaluate((t) => Math.max(document.documentElement.scrollWidth - window.innerWidth, t.parentElement.scrollWidth - t.parentElement.clientWidth));
 		expect(over <= 0, `no sideways scroll of page or table (over by ${over}px)`);
 		await page.getByTestId('sandbox-list-filters').evaluate((e) => e.scrollIntoView({ block: 'start' }));
@@ -58,7 +61,7 @@ try {
 		const names = async () => (await page.getByTestId('sandbox-type').count());
 		const all = await names();
 		await page.getByLabel('Type', { exact: true }).selectOption('GPU');
-		expect(await names() === 3, `GPU filter (got ${await names()})`);
+		expect(await names() === 4, `GPU filter (got ${await names()})`);
 		await page.getByLabel('Search sandboxes').fill('h200');
 		expect(await names() === 1, `search by card (got ${await names()})`);
 		await page.getByRole('button', { name: 'Clear' }).click();

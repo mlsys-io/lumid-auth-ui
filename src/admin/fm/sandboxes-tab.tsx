@@ -787,7 +787,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 		const live = (shells.data?.items ?? []).filter((t) => t.task_type === "ssh" && isSshTaskActive(t));
 		const merged = [
 			// Your boxes on the sandbox service first: new boxes are made there.
-			...sbxShells(mySbx.data?.list ?? [], mySbx.data?.me ?? null, readMade(mySbx.data?.me)),
+			...sbxShells(mySbx.data?.list ?? [], mySbx.data?.me ?? null, readMade(mySbx.data?.me),
+				boxes.data ? new Set(boxes.data.items.map((b) => `${b.site}:${b.name}`)) : null),
 			...(boxes.data?.items ?? []).map(sandboxToShell),
 			...live.map(sshTaskToShell),
 			// Idle machines last: a live session is what someone is looking for, and
