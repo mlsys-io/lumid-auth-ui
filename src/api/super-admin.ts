@@ -5,6 +5,7 @@
 
 import apiClient from './client';
 import type { DataResponse } from './types';
+import type { SandboxRunsPage, SandboxStats } from '@/lib/sandbox-runs';
 
 // ---- /admin/auth-stats ----
 
@@ -1212,6 +1213,17 @@ export interface TokenTotalsResp {
 
 export async function fetchTokenTotals(pub = false): Promise<TokenTotalsResp> {
 	const r = await apiClient.get<DataResponse<TokenTotalsResp>>(`/api/v1/${pub ? 'me/code' : 'admin'}/token-totals`);
+	return r.data.data;
+}
+
+// ── Sandbox runs: own for a person, everyone's for an admin (identity decides).
+export async function fetchSandboxRuns(cursor = '', limit = 25): Promise<SandboxRunsPage> {
+	const r = await apiClient.get<DataResponse<SandboxRunsPage>>('/api/v1/me/code/sandbox-runs', { params: { limit, cursor: cursor || undefined } });
+	return r.data.data;
+}
+
+export async function fetchSandboxStats(): Promise<SandboxStats> {
+	const r = await apiClient.get<DataResponse<SandboxStats>>('/api/v1/me/code/sandbox-stats');
 	return r.data.data;
 }
 

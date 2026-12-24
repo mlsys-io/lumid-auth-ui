@@ -16,6 +16,7 @@ import GpusTab, { useSbxUsage } from "../../admin/fm/gpus-tab";
 import { plainCause } from "../../lib/activity";
 import { AddCreditDialog, CreditChip, UserCreditPanel, useUserCredits, type UserCredits } from "./user-credit";
 import { useAuth } from '../../hooks/useAuth';
+import SandboxRunsSection from './sandbox-runs';
 import { StandaloneFrame } from '@/components/studio/StandaloneFrame';
 import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
@@ -3153,14 +3154,15 @@ function WhoHasWhatPanel() {
 }
 
 export default function StudioClaudeQuota() {
-	const [tab, setTab] = useState<'overview' | 'users'>(() => {
+	const [tab, setTab] = useState<'overview' | 'users' | 'sandboxes'>(() => {
 		try {
-			return localStorage.getItem('code.tab') === 'users' ? 'users' : 'overview';
+			const saved = localStorage.getItem('code.tab');
+			return saved === 'users' || saved === 'sandboxes' ? saved : 'overview';
 		} catch {
 			return 'overview';
 		}
 	});
-	const pickTab = (t: 'overview' | 'users') => {
+	const pickTab = (t: 'overview' | 'users' | 'sandboxes') => {
 		setTab(t);
 		try {
 			localStorage.setItem('code.tab', t);
@@ -3175,6 +3177,7 @@ export default function StudioClaudeQuota() {
 	// /code is open to every signed-in user; a normal user gets the redacted read-only
 	// view (identity /me/code/*): no balances, API keys, account names or Users / Keys tab.
 	const isAdmin = user?.role === 'admin' || isSuper;
+	const shownTab = !isAdmin && tab === 'users' ? 'overview' : tab;
 	const [publicAccounts, setPublicAccounts] = useState<PublicQuotaAccount[] | null>(null);
 	const [accounts, setAccounts] = useState<ClaudeQuotaAccount[] | null>(null);
 	const [userUsage, setUserUsage] = useState<ClaudeUserUsageResp | null>(null);
@@ -3305,21 +3308,21 @@ export default function StudioClaudeQuota() {
 			{/* Two tabs: what the serving paths are doing (Overview) vs who/what is
 			    in the pool (Users / Keys). The choice is remembered per browser.
 			    Lumen: the same underline tabs PageHeader draws for routed views. */}
-			{isAdmin && <div className="-mt-1 mb-2 flex gap-6 border-b border-border" role="tablist">
-				{([['overview', 'Overview'], ['users', 'Users / Keys']] as const).map(([id, label]) => (
+			<div className="-mt-1 mb-2 flex gap-6 border-b border-border" role="tablist">
+				{([['overview', 'Overview'], ...(isAdmin ? [['users', 'Users / Keys'] as const] : []), ['sandboxes', 'Sandbox runs']] as const).map(([id, label]) => (
 					<button
 						key={id}
 						role="tab"
-						aria-selected={tab === id}
+						aria-selected={shownTab === id}
 						onClick={() => pickTab(id)}
 						className={`relative -mb-px border-b-2 pb-2.5 pt-3 text-body font-medium transition-colors duration-180 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${
-							tab === id ? 'border-gold-500 text-ink-900' : 'border-transparent text-ink-600 hover:border-ink-300 hover:text-ink-900'
+							shownTab === id ? 'border-gold-500 text-ink-900' : 'border-transparent text-ink-600 hover:border-ink-300 hover:text-ink-900'
 						}`}
 					>
 						{label}
 					</button>
 				))}
-			</div>}
+			</div>
 
 			{error ? (
 				<div className="text-sm rounded border border-brick-200 bg-brick-50 text-brick-800 px-3 py-2">
@@ -3327,7 +3330,10 @@ export default function StudioClaudeQuota() {
 				</div>
 			) : null}
 
-			{!isAdmin && (
+			{tab === 'sandboxes' && <SandboxRunsSection />}
+
+			{/* A remembered "users" tab from an admin session still shows a normal user their overview. */}
+			{!isAdmin && tab !== 'sandboxes' && (
 				<>
 					<section className="space-y-2">
 						<h2 className="text-sm font-medium text-ink-800">

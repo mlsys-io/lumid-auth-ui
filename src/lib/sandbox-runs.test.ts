@@ -1,0 +1,53 @@
+// Run through src/workflow/workflow.test.ts (the repo has no standalone test runner).
+import { costWords, durationWords, siteName, sizeWordsOfRun, startedByWords, stateWords, type SandboxRun } from "./sandbox-runs";
+
+type Check = { name: string; run: () => void };
+const checks: Check[] = [];
+const check = (name: string, run: () => void) => checks.push({ name, run });
+function eq(actual: unknown, expected: unknown) {
+	if (actual !== expected) throw new Error(`expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+
+const base: SandboxRun = {
+	id: "sbx_1", created_at: "2026-12-24T00:00:00Z", started_at: null, ended_at: null, state: "killed", outcome: "ok",
+	who: "", started_by: "job", template: "python", vcpu: 2, mem_mib: 4096, gpu_cards: 0, seconds: 0, cost_micro: 0,
+};
+
+check("a small cost is not shown as nothing", () => {
+	eq(costWords(0), "$0");
+	eq(costWords(1200), "<$0.01");
+	eq(costWords(1234560000), "$1,234.56");
+});
+check("durations", () => {
+	eq(durationWords(0), "—");
+	eq(durationWords(42), "42 s");
+	eq(durationWords(3725), "1 h 2 m");
+});
+check("size names the share of a card", () => {
+	eq(sizeWordsOfRun(base), "2 vCPU · 4 GiB");
+	eq(sizeWordsOfRun({ ...base, gpu_cards: 0.5, gpu_model: "NVIDIA RTX 4090" }), "2 vCPU · 4 GiB · 0.50 GPU (RTX 4090)");
+});
+check("a job shows its exit code, others how they ended", () => {
+	eq(stateWords({ ...base, job_status: "failed", exit_code: 7, outcome: "failed" }), "failed · exit 7");
+	eq(stateWords({ ...base, end_reason: "api_kill" }), "ended");
+	eq(stateWords({ ...base, outcome: "failed", end_reason: "no_capacity" }), "failed: no capacity");
+});
+check("unknown kinds and sites are shown as they are", () => {
+	eq(startedByWords("new_kind"), "new_kind");
+	eq(siteName(""), "Not placed");
+	eq(siteName("nus"), "NUS");
+});
+
+export const caseCount = checks.length;
+export function run(): number {
+	let failed = 0;
+	for (const c of checks) {
+		try {
+			c.run();
+		} catch (e) {
+			failed++;
+			console.error(`✗ sandbox runs: ${c.name}: ${(e as Error).message}`);
+		}
+	}
+	return failed;
+}
