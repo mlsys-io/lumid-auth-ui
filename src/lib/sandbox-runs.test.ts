@@ -1,5 +1,5 @@
 // Run through src/workflow/workflow.test.ts (the repo has no standalone test runner).
-import { costWords, durationWords, siteName, sizeWordsOfRun, startedByWords, stateWords, type SandboxRun } from "./sandbox-runs";
+import { costWords, durationWords, siteName, gpuWordsOfRun, sizeWordsOfRun, startedByWords, stateWords, typeWordsOfRun, type SandboxRun } from "./sandbox-runs";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -23,9 +23,14 @@ check("durations", () => {
 	eq(durationWords(42), "42 s");
 	eq(durationWords(3725), "1 h 2 m");
 });
-check("size names the share of a card", () => {
+check("size is CPU and memory; type and card are their own column", () => {
 	eq(sizeWordsOfRun(base), "2 vCPU · 4 GiB");
-	eq(sizeWordsOfRun({ ...base, gpu_cards: 0.5, gpu_model: "NVIDIA RTX 4090" }), "2 vCPU · 4 GiB · 0.50 GPU (RTX 4090)");
+	eq(typeWordsOfRun(base), "CPU");
+	eq(gpuWordsOfRun(base), "");
+	const half = { ...base, gpu_cards: 0.5, gpu_model: "NVIDIA RTX 4090" };
+	eq(typeWordsOfRun(half), "GPU");
+	eq(gpuWordsOfRun(half), "0.50 × RTX 4090");
+	eq(gpuWordsOfRun({ ...base, gpu_cards: 2 }), "2 cards");
 });
 check("a job shows its exit code, others how they ended", () => {
 	eq(stateWords({ ...base, job_status: "failed", exit_code: 7, outcome: "failed" }), "failed · exit 7");
