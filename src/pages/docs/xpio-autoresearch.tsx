@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import 'github-markdown-css/github-markdown-light.css';
 
 // /docs/xpio-autoresearch — public, no auth required.
@@ -81,7 +82,7 @@ export default function XpioAutoresearchDoc() {
 				</a>
 			</div>
 			<article className="markdown-body" style={{ background: 'transparent' }}>
-				<ReactMarkdown>{markdown}</ReactMarkdown>
+				<ReactMarkdown remarkPlugins={[remarkGfm]}>{markdown}</ReactMarkdown>
 			</article>
 		</div>
 	);

@@ -9,6 +9,7 @@ import { allowRefresh } from '@/runmesh/utils/apiRateLimiter';
 import { useAuthStore } from '@/runmesh/stores/useAuthStore';
 import { useEnterpriseTip } from '@/runmesh/components/EnterpriseTip';
 import { useLanguage } from '@/runmesh/i18n';
+import { useModalFocus } from '@/hooks/useModalFocus';
 import type { NebulaTaskVo } from '@/runmesh/types';
 interface UsageLog {
   id: string;
@@ -133,6 +134,8 @@ const RechargeModal = ({ onClose, onSuccess }: { onClose: () => void; onSuccess?
   const [selectedPackage, setSelectedPackage] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'online' | 'transfer'>('online');
   const [isProcessing, setIsProcessing] = useState(false);
+  // Escape must not drop the dialog while a payment is being created.
+  const panelRef = useModalFocus(true, () => { if (!isProcessing) onClose(); });
   const [amountError, setAmountError] = useState<string>(''); // 金额错误提示
 
   const packages = [
@@ -365,7 +368,7 @@ const RechargeModal = ({ onClose, onSuccess }: { onClose: () => void; onSuccess?
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-200">
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-label={t('billing.recharge.title')} tabIndex={-1} className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-200 outline-none">
         <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
           <h2 className="text-lg font-bold text-slate-800 flex items-center">
             <Icons.CreditCard className="w-5 h-5 mr-2 text-brand-600" />
@@ -373,6 +376,7 @@ const RechargeModal = ({ onClose, onSuccess }: { onClose: () => void; onSuccess?
           </h2>
           <button
             onClick={onClose}
+            aria-label={t('billing.detail.close')}
             className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors"
           >
             <Icons.X className="w-5 h-5" />

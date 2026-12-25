@@ -488,6 +488,12 @@ export default function DataLakeViewer({ config }: { config?: Record<string, unk
     setView(null);
     setSelState(s);
   };
+  // Below md there is room for one pane: the tree, or what was picked from it.
+  const picked = view === "markets" || sel !== null;
+  const backToTables = () => {
+    setView(null);
+    setSelState(null);
+  };
   const [openInst, setOpenInst] = useState<Record<string, boolean>>(
     () => Object.fromEntries(LAKE_INSTANCES.map((i, idx) => [i.id, idx === 0 || (i.id === "findata" && params.get("view") === "markets")])),
   );
@@ -582,7 +588,7 @@ export default function DataLakeViewer({ config }: { config?: Record<string, unk
 
       <div className="flex gap-4 flex-1 min-h-0">
         {/* Left: tree */}
-        <div className="w-[340px] flex-shrink-0 flex flex-col border border-ink-200 rounded">
+        <div className={`${picked ? "hidden md:flex" : "flex"} w-full md:w-[340px] flex-shrink-0 flex-col border border-ink-200 rounded`}>
           <div className="p-2 border-b border-ink-200">
             <input
               value={filter}
@@ -660,7 +666,14 @@ export default function DataLakeViewer({ config }: { config?: Record<string, unk
         </div>
 
         {/* Right: detail */}
-        <div className="flex-1 flex flex-col min-w-0 border border-ink-200 rounded p-3">
+        <div className={`${picked ? "flex" : "hidden md:flex"} flex-1 flex-col min-w-0 border border-ink-200 rounded p-3`}>
+          <button
+            type="button"
+            onClick={backToTables}
+            className="md:hidden self-start mb-2 py-1.5 pr-3 text-caption font-medium text-plum-700"
+          >
+            ← All tables
+          </button>
           {view === "markets" ? (
             <div className="flex-1 min-h-0 overflow-auto">
               <Suspense fallback={<div className="lumen-skeleton h-64 rounded-xl" role="status" aria-label="Loading" />}>

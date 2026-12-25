@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { APP_DOCS, fetchAppDoc } from '@/lib/app-docs';
 import { Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import 'github-markdown-css/github-markdown-light.css';
 
 // /docs/quant-quickstart — PUBLIC, no auth required (like /docs/xpio-autoresearch).
@@ -42,7 +43,7 @@ export default function QuantQuickstartDoc() {
 				</div>
 			) : (
 				<article className="markdown-body" style={{ background: 'transparent' }}>
-					<ReactMarkdown>{markdown}</ReactMarkdown>
+					<ReactMarkdown remarkPlugins={[remarkGfm]}>{markdown}</ReactMarkdown>
 				</article>
 			)}
 		</div>
