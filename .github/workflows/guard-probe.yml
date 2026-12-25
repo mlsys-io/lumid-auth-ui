@@ -1,0 +1,7 @@
+name: guard probe
+on: pull_request
+jobs:
+  probe:
+    runs-on: sbx-lumid-ui
+    steps:
+      - run: echo "this must never run"
