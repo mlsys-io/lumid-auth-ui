@@ -39,7 +39,10 @@ COPY package*.json ./
 RUN if [ -f package-lock.json ]; then npm ci --legacy-peer-deps; else npm install --legacy-peer-deps; fi
 COPY . .
 RUN printf 'VITE_API_BASE_URL=%s\nVITE_ME_API_BASE=%s\n' "$VITE_API_ORIGIN" "$VITE_API_ORIGIN" > .env.production.local
-RUN npm run build
+# Without the args (our own builder passes none) the commit comes from .git/HEAD, a bare sha in a build from git.
+RUN export GIT_SHA="${GIT_SHA:-$(grep -xE '[0-9a-f]{40}' .git/HEAD 2>/dev/null || true)}" \
+           BUILD_TIME="${BUILD_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" && \
+    npm run build
 # Precompress every static asset at MAX brotli (q11) + max gzip (-9), so nginx
 # serves the precompressed file with zero per-request CPU. Brotli is ~20%
 # smaller than gzip — the main lever for the cold first-load over the FRP tunnel.
