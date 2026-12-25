@@ -14,9 +14,10 @@ env:
 
 jobs:
   build-and-push:
-    # Release tags are built on our own builder while the repository variable SBX_CD is "on" (deploy_infra
-    # k8s-lift/sbx-jobs/jobs/lumid-ui-release.yaml).
-    if: ${{ !(vars.SBX_CD == 'on' && startsWith(github.ref, 'refs/tags/v')) }}
+    # While the repository variable SBX_CD is "on", our own builder makes the images: release tags as they are cut
+    # (deploy_infra k8s-lift/sbx-jobs/jobs/lumid-ui-release.yaml), `dev` and nightly once a day (lumid-ui-branch.yaml).
+    # Starting this workflow by hand on `dev` still builds here.
+    if: ${{ !(vars.SBX_CD == 'on' && github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/dev')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -102,7 +103,7 @@ jobs:
   # Updater tracks (^nightly-). The nightly ingress proxies /api,/oauth,
   # /.well-known,/inbox-api on nightly.lum.id to the landing routing hub.
   build-and-push-nightly:
-    if: github.ref == 'refs/heads/dev'
+    if: ${{ github.ref == 'refs/heads/dev' && !(vars.SBX_CD == 'on' && github.event_name == 'push') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
