@@ -186,7 +186,7 @@ function Describe({ intent, setIntent, onGo }: { intent: string; setIntent: (s: 
 
 			<div className="relative">
 				<div className="absolute inset-0 flex items-center"><div className="w-full border-t border-slate-200" /></div>
-				<div className="relative flex justify-center"><span className="px-3 bg-white text-[10px] uppercase tracking-wider text-slate-400">or describe your own</span></div>
+				<div className="relative flex justify-center"><span className="px-3 bg-white text-nano uppercase tracking-wider text-slate-400">or describe your own</span></div>
 			</div>
 
 			<textarea value={intent} onChange={(e) => setIntent(e.target.value)} rows={3}
@@ -216,15 +216,15 @@ function Assemble({ drafted, steps, revealed, activeStage }: { drafted: DraftedS
 						<div className="min-w-0 flex-1">
 							<div className="flex items-center gap-2">
 								<span className="text-[13px] font-medium text-slate-800">{(drafted?.skill_summaries?.find((x) => x.name === s.skill)?.display_name) || s.skill}</span>
-								<span className="text-[9px] uppercase tracking-wide rounded-full px-1.5 py-px border border-slate-200 text-slate-500">{STAGE_OF(s)}</span>
-								{s.id === "risk_gate" && <span className="inline-flex items-center gap-0.5 text-[9px] text-gold-700"><Shield className="w-3 h-3" />risk officer</span>}
+								<span className="text-nano uppercase tracking-wide rounded-full px-1.5 py-px border border-slate-200 text-slate-500">{STAGE_OF(s)}</span>
+								{s.id === "risk_gate" && <span className="inline-flex items-center gap-0.5 text-nano text-gold-700"><Shield className="w-3 h-3" />risk officer</span>}
 							</div>
-							{s.why && <div className="text-[11px] text-slate-500 mt-0.5">{s.why}</div>}
+							{s.why && <div className="text-micro text-slate-500 mt-0.5">{s.why}</div>}
 						</div>
 						<Check className="w-3.5 h-3.5 text-gold-500 flex-shrink-0 mt-0.5" />
 					</div>
 				))}
-				{revealed < steps.length && <div className="text-[11px] text-slate-300 pl-3">…</div>}
+				{revealed < steps.length && <div className="text-micro text-slate-300 pl-3">…</div>}
 			</div>
 		</div>
 	);
@@ -243,9 +243,9 @@ function Review({ drafted, schedule, setSchedule, installing, onInstall, onBack 
 
 			{drafted.goal?.primary && (
 				<div className="rounded-xl border border-gold-200/70 bg-gradient-to-br from-gold-50/80 to-white p-3">
-					<div className="text-[10px] uppercase tracking-wide text-gold-700/70 font-semibold">Goal</div>
+					<div className="text-nano uppercase tracking-wide text-gold-700/70 font-semibold">Goal</div>
 					<div className="text-[13px] text-slate-800 font-medium">{drafted.goal.primary}</div>
-					{drafted.goal.tracked && <div className="text-[10px] text-slate-400 mt-1">tracks {drafted.goal.tracked.join(" · ")}</div>}
+					{drafted.goal.tracked && <div className="text-nano text-slate-400 mt-1">tracks {drafted.goal.tracked.join(" · ")}</div>}
 				</div>
 			)}
 
@@ -257,18 +257,18 @@ function Review({ drafted, schedule, setSchedule, installing, onInstall, onBack 
 						<span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${s.id === "risk_gate" ? "bg-gold-500" : "bg-gold-400"}`} />
 						<span className="text-[12px] text-slate-700 flex-1 truncate">{(drafted.skill_summaries?.find((x) => x.name === s.skill)?.display_name) || s.skill}</span>
 						{s.id === "risk_gate" && <Shield className="w-3 h-3 text-gold-600" />}
-						<span className="text-[9px] uppercase tracking-wide text-slate-400">{s.stage}</span>
+						<span className="text-nano uppercase tracking-wide text-slate-400">{s.stage}</span>
 					</div>
 				))}
 			</div>
 
 			{/* Schedule picker */}
 			<div>
-				<div className="text-[10px] uppercase tracking-wide text-slate-400 font-semibold mb-1.5 flex items-center gap-1"><Clock className="w-3 h-3" />Schedule</div>
+				<div className="text-nano uppercase tracking-wide text-slate-400 font-semibold mb-1.5 flex items-center gap-1"><Clock className="w-3 h-3" />Schedule</div>
 				<div className="flex flex-wrap gap-1.5">
 					{SCHEDULES.map((s) => (
 						<button key={s.cron} onClick={() => setSchedule(s.cron)}
-							className={`text-[11px] rounded-full px-2.5 py-1 border transition-colors ${schedule === s.cron ? "bg-gold-500 text-white border-gold-500" : "bg-white text-slate-600 border-slate-200 hover:border-gold-300"}`}>
+							className={`text-micro rounded-full px-2.5 py-1 border transition-colors ${schedule === s.cron ? "bg-gold-500 text-white border-gold-500" : "bg-white text-slate-600 border-slate-200 hover:border-gold-300"}`}>
 							{s.label}
 						</button>
 					))}

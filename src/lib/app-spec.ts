@@ -430,9 +430,22 @@ export function setDashboard(text: string, tiles: DashTile[]): string {
 	return String(d);
 }
 
+/** A title as an id, up to `max` characters: a word said twice in a row is said once, and a long title is cut between
+ *  words, never inside one ("…_deploym"). */
+export function slugWords(title: string, max = 40): string {
+	const words = title.toLowerCase().split(/[^a-z0-9]+/).filter((w, i, all) => w && (w !== all[i - 1] || /^\d/.test(w)));
+	let out = "";
+	for (const w of words) {
+		const next = out ? `${out}_${w}` : w.slice(0, max);
+		if (next.length > max) break;
+		out = next;
+	}
+	return out;
+}
+
 /** A node id from a title: lower snake case, unique among `taken`. */
 export function nodeIdFrom(title: string, taken: Iterable<string>): string {
-	const base = title.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "node";
+	const base = slugWords(title) || "node";
 	const used = new Set(taken);
 	let id = base, i = 2;
 	while (used.has(id)) id = `${base}_${i++}`;

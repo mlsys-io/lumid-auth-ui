@@ -4,7 +4,8 @@ import { BookOpen, FlaskConical, LineChart, ShieldCheck } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent } from '../../components/ui/card';
 
-// Logged-out landing at lum.id/ (GOALS.md §6.14, persona stage J1).
+// What Lumid is, for a logged-out visitor (GOALS.md §6.14, persona stage J1): /auth/welcome, linked from the login
+// page. nginx sends a bare lum.id/ to the login form, so "/" shows this only where that redirect is absent.
 //
 // Until 2026-09-28 a logged-out visit to `/` was 302'd straight to
 // /auth/login — a bare "Welcome Back" form that never said what Lumid is, so
@@ -39,9 +40,9 @@ export default function Landing() {
 	}, []);
 
 	return (
-		<div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 px-4 py-10">
+		<div className="min-h-screen flex items-center justify-center lumen-paper bg-background px-4 py-10">
 			<main className="w-full max-w-3xl">
-				<Card className="shadow-xl border-0 bg-white/80 backdrop-blur-sm">
+				<Card className="rounded-2xl border border-border bg-card shadow-e3">
 					<CardContent className="p-6 sm:p-10 space-y-8">
 						<header className="text-center space-y-4">
 							<img
@@ -51,10 +52,10 @@ export default function Landing() {
 								className="mx-auto h-12 w-auto select-none"
 								draggable={false}
 							/>
-							<h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
+							<h1 className="font-display text-h1 font-medium">
 								Lumid: Auto Research for X
 							</h1>
-							<p className="text-base sm:text-lg text-muted-foreground max-w-2xl mx-auto">
+							<p className="text-read sm:text-title text-muted-foreground max-w-2xl mx-auto">
 								Lumid gives one person the research compute, analytics and knowledge of a
 								whole team. Pick a field, and Lumid runs the research for you on a
 								schedule, learning from every run.
@@ -63,12 +64,12 @@ export default function Landing() {
 
 						<section
 							aria-labelledby="landing-example"
-							className="rounded-lg border border-indigo-100 bg-indigo-50/60 p-4 sm:p-5"
+							className="rounded-lg border border-plum-100 bg-plum-50/60 p-4 sm:p-5"
 						>
-							<h2 id="landing-example" className="text-sm font-semibold text-indigo-900">
+							<h2 id="landing-example" className="text-sm font-semibold text-plum-900">
 								Example: Quant Research
 							</h2>
-							<p className="mt-1 text-sm sm:text-base text-indigo-950/80">
+							<p className="mt-1 text-sm sm:text-read text-plum-900/80">
 								Write, backtest and paper-trade prediction-market strategies with an AI that
 								writes them with you. Paper trading only: no real money is involved.
 							</p>
@@ -81,7 +82,7 @@ export default function Landing() {
 							<ul className="grid gap-4 sm:grid-cols-3">
 								{CAN_DO.map(({ icon: Icon, title, body }) => (
 									<li key={title} className="flex gap-3 sm:flex-col sm:gap-2">
-										<Icon className="h-5 w-5 shrink-0 text-indigo-600 mt-0.5" aria-hidden="true" />
+										<Icon className="h-5 w-5 shrink-0 text-plum-600 mt-0.5" aria-hidden="true" />
 										<div>
 											<p className="font-medium leading-snug">{title}</p>
 											<p className="text-sm text-muted-foreground">{body}</p>
@@ -100,15 +101,12 @@ export default function Landing() {
 									<Link to="/auth/login">Sign in</Link>
 								</Button>
 							</div>
-							<p className="text-center text-xs text-muted-foreground">
-								Sign-up needs an invitation code.
-							</p>
 						</div>
 
 						<p className="text-center text-sm">
 							<Link
 								to="/docs/quant-quickstart"
-								className="inline-flex items-center gap-1.5 text-indigo-600 hover:underline"
+								className="inline-flex items-center gap-1.5 text-plum-600 hover:underline"
 							>
 								<BookOpen className="h-4 w-4" aria-hidden="true" />
 								Read the Quant Research Quickstart

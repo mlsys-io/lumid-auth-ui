@@ -75,7 +75,7 @@ check("GPU cards: chips and counts", () => {
 });
 
 check("unavailable note says what it is", () => {
-	eq(unavailableNote("not-ready").startsWith("sbx roster unavailable"), true);
+	eq(unavailableNote("not-ready").includes("isn't available right now"), true);
 	eq(unavailableNote("forbidden").includes("admins"), true);
 });
 

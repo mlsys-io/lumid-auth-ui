@@ -12,7 +12,7 @@
 // Phone (below 640 px, 2026-11-28): one column. The name wraps instead of
 // being cut to "C…", and the status and best result sit under it.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { savePicks, startPicks } from "@/lib/compare-picks";
 import { Link } from "react-router-dom";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Lightbulb, Plus, Search, Scale, X } from "lucide-react";
@@ -220,8 +220,22 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 	};
 
 	const cell = "px-2 py-1.5 align-middle";
+	// "Last runs" takes room only when some row has runs to show.
+	// Beside an open panel the list can be ~340 px: then Name and Status only (the panel shows the numbers).
+	const boxRef = useRef<HTMLDivElement | null>(null);
+	const [tight, setTight] = useState(false);
+	useEffect(() => {
+		const el = boxRef.current;
+		if (!el || typeof ResizeObserver === "undefined") return;
+		const ro = new ResizeObserver(() => setTight(el.clientWidth < 480));
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, []);
+	const hasSpark = !tight && visible.some((r) => !!r.spark);
+	const shownCols = tight ? [] : cols;
+	const span = (tight ? 2 : 4) + (hasSpark ? 1 : 0) + shownCols.length;
 	return (
-		<div className="flex h-full min-h-0 flex-col" data-research-table>
+		<div ref={boxRef} className="flex h-full min-h-0 flex-col" data-research-table>
 			<div className="flex flex-wrap items-center gap-2 pb-2">
 				<label className="relative flex min-w-[10rem] flex-1 items-center">
 					<Search className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-ink-500" aria-hidden />
@@ -243,16 +257,17 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 					</select>
 				</label>
 			</div>
-			<div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto rounded-xl border border-ink-200 bg-card">
-				<table className="w-full table-fixed text-caption">
+			<div className="scrollbar-hide min-h-0 flex-1 overflow-auto rounded-xl border border-ink-200 bg-card">
+				{/* Added columns widen the table (it scrolls sideways) in place of squeezing the names. */}
+				<table className="w-full table-fixed text-caption lg:min-w-[var(--table-min)]" style={{ "--table-min": shownCols.length ? `${40 + shownCols.length * 8}rem` : "0" } as CSSProperties}>
 					<thead className="sticky top-0 z-[1] bg-card">
 						<tr className="border-b border-ink-100 text-left text-micro text-ink-600">
-							<th className={cn(cell, "w-full font-medium sm:w-[30%]")}>Name</th>
-							<th className={cn(cell, "hidden w-[22%] font-medium sm:table-cell")}>Status</th>
-							<th className={cn(cell, "hidden w-[15%] font-medium md:table-cell")}>Last runs</th>
-							<th className={cn(cell, "hidden w-[25%] font-medium sm:table-cell")}>Best result</th>
-							<th className={cn(cell, "hidden w-[8%] font-medium lg:table-cell")}>Last run</th>
-							{cols.map((m) => (
+							<th className={cn(cell, "font-medium")}>Name</th>
+							<th className={cn(cell, "hidden font-medium sm:table-cell", tight ? "w-[42%]" : "w-[24%]")}>Status</th>
+							{hasSpark && <th className={cn(cell, "hidden w-[13%] font-medium md:table-cell")}>Last runs</th>}
+							{!tight && <th className={cn(cell, "hidden w-[24%] font-medium sm:table-cell")}>Best result</th>}
+							{!tight && <th className={cn(cell, "hidden w-[5rem] whitespace-nowrap font-medium lg:table-cell")}>Last run</th>}
+							{shownCols.map((m) => (
 								<th key={m} className={cn(cell, "hidden w-[8rem] font-medium lg:table-cell")} aria-sort={sort?.metric === m ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
 									<span className="inline-flex items-center gap-0.5">
 										<button type="button" className="inline-flex items-center gap-0.5 hover:text-ink-900" onClick={() => setSort((s) => (s?.metric === m ? (s.dir === "asc" ? { metric: m, dir: "desc" } : null) : { metric: m, dir: "asc" }))}
@@ -268,13 +283,13 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 					</thead>
 					<tbody>
 						{visible.map((r) => <TableRow key={r.node.id} r={r} selected={selected === r.node.id} open={!isClosed(r.node)} onToggle={() => toggle(r.node)}
-							onSelect={() => onSelect(r.node.id)} picked={!!r.pick && picked.includes(r.pick)} onPick={r.pick ? () => pick(r.pick!) : undefined} cell={cell}
-							extra={cols.map((m) => (r.ver ? { metric: m, text: cellWords(m, numOf(r, m)) } : { metric: m, text: "" }))} />)}
-						{visible.length === 0 && <tr><td colSpan={5 + cols.length} className="px-3 py-6 text-center text-caption text-ink-600">Nothing matches{q ? ` "${q}"` : ""}.</td></tr>}
+							onSelect={() => onSelect(r.node.id)} tight={tight} hasSpark={hasSpark} picked={!!r.pick && picked.includes(r.pick)} onPick={r.pick ? () => pick(r.pick!) : undefined} cell={cell}
+							extra={shownCols.map((m) => (r.ver ? { metric: m, text: cellWords(m, numOf(r, m)) } : { metric: m, text: "" }))} />)}
+						{visible.length === 0 && <tr><td colSpan={span} className="px-3 py-6 text-center text-caption text-ink-600">Nothing matches{q ? ` "${q}"` : ""}.</td></tr>}
 						{table.ideas.length > 0 && filter === "all" && !q && (
 							<>
-								<tr><td colSpan={5} className="border-t border-ink-100 px-2 pb-1 pt-3"><span className="eyebrow inline-flex items-center gap-1"><Lightbulb className="h-3 w-3 text-ember-600" aria-hidden />Ideas to try</span></td></tr>
-								{table.ideas.map((r) => <TableRow key={r.node.id} r={r} selected={selected === r.node.id} open onToggle={() => {}} onSelect={() => onSelect(r.node.id)} picked={false} cell={cell} />)}
+								<tr><td colSpan={span} className="border-t border-ink-100 px-2 pb-1 pt-3"><span className="eyebrow inline-flex items-center gap-1"><Lightbulb className="h-3 w-3 text-ember-600" aria-hidden />Ideas to try</span></td></tr>
+								{table.ideas.map((r) => <TableRow key={r.node.id} r={r} selected={selected === r.node.id} open onToggle={() => {}} onSelect={() => onSelect(r.node.id)} tight={tight} hasSpark={hasSpark} picked={false} cell={cell} />)}
 							</>
 						)}
 					</tbody>
@@ -294,7 +309,8 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 	);
 }
 
-function TableRow({ r, selected, open, onToggle, onSelect, picked, onPick, cell, extra = [] }: {
+function TableRow({ tight, hasSpark, r, selected, open, onToggle, onSelect, picked, onPick, cell, extra = [] }: {
+	tight: boolean; hasSpark: boolean;
 	extra?: Array<{ metric: string; text: string }>;
 	r: Row; selected: boolean; open: boolean; onToggle: () => void; onSelect: () => void; picked: boolean; onPick?: () => void; cell: string;
 }) {
@@ -320,9 +336,11 @@ function TableRow({ r, selected, open, onToggle, onSelect, picked, onPick, cell,
 							className="h-3.5 w-3.5 flex-shrink-0 accent-plum-700" />
 					) : <span className="w-4 flex-shrink-0" />}
 					<span className={cn("flex-shrink-0 rounded-full", dot)} style={{ width: size, height: size }} aria-hidden />
-					<span className={cn("min-w-0 break-words sm:truncate", r.node.kind === "version" ? "text-ink-800" : "font-medium text-ink-900")} title={r.name}>{r.name}</span>
-					{/* "made from X" is cut with the name, never over the Status column beside it (R15 UI/UX 10). */}
-					{r.sub && r.node.kind !== "experiment" && <span className="min-w-0 max-w-[45%] flex-shrink truncate text-micro text-ink-600" title={r.sub}>{r.sub}</span>}
+					{/* The name wraps to two lines and "made from X" sits under it: side by side, both were cut. */}
+					<span className="min-w-0">
+						<span className={cn("break-words sm:line-clamp-2", r.node.kind === "version" ? "text-ink-800" : "font-medium text-ink-900")} title={r.name}>{r.name}</span>
+						{r.sub && r.node.kind !== "experiment" && <span className="block break-words text-micro text-ink-600 sm:line-clamp-1" title={r.sub}>{r.sub}</span>}
+					</span>
 				</div>
 				{/* Phones: one stacked row — the status and best result under the name,
 				    so the name gets the width (it was cut to "Bac…" at 390 px). */}
@@ -333,8 +351,8 @@ function TableRow({ r, selected, open, onToggle, onSelect, picked, onPick, cell,
 					</div>
 				)}
 			</td>
-			<td className={cn(cell, "hidden truncate sm:table-cell", TONE_TEXT[r.status.tone] ?? "text-ink-700")} title={r.status.text}>{r.status.text}</td>
-			<td className={cn(cell, "hidden md:table-cell")}>
+			<td className={cn(cell, "hidden sm:table-cell", TONE_TEXT[r.status.tone] ?? "text-ink-700")} title={r.status.text}><span className="line-clamp-2 break-words">{r.status.text}</span></td>
+			{hasSpark && <td className={cn(cell, "hidden md:table-cell")}>
 				{spark.length > 0 && (
 					<span className="flex items-center gap-[3px]" aria-label={`Last ${spark.length} runs`}>
 						{spark.map((c, i) => (
@@ -342,9 +360,11 @@ function TableRow({ r, selected, open, onToggle, onSelect, picked, onPick, cell,
 						))}
 					</span>
 				)}
-			</td>
-			<td className={cn(cell, "hidden truncate font-mono tabular-nums text-ink-800 sm:table-cell")} title={r.best}>{r.best}</td>
-			<td className={cn(cell, "hidden truncate text-ink-600 lg:table-cell")}>{r.when}</td>
+			</td>}
+			{!tight && <>
+			<td className={cn(cell, "hidden font-mono tabular-nums text-ink-800 sm:table-cell")} title={r.best}><span className="line-clamp-2 break-words">{r.best}</span></td>
+			<td className={cn(cell, "hidden whitespace-nowrap text-ink-600 lg:table-cell")}>{r.when}</td>
+			</>}
 			{extra.map((x) => <td key={x.metric} className={cn(cell, "hidden truncate font-mono tabular-nums text-ink-800 lg:table-cell")} title={x.text}>{x.text}</td>)}
 		</tr>
 	);

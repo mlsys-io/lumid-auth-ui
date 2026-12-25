@@ -250,7 +250,7 @@ function MarketplaceCard({
         </div>
         <div className="min-w-0 flex-1">
           <h3 className="font-medium text-sm truncate" title={repo.name}>{repo.name}</h3>
-          <p className="text-[11px] text-slate-500 mt-0.5 truncate" title={slug}>
+          <p className="text-micro text-slate-500 mt-0.5 truncate" title={slug}>
             {repo.owner_name ? `${repo.owner_name}/` : ""}{repo.name}
           </p>
         </div>
@@ -271,7 +271,7 @@ function MarketplaceCard({
       </p>
 
       {/* Meta chips */}
-      <div className="mt-3 flex items-center gap-1.5 flex-wrap text-[10px]">
+      <div className="mt-3 flex items-center gap-1.5 flex-wrap text-nano">
         <span className="px-1.5 py-0.5 rounded border border-slate-200 bg-slate-50 text-slate-600 uppercase tracking-wide">
           {repo.kind ?? "app"}
         </span>
@@ -289,7 +289,7 @@ function MarketplaceCard({
 
       {/* Helper line above the CTA — what clicking will do. */}
       {state === "idle" && (
-        <p className="mt-3 text-[10.5px] text-slate-500 leading-snug">
+        <p className="mt-3 text-nano text-slate-500 leading-snug">
           <Sparkles className="inline w-2.5 h-2.5 mr-0.5 text-indigo-400" />
           Clones to your account · runs on its schedule · ~30s to first cycle
         </p>
@@ -309,7 +309,7 @@ function MarketplaceCard({
             </Link>
             <button
               onClick={onRemove}
-              className="w-full text-[11px] text-slate-500 hover:text-rose-600 hover:underline py-0.5 transition"
+              className="w-full text-micro text-slate-500 hover:text-rose-600 hover:underline py-0.5 transition"
               title="Stop running this app and remove its files. Knowledge bank survives."
             >
               Remove from my account
@@ -355,7 +355,7 @@ function MarketplaceCard({
       </div>
 
       {errMsg && (
-        <p className="text-[11px] text-rose-600 mt-2 leading-snug" title={errMsg}>
+        <p className="text-micro text-rose-600 mt-2 leading-snug" title={errMsg}>
           {errMsg}
         </p>
       )}

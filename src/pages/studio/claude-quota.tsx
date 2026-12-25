@@ -406,7 +406,7 @@ function AccountRow({
 				<span className="text-nano text-ink-600 w-4">5h</span>
 				<MiniBar pct={acc.five_hour_pct ?? 0} severity={acc.severity} window="short" />
 				<span className={`text-nano font-mono w-8 text-right ${severityText(acc.five_hour_pct ?? 0, acc.severity, 'short')}`}>{Math.round(acc.five_hour_pct ?? 0)}%</span>
-				<span className={`text-nano w-12 ${severityText(acc.five_hour_pct ?? 0, acc.severity, 'short')}`}>↺{fmtTime(acc.five_hour_reset)}</span>
+				<span className={`text-nano w-16 whitespace-nowrap ${severityText(acc.five_hour_pct ?? 0, acc.severity, 'short')}`}>↺{fmtTime(acc.five_hour_reset)}</span>
 			</div>
 
 			{/* 7d bar */}
@@ -414,7 +414,7 @@ function AccountRow({
 				<span className="text-nano text-ink-600 w-4">7d</span>
 				<MiniBar pct={acc.seven_day_pct ?? 0} severity={acc.severity} window="week" />
 				<span className={`text-nano font-mono w-8 text-right ${severityText(acc.seven_day_pct ?? 0, acc.severity, 'week')}`}>{Math.round(acc.seven_day_pct ?? 0)}%</span>
-				<span className={`text-nano w-14 ${severityText(acc.seven_day_pct ?? 0, acc.severity, 'week')}`}>↺{fmtTime(acc.seven_day_reset)}</span>
+				<span className={`text-nano w-16 whitespace-nowrap ${severityText(acc.seven_day_pct ?? 0, acc.severity, 'week')}`}>↺{fmtTime(acc.seven_day_reset)}</span>
 			</div>
 
 			{/* error / stale / re-add */}
@@ -2821,6 +2821,7 @@ function WhoHasWhatPanel() {
 }
 
 export default function StudioClaudeQuota() {
+	useEffect(() => { document.title = 'Tokens and sandboxes · Lumid'; }, []);
 	const [tab, setTab] = useState<'overview' | 'users' | 'sandboxes'>(() => {
 		try {
 			const saved = localStorage.getItem('code.tab');
@@ -3025,13 +3026,13 @@ export default function StudioClaudeQuota() {
 											<span className="text-nano text-ink-600 w-4">5h</span>
 											<MiniBar pct={a.five_hour_pct ?? 0} severity={a.severity} window="short" />
 											<span className={`text-nano font-mono w-8 text-right ${severityText(a.five_hour_pct ?? 0, a.severity, 'short')}`}>{Math.round(a.five_hour_pct ?? 0)}%</span>
-											<span className={`text-nano w-12 ${severityText(a.five_hour_pct ?? 0, a.severity, 'short')}`}>↺{fmtTime(a.five_hour_reset)}</span>
+											<span className={`text-nano w-16 whitespace-nowrap ${severityText(a.five_hour_pct ?? 0, a.severity, 'short')}`}>↺{fmtTime(a.five_hour_reset)}</span>
 										</div>
 										<div className="flex items-center gap-1.5 shrink-0">
 											<span className="text-nano text-ink-600 w-4">7d</span>
 											<MiniBar pct={a.seven_day_pct ?? 0} severity={a.severity} window="week" />
 											<span className={`text-nano font-mono w-8 text-right ${severityText(a.seven_day_pct ?? 0, a.severity, 'week')}`}>{Math.round(a.seven_day_pct ?? 0)}%</span>
-											<span className={`text-nano w-14 ${severityText(a.seven_day_pct ?? 0, a.severity, 'week')}`}>↺{fmtTime(a.seven_day_reset)}</span>
+											<span className={`text-nano w-16 whitespace-nowrap ${severityText(a.seven_day_pct ?? 0, a.severity, 'week')}`}>↺{fmtTime(a.seven_day_reset)}</span>
 										</div>
 										{a.stale && <span className="text-nano text-ink-600">stale</span>}
 									</div>

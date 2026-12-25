@@ -166,8 +166,8 @@ export function totalLine(nodes: SbxNode[]): string {
 
 /** Why the roster is not drawn, in one short line. */
 export function unavailableNote(reason: "forbidden" | "not-ready" | "error"): string {
-	return reason === "forbidden" ? "sbx roster unavailable: CPU server details are shown to admins"
-		: "sbx roster unavailable: CPU and GPU server slots will appear here once it is connected";
+	return reason === "forbidden" ? "Server details are shown to admins only"
+		: "The server list isn't available right now";
 }
 
 

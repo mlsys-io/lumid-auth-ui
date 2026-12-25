@@ -70,6 +70,7 @@ function sessionRowsToMessages(rows: CycleLogRow[]): Message[] {
 	return out;
 }
 import { ChatHero } from './chat/ChatEmptyState';
+import { HomeStarters } from './chat/HomeStarters';
 import { DockedGreeting } from './chat/DockedGreeting';
 import { chatGreeting, oneAsk } from '@/lib/chat-greeting';
 import { setDockedChatHasMessages } from '@/lib/rail-top';
@@ -3033,6 +3034,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 				</form>
 				</div>
 			</footer>
+			{messages.length === 0 && !docked && <HomeStarters onPick={(q) => { setInput(q); (document.querySelector('textarea[aria-label="Message the assistant"]') as HTMLTextAreaElement | null)?.focus(); }} />}
 		</div>
 	);
 }

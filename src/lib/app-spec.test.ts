@@ -234,6 +234,10 @@ check("move into a node, back out, and on an older loop", () => {
 });
 check("nodes: add (unique id), rename, move (no cycles), remove (members move up)", () => {
 	eq(nodeIdFrom("On a real GPU", ["on_a_real_gpu"]), "on_a_real_gpu_2");
+	eq(nodeIdFrom("GPU GPU serving: SLO-aware autoscaling deployment", []), "gpu_serving_slo_aware_autoscaling", "cut between words, a doubled word once");
+	eq(nodeIdFrom("x".repeat(60), []).length, 40, "one long word is still cut");
+	eq(nodeIdFrom("top 1 1", []), "top_1_1", "repeated numbers stay");
+	eq(nodeIdFrom("!!", []), "node");
 	const a = addNode(V2, "Tuned", "real_gpu");
 	let out = renameNode(a.text, "real_gpu", "Sandbox");
 	eq(readAppSpec(out).nodes.find((n) => n.id === "real_gpu")?.title, "Sandbox");

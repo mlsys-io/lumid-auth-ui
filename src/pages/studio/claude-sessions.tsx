@@ -187,6 +187,7 @@ function TurnBlock({ turn }: { turn: ClaudeSessionDetail['turns'][number] }) {
 }
 
 export default function StudioClaudeSessions() {
+	useEffect(() => { document.title = 'Claude sessions · Lumid'; }, []);
 	const [admin, setAdmin] = useState(false);
 	const [canAdmin, setCanAdmin] = useState(false);
 	const [sessions, setSessions] = useState<ClaudeSessionCard[] | null>(null);

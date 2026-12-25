@@ -186,7 +186,7 @@ export default function RunAnswerCard({ app, loop, runId, detail, listRow, cycle
 				<Icon className={cn("w-4 h-4 mt-0.5 flex-shrink-0", a.tone === "failed" ? "text-brick-600" : a.tone === "ok" ? "text-gold-600" : warn ? "text-ember-600" : quiet ? "text-ink-600" : "text-lagoon-600")} aria-hidden />
 				<div className="min-w-0 flex-1">
 					<div className="text-body font-semibold text-ink-900">
-						{a.tone === "running" ? <><span className="lumen-shine">Running</span><WorkingDots /></> : a.headline}
+						{a.tone === "running" ? <><span className="lumen-shine">Running</span><WorkingDots /></> : goalHead?.tone === "over" && a.tone === "ok" ? `${a.headline.replace(/^Succeeded/, "Finished")}, over your goal's limit` : a.headline}
 					</div>
 					{a.sentence && (
 						<div className={cn("text-meta leading-snug", a.tone === "failed" ? "text-brick-800" : "text-ink-700")}>{a.sentence}</div>

@@ -1353,7 +1353,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 						title="Add or remove the SSH keys that let you into your sandboxes"
 						className="inline-flex items-center gap-1.5 rounded-md border border-ink-300 bg-card px-3 py-1.5 text-sm text-ink-700 hover:bg-ink-50">
 						<KeyRound className="h-3.5 w-3.5 text-ink-500" aria-hidden />
-						{keys === null ? "SSH keys" : keys.length === 0 ? "Add an SSH key" : `SSH keys · ${keys.length}`}
+						{keys?.length ? `SSH keys · ${keys.length}` : "SSH keys"}
 					</button>
 				</div>
 
@@ -1370,6 +1370,16 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				</div>
 				{/* WHAT TO MAKE (2026-12-22): a sandbox on the sandbox service, or the old per-site box (every option it ever had)
 				    while the site still makes them, or -- once its site is frozen -- a whole GB10 / AMD 395 rented through sbx. */}
+				{/* What each site still makes comes with its first answer (a few seconds): opening on a guess swapped the whole
+				    form under the person's hands. */}
+				{boxes.loading ? (
+					<div className="space-y-3 py-2" role="status" data-testid="create-loading">
+						<p className="text-meta text-ink-700">Checking what you can start right now…</p>
+						<div className="lumen-skeleton h-8 w-2/3 rounded-md" />
+						<div className="lumen-skeleton h-24 w-full rounded-md" />
+						<div className="lumen-skeleton h-24 w-full rounded-md" />
+					</div>
+				) : (<>
 				<div className="mb-4">
 					<Section title="What to make">
 						<Segmented aria-label="what to make" value={createKind} onChange={(v) => setCreateKind(v)}
@@ -1834,6 +1844,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 						</div>
 					</details>
 				)}
+				</>)}
 				</>)}
 				</div>
 				</div>
@@ -2449,7 +2460,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 			{/* GPUs AT EVERY SITE (2026-11-29, operator: "research-fleet/gpus merge into research-fleet/sandboxes"): every
 			    card, how it is split (whole / MIG slices / shares) and who has it -- for everyone, where renting happens. */}
 			<section id="gpus" className="mt-8 scroll-mt-4" data-testid="sandboxes-gpus">
-				<GpusTab admin={isAdmin} mine />
+				<GpusTab admin={isAdmin} mine refreshButton={false} />
 			</section>
 
 		</TabShell>

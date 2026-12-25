@@ -566,6 +566,8 @@ export default function App() {
               </AuthGuard>
             }
           />
+          {/* What Lumid is, for a visitor: lum.id/ itself goes to the login form, which links here. */}
+          <Route path="/auth/welcome" element={<Landing />} />
           <Route path="/auth/callback" element={<Callback />} />
           <Route path="/auth/forgot-password" element={<ForgotPassword />} />
           <Route path="/auth/reset-password" element={<ResetPassword />} />

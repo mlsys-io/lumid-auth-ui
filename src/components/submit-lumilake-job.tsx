@@ -303,7 +303,7 @@ export function SubmitLumilakeJob({ title, onSuccessPath }: Props) {
 								</div>
 							))}
 						</div>
-						<p className="mt-1 text-[11px] text-slate-500">
+						<p className="mt-1 text-micro text-slate-500">
 							Comma-separated values per input. Matches <code>--input Name=v1,v2</code> on the CLI.
 						</p>
 					</div>

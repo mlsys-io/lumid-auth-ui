@@ -18,6 +18,7 @@ import 'github-markdown-css/github-markdown-light.css';
 // stack_check scorecard.
 
 export default function OperationsDoc() {
+	useEffect(() => { document.title = 'Operations checklist · Lumid'; }, []);
 	const [markdown, setMarkdown] = useState<string>('');
 	const [error, setError] = useState<string>('');
 

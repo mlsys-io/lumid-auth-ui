@@ -148,6 +148,23 @@ const PAGE_META: Array<{
 	},
 ];
 
+/** Tab titles of pages that draw their own header and need nothing in the strip. */
+const PAGE_TITLES: Array<[RegExp, string]> = [
+	[/^\/studio\/data-warehouse/, "Data Warehouse"],
+	[/^\/studio\/research-fleet\/storage/, "Storage"],
+	[/^\/studio\/research-fleet\/services/, "Services"],
+	[/^\/studio\/research-fleet\/api/, "Fleet API"],
+	[/^\/studio\/research-fleet\/sandboxes/, "Sandboxes"],
+	[/^\/studio\/research-fleet/, "Research Fleet"],
+	[/^\/studio\/docs/, "Documentation"],
+	[/^\/studio\/account\/profile/, "Profile"],
+	[/^\/studio\/account\/tokens/, "Access tokens"],
+	[/^\/studio\/account\/billing/, "Billing"],
+	[/^\/studio\/strategies/, "Strategies"],
+	[/^\/studio\/?$/, "Chat"],
+	[/^\/studio\/chat\//, "Chat"],
+];
+
 function deriveMeta(pathname: string) {
 	for (const m of PAGE_META) {
 		if (m.pattern.test(pathname)) return m;
@@ -227,9 +244,10 @@ export default function TopStatusStrip() {
 	// over the registry title.
 	useEffect(() => {
 		const leaf = detailLeafFor(location.pathname);
-		const title = leaf ?? deriveMeta(location.pathname)?.title;
+		const app = appSlug ? appTitle(appSlug) : null;
+		const title = leaf ?? app ?? deriveMeta(location.pathname)?.title ?? PAGE_TITLES.find(([re]) => re.test(location.pathname))?.[1];
 		document.title = title ? `${title} · Lumid` : "Lumid Studio";
-	}, [location.pathname]);
+	}, [location.pathname, appSlug]);
 
 	// On detail routes, the "leaf" name (slug / run-id) lives in the URL
 	// and is more specific than the registry's generic "Workflow" /

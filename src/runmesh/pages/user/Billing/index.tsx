@@ -367,17 +367,17 @@ const RechargeModal = ({ onClose, onSuccess }: { onClose: () => void; onSuccess?
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
-      <div ref={panelRef} role="dialog" aria-modal="true" aria-label={t('billing.recharge.title')} tabIndex={-1} className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-200 outline-none">
-        <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
-          <h2 className="text-lg font-bold text-slate-800 flex items-center">
-            <Icons.CreditCard className="w-5 h-5 mr-2 text-brand-600" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-900/40 backdrop-blur-sm p-4">
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-label={t('billing.recharge.title')} tabIndex={-1} className="bg-card rounded-xl shadow-2xl w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-200 outline-none">
+        <div className="px-6 py-4 border-b border-ink-100 flex justify-between items-center bg-ink-50">
+          <h2 className="text-title font-bold text-ink-800 flex items-center">
+            <Icons.CreditCard className="w-5 h-5 mr-2 text-gold-600" />
             {t('billing.recharge.title')}
           </h2>
           <button
             onClick={onClose}
             aria-label={t('billing.detail.close')}
-            className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors"
+            className="p-2 text-ink-600 hover:text-ink-600 hover:bg-ink-100 rounded-full transition-colors"
           >
             <Icons.X className="w-5 h-5" />
           </button>
@@ -386,7 +386,7 @@ const RechargeModal = ({ onClose, onSuccess }: { onClose: () => void; onSuccess?
         <div className="p-6 space-y-6">
           {/* Fixed Packages */}
           <div>
-            <h3 className="text-sm font-semibold text-slate-900 mb-3">
+            <h3 className="text-sm font-semibold text-ink-900 mb-3">
               {t('billing.recharge.packages')}
             </h3>
             <div className="grid grid-cols-1 gap-3">
@@ -400,14 +400,14 @@ const RechargeModal = ({ onClose, onSuccess }: { onClose: () => void; onSuccess?
                   }}
                   className={`relative border rounded-lg p-4 cursor-pointer transition-all flex justify-between items-center ${
                     selectedPackage === pkg.id
-                      ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500'
-                      : 'border-slate-200 hover:border-brand-200 hover:bg-slate-50'
+                      ? 'border-gold-500 bg-gold-50 ring-1 ring-gold-500'
+                      : 'border-ink-200 hover:border-gold-200 hover:bg-ink-50'
                   }`}
                 >
                   <div>
-                    <div className="font-bold text-slate-800">{pkg.name}</div>
+                    <div className="font-bold text-ink-800">{pkg.name}</div>
                     {pkg.bonus > 0 && (
-                      <div className="text-xs text-green-600 font-medium">
+                      <div className="text-xs text-gold-700 font-medium">
                         {t('billing.recharge.bonus', {
                           symbol: getCurrencySymbol(),
                           amount: pkg.bonus,
@@ -415,12 +415,12 @@ const RechargeModal = ({ onClose, onSuccess }: { onClose: () => void; onSuccess?
                       </div>
                     )}
                   </div>
-                  <div className="text-lg font-bold text-brand-700">
+                  <div className="text-title font-bold text-gold-700">
                     {getCurrencySymbol()}
                     {pkg.amount}
                   </div>
                   {selectedPackage === pkg.id && (
-                    <div className="absolute top-1/2 -left-2 transform -translate-y-1/2 w-4 h-4 bg-brand-500 rounded-full border-2 border-white"></div>
+                    <div className="absolute top-1/2 -left-2 transform -translate-y-1/2 w-4 h-4 bg-gold-500 rounded-full border-2 border-white"></div>
                   )}
                 </div>
               ))}
@@ -429,11 +429,11 @@ const RechargeModal = ({ onClose, onSuccess }: { onClose: () => void; onSuccess?
 
           {/* Custom Amount */}
           <div>
-            <h3 className="text-sm font-semibold text-slate-900 mb-3">
+            <h3 className="text-sm font-semibold text-ink-900 mb-3">
               {t('billing.recharge.customAmount')}
             </h3>
             <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-medium">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-600 font-medium">
                 {getCurrencySymbol()}
               </span>
               <input
@@ -460,21 +460,21 @@ const RechargeModal = ({ onClose, onSuccess }: { onClose: () => void; onSuccess?
                     e.preventDefault();
                   }
                 }}
-                className={`w-full pl-8 pr-4 py-3 border rounded-lg focus:ring-2 outline-none font-bold text-slate-800 ${
+                className={`w-full pl-8 pr-4 py-3 border rounded-lg focus:ring-2 outline-none font-bold text-ink-800 ${
                   amountError
-                    ? 'border-red-500 focus:ring-red-500'
-                    : 'border-slate-300 focus:ring-brand-500'
+                    ? 'border-brick-500 focus:ring-brick-500'
+                    : 'border-ink-300 focus:ring-gold-500'
                 }`}
               />
             </div>
             {amountError && (
-              <p className="mt-2 text-xs text-red-600 font-medium flex items-center">
+              <p className="mt-2 text-xs text-brick-600 font-medium flex items-center">
                 <Icons.AlertCircle className="w-3 h-3 mr-1" />
                 {amountError}
               </p>
             )}
             {!amountError && (
-              <p className="mt-2 text-xs text-slate-500">
+              <p className="mt-2 text-xs text-ink-600">
                 {t('billing.recharge.minAmountHint', {
                   symbol: getCurrencySymbol(),
                   amount: getMinAmount(),
@@ -486,7 +486,7 @@ const RechargeModal = ({ onClose, onSuccess }: { onClose: () => void; onSuccess?
 
           {/* Payment Method */}
           <div>
-            <h3 className="text-sm font-semibold text-slate-900 mb-3">
+            <h3 className="text-sm font-semibold text-ink-900 mb-3">
               {t('billing.recharge.paymentMethod')}
             </h3>
             <div className="grid grid-cols-2 gap-3">
@@ -494,16 +494,16 @@ const RechargeModal = ({ onClose, onSuccess }: { onClose: () => void; onSuccess?
                 onClick={() => handlePaymentMethodChange('online')}
                 className={`border rounded-lg p-3 cursor-pointer flex items-center space-x-3 transition-colors ${
                   paymentMethod === 'online'
-                    ? 'border-brand-500 bg-brand-50'
-                    : 'border-slate-200 hover:bg-slate-50'
+                    ? 'border-gold-500 bg-gold-50'
+                    : 'border-ink-200 hover:bg-ink-50'
                 }`}
               >
-                <Icons.CreditCard className="w-5 h-5 text-slate-600" />
+                <Icons.CreditCard className="w-5 h-5 text-ink-600" />
                 <div className="flex flex-col">
-                  <span className="text-sm font-medium text-slate-800">
+                  <span className="text-sm font-medium text-ink-800">
                     {t('billing.recharge.method.online')}
                   </span>
-                  <span className="text-[10px] text-slate-500">
+                  <span className="text-nano text-ink-600">
                     {t('billing.recharge.method.alipay')}
                   </span>
                 </div>
@@ -512,27 +512,27 @@ const RechargeModal = ({ onClose, onSuccess }: { onClose: () => void; onSuccess?
                 onClick={() => handlePaymentMethodChange('transfer')}
                 className={`border rounded-lg p-3 cursor-pointer flex items-center space-x-3 transition-colors ${
                   paymentMethod === 'transfer'
-                    ? 'border-brand-500 bg-brand-50'
-                    : 'border-slate-200 hover:bg-slate-50'
+                    ? 'border-gold-500 bg-gold-50'
+                    : 'border-ink-200 hover:bg-ink-50'
                 }`}
               >
-                <Icons.Landmark className="w-5 h-5 text-slate-600" />
+                <Icons.Landmark className="w-5 h-5 text-ink-600" />
                 <div className="flex flex-col">
-                  <span className="text-sm font-medium text-slate-800">
+                  <span className="text-sm font-medium text-ink-800">
                     {t('billing.recharge.method.transfer')}
                   </span>
-                  <span className="text-[10px] text-slate-500">
+                  <span className="text-nano text-ink-600">
                     {t('billing.recharge.method.stripe')}
                   </span>
                 </div>
               </div>
               {paymentMethod === 'transfer' && (
-                <div className="col-span-2 p-3 bg-blue-50 border border-blue-100 rounded-lg flex items-start space-x-3">
-                  <Icons.Briefcase className="w-4 h-4 text-blue-600 mt-0.5 shrink-0" />
-                  <div className="text-xs text-blue-800">
+                <div className="col-span-2 p-3 bg-lagoon-50 border border-lagoon-100 rounded-lg flex items-start space-x-3">
+                  <Icons.Briefcase className="w-4 h-4 text-lagoon-600 mt-0.5 shrink-0" />
+                  <div className="text-xs text-lagoon-800">
                     <p className="font-semibold mb-1">{t('billing.recharge.stripe.title')}</p>
                     <p className="mb-1">{t('billing.recharge.stripe.desc')}</p>
-                    <p className="font-medium text-amber-700">
+                    <p className="font-medium text-ember-700">
                       {t('billing.recharge.stripe.notice')}
                     </p>
                   </div>
@@ -542,17 +542,17 @@ const RechargeModal = ({ onClose, onSuccess }: { onClose: () => void; onSuccess?
           </div>
         </div>
 
-        <div className="bg-slate-50 px-6 py-4 border-t border-slate-200 flex justify-end space-x-3">
+        <div className="bg-ink-50 px-6 py-4 border-t border-ink-200 flex justify-end space-x-3">
           <button
             onClick={onClose}
-            className="px-4 py-2 bg-white border border-slate-300 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50"
+            className="px-4 py-2 bg-card border border-ink-300 rounded-lg text-sm font-medium text-ink-700 hover:bg-ink-50"
           >
             {t('dialog.cancel')}
           </button>
           <button
             onClick={handleSubmit}
             disabled={isProcessing}
-            className="px-6 py-2 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 shadow-sm flex items-center disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-6 py-2 bg-gold-600 text-white rounded-lg text-sm font-medium hover:bg-gold-700 shadow-sm flex items-center disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isProcessing ? (
               <>
@@ -633,9 +633,9 @@ const Pagination: React.FC<PaginationProps> = ({
   };
 
   return (
-    <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-between">
+    <div className="px-6 py-4 border-t border-ink-100 flex items-center justify-between">
       <div className="flex items-center space-x-4">
-        <span className="text-xs text-slate-500">
+        <span className="text-xs text-ink-600">
           {t('billing.pagination.summary', {
             start: startItem,
             end: endItem,
@@ -643,11 +643,11 @@ const Pagination: React.FC<PaginationProps> = ({
           })}
         </span>
         <div className="flex items-center space-x-2">
-          <span className="text-xs text-slate-500">{t('billing.pagination.perPage')}</span>
+          <span className="text-xs text-ink-600">{t('billing.pagination.perPage')}</span>
           <select
             value={pageSize}
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            className="border border-slate-200 rounded text-xs py-1 px-2 focus:outline-none focus:ring-1 focus:ring-brand-500"
+            className="border border-ink-200 rounded text-xs py-1 px-2 focus:outline-none focus:ring-1 focus:ring-gold-500"
           >
             <option value={5}>5</option>
             <option value={10}>10</option>
@@ -658,7 +658,7 @@ const Pagination: React.FC<PaginationProps> = ({
       </div>
       <div className="flex items-center space-x-1">
         <button
-          className={`px-3 py-1 border rounded text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 ${currentPage <= 1 ? 'opacity-50 cursor-not-allowed' : ''}`}
+          className={`px-3 py-1 border rounded text-xs font-medium text-ink-600 hover:bg-ink-50 disabled:opacity-50 ${currentPage <= 1 ? 'opacity-50 cursor-not-allowed' : ''}`}
           onClick={() => onPageChange(Math.max(currentPage - 1, 1))}
           disabled={currentPage <= 1}
         >
@@ -667,7 +667,7 @@ const Pagination: React.FC<PaginationProps> = ({
 
         {getPageNumbers().map((page, index) =>
           page === -1 ? (
-            <span key={`ellipsis-${index}`} className="px-2 py-1 text-xs text-slate-400">
+            <span key={`ellipsis-${index}`} className="px-2 py-1 text-xs text-ink-600">
               ...
             </span>
           ) : (
@@ -675,8 +675,8 @@ const Pagination: React.FC<PaginationProps> = ({
               key={page}
               className={`px-3 py-1 border rounded text-xs font-medium ${
                 currentPage === page
-                  ? 'bg-brand-600 border-brand-600 text-white'
-                  : 'text-slate-600 hover:bg-slate-50'
+                  ? 'bg-gold-600 border-gold-600 text-white'
+                  : 'text-ink-600 hover:bg-ink-50'
               }`}
               onClick={() => onPageChange(page)}
             >
@@ -686,7 +686,7 @@ const Pagination: React.FC<PaginationProps> = ({
         )}
 
         <button
-          className={`px-3 py-1 border rounded text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 ${currentPage >= totalPages ? 'opacity-50 cursor-not-allowed' : ''}`}
+          className={`px-3 py-1 border rounded text-xs font-medium text-ink-600 hover:bg-ink-50 disabled:opacity-50 ${currentPage >= totalPages ? 'opacity-50 cursor-not-allowed' : ''}`}
           onClick={() => onPageChange(Math.min(currentPage + 1, totalPages))}
           disabled={currentPage >= totalPages || totalPages === 0}
         >
@@ -995,10 +995,10 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
       title: t('billing.table.usage.task'),
       render: (task) => (
         <div className="flex flex-col">
-          <span className="text-sm font-medium text-slate-900">
+          <span className="text-sm font-medium text-ink-900">
             {task.graphNodeName || task.taskName || task.taskNo || t('taskList.task.unnamed')}
           </span>
-          <span className="text-xs text-slate-400 font-mono mt-0.5">
+          <span className="text-xs text-ink-600 font-mono mt-0.5">
             {task.taskId || (task as any).externalTaskId || '-'}
           </span>
         </div>
@@ -1010,7 +1010,7 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
       render: (task) => {
         const firstUsage = Array.isArray(task.usages) ? task.usages[0] : undefined;
         return (
-          <span className="text-sm text-slate-600 font-medium">
+          <span className="text-sm text-ink-600 font-medium">
             {firstUsage ? getComputeTypeFromUsage(firstUsage) : '-'}
           </span>
         );
@@ -1020,7 +1020,7 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
       key: 'start',
       title: t('billing.table.usage.startTime'),
       render: (task) => (
-        <span className="text-sm text-slate-500">
+        <span className="text-sm text-ink-600">
           {String((task as any).startTimeStr ?? task.startTime ?? '-')}
         </span>
       ),
@@ -1036,7 +1036,7 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
               ? task.durationSeconds
               : undefined;
         return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-medium bg-slate-100 text-slate-700">
+          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-medium bg-ink-100 text-ink-700">
             {formatSecondsToMinSec(sec, t as any)}
           </span>
         );
@@ -1049,7 +1049,7 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
       render: (task) => {
         const cost = (task as any).totalCost ?? (task as any).costAmount ?? undefined;
         return (
-          <span className="text-sm font-bold text-slate-900">
+          <span className="text-sm font-bold text-ink-900">
             {formatCostFull(cost as any, task.costCurrency)}
           </span>
         );
@@ -1093,11 +1093,11 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
           const hasName = Boolean(r.taskName && r.taskName.trim());
           return (
             <div className="flex flex-col">
-              <span className="text-sm font-medium text-slate-900">
+              <span className="text-sm font-medium text-ink-900">
                 {hasName ? r.taskName : r.taskId || '-'}
               </span>
               {hasName ? (
-                <span className="text-xs text-slate-400 font-mono mt-0.5">{r.taskId || '-'}</span>
+                <span className="text-xs text-ink-600 font-mono mt-0.5">{r.taskId || '-'}</span>
               ) : null}
             </div>
           );
@@ -1113,7 +1113,7 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
         key: 'runtime',
         title: t('billing.table.usage.duration'),
         render: (r) => (
-          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-medium bg-slate-100 text-slate-700">
+          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-mono font-medium bg-ink-100 text-ink-700">
             {formatSecondsToMinSec(r.runtimeSec, t as any)}
           </span>
         ),
@@ -1123,7 +1123,7 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
         title: t('billing.table.usage.cost'),
         align: 'right',
         render: (r) => (
-          <span className="text-sm font-bold text-slate-900">
+          <span className="text-sm font-bold text-ink-900">
             {formatCostFull((r.totalCost as any) ?? 0, r.costCurrency)}
           </span>
         ),
@@ -1177,16 +1177,16 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
   };
 
   return (
-    <div className="flex flex-col h-full max-h-full bg-slate-50 overflow-hidden min-w-0">
-      <header className="px-4 sm:px-8 py-4 sm:py-6 bg-white border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sticky top-0 z-10 flex-shrink-0">
+    <div className="flex flex-col h-full max-h-full bg-background overflow-hidden min-w-0">
+      <header className="px-4 sm:px-8 py-4 sm:py-6 bg-background border-b border-ink-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sticky top-0 z-10 flex-shrink-0">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-800">{t('billing.title')}</h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">{t('billing.subtitle')}</p>
+          <h1 className="text-h3 sm:text-h2 font-bold text-ink-800">{t('billing.title')}</h1>
+          <p className="text-xs sm:text-sm text-ink-600 mt-1">{t('billing.subtitle')}</p>
         </div>
         <div className="flex space-x-3 flex-shrink-0">
           <button
             onClick={refreshData}
-            className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center"
+            className="bg-ink-100 hover:bg-ink-200 text-ink-700 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium flex items-center"
           >
             <Icons.Clock className="w-4 h-4 mr-2" />
             <span className="hidden sm:inline">{t('billing.action.refreshList')}</span>
@@ -1194,7 +1194,7 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
           </button>
           <button
             onClick={() => setIsRechargeOpen(true)}
-            className="bg-brand-600 hover:bg-brand-700 text-white px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium shadow-sm flex items-center"
+            className="bg-gold-700 hover:bg-gold-800 text-white px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium shadow-sm flex items-center"
           >
             <Icons.Plus className="w-4 h-4 mr-2" />
             <span className="hidden sm:inline">{t('billing.action.rechargeNow')}</span>
@@ -1208,36 +1208,36 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
           {/* Top Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {/* Balance Card - Visual style */}
-            <div className="md:col-span-2 bg-gradient-to-br from-slate-800 to-slate-900 rounded-xl p-6 text-white shadow-xl relative overflow-hidden group">
-              <div className="absolute top-0 right-0 w-64 h-64 bg-white opacity-5 rounded-full -translate-y-1/2 translate-x-1/4 group-hover:scale-110 transition-transform duration-700"></div>
+            <div className="md:col-span-2 bg-gradient-to-br from-ink-800 to-ink-900 rounded-xl p-6 text-white shadow-xl relative overflow-hidden group">
+              <div className="absolute top-0 right-0 w-64 h-64 bg-card opacity-5 rounded-full -translate-y-1/2 translate-x-1/4 group-hover:scale-110 transition-transform duration-700"></div>
               <div className="relative z-10 flex justify-between items-start h-full flex-col">
                 <div className="w-full flex justify-between items-center">
                   <div className="flex items-center space-x-2">
-                    <div className="p-1.5 bg-white/10 rounded-lg backdrop-blur-sm">
-                      <Icons.Cpu className="w-5 h-5 text-brand-300" />
+                    <div className="p-1.5 bg-card/10 rounded-lg backdrop-blur-sm">
+                      <Icons.Cpu className="w-5 h-5 text-gold-300" />
                     </div>
-                    <span className="font-medium text-slate-300">{t('billing.balance.title')}</span>
+                    <span className="font-medium text-ink-200">{t('billing.balance.title')}</span>
                   </div>
-                  <span className="flex items-center bg-green-500/20 text-green-300 text-xs px-2 py-1 rounded border border-green-500/30 font-medium">
+                  <span className="flex items-center bg-gold-500/20 text-gold-200 text-xs px-2 py-1 rounded border border-gold-500/30 font-medium">
                     <Icons.Zap className="w-3 h-3 mr-1" />
                     {t('billing.balance.billingMode')}
                   </span>
                 </div>
 
                 <div className="mt-6 mb-2">
-                  <h2 className="text-4xl font-bold tracking-tight flex items-baseline">
+                  <h2 className="text-h1 font-bold tracking-tight flex items-baseline">
                     ${(user && user.amount !== undefined ? user.amount : userBalance).toFixed(2)}
-                    <span className="text-sm font-normal text-slate-400 ml-2">USD</span>
+                    <span className="text-sm font-normal text-ink-300 ml-2">USD</span>
                   </h2>
                   {/* Was "approx. N hours of RTX 4090 compute": an invented $0.45/h rate for
                       a card nobody rents here. Say what the balance is for instead. */}
-                  <p className="text-slate-300 text-sm mt-2">{t('billing.balance.available')}</p>
+                  <p className="text-ink-200 text-sm mt-2">{t('billing.balance.available')}</p>
                 </div>
 
                 <div className="w-full mt-6 flex space-x-3">
                   <button
                     onClick={() => setIsRechargeOpen(true)}
-                    className="bg-brand-600 hover:bg-brand-500 text-white px-6 py-2 rounded-lg text-sm font-semibold transition-colors shadow-lg shadow-brand-500/20"
+                    className="bg-gold-700 hover:bg-gold-600 text-white px-6 py-2 rounded-lg text-sm font-semibold transition-colors shadow-e1"
                   >
                     {t('billing.action.recharge')}
                   </button>
@@ -1249,16 +1249,16 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
           </div>
 
           {/* Tabs & Table */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="bg-card rounded-xl border border-ink-200 shadow-sm overflow-hidden">
             {/* The search box and status filter that sat here filtered nothing
                 (the status select had a no-op onChange), so they are gone. */}
-            <div className="border-b border-slate-100 flex">
+            <div className="border-b border-ink-100 flex">
               <button
                 onClick={() => {
                   setActiveTab('usage');
                   setPagination({ pageNum: 1, pageSize: pagination.pageSize });
                 }}
-                className={`px-6 py-4 text-sm font-medium transition-colors border-b-2 flex items-center ${activeTab === 'usage' ? 'border-brand-600 text-brand-600 bg-brand-50/50' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+                className={`px-6 py-4 text-sm font-medium transition-colors border-b-2 flex items-center ${activeTab === 'usage' ? 'border-gold-600 text-gold-600 bg-gold-50/50' : 'border-transparent text-ink-600 hover:text-ink-700'}`}
               >
                 <Icons.List className="w-4 h-4 mr-2" />
                 {t('billing.tab.usage')}
@@ -1268,7 +1268,7 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
                   setActiveTab('transactions');
                   setPagination({ pageNum: 1, pageSize: pagination.pageSize });
                 }}
-                className={`px-6 py-4 text-sm font-medium transition-colors border-b-2 flex items-center ${activeTab === 'transactions' ? 'border-brand-600 text-brand-600 bg-brand-50/50' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
+                className={`px-6 py-4 text-sm font-medium transition-colors border-b-2 flex items-center ${activeTab === 'transactions' ? 'border-gold-600 text-gold-600 bg-gold-50/50' : 'border-transparent text-ink-600 hover:text-ink-700'}`}
               >
                 <Icons.FileText className="w-4 h-4 mr-2" />
                 {t('billing.tab.transactions')}
@@ -1278,8 +1278,8 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
             {/* Loading indicator */}
             {loading && (
               <div className="flex justify-center items-center h-32">
-                <Icons.Zap className="w-6 h-6 animate-spin text-brand-600" />
-                <span className="ml-2 text-slate-600">{t('billing.loading')}</span>
+                <Icons.Zap className="w-6 h-6 animate-spin text-gold-600" />
+                <span className="ml-2 text-ink-600">{t('billing.loading')}</span>
               </div>
             )}
 
@@ -1290,11 +1290,11 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
                   // Nothing rented: say so plainly. The wide table's own empty row sat
                   // inside a horizontal scroller and was cut off at 390 px.
                   <div className="px-6 py-12 text-center">
-                    <Icons.Box className="w-12 h-12 text-slate-300 mx-auto mb-4" />
-                    <h3 className="text-sm font-medium text-slate-600 mb-1">
+                    <Icons.Box className="w-12 h-12 text-ink-600 mx-auto mb-4" />
+                    <h3 className="text-sm font-medium text-ink-600 mb-1">
                       {t('billing.empty.noUsageTitle')}
                     </h3>
-                    <p className="text-slate-500 text-sm">{t('billing.empty.noUsageDesc')}</p>
+                    <p className="text-ink-600 text-sm">{t('billing.empty.noUsageDesc')}</p>
                   </div>
                 ) : activeTab === 'usage' ? (
                   <div className="px-4 py-4">
@@ -1332,7 +1332,7 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
                       empty={{
                         title: t('billing.empty.noUsageTitle'),
                         description: t('billing.empty.noUsageDesc'),
-                        icon: <Icons.Box className="w-12 h-12 text-slate-300" />,
+                        icon: <Icons.Box className="w-12 h-12 text-ink-600" />,
                       }}
                       stickyHeader={false}
                       height="auto"
@@ -1341,40 +1341,40 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
                   </div>
                 ) : totalItems === 0 && usageLogs.length === 0 ? (
                   <div className="px-6 py-12 text-center">
-                    <Icons.Box className="w-12 h-12 text-slate-300 mx-auto mb-4" />
-                    <h3 className="text-sm font-medium text-slate-600 mb-1">
+                    <Icons.Box className="w-12 h-12 text-ink-600 mx-auto mb-4" />
+                    <h3 className="text-sm font-medium text-ink-600 mb-1">
                       {t('billing.empty.noTransactionsTitle')}
                     </h3>
-                    <p className="text-slate-500 text-sm">{t('billing.empty.noTransactionsDesc')}</p>
+                    <p className="text-ink-600 text-sm">{t('billing.empty.noTransactionsDesc')}</p>
                   </div>
                 ) : (
                   <div>
                     <div className="overflow-x-auto -mx-4 sm:mx-0">
-                      <table className="min-w-full w-full table-fixed divide-y divide-slate-100">
-                        <thead className="bg-slate-50">
+                      <table className="min-w-full w-full table-fixed divide-y divide-ink-100">
+                        <thead className="bg-ink-50">
                           <tr>
-                            <th className="w-[20%] px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                            <th className="w-[20%] px-6 py-3 text-left text-xs font-semibold text-ink-600 uppercase tracking-wider">
                               {t('billing.table.transactions.date')}
                             </th>
-                            <th className="w-[20%] px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                            <th className="w-[20%] px-6 py-3 text-left text-xs font-semibold text-ink-600 uppercase tracking-wider">
                               {t('billing.table.transactions.description')}
                             </th>
-                            <th className="w-[20%] px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                            <th className="w-[20%] px-6 py-3 text-left text-xs font-semibold text-ink-600 uppercase tracking-wider">
                               {t('billing.table.transactions.amount')}
                             </th>
-                            <th className="w-[20%] px-6 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                            <th className="w-[20%] px-6 py-3 text-left text-xs font-semibold text-ink-600 uppercase tracking-wider">
                               {t('billing.table.transactions.status')}
                             </th>
                             {/* 操作列（退款）- 需要时取消注释恢复，并恢复下方 tbody 中对应的 td，且将 colSpan 改为 6、表头/列宽按 6 列调整 */}
-                            {/* <th className="w-[20%] px-6 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                            {/* <th className="w-[20%] px-6 py-3 text-right text-xs font-semibold text-ink-600 uppercase tracking-wider">
                               {t('billing.table.transactions.actions')}
                             </th> */}
-                            <th className="w-[20%] px-6 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                            <th className="w-[20%] px-6 py-3 text-right text-xs font-semibold text-ink-600 uppercase tracking-wider">
                               {t('billing.table.transactions.invoice')}
                             </th>
                           </tr>
                         </thead>
-                        <tbody className="bg-white divide-y divide-slate-100">
+                        <tbody className="bg-card divide-y divide-ink-100">
                           {paginatedData.length > 0 ? (
                             (paginatedData as UsageLog[]).map((log) => {
                               // 格式化日期
@@ -1418,22 +1418,22 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
                               };
 
                               return (
-                                <tr key={log.id} className="hover:bg-slate-50 transition-colors">
-                                  <td className="w-[20%] px-6 py-4 text-sm text-slate-500">
+                                <tr key={log.id} className="hover:bg-ink-50 transition-colors">
+                                  <td className="w-[20%] px-6 py-4 text-sm text-ink-600">
                                     {formatDate(log.startTime)}
                                   </td>
-                                  <td className="w-[20%] px-6 py-4 text-sm font-medium text-slate-800">
+                                  <td className="w-[20%] px-6 py-4 text-sm font-medium text-ink-800">
                                     {formatDescription(log.taskName, log.billNo)}
                                   </td>
                                   <td
                                     className={`w-[20%] px-6 py-4 text-sm font-medium ${
-                                      isIncome ? 'text-green-600' : 'text-slate-900'
+                                      isIncome ? 'text-gold-700' : 'text-ink-900'
                                     }`}
                                   >
                                     {formattedAmount}
                                   </td>
                                   <td className="w-[20%] px-6 py-4">
-                                    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-50 text-green-700 border border-green-100">
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gold-50 text-gold-700 border border-gold-100">
                                       {formatStatus(log.payStatus)}
                                     </span>
                                   </td>
@@ -1442,7 +1442,7 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
                                       <button
                                         onClick={() => handleRefundClick(log)}
                                         disabled={!canRequestRefund(log)}
-                                        className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-50 text-amber-700 border border-amber-100 hover:bg-amber-100 disabled:opacity-60 disabled:cursor-not-allowed"
+                                        className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-medium bg-ember-50 text-ember-700 border border-ember-100 hover:bg-ember-100 disabled:opacity-60 disabled:cursor-not-allowed"
                                       >
                                         <Icons.CreditCard className="w-4 h-4 mr-1" />
                                         {t('billing.refund.button')}
@@ -1455,14 +1455,14 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
                                         href={log.invoiceUrl}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        className="text-brand-600 hover:text-brand-700 transition-colors"
+                                        className="text-gold-600 hover:text-gold-700 transition-colors"
                                         title={t('billing.invoice.download')}
                                       >
                                         <Icons.FileText className="w-4 h-4" />
                                       </a>
                                     ) : (
                                       <button
-                                        className="text-slate-400 hover:text-brand-600 transition-colors"
+                                        className="text-ink-600 hover:text-gold-600 transition-colors"
                                         title={t('billing.invoice.unavailable')}
                                         disabled
                                       >
@@ -1476,11 +1476,11 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
                           ) : (
                             <tr>
                               <td colSpan={5} className="px-6 py-12 text-center">
-                                <Icons.Box className="w-12 h-12 text-slate-300 mx-auto mb-4" />
-                                <h3 className="text-sm font-medium text-slate-500 mb-1">
+                                <Icons.Box className="w-12 h-12 text-ink-600 mx-auto mb-4" />
+                                <h3 className="text-sm font-medium text-ink-600 mb-1">
                                   {t('billing.empty.noTransactionsTitle')}
                                 </h3>
-                                <p className="text-slate-400 text-sm">
+                                <p className="text-ink-600 text-sm">
                                   {t('billing.empty.noTransactionsDesc')}
                                 </p>
                               </td>
@@ -1511,12 +1511,12 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
 
       {refundModal.show && refundModal.record && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 w-11/12 max-w-lg max-h-[90vh] overflow-y-auto">
-            <h3 className="text-lg font-bold mb-4">{t('billing.refund.title')}</h3>
-            <div className="space-y-4 text-sm text-slate-700">
+          <div className="bg-card rounded-lg p-6 w-11/12 max-w-lg max-h-[90vh] overflow-y-auto">
+            <h3 className="text-title font-bold mb-4">{t('billing.refund.title')}</h3>
+            <div className="space-y-4 text-sm text-ink-700">
               <p>
                 {t('billing.refund.orderNo')}:
-                <span className="font-mono text-slate-900 ml-2">
+                <span className="font-mono text-ink-900 ml-2">
                   {refundModal.record.orderNo || refundModal.record.billNo || refundModal.record.id}
                 </span>
               </p>
@@ -1529,18 +1529,18 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
                 {Math.abs(refundModal.record.amountValue ?? 0).toFixed(2)}
               </p>
               <div>
-                <label className="block text-sm font-medium text-slate-700">
+                <label className="block text-sm font-medium text-ink-700">
                   {t('billing.refund.reason')}
                 </label>
                 <input
                   type="text"
-                  className="mt-1 block w-full px-3 py-2 border border-slate-300 rounded-md shadow-sm focus:outline-none focus:ring-brand-500 focus:border-brand-500"
+                  className="mt-1 block w-full px-3 py-2 border border-ink-300 rounded-md shadow-sm focus:outline-none focus:ring-gold-500 focus:border-gold-500"
                   value={refundModal.reason}
                   onChange={(e) => setRefundModal((prev) => ({ ...prev, reason: e.target.value }))}
                   placeholder={t('billing.refund.reasonPlaceholder')}
                 />
               </div>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-ink-600">
                 {t('billing.refund.reviewNote') ||
                   'Your request will be reviewed by an administrator.'}
               </p>
@@ -1548,14 +1548,14 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
             <div className="mt-6 flex justify-end space-x-3">
               <button
                 onClick={closeRefundModal}
-                className="px-4 py-2 border border-slate-300 text-sm font-medium rounded-md text-slate-700 bg-white hover:bg-slate-50"
+                className="px-4 py-2 border border-ink-300 text-sm font-medium rounded-md text-ink-700 bg-card hover:bg-ink-50"
               >
                 {t('dialog.cancel')}
               </button>
               <button
                 onClick={handleRefundSubmit}
                 disabled={refundModal.submitting}
-                className="px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-60"
+                className="px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-ember-600 hover:bg-ember-700 disabled:opacity-60"
               >
                 {refundModal.submitting
                   ? t('billing.refund.submitting')
@@ -1568,122 +1568,122 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
 
       {detailModal.show && detailModal.record && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6 w-11/12 max-w-2xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-card rounded-lg p-6 w-11/12 max-w-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-4">
-              <h3 className="text-lg font-bold text-slate-800">{t('billing.detail.title')}</h3>
+              <h3 className="text-title font-bold text-ink-800">{t('billing.detail.title')}</h3>
               <button
                 onClick={closeDetailModal}
-                className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors"
+                className="p-2 text-ink-600 hover:text-ink-600 hover:bg-ink-100 rounded-full transition-colors"
               >
                 <Icons.X className="w-5 h-5" />
               </button>
             </div>
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
-                <div className="bg-slate-50 rounded-lg p-4">
-                  <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1 block">
+                <div className="bg-ink-50 rounded-lg p-4">
+                  <label className="text-xs font-semibold text-ink-600 uppercase tracking-wider mb-1 block">
                     {t('billing.detail.task')}
                   </label>
-                  <p className="text-sm font-medium text-slate-900">
+                  <p className="text-sm font-medium text-ink-900">
                     {detailModal.record.taskName}
                   </p>
-                  <p className="text-xs text-slate-400 font-mono mt-1">{detailModal.record.id}</p>
+                  <p className="text-xs text-ink-600 font-mono mt-1">{detailModal.record.id}</p>
                 </div>
-                <div className="bg-slate-50 rounded-lg p-4">
-                  <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1 block">
+                <div className="bg-ink-50 rounded-lg p-4">
+                  <label className="text-xs font-semibold text-ink-600 uppercase tracking-wider mb-1 block">
                     {t('billing.detail.compute')}
                   </label>
-                  <p className="text-sm font-medium text-slate-900">
+                  <p className="text-sm font-medium text-ink-900">
                     {detailModal.record.computeType}
                   </p>
                 </div>
-                <div className="bg-slate-50 rounded-lg p-4">
-                  <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1 block">
+                <div className="bg-ink-50 rounded-lg p-4">
+                  <label className="text-xs font-semibold text-ink-600 uppercase tracking-wider mb-1 block">
                     {t('billing.detail.startTime')}
                   </label>
-                  <p className="text-sm font-medium text-slate-900">
+                  <p className="text-sm font-medium text-ink-900">
                     {detailModal.record.startTime}
                   </p>
                 </div>
-                <div className="bg-slate-50 rounded-lg p-4">
-                  <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1 block">
+                <div className="bg-ink-50 rounded-lg p-4">
+                  <label className="text-xs font-semibold text-ink-600 uppercase tracking-wider mb-1 block">
                     {t('billing.detail.duration')}
                   </label>
-                  <p className="text-sm font-medium text-slate-900">
+                  <p className="text-sm font-medium text-ink-900">
                     {detailModal.record.duration}
                   </p>
                 </div>
-                <div className="bg-slate-50 rounded-lg p-4">
-                  <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1 block">
+                <div className="bg-ink-50 rounded-lg p-4">
+                  <label className="text-xs font-semibold text-ink-600 uppercase tracking-wider mb-1 block">
                     {t('billing.detail.unitPrice')}
                   </label>
-                  <p className="text-sm font-medium text-slate-900">{detailModal.record.rate}</p>
+                  <p className="text-sm font-medium text-ink-900">{detailModal.record.rate}</p>
                 </div>
-                <div className="bg-slate-50 rounded-lg p-4">
-                  <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1 block">
+                <div className="bg-ink-50 rounded-lg p-4">
+                  <label className="text-xs font-semibold text-ink-600 uppercase tracking-wider mb-1 block">
                     {t('billing.detail.cost')}
                   </label>
-                  <p className="text-sm font-bold text-slate-900">{detailModal.record.cost}</p>
+                  <p className="text-sm font-bold text-ink-900">{detailModal.record.cost}</p>
                 </div>
               </div>
               {(detailModal.record.orderNo ||
                 detailModal.record.billNo ||
                 detailModal.record.transactionId) && (
-                <div className="border-t border-slate-200 pt-4">
-                  <h4 className="text-sm font-semibold text-slate-700 mb-3">
+                <div className="border-t border-ink-200 pt-4">
+                  <h4 className="text-sm font-semibold text-ink-700 mb-3">
                     {t('billing.detail.orderInfo')}
                   </h4>
                   <div className="grid grid-cols-2 gap-4">
                     {detailModal.record.orderNo && (
                       <div>
-                        <label className="text-xs font-medium text-slate-500 mb-1 block">
+                        <label className="text-xs font-medium text-ink-600 mb-1 block">
                           {t('billing.detail.orderNo')}
                         </label>
-                        <p className="text-sm text-slate-900 font-mono">
+                        <p className="text-sm text-ink-900 font-mono">
                           {detailModal.record.orderNo}
                         </p>
                       </div>
                     )}
                     {detailModal.record.billNo && (
                       <div>
-                        <label className="text-xs font-medium text-slate-500 mb-1 block">
+                        <label className="text-xs font-medium text-ink-600 mb-1 block">
                           {t('billing.detail.billNo')}
                         </label>
-                        <p className="text-sm text-slate-900 font-mono">
+                        <p className="text-sm text-ink-900 font-mono">
                           {detailModal.record.billNo}
                         </p>
                       </div>
                     )}
                     {detailModal.record.transactionId && (
                       <div>
-                        <label className="text-xs font-medium text-slate-500 mb-1 block">
+                        <label className="text-xs font-medium text-ink-600 mb-1 block">
                           {t('billing.detail.transactionId')}
                         </label>
-                        <p className="text-sm text-slate-900 font-mono">
+                        <p className="text-sm text-ink-900 font-mono">
                           {detailModal.record.transactionId}
                         </p>
                       </div>
                     )}
                     {detailModal.record.payChannel && (
                       <div>
-                        <label className="text-xs font-medium text-slate-500 mb-1 block">
+                        <label className="text-xs font-medium text-ink-600 mb-1 block">
                           {t('billing.detail.payChannel')}
                         </label>
-                        <p className="text-sm text-slate-900">
+                        <p className="text-sm text-ink-900">
                           {getPayChannelLabel(detailModal.record.payChannel)}
                         </p>
                       </div>
                     )}
                     {detailModal.record.payStatus && (
                       <div>
-                        <label className="text-xs font-medium text-slate-500 mb-1 block">
+                        <label className="text-xs font-medium text-ink-600 mb-1 block">
                           {t('billing.detail.payStatus')}
                         </label>
                         <span
                           className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${
                             detailModal.record.payStatus === 'SUCCESS'
-                              ? 'bg-green-50 text-green-700 border border-green-100'
-                              : 'bg-slate-50 text-slate-700 border border-slate-100'
+                              ? 'bg-gold-50 text-gold-700 border border-gold-100'
+                              : 'bg-ink-50 text-ink-700 border border-ink-100'
                           }`}
                         >
                           {detailModal.record.payStatus === 'SUCCESS'
@@ -1699,7 +1699,7 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
             <div className="mt-6 flex justify-end">
               <button
                 onClick={closeDetailModal}
-                className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium rounded-lg transition-colors"
+                className="px-4 py-2 bg-gold-700 hover:bg-gold-800 text-white text-sm font-medium rounded-lg transition-colors"
               >
                 {t('billing.detail.close')}
               </button>
@@ -1722,27 +1722,27 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
       {/* 算力消耗明细二级列表详情弹窗 */}
       {usageDetailModal.show && usageDetailModal.record && (
         <div
-          className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 bg-ink-950/50 z-50 flex items-center justify-center p-4"
           onClick={() => setUsageDetailModal({ show: false, record: undefined })}
           role="presentation"
         >
           <div
-            className="bg-white rounded-xl shadow-2xl w-full max-w-3xl overflow-hidden"
+            className="bg-card rounded-xl shadow-2xl w-full max-w-3xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
             role="presentation"
           >
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-ink-100">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">
+                <h3 className="text-title font-bold text-ink-900">
                   {usageDetailModal.record.taskName || t('billing.table.detail')}
                 </h3>
-                <p className="text-xs text-slate-500 mt-1 font-mono">
+                <p className="text-xs text-ink-600 mt-1 font-mono">
                   {usageDetailModal.record.taskId}
                 </p>
               </div>
               <button
                 onClick={() => setUsageDetailModal({ show: false, record: undefined })}
-                className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full"
+                className="p-2 text-ink-600 hover:text-ink-600 hover:bg-ink-100 rounded-full"
               >
                 <Icons.X className="w-5 h-5" />
               </button>
@@ -1750,46 +1750,46 @@ export const Billing: React.FC<{ aside?: React.ReactNode }> = ({ aside }) => {
 
             <div className="p-6 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="bg-slate-50 rounded-lg p-3">
-                  <div className="text-xs text-slate-500">{t('billing.table.usage.task')}</div>
-                  <div className="text-sm font-semibold text-slate-900">
+                <div className="bg-ink-50 rounded-lg p-3">
+                  <div className="text-xs text-ink-600">{t('billing.table.usage.task')}</div>
+                  <div className="text-sm font-semibold text-ink-900">
                     {usageDetailModal.record.taskName || usageDetailModal.record.taskId || '-'}
                   </div>
                   {usageDetailModal.record.taskName && (
-                    <div className="text-[11px] text-slate-400 font-mono mt-1">
+                    <div className="text-micro text-ink-600 font-mono mt-1">
                       {usageDetailModal.record.taskId}
                     </div>
                   )}
                 </div>
-                <div className="bg-slate-50 rounded-lg p-3">
-                  <div className="text-xs text-slate-500">{t('billing.table.usage.compute')}</div>
-                  <div className="text-sm font-semibold text-slate-900">
+                <div className="bg-ink-50 rounded-lg p-3">
+                  <div className="text-xs text-ink-600">{t('billing.table.usage.compute')}</div>
+                  <div className="text-sm font-semibold text-ink-900">
                     {usageDetailModal.record.computeType || '-'}
                   </div>
                 </div>
-                <div className="bg-slate-50 rounded-lg p-3">
-                  <div className="text-xs text-slate-500">{t('billing.table.usage.startTime')}</div>
-                  <div className="text-sm font-semibold text-slate-900">
+                <div className="bg-ink-50 rounded-lg p-3">
+                  <div className="text-xs text-ink-600">{t('billing.table.usage.startTime')}</div>
+                  <div className="text-sm font-semibold text-ink-900">
                     {usageDetailModal.record.startedAt || '-'}
                   </div>
                 </div>
-                <div className="bg-slate-50 rounded-lg p-3">
-                  <div className="text-xs text-slate-500">{t('billing.table.usage.duration')}</div>
-                  <div className="text-sm font-semibold text-slate-900">
+                <div className="bg-ink-50 rounded-lg p-3">
+                  <div className="text-xs text-ink-600">{t('billing.table.usage.duration')}</div>
+                  <div className="text-sm font-semibold text-ink-900">
                     {formatSecondsToMinSec(usageDetailModal.record.runtimeSec, t as any)}
                   </div>
                 </div>
-                <div className="bg-slate-50 rounded-lg p-3">
-                  <div className="text-xs text-slate-500">{t('billing.table.usage.unitPrice')}</div>
-                  <div className="text-sm font-semibold text-slate-900">
+                <div className="bg-ink-50 rounded-lg p-3">
+                  <div className="text-xs text-ink-600">{t('billing.table.usage.unitPrice')}</div>
+                  <div className="text-sm font-semibold text-ink-900">
                     {usageDetailModal.record.costPerHour != null
                       ? `${formatCostFull(usageDetailModal.record.costPerHour as any, usageDetailModal.record.costCurrency)}/h`
                       : '-'}
                   </div>
                 </div>
-                <div className="bg-slate-50 rounded-lg p-3">
-                  <div className="text-xs text-slate-500">{t('billing.table.usage.cost')}</div>
-                  <div className="text-sm font-bold text-slate-900">
+                <div className="bg-ink-50 rounded-lg p-3">
+                  <div className="text-xs text-ink-600">{t('billing.table.usage.cost')}</div>
+                  <div className="text-sm font-bold text-ink-900">
                     {formatCostFull(
                       (usageDetailModal.record.totalCost as any) ?? 0,
                       usageDetailModal.record.costCurrency,

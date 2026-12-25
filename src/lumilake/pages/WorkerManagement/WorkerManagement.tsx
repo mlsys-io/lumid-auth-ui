@@ -150,7 +150,7 @@ export const WorkerManagement: React.FC = () => {
                         <div className="flex items-center gap-2 cursor-pointer group justify-between ml-2 mt-2 rounded-md transition-colors" onClick={() => toggleCluster(namespace, clusterName)}>
                           <div className="flex flex-col align-items-center gap-1">
                             <h3 className="text-xl font-bold text-gray-800 uppercase tracking-widest group-hover:text-gray-900">{clusterName}</h3>
-                            <span className="text-[10px] text-gray-500 font-bold">{Object.keys(guardians).join(', ')}</span>
+                            <span className="text-nano text-gray-500 font-bold">{Object.keys(guardians).join(', ')}</span>
                           </div>
                           <Icon name={isClusterExpanded ? "cheveron-down" : "cheveron-right"} className={`w-3 h-3 transition-colors ${isClusterExpanded ? "text-blue-500" : "text-gray-400 group-hover:text-blue-500"}`} />
                         </div>
@@ -176,7 +176,7 @@ export const WorkerManagement: React.FC = () => {
                                         {/* NODE DETAILS */}
                                         <td className="px-4 py-4">
                                           <div className="font-bold text-gray-800">{worker.alias}</div>
-                                          <div className="text-[10px] text-gray-400">{worker.id}</div>
+                                          <div className="text-nano text-gray-400">{worker.id}</div>
                                         </td>
                                         
                                         {/* GUARDIAN */}
@@ -196,7 +196,7 @@ export const WorkerManagement: React.FC = () => {
                                               </div>
                                               
                                               {expandedConfigs.includes(worker.id) ? (
-                                                <div className="mt-2 space-y-1 text-[11px] text-gray-500 leading-relaxed">
+                                                <div className="mt-2 space-y-1 text-micro text-gray-500 leading-relaxed">
                                                   <div><span className="font-bold">GPU memory:</span> {worker.hardware.memory.total_bytes ? `${Math.round(worker.hardware.memory.total_bytes / 1024)}GB` : '—'} | CUDA : {worker.hardware.gpu.cuda_version || "-"} | {worker.hardware.gpu.driver_version || "—"}</div>
                                                   <div><span className="font-bold">CPU:</span> {worker.hardware.cpu.logical_cores} cores </div>
                                                   <div><span className="font-bold">Memory:</span> {formatBytes(worker.hardware.memory.total_bytes)}</div>
@@ -204,7 +204,7 @@ export const WorkerManagement: React.FC = () => {
                                               ) : (
                                                 <button 
                                                   onClick={() => toggleConfig(worker.id)}
-                                                  className="text-[11px] text-gray-400 hover:text-gray-600 underline decoration-dotted mt-1"
+                                                  className="text-micro text-gray-400 hover:text-gray-600 underline decoration-dotted mt-1"
                                                 >
                                                   See detailed information
                                                 </button>
@@ -224,7 +224,7 @@ export const WorkerManagement: React.FC = () => {
 
                                         {/* STATUS */}
                                         <td className="px-4 py-4">
-                                          <span className={`px-3 py-1 rounded-full text-[10px] font-bold border ${
+                                          <span className={`px-3 py-1 rounded-full text-nano font-bold border ${
                                             worker.status === "IDLE" ? "bg-orange-50 text-orange-400 border-orange-100" :
                                             worker.status === "BUSY" ? "bg-red-50 text-red-500 border-red-100" :
                                             "bg-gray-100 text-gray-500 border-gray-200"

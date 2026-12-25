@@ -117,8 +117,8 @@ export default {
       // ported trees are untouched. cn() registers them with tailwind-merge
       // (src/lib/utils.ts) — without that, `text-body text-ink-700` loses the size.
       fontSize: {
-        nano: ["10px", { lineHeight: "14px" }],
-        micro: ["11px", { lineHeight: "16px" }],
+        nano: ["11px", { lineHeight: "14px" }],
+        micro: ["12px", { lineHeight: "16px" }],
         caption: ["12px", { lineHeight: "16px" }],
         meta: ["13px", { lineHeight: "20px" }],
         body: ["14px", { lineHeight: "22px" }],

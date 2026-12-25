@@ -36,7 +36,8 @@ export function humanId(id: string): string {
 		.replace(/(^|_)0_(\d+)(?![0-9])/g, `$10${P}$2`)
 		.replace(/(^|_)(\d)_(\d+[kmbt])(?![a-z0-9])/gi, `$1$2${P}$3`);
 	// A model size reads in capitals: "LLM 0.6B", "Qwen3 8B", not "0.6b".
-	return humanMetric(decimals).label.split(P).join(".").replace(/\b(\d+(?:\.\d+)?)b\b/g, "$1B");
+	// A word said twice in a row is said once ("gpu_gpu_serving" → "GPU serving").
+	return humanMetric(decimals).label.split(P).join(".").replace(/\b(\d+(?:\.\d+)?)b\b/g, "$1B").replace(/\b([A-Za-z]+)( \1\b)+/gi, "$1");
 }
 
 /** An idea's cost line. An idea that names no versions can't run yet, so its

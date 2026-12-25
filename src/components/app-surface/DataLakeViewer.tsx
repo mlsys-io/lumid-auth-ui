@@ -389,12 +389,15 @@ function SchemaNode({
   filter,
   selectedKey,
   onSelect,
+  onNone,
 }: {
   inst: LakeInstance;
   schema: string;
   filter: string;
   selectedKey: string;
   onSelect: (s: Selection) => void;
+  /** Told when the filter leaves this schema with nothing to show. */
+  onNone: (schema: string, none: boolean) => void;
 }) {
   // Seed from the session cache so an already-viewed schema expands instantly.
   const [tables, setTables] = useState<TableEntry[] | null>(
@@ -421,11 +424,19 @@ function SchemaNode({
   }, [open, inst.id, inst.basePath, schema]);
 
   const f = filter.trim().toLowerCase();
-  const shown = tables?.filter((t) => !f || t.table.toLowerCase().includes(f)) ?? null;
+  const shown = tables?.filter((t) => !f || schema.toLowerCase().includes(f) || t.table.toLowerCase().includes(f)) ?? null;
   // Auto-open when a filter is active so matches surface.
   useEffect(() => {
     if (f) setOpen(true);
   }, [f]);
+
+  // While filtering, a schema with nothing to show takes no row (a dozen "no match" lines hid the results). A schema
+  // whose own name matches stays, with all its tables.
+  const none = !!f && !!shown && shown.length === 0;
+  useEffect(() => {
+    onNone(schema, none);
+  }, [none, schema]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (none) return null;
 
   return (
     <div>
@@ -460,7 +471,7 @@ function SchemaNode({
             );
           })}
           {shown && shown.length === 0 && (
-            <div className="px-2 py-1 text-micro text-ink-600">no match</div>
+            <div className="px-2 py-1 text-micro text-ink-600">No tables.</div>
           )}
         </div>
       )}
@@ -479,6 +490,8 @@ export default function DataLakeViewer({ config }: { config?: Record<string, unk
   const isAdmin = role === "admin" || role === "super_admin";
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("");
+  // Schemas the filter leaves with nothing to show ("instance/schema"): their rows are hidden.
+  const [empty, setEmpty] = useState<Record<string, boolean>>({});
   const [sel, setSelState] = useState<Selection | null>(null);
   // A dataset's own view (today: FinData's prediction markets) instead of a
   // table. `?view=markets` deep-links it (the old `?tab=markets` redirects here).
@@ -655,8 +668,12 @@ export default function DataLakeViewer({ config }: { config?: Record<string, unk
                             filter={filter}
                             selectedKey={selectedKey}
                             onSelect={setSel}
+                            onNone={(schema, none) => setEmpty((m) => (!!m[`${c.instance.id}/${schema}`] === none ? m : { ...m, [`${c.instance.id}/${schema}`]: none }))}
                           />
                         ))
+                    )}
+                    {filter.trim() && !c.loading && !c.error && c.schemas.length > 0 && c.schemas.every((s) => empty[`${c.instance.id}/${s.schema}`]) && (
+                      <div className="px-2 py-1 text-micro text-ink-600">No table here matches &ldquo;{filter.trim()}&rdquo;.</div>
                     )}
                   </div>
                 )}
