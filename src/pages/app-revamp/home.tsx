@@ -59,7 +59,7 @@ export default function AppHome() {
             >
               <Sparkles className="w-4 h-4" />
               Ask Lumid
-              <kbd className="ml-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] rounded bg-black/20 ring-1 ring-white/20">
+              <kbd className="ml-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 text-nano rounded bg-black/20 ring-1 ring-white/20">
                 <Command className="w-3 h-3" />K
               </kbd>
             </button>
@@ -160,7 +160,7 @@ function AppRow({ app }: { app: MeAppHealth }) {
         title={`${app.app} v${app.version} — ${status.label}`}
       >
         <div className={cn(
-          "shrink-0 w-7 h-7 rounded-md bg-gradient-to-br grid place-items-center text-white text-[11px] font-semibold",
+          "shrink-0 w-7 h-7 rounded-md bg-gradient-to-br grid place-items-center text-white text-micro font-semibold",
           tint,
         )}>
           {app.app.slice(0, 1).toUpperCase()}
@@ -168,7 +168,7 @@ function AppRow({ app }: { app: MeAppHealth }) {
         <span className="text-sm text-slate-800 group-hover:text-indigo-700 flex-1 truncate">
           {app.app}
         </span>
-        <span className="text-[10px] font-mono text-slate-400 shrink-0">
+        <span className="text-nano font-mono text-slate-400 shrink-0">
           v{app.version}
         </span>
         <span className="inline-flex items-center gap-1 shrink-0" title={status.label}>

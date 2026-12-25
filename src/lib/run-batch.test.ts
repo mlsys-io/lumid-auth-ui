@@ -246,6 +246,17 @@ check("verdict: lower is better flips who leads", () => {
 	eq(v.separated, null, "no range yet");
 	ok(v.detail.includes("hasn't worked out how sure"), v.detail);
 });
+check("verdict: names the version the ranking table names", () => {
+	const variants = { a: { n: 3, mean: 10 }, b: { n: 3, mean: 10 }, c: { n: 3, mean: 12 } };
+	const l = (id: string) => id.toUpperCase();
+	const arms = [{ id: "a" }, { id: "b" }, { id: "c" }];
+	const ranked = { best: "b", tied: ["a"], over: ["c"], decidedBy: { name: "cost", label: "Cost", unit: "$", arm: "b", value: 1 } };
+	const v = experimentVerdict(exp({ arms, n_results: 9, variants, ranked } as Partial<MeExperiment>), { label: l, fmt })!;
+	eq(v.head, "B is ahead on Cost", "the tie is decided by the next metric; c is over the limit");
+	eq(experimentVerdict(exp({ arms, baseline: undefined, n_results: 6, variants: { a: variants.a, b: variants.b } } as Partial<MeExperiment>), { label: l, fmt })!.head, "A and B are tied", "an undecided tie");
+	eq(experimentVerdict(exp({ arms, n_results: 9, variants, ranked: { best: null, tied: [], over: ["a", "b", "c"] } } as Partial<MeExperiment>), { label: l, fmt })!.leader, "c", "all over: still says who leads");
+	eq(experimentVerdict(exp({ arms, n_results: 9, variants, ranked: { best: "a", tied: [], over: ["b", "c"] } } as Partial<MeExperiment>), { label: l, fmt })!.head, "Only A is within your goal's limit", "one left");
+});
 check("verdict: one version, measured differently, nothing", () => {
 	eq(experimentVerdict(exp({ n_results: 3, variants: { current: { n: 3, mean: 78 } } }), { label, fmt })?.head, "Only As it is has results so far", "one");
 	eq(experimentVerdict(exp({ n_results: 4, comparable: false, variants: twoArms }), { label, fmt })?.head, "Can't compare yet", "incomparable");

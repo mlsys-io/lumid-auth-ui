@@ -125,7 +125,7 @@ export function whoHasWhatRows(nodes: SbxNode[] | null, sbxRows: RentalRow[], mo
 
 /** The header beside "Who has what": the SAME total as the grid's summary line and the site legend. */
 export function whoHasWhatTitle(running: SbxRunning | null): string {
-	if (!running) return "sbx roster unavailable: running sbx sandboxes are counted for admins";
+	if (!running) return "Only admins see everyone's running sandboxes";
 	const parts = [running.cpu ? `${running.cpu} CPU` : "", running.gpu ? `${running.gpu} GPU` : "",
 		running.legacy ? `${running.legacy} whole GB10 / AMD 395` : ""].filter(Boolean);
 	return `${runningWords(running.total)}${parts.length > 1 ? ` (${parts.join(" · ")})` : ""}`;
@@ -154,7 +154,7 @@ export function oldBoxesEndWords(ends: { site: string; endAt?: number | null }[]
 
 /** The line under it: what the list is and is not. `admin` = the list carries CPU boxes too. */
 export function oldBoxesNote(admin: boolean, ends: { site: string; endAt?: number | null }[] = []): string {
-	return "sandbox-control boxes at home, office, NUS and the AMD lab. Not counted as sbx usage; each ends at its expiry." +
+	return "Boxes made the older way at home, office, NUS and the AMD lab. Not counted in the numbers above; each ends at its expiry." +
 		oldBoxesEndWords(ends) +
 		(admin ? "" : " GPU boxes only: CPU boxes are listed to admins.");
 }

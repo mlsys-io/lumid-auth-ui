@@ -248,7 +248,7 @@ export const JobDetail: React.FC<JobDetailProps> = ({ jobId, onBack }) => {
                   {(getDisplayProgress().toFixed(2))}%
                 </span>
                 <span
-                      className={`text-[10px] uppercase font-bold ${
+                      className={`text-nano uppercase font-bold ${
                         job?.status === "completed"
                           ? "text-green-800"
                           : job?.status === "running"

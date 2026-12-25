@@ -91,7 +91,7 @@ check("ONE count: Who has what, the summary line, the site legend all add up the
 	eq(whoHasWhatTitle(running), "6 sandboxes running (3 CPU · 1 GPU · 2 whole GB10 / AMD 395)");
 	eq(whoHasWhatTitle(sbxRunning([])), "none running");
 	eq(whoHasWhatTitle(sbxRunning(nodesOf(rawNode({ live_sandboxes: 1 })))), "1 sandbox running", "one kind: no breakdown");
-	eq(whoHasWhatTitle(null).startsWith("sbx roster unavailable"), true);
+	eq(whoHasWhatTitle(null), "Only admins see everyone's running sandboxes");
 	eq(runningParts(running), "3 CPU · 1 GPU · 2 whole GB10 / AMD 395", "the /code summary bar's line");
 	eq(runningParts(sbxRunning(NODES)), "3 CPU · 1 GPU");
 });
@@ -170,7 +170,7 @@ check("no roster: no running count anywhere, and Who has what still lists the bo
 
 check("old boxes: titled with their count, said to be outside sbx usage", () => {
 	eq(oldBoxesTitle(25), "Old SSH boxes (being retired) — 25");
-	eq(oldBoxesNote(true).includes("Not counted as sbx usage"), true);
+	eq(oldBoxesNote(true).includes("Not counted in the numbers above"), true);
 	eq(oldBoxesNote(false).includes("CPU boxes are listed to admins"), true);
 	const end = Date.UTC(2026, 11, 25) / 1000;
 	eq(oldBoxesNote(true, [{ site: "home", endAt: end }, { site: "office", endAt: null }, { site: "nus", endAt: end }])

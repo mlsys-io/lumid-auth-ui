@@ -11,6 +11,7 @@ import 'github-markdown-css/github-markdown-light.css';
 // this route reads the app's published copy (src/lib/app-docs.ts).
 
 export default function LqtStrategiesDoc() {
+	useEffect(() => { document.title = 'Strategy guide · Lumid'; }, []);
 	const [markdown, setMarkdown] = useState<string>('');
 	const [error, setError] = useState<string>('');
 

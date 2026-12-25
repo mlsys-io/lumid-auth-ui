@@ -130,11 +130,11 @@ export const WorkerDetail: React.FC<WorkerDetailProps> = ({ workerId, onBack }) 
                 </h3>
                 <div className="space-y-3">
                 <div>
-                    <label className="text-[10px] font-bold text-gray-400 uppercase">Alias</label>
+                    <label className="text-nano font-bold text-gray-400 uppercase">Alias</label>
                     <p className="text-sm font-medium text-gray-700">{worker.guardian_alias}</p>
                 </div>
                 <div>
-                    <label className="text-[10px] font-bold text-gray-400 uppercase">Guardian ID</label>
+                    <label className="text-nano font-bold text-gray-400 uppercase">Guardian ID</label>
                     <p className="text-xs font-mono text-gray-500">{worker.guardian_id}</p>
                 </div>
                 </div>
@@ -168,11 +168,11 @@ export const WorkerDetail: React.FC<WorkerDetailProps> = ({ workerId, onBack }) 
                 <h3 className="text-sm font-bold text-gray-800 mb-4 uppercase tracking-wider">Network</h3>
                 <div className="space-y-4">
                     <div className="flex flex-col">
-                    <label className="text-[10px] font-bold text-gray-400 uppercase">Local IP</label>
+                    <label className="text-nano font-bold text-gray-400 uppercase">Local IP</label>
                     <span className="text-sm font-mono font-bold text-gray-700">{worker.hardware.network.ip || "N/A"}</span>
                     </div>
                     <div className="flex flex-col">
-                    <label className="text-[10px] font-bold text-gray-400 uppercase">Elastic Scaling</label>
+                    <label className="text-nano font-bold text-gray-400 uppercase">Elastic Scaling</label>
                     <span className={`text-xs font-bold ${!worker.elastic_disabled ? 'text-green-600' : 'text-gray-400'}`}>
                         {!worker.elastic_disabled ? "Enabled" : "Disabled"}
                     </span>
@@ -186,7 +186,7 @@ export const WorkerDetail: React.FC<WorkerDetailProps> = ({ workerId, onBack }) 
                 <div className="flex justify-between items-center mb-6">
                 <h3 className="text-sm font-bold text-gray-800 uppercase tracking-wider">Graphics Acceleration</h3>
                 {worker.hardware.gpu.driver_version && (
-                    <span className="text-[10px] bg-green-50 text-green-600 px-2 py-1 rounded font-bold border border-green-500">
+                    <span className="text-nano bg-green-50 text-green-600 px-2 py-1 rounded font-bold border border-green-500">
                     DRIVER: {worker.hardware.gpu.driver_version}
                     </span>
                 )}
@@ -202,12 +202,12 @@ export const WorkerDetail: React.FC<WorkerDetailProps> = ({ workerId, onBack }) 
                         </div>
                         <div>
                             <p className="text-sm font-bold text-gray-800">{gpu.name}</p>
-                            <p className="text-[10px] font-mono text-gray-400 uppercase">{gpu.uuid}</p>
+                            <p className="text-nano font-mono text-gray-400 uppercase">{gpu.uuid}</p>
                         </div>
                         </div>
                         <div className="text-right">
                         <p className="text-sm font-bold text-gray-700">{formatBytes(gpu.memory_total_bytes)}</p>
-                        <p className="text-[10px] font-bold text-gray-400 uppercase">VRAM</p>
+                        <p className="text-nano font-bold text-gray-400 uppercase">VRAM</p>
                         </div>
                     </div>
                     ))}
@@ -219,7 +219,7 @@ export const WorkerDetail: React.FC<WorkerDetailProps> = ({ workerId, onBack }) 
                 )}
             </div>
 
-            <div className="flex flex-wrap gap-4 text-[10px] font-bold text-gray-400 uppercase tracking-widest px-2">
+            <div className="flex flex-wrap gap-4 text-nano font-bold text-gray-400 uppercase tracking-widest px-2">
                 <span>Started: {new Date(worker.started_at).toLocaleString()}</span>
                 <span>•</span>
                 <span>Last Seen: {new Date(worker.last_seen).toLocaleString()}</span>

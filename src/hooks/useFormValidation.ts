@@ -1,12 +1,15 @@
 import { useState, useCallback, useMemo } from 'react';
 
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** Does this look like a complete email address? */
+export const isEmail = (email: string): boolean => EMAIL.test(email) && email.length <= 128;
+
 // Email validation
 export function useEmailValidation() {
 	const [error, setError] = useState('');
 
 	const validate = useCallback((email: string): boolean => {
-		const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-		if (!emailRegex.test(email)) {
+		if (!EMAIL.test(email)) {
 			setError('Please enter a valid email address');
 			return false;
 		}

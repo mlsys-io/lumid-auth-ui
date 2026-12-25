@@ -35,9 +35,10 @@ export interface RecentChatItem {
 // combined set — a chatty app would push every app-less thread off "Recent"
 // (and vice versa) rather than each list being independently deep.
 // Callers cap their own slice after grouping.
-export function useRecentChats(limit = 20): { items: RecentChatItem[]; loaded: boolean } {
+export function useRecentChats(limit = 20): { items: RecentChatItem[]; loaded: boolean; failed: boolean } {
   const [items, setItems] = useState<RecentChatItem[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -51,7 +52,7 @@ export function useRecentChats(limit = 20): { items: RecentChatItem[]; loaded: b
           // which is precisely the ambiguity that makes "Recent is broken"
           // reports impossible to act on.
           console.warn(`[studio] recent chats unavailable: HTTP ${r.status}`);
-          if (live) setLoaded(true);
+          if (live) { setFailed(true); setLoaded(true); }
           return;
         }
         const j = await r.json();
@@ -79,13 +80,14 @@ export function useRecentChats(limit = 20): { items: RecentChatItem[]; loaded: b
           .map(({ _i, ...item }) => item);
         if (limit > 0) mapped.length = Math.min(mapped.length, limit);
         setItems(mapped);
+        setFailed(false);
         setLoaded(true);
       } catch (e) {
         // soft-fail: mark loaded so the section shows its empty state
         // rather than sitting on a spinner forever — but log, for the
         // same reason as the !r.ok branch above.
         console.warn("[studio] recent chats fetch failed:", e);
-        if (live) setLoaded(true);
+        if (live) { setFailed(true); setLoaded(true); }
       }
     };
     tick();
@@ -102,5 +104,5 @@ export function useRecentChats(limit = 20): { items: RecentChatItem[]; loaded: b
     };
   }, [limit]);
 
-  return { items, loaded };
+  return { items, loaded, failed };
 }

@@ -21,7 +21,8 @@ import {
 	Ticket,
 } from 'lucide-react';
 import { register as apiRegister, sendVerificationCode, ApiError } from '../../api';
-import { useEmailValidation, useUsernameValidation, usePasswordValidation } from '../../hooks/useFormValidation';
+import { GoogleButton } from '../../components/auth/GoogleButton';
+import { isEmail, useEmailValidation, useUsernameValidation, usePasswordValidation } from '../../hooks/useFormValidation';
 
 interface RegisterProps {
 	onSwitchToLogin: () => void;
@@ -254,7 +255,7 @@ export const Register = memo(function Register({ onSwitchToLogin, onRegisterSucc
 	const { categories } = passwordValidation.getCategories(password);
 	const isPasswordValid = passwordValidation.validate(password).valid;
 	const isFormValid =
-		username && email && password && confirmPassword && verificationCode && isPasswordValid; // invitation code is optional
+		username.length >= 3 && isEmail(email) && password && confirmPassword && verificationCode && isPasswordValid; // invitation code is optional
 
 	return (
 		<div className="min-h-screen lumen-paper bg-background flex items-center justify-center">
@@ -269,7 +270,8 @@ export const Register = memo(function Register({ onSwitchToLogin, onRegisterSucc
 					</CardHeader>
 
 					<CardContent className="pb-8 px-8">
-						<form onSubmit={handleRegister} className="space-y-4">
+						<div className="mb-6 space-y-6"><GoogleButton disabled={loading} /></div>
+						<form onSubmit={handleRegister} className="space-y-4" noValidate>
 							{/* Avatar Upload */}
 							<div className="flex flex-col items-center gap-2 pb-1">
 								<Avatar className="w-16 h-16 border-2 border-primary/20">
@@ -315,6 +317,8 @@ export const Register = memo(function Register({ onSwitchToLogin, onRegisterSucc
 												placeholder="Choose a username"
 												value={username}
 												onChange={handleUsernameChange}
+												onBlur={() => { if (username) usernameValidation.validate(username); }}
+												aria-invalid={!!usernameValidation.error}
 												className="pl-10 h-9"
 												disabled={loading}
 												autoComplete="username"
@@ -322,7 +326,7 @@ export const Register = memo(function Register({ onSwitchToLogin, onRegisterSucc
 										</div>
 									</div>
 									{usernameValidation.error && (
-										<p className="text-xs text-destructive flex items-center gap-1 sm:ml-[calc(8rem+0.75rem)]">
+										<p role="alert" className="text-xs text-destructive flex items-center gap-1 sm:ml-[calc(8rem+0.75rem)]">
 											<AlertCircle className="w-3 h-3" />
 											{usernameValidation.error}
 										</p>
@@ -348,6 +352,8 @@ export const Register = memo(function Register({ onSwitchToLogin, onRegisterSucc
 												placeholder="Enter your email"
 												value={email}
 												onChange={handleEmailChange}
+												onBlur={() => { if (email) emailValidation.validate(email); }}
+												aria-invalid={!!emailValidation.error}
 												className="pl-10 h-9"
 												disabled={loading}
 												autoComplete="email"
@@ -355,7 +361,7 @@ export const Register = memo(function Register({ onSwitchToLogin, onRegisterSucc
 										</div>
 									</div>
 									{emailValidation.error && (
-										<p className="text-xs text-destructive flex items-center gap-1 sm:ml-[calc(8rem+0.75rem)]">
+										<p role="alert" className="text-xs text-destructive flex items-center gap-1 sm:ml-[calc(8rem+0.75rem)]">
 											<AlertCircle className="w-3 h-3" />
 											{emailValidation.error}
 										</p>
@@ -390,7 +396,7 @@ export const Register = memo(function Register({ onSwitchToLogin, onRegisterSucc
 												type="button"
 												variant="outline"
 												onClick={handleSendCode}
-												disabled={!email || sendingCode || countdown > 0 || loading}
+												disabled={!isEmail(email) || sendingCode || countdown > 0 || loading}
 												className="whitespace-nowrap h-9 px-6"
 											>
 												{sendingCode ? (

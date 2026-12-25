@@ -162,7 +162,7 @@ function LoopCard({ row }: { row: LoopRow }) {
 			<div className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-muted-foreground mb-2">
 				{_statusIcon(tone)}
 				<span>{cfg?.label ?? row.loop}</span>
-				<span className="ml-auto font-mono text-[10px] normal-case text-slate-400">{row.schedule}</span>
+				<span className="ml-auto font-mono text-nano normal-case text-slate-400">{row.schedule}</span>
 			</div>
 			<div className="text-2xl font-semibold leading-tight">{metric.headline}</div>
 			<div className="text-xs text-muted-foreground mt-1 flex items-center gap-2">

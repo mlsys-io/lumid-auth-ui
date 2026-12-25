@@ -150,13 +150,15 @@ function useWorkerJobs(enabled: boolean) {
  *  Users / Keys, operator 2026-11-30); the Sandboxes page shows both. */
 /** `compact` = embedded in another page (lum.id/code): headings in that page's style, no Refresh of its own (the map
  *  refreshes itself every 30 s). */
-export default function GpusTab({ admin = false, mine = true, show = "all", compact = false }: {
+export default function GpusTab({ admin = false, mine = true, show = "all", compact = false, refreshButton = !compact }: {
 	/** The viewer is an admin: the admin box list is read too (every renter, every CPU box). */
 	admin?: boolean;
 	/** Also read the viewer's own sbx list (default on, so /code and the Sandboxes page count your own unlisted GB10 /
 	 *  AMD 395 box the same way). */
 	mine?: boolean;
 	show?: "all" | "machines" | "rentals"; compact?: boolean;
+	/** Off where the page has a Refresh of its own. */
+	refreshButton?: boolean;
 }) {
 	const headCls = compact ? "text-sm font-medium text-ink-800" : "text-sm font-semibold text-ink-800";
 	// EVERY number here comes from ONE selector over ONE merged read (sbx-data useSbxUsage → lib/sbx-usage sbxUsage), the
@@ -180,7 +182,7 @@ export default function GpusTab({ admin = false, mine = true, show = "all", comp
 				<div className="min-w-0 max-w-3xl space-y-1">
 					<h3 className={headCls}>Sandbox servers at every site <span className="font-normal text-ink-600">— CPU and GPU, quota and use</span></h3>
 				</div>
-				{!compact && (
+				{refreshButton && (
 					<Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
 						<RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", loading && "animate-spin")} aria-hidden /> Refresh
 					</Button>
@@ -219,7 +221,7 @@ export default function GpusTab({ admin = false, mine = true, show = "all", comp
 			{show !== "machines" && <div data-testid="gpu-rentals">
 				<div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
 					<h3 className={headCls} data-testid="who-has-what-title" data-count={running?.total ?? ""}>
-						Who has what <span className="font-normal text-ink-600">— sbx sandboxes, {whoHasWhatTitle(running)}</span>
+						Who has what <span className="font-normal text-ink-600">— {whoHasWhatTitle(running)}</span>
 					</h3>
 				</div>
 				<div className="overflow-x-auto rounded-lg border border-ink-200 bg-card">

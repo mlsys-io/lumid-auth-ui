@@ -46,7 +46,7 @@ export default function CaseMapping({ app, loop, caseId, caseLabel, atTs, onBack
 						<FileText className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
 						<span className="text-sm font-medium text-slate-900 truncate">{caseLabel}</span>
 					</div>
-					<div className="text-[11px] text-slate-400 mt-0.5">data → metric mapping log · how this case was labeled &amp; scored over runs</div>
+					<div className="text-micro text-slate-400 mt-0.5">data → metric mapping log · how this case was labeled &amp; scored over runs</div>
 				</div>
 			</div>
 
@@ -67,25 +67,25 @@ export default function CaseMapping({ app, loop, caseId, caseLabel, atTs, onBack
 							const dims = Object.entries(r.dims || {}).filter(([k]) => k !== "case_id");
 							return (
 								<li key={`${r.ts}-${i}`} className={cn("rounded-lg border px-3 py-2", onVersion ? "border-gold-300 bg-gold-50/50 ring-1 ring-gold-200" : "border-slate-200/70 bg-white")}>
-									<div className="flex items-center gap-2 text-[11px]">
+									<div className="flex items-center gap-2 text-micro">
 										<Clock className="w-3 h-3 text-slate-400 flex-shrink-0" />
 										<span className="text-slate-600 tabular-nums">{fmtWhen(r.cycle_ts || r.ts)}</span>
-										{onVersion && <span className="text-[9px] uppercase tracking-wide text-gold-600 font-semibold">selected version</span>}
+										{onVersion && <span className="text-nano uppercase tracking-wide text-gold-600 font-semibold">selected version</span>}
 										{dims.map(([k, v]) => (
-											<span key={k} className="text-[10px] text-slate-400 bg-slate-100 rounded px-1.5 py-0.5">{k.replace(/_/g, " ")} {String(v)}</span>
+											<span key={k} className="text-nano text-slate-400 bg-slate-100 rounded px-1.5 py-0.5">{k.replace(/_/g, " ")} {String(v)}</span>
 										))}
 									</div>
 									{metrics.length > 0 ? (
 										<div className="mt-1.5 flex flex-wrap gap-1.5">
 											{metrics.map(([k, v]) => (
-												<span key={k} className="inline-flex items-center gap-1 text-[11px] rounded-md bg-slate-50 border border-slate-200 px-2 py-0.5">
+												<span key={k} className="inline-flex items-center gap-1 text-micro rounded-md bg-slate-50 border border-slate-200 px-2 py-0.5">
 													<span className="text-slate-400">{k.replace(/_/g, " ")}</span>
 													<span className="text-slate-800 font-semibold tabular-nums">{numFmt(v)}</span>
 												</span>
 											))}
 										</div>
 									) : (
-										<div className="mt-1 text-[11px] text-slate-400 italic">labeled, not yet scored</div>
+										<div className="mt-1 text-micro text-slate-400 italic">labeled, not yet scored</div>
 									)}
 								</li>
 							);

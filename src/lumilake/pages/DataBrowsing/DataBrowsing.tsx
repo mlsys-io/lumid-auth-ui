@@ -184,7 +184,7 @@ const DatabaseView: React.FC = () => {
         ) : preview ? (
           <>
             <h3 className="text-sm font-bold text-blue-800 mb-4 flex items-center gap-2">
-              <span className="bg-blue-100 px-2 py-0.5 rounded text-[10px] uppercase">
+              <span className="bg-blue-100 px-2 py-0.5 rounded text-nano uppercase">
                 Table
               </span>
               {preview.table}
@@ -197,7 +197,7 @@ const DatabaseView: React.FC = () => {
                     {preview.columns.map((col) => (
                       <th
                         key={col.name}
-                        className="px-4 py-3 font-semibold text-[11px] tracking-wider whitespace-nowrap"
+                        className="px-4 py-3 font-semibold text-micro tracking-wider whitespace-nowrap"
                       >
                         {col.name}
                       </th>

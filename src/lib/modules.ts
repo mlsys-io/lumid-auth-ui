@@ -28,7 +28,7 @@ import type { FeedbackStep } from "./app-spec";
 //     poll loop (`runModuleOnce`, with an injected clock so it is testable).
 
 import { isMap, isSeq, parse, type YAMLMap, type YAMLSeq } from "yaml";
-import { addWorkflows, nodeIdFrom, specDocument, specSeqAt } from "@/lib/app-spec";
+import { addWorkflows, nodeIdFrom, slugWords, specDocument, specSeqAt } from "@/lib/app-spec";
 import { deviceWords, usageOf, usageWords, type Spend, type Usage } from "@/lib/spend";
 import { saveErrorWords } from "@/lib/variant-form";
 
@@ -342,7 +342,7 @@ export function estimateWords(e: { from_runs?: number; cpu_s?: number } | undefi
 
 /** A module id from a title: a slug identity accepts, unique among `taken`. */
 export function moduleIdFrom(title: string, taken: Iterable<string>): string {
-	let base = title.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
+	let base = slugWords(title);
 	if (!base) base = "module";
 	if (!/^[a-z]/.test(base)) base = `m_${base}`.slice(0, 40);
 	const used = new Set(taken);

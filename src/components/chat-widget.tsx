@@ -478,7 +478,7 @@ export default function ChatWidget() {
       >
         <Sparkles className="w-4 h-4" />
         <span className="text-sm font-medium">Ask Lumid</span>
-        <kbd className="hidden sm:inline-flex items-center gap-0.5 ml-1 px-1.5 py-0.5 text-[10px] rounded bg-white/20 group-hover:bg-white/30">
+        <kbd className="hidden sm:inline-flex items-center gap-0.5 ml-1 px-1.5 py-0.5 text-nano rounded bg-white/20 group-hover:bg-white/30">
           <Command className="w-3 h-3" />K
         </kbd>
       </button>
@@ -520,7 +520,7 @@ export default function ChatWidget() {
           </div>
           <div>
             <div className="font-semibold text-sm">Lumid</div>
-            <div className="text-[10px] text-slate-500">
+            <div className="text-nano text-slate-500">
               {busy ? "thinking…" : `${messages.length === 0 ? "ready — try a chip below" : "ready"}`}
             </div>
           </div>
@@ -564,7 +564,7 @@ export default function ChatWidget() {
                 </button>
               ))}
             </div>
-            <div className="text-[11px] text-slate-400 pt-1">
+            <div className="text-micro text-slate-400 pt-1">
               Tip: press <kbd className="px-1 rounded bg-slate-100 border border-slate-200 text-slate-600">⌘K</kbd> to open me anywhere.
             </div>
           </div>
@@ -591,7 +591,7 @@ export default function ChatWidget() {
                       <button
                         onClick={() => setExpandedTool(isExpanded ? null : key)}
                         className={cn(
-                          "inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] border transition",
+                          "inline-flex items-center gap-1 px-2 py-0.5 rounded text-micro border transition",
                           tc.ok
                             ? "border-gold-300 bg-gold-50 text-gold-700 hover:bg-gold-100"
                             : "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100",
@@ -602,7 +602,7 @@ export default function ChatWidget() {
                         <span>{pillLabel(tc)}</span>
                       </button>
                       {isExpanded && (
-                        <pre className="mt-1 ml-2 p-2 rounded border border-slate-200 bg-slate-50 text-[10px] text-slate-700 max-h-48 overflow-auto whitespace-pre-wrap break-all">
+                        <pre className="mt-1 ml-2 p-2 rounded border border-slate-200 bg-slate-50 text-nano text-slate-700 max-h-48 overflow-auto whitespace-pre-wrap break-all">
                           {JSON.stringify(tc.result, null, 2)}
                         </pre>
                       )}
@@ -626,13 +626,13 @@ export default function ChatWidget() {
         )}
         {showFollowups && (
           <div className="pt-1">
-            <div className="text-[10px] uppercase tracking-wide text-slate-400 mb-1">Next</div>
+            <div className="text-nano uppercase tracking-wide text-slate-400 mb-1">Next</div>
             <div className="flex flex-wrap gap-1.5">
               {followups.map((f) => (
                 <button
                   key={f}
                   onClick={() => send(f)}
-                  className="px-2 py-0.5 rounded-full text-[11px] border border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-700 transition"
+                  className="px-2 py-0.5 rounded-full text-micro border border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-700 transition"
                 >
                   {f}
                 </button>
@@ -674,7 +674,7 @@ export default function ChatWidget() {
             </button>
           )}
         </div>
-        <div className="px-1 pt-1 text-[10px] text-slate-400 flex items-center justify-between">
+        <div className="px-1 pt-1 text-nano text-slate-400 flex items-center justify-between">
           <span>Enter to send · Shift+Enter for newline</span>
           <span>⌘K toggle</span>
         </div>

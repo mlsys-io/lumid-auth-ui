@@ -213,7 +213,7 @@ export function StudioArtifactPanel() {
 					<Boxes className="w-4 h-4" />
 				</button>
 				{rows.length > 0 && (
-					<span className="mt-1 text-[10px] font-mono text-slate-400">{rows.length}</span>
+					<span className="mt-1 text-nano font-mono text-slate-400">{rows.length}</span>
 				)}
 				<button
 					type="button"
@@ -237,7 +237,7 @@ export function StudioArtifactPanel() {
 				<div className="flex items-center gap-1.5">
 					<Boxes className="w-4 h-4 text-gold-600" />
 					<span className="text-sm font-medium text-slate-800">Artifacts</span>
-					<span className="text-[11px] text-slate-400">({rows.length})</span>
+					<span className="text-micro text-slate-400">({rows.length})</span>
 				</div>
 				<button
 					type="button"
@@ -253,12 +253,12 @@ export function StudioArtifactPanel() {
 			<div className="flex flex-col flex-1 min-h-0">
 				<div className="overflow-y-auto border-b border-slate-200 max-h-48">
 					{loading && (
-						<div className="p-3 text-[11px] text-slate-400 flex items-center gap-1.5">
+						<div className="p-3 text-micro text-slate-400 flex items-center gap-1.5">
 							<Loader2 className="w-3 h-3 animate-spin" /> Loading…
 						</div>
 					)}
 					{!loading && rows.length === 0 && (
-						<div className="p-3 text-[11px] text-slate-400 italic">
+						<div className="p-3 text-micro text-slate-400 italic">
 							No artifacts yet. The chat fills this in when you ask it to save a result.
 						</div>
 					)}
@@ -275,11 +275,11 @@ export function StudioArtifactPanel() {
 							<div className="flex items-center gap-1.5">
 								<ArtifactKindIcon kind={r.kind} />
 								<span className="text-[12.5px] font-medium text-slate-800 truncate flex-1">{r.title}</span>
-								<span className="text-[10px] text-slate-400 font-mono flex-shrink-0">
+								<span className="text-nano text-slate-400 font-mono flex-shrink-0">
 									{Math.round(r.bytes / 1024)}KB
 								</span>
 							</div>
-							<div className="flex items-center gap-1 mt-0.5 text-[10px] text-slate-500">
+							<div className="flex items-center gap-1 mt-0.5 text-nano text-slate-500">
 								<span>{r.kind}</span>
 								{r.language && <span>· {r.language}</span>}
 								{r.source_tool && <span>· {r.source_tool}</span>}
@@ -292,12 +292,12 @@ export function StudioArtifactPanel() {
 				{/* Detail viewer */}
 				<div className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5">
 					{!selected && !selectedLoading && (
-						<div className="text-[11px] text-slate-400 italic">
+						<div className="text-micro text-slate-400 italic">
 							Select an artifact above to view, copy, or download.
 						</div>
 					)}
 					{selectedLoading && (
-						<div className="text-[11px] text-slate-400 flex items-center gap-1.5">
+						<div className="text-micro text-slate-400 flex items-center gap-1.5">
 							<Loader2 className="w-3 h-3 animate-spin" /> Loading…
 						</div>
 					)}

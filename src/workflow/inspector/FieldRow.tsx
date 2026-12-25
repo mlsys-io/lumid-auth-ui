@@ -42,16 +42,16 @@ export function FieldRow({ field, params, readOnly, resourceOptions, onChange, e
 	return (
 		<div className="space-y-1">
 			<div className="flex items-baseline gap-1.5">
-				<label htmlFor={id} className="text-[11px] font-medium text-slate-700">
+				<label htmlFor={id} className="text-micro font-medium text-slate-700">
 					{field.label}
 				</label>
-				{field.required && <span className="text-[10px] text-rose-500">required</span>}
+				{field.required && <span className="text-nano text-rose-500">required</span>}
 			</div>
 			<Control id={id} field={field} value={value} params={params} readOnly={readOnly} resourceOptions={resourceOptions} onChange={onChange} />
 			{error ? (
-				<p className="text-[10px] leading-snug text-rose-600">{error}</p>
+				<p className="text-nano leading-snug text-rose-600">{error}</p>
 			) : field.hint ? (
-				<p className="text-[10px] leading-snug text-slate-400">{field.hint}</p>
+				<p className="text-nano leading-snug text-slate-400">{field.hint}</p>
 			) : null}
 		</div>
 	);
@@ -345,7 +345,7 @@ function DebouncedTextarea({
 			value={local}
 			onChange={(e) => onChange(e.target.value)}
 			onBlur={flush}
-			className="resize-y font-mono text-[11px]"
+			className="resize-y font-mono text-micro"
 		/>
 	);
 }

@@ -32,6 +32,7 @@ import 'github-markdown-css/github-markdown-light.css';
 // xp_ui frontend has a footer link pointing at this route.
 
 export default function XpioAutoresearchDoc() {
+	useEffect(() => { document.title = 'App format guide · Lumid'; }, []);
 	const [markdown, setMarkdown] = useState<string>('');
 	const [error, setError] = useState<string>('');
 

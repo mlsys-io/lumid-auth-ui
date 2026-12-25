@@ -98,7 +98,7 @@ check("an idea with no versions says its cost is not yet a promise", () => {
 	eq(ideaCostWords(undefined, 0), "not estimated — it names no versions yet");
 	eq(ideaCostWords(undefined, 2), "not estimated");
 });
-check("ids read as words", () => { eq(humanId("kol_alpha"), "KOL alpha"); eq(humanId("musk_llm_scored"), "Musk LLM scored"); });
+check("ids read as words", () => { eq(humanId("gpu_gpu_serving"), "GPU serving", "a doubled word is said once"); eq(humanId("kol_alpha"), "KOL alpha"); eq(humanId("musk_llm_scored"), "Musk LLM scored"); });
 check("ids keep their decimals", () => {
 	eq(humanId("llm_1_7b").includes("1.7B"), true);
 	eq(humanId("util_0_95").includes("0.95"), true);

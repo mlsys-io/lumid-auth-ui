@@ -27,7 +27,7 @@ export default function FanoutBranches({ summary }: { summary: Record<string, un
 
 	return (
 		<div className="shrink-0 rounded-xl border border-slate-200 bg-white">
-			<div className="px-2.5 py-1.5 text-[10px] uppercase tracking-wide text-slate-400 font-semibold border-b border-slate-100 flex items-center gap-1.5">
+			<div className="px-2.5 py-1.5 text-nano uppercase tracking-wide text-slate-400 font-semibold border-b border-slate-100 flex items-center gap-1.5">
 				<GitFork className="w-3 h-3" /> Fan-out · {rows.length} branches
 			</div>
 			<ul className="divide-y divide-slate-100 max-h-56 overflow-y-auto">
@@ -45,11 +45,11 @@ export default function FanoutBranches({ summary }: { summary: Record<string, un
 							{isOpen && (
 								<div className="px-3 pb-2 space-y-0.5">
 									{fields.length ? fields.map(([k, v]) => (
-										<div key={k} className="flex gap-2 text-[11px]">
+										<div key={k} className="flex gap-2 text-micro">
 											<span className="text-slate-400 flex-shrink-0">{k.replace(/_/g, " ")}</span>
 											<span className="text-slate-700 font-mono truncate ml-auto text-right" title={String(v)}>{String(v).slice(0, 100)}</span>
 										</div>
-									)) : <div className="text-[11px] text-slate-400 italic">No scalar fields recorded for this branch.</div>}
+									)) : <div className="text-micro text-slate-400 italic">No scalar fields recorded for this branch.</div>}
 								</div>
 							)}
 						</li>

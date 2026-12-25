@@ -16,7 +16,7 @@ export function PageSection({
 	return (
 		<section className={className}>
 			<div className="flex items-center justify-between mb-2.5">
-				<h2 className="text-[11px] tracking-[0.08em] font-medium text-slate-400 uppercase">
+				<h2 className="text-micro tracking-[0.08em] font-medium text-slate-400 uppercase">
 					{title}
 				</h2>
 				{aside}

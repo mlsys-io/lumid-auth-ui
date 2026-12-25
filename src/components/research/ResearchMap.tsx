@@ -1261,7 +1261,10 @@ export default function ResearchMap({ app }: { app: string }) {
 	const mapReady = !!graph && (!!data || waited);
 	// The space on a wide screen, or on any touch screen (a phone shows it too —
 	// the list made the page run long, "can overlap with graph", 2026-11-27).
-	const wide = useWide() || useMedia("(pointer: coarse)");
+	// Both hooks on every render: `a() || b()` skipped the second while the first was true, and the page crashed (React
+	// #311) when a window was narrowed to phone width or a tablet turned.
+	const roomy = useWide(), coarse = useMedia("(pointer: coarse)");
+	const wide = roomy || coarse;
 	const panelPx = useMedia("(min-width: 1536px)") ? PANEL_PX_2XL : PANEL_PX;
 	const live = useShellActivity()?.runningApps.includes(app) ?? false;
 	const grow = useOncePerSession(`research-map:${app}`);

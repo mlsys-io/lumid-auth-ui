@@ -178,8 +178,13 @@ export function experimentVerdict(e: MeExperiment, opts: { label: (id: string) =
 	const hib = !(e.higher_is_better === false || e.metric?.higher_is_better === false);
 	const declared = new Set((e.arms || []).map((a) => a.id));
 	const vs = e.variants || {};
-	const ranked = Object.keys(vs).filter((id) => (vs[id]?.n ?? 0) > 0 && (!declared.size || declared.has(id)));
-	if (!ranked.length) return null;
+	const all = Object.keys(vs).filter((id) => (vs[id]?.n ?? 0) > 0 && (!declared.size || declared.has(id)));
+	if (!all.length) return null;
+	// The same ranking the answer table shows (lib/rankings): a version over the goal's limit is not ranked, and a tie
+	// is decided by the next metric. The verdict said "RTX 5080 · 0.7 is ahead" over a table saying "0.5 leads".
+	const over = new Set(e.ranked?.over ?? []);
+	const within = all.filter((id) => !over.has(id));
+	const ranked = within.length ? within : all;
 	const { label, fmt } = opts;
 	const what = opts.metricLabel ? ` on ${opts.metricLabel}` : "";
 	if (e.comparable === false) {
@@ -187,17 +192,27 @@ export function experimentVerdict(e: MeExperiment, opts: { label: (id: string) =
 	}
 	if (ranked.length === 1) {
 		const only = ranked[0];
+		if (all.length > 1) return { tone: "running", head: `Only ${label(only)} is within your goal's limit`, leader: only, detail: `It scores ${fmt(vs[only].mean)}${what}. The other ${all.length === 2 ? "version is" : `${all.length - 1} versions are`} over the limit, so ${all.length === 2 ? "it is" : "they are"} not ranked.` };
 		const n = vs[only].n;
 		return { tone: "idle", head: `Only ${label(only)} has results so far`, detail: `${n} result${n === 1 ? "" : "s"}, ${fmt(vs[only].mean)} on average. Run another version to compare it with.`, leader: only, separated: null };
 	}
 	const better = (a: string, b: string) => (hib ? vs[a].mean - vs[b].mean : vs[b].mean - vs[a].mean);
 	const byMean = [...ranked].sort((a, b) => -better(a, b));
 	// evaluate() names a best only when it is clear of its rival; else the top mean leads.
-	const leader = e.best_variant && ranked.includes(e.best_variant) ? e.best_variant : byMean[0];
+	const first = e.ranked?.best;
+	const leader = first && ranked.includes(first) ? first : e.best_variant && ranked.includes(e.best_variant) ? e.best_variant : byMean[0];
 	const base = baselineOf(e);
 	const rival = base && base !== leader && ranked.includes(base) ? base : byMean.find((x) => x !== leader)!;
 	const pair = pairOf((e as { pairwise?: MeExperimentPair[] | null }).pairwise, leader, rival);
 	const signed = (x: number) => `${x < 0 ? "−" : "+"}${fmt(Math.abs(x))}`;
+	const level = (a: string, b: string) => Math.abs(vs[a].mean - vs[b].mean) <= 1e-9 * Math.max(1, Math.abs(vs[a].mean));
+	if ((!pair || !pair.ci95) && level(leader, rival)) {
+		const d = e.ranked?.decidedBy;
+		const same = `Both score ${fmt(vs[leader].mean)}${what}`;
+		return d && d.arm === leader
+			? { tone: "running", head: `${label(leader)} is ahead on ${d.label}`, leader, rival, diff: 0, range: null, separated: null, detail: `${same}, so ${d.label} decides. ${unsureWords(e, vs[leader].n, vs[rival].n)}` }
+			: { tone: "running", head: `${label(leader)} and ${label(rival)} are tied`, leader, rival, diff: 0, range: null, separated: null, detail: `${same}: nothing tells them apart yet.` };
+	}
 	if (!pair || !pair.ci95) {
 		return {
 			tone: "running", head: `${label(leader)} is ahead of ${label(rival)}`, leader, rival, diff: vs[leader].mean - vs[rival].mean, range: null, separated: null,

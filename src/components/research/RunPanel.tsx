@@ -266,6 +266,8 @@ function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }
 	};
 	const said = runSaid(d);
 	const fit = useMemo(() => runFitWarning(d), [d]);
+	// The step estimates; a run that then finished on a real card is not a contradiction, so say which is which.
+	const ranAnyway = !!d && runAnswer(d).tone === "ok";
 	const mark = marked ?? runMark(d);
 	const act = async (what: "again" | "keep" | "discard") => {
 		setActing(what);
@@ -297,7 +299,7 @@ function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }
 			{fit && (
 				<p className="flex items-start gap-1.5 rounded-lg border border-ember-300 bg-ember-50 px-2 py-1.5 text-caption text-ember-700" role="alert" data-fit-warning>
 					<AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" aria-hidden />
-					<span><span className="font-medium">{fit.stage}:</span> {fit.words}</span>
+					<span><span className="font-medium">{fit.stage}{ranAnyway ? "'s estimate" : ""}:</span> {ranAnyway ? `${fit.words.charAt(0).toLowerCase()}${fit.words.slice(1).replace(/\.$/, "")}. The run finished anyway.` : fit.words}</span>
 				</p>
 			)}
 			{detail === false
