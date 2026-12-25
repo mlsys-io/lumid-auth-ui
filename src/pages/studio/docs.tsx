@@ -434,7 +434,7 @@ const GROUP_ORDER: DocEntry['group'][] = ['Guides', 'Contracts', 'Runbooks'];
 // the index for non-admin users — useAuth resolves by the time the index
 // renders (StudioShell is already behind AuthGuard), so no isLoading branch is
 // needed here.
-const INDEXED = DOCS.filter((d) => !d.hidden);
+export const INDEXED = DOCS.filter((d) => !d.hidden);
 // Only groups that actually have entries — otherwise removing the last doc in a
 // group leaves a heading over an empty grid (which is how 'Contracts' looked the
 // moment the xpio card was dropped). Computed over INDEXED so hiding the last

@@ -100,6 +100,7 @@ const Register = lazy(() => import("./pages/login/register").then((m) => ({ defa
 const Callback = lazy(() => import("./pages/auth/callback").then((m) => ({ default: m.AuthCallback })));
 const ForgotPassword = lazy(() => import("./pages/auth/forgot-password"));
 const ResetPassword = lazy(() => import("./pages/auth/reset-password"));
+const DocsIndex = lazy(() => import("./pages/docs/index"));
 const XpioAutoresearchDoc = lazy(() => import("./pages/docs/xpio-autoresearch"));
 // Public Quant Research Quickstart — linked from the logged-out landing.
 const QuantQuickstartDoc = lazy(() => import("./pages/docs/quant-quickstart"));
@@ -573,6 +574,7 @@ export default function App() {
           <Route path="/auth/reset-password" element={<ResetPassword />} />
           {/* Public docs — anyone browsing app repos before forking
               should be able to read the canonical xpio contract. */}
+          <Route path="/docs" element={<PublicShell />}><Route index element={<DocsIndex />} /></Route>
           <Route path="/docs/xpio-autoresearch" element={<XpioAutoresearchDoc />} />
           <Route path="/docs/quant-quickstart" element={<QuantQuickstartDoc />} />
           {/* Internal ops runbook (GHCR repos, deploy topology) — AUTH REQUIRED,
