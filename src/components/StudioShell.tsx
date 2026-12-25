@@ -790,6 +790,16 @@ export function StudioShell() {
 		document.addEventListener('mousedown', onClick);
 		return () => document.removeEventListener('mousedown', onClick);
 	}, []);
+	useEffect(() => {
+		if (!menuOpen) return;
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key !== 'Escape') return;
+			setMenuOpen(false);
+			menuRef.current?.querySelector('button')?.focus();
+		};
+		document.addEventListener('keydown', onKey);
+		return () => document.removeEventListener('keydown', onKey);
+	}, [menuOpen]);
 
 	const onLogout = async () => {
 		try { await logout(); } catch { /* cookie cleared server-side */ }
@@ -1031,6 +1041,7 @@ export function StudioShell() {
 							menuOpen ? 'bg-ink-100/80' : 'hover:bg-ink-100/60',
 						].join(' ')}
 						title="Account menu"
+						aria-expanded={menuOpen}
 					>
 						<div className="w-7 h-7 rounded-full bg-ink-900 text-ink-50 flex items-center justify-center text-caption font-semibold flex-shrink-0 ring-2 ring-sidebar">
 							{(user?.email?.[0] || '?').toUpperCase()}

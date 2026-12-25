@@ -34,7 +34,7 @@ import AssemblyCard from './workflow/AssemblyCard';
 import type { Attachment, WireAttachment, Message, ToolCall, Block } from './chat/types';
 import { readChatStream, withLastAssistant } from './chat/protocol';
 import { claudeToolView, PlanPanel, isPlanFileWrite } from './chat/toolViews';
-import { blocksOf, failPendingTools, clearApproval, markApproval, pushNotice, stripForPersist } from './chat/blocks';
+import { blocksOf, failPendingTools, clearApproval, markApproval, pushNotice, failTurn, markStopped, stripForPersist } from './chat/blocks';
 import { BlockView, EntityCardBlock } from './chat/blockViews';
 import { collapseRepeatedTools } from '@/lib/collapse-tools';
 import { Appear, Collapse, StreamCaret, JumpToLatest, ThinkingDots, Working, useMotionOK, AnimatePresence } from './chat/motion';
@@ -1531,8 +1531,10 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 						signal: ctrl.signal,
 					});
 					if (!r.ok || !r.body) {
-						const errText = r.status === 401 ? 'Sign in to use chat' : `error ${r.status}`;
-						setMessages((prev) => withLastAssistant(prev, (m) => ({ ...m, content: errText })));
+						const errText = r.status === 401
+							? 'Sign in to use chat.'
+							: `The assistant didn't answer (error ${r.status}). Try again in a moment.`;
+						setMessages((prev) => withLastAssistant(prev, (m) => failTurn(m, errText)));
 						return;
 					}
 					started = true;
@@ -1559,10 +1561,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 				// The page is reloading or closing, not Stop: the turn runs on.
 				keepInFlight = true;
 			} else if (e?.name === 'AbortError') {
-				setMessages((prev) => withLastAssistant(prev, (m) => ({
-					...m,
-					content: (m.content || '') + (m.content ? '\n\n_— stopped —_' : '_— stopped —_'),
-				})));
+				setMessages((prev) => withLastAssistant(prev, markStopped));
 			} else if (e?.name === 'StreamInterrupted' && streamId) {
 				// The connection dropped mid-turn; the turn itself runs on server-side.
 				// resumeTurn reconnects and replays it.
@@ -1587,9 +1586,9 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 			} else {
 				const networkish = /network|failed to fetch|load failed/i.test(String(e?.message || e));
 				const msg = networkish
-					? '⚠️ Couldn’t reach the assistant — connection hiccup. Try again in a moment.'
+					? 'Couldn’t reach the assistant. Check your connection and try again.'
 					: `Couldn't reach the assistant: ${String(e).slice(0, 100)}`;
-				setMessages((prev) => withLastAssistant(prev, (m) => ({ ...m, content: m.content || msg })));
+				setMessages((prev) => withLastAssistant(prev, (m) => failTurn(m, msg)));
 			}
 		} finally {
 			inFlightRef.current = false;
@@ -1641,7 +1640,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 		} catch (e: any) {
 			if (e?.name === 'AbortError' && unloadingRef.current) keep = true;
 			else if (e?.name === 'AbortError') {
-				setMessages((prev) => withLastAssistant(prev, (m) => ({ ...m, content: (m.content || '') + (m.content ? '\n\n_— stopped —_' : '_— stopped —_') })));
+				setMessages((prev) => withLastAssistant(prev, markStopped));
 			} else if ((resumeTriesRef.current[id] ?? 0) < 3) {
 				keep = true; // dropped again: the effect below tries once more (≤3)
 			} else {

@@ -33,6 +33,7 @@ import { cn } from "@/lib/utils";
 import GpusTab from "./gpus-tab";
 import { toast } from "sonner";
 import { CircleAlert, KeyRound, TerminalSquare } from "lucide-react";
+import { useModalFocus } from "@/hooks/useModalFocus";
 import { Link } from "react-router-dom";
 import {
 	PUBLIC_SANDBOX_SITE,
@@ -528,6 +529,7 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 	// the list of their running sandboxes -- below the fold. Creating is
 	// occasional; looking is constant.
 	const [createOpen, setCreateOpen] = useState(false);
+	const createRef = useModalFocus(createOpen, () => setCreateOpen(false));
 	// What the dialog makes; null = not picked yet (the old form while any site still makes old boxes, else sbx).
 	const [createKindPicked, setCreateKind] = useState<CreateKind | null>(null);
 	// Which running sandbox's ports are being edited ("site/name"), if any.
@@ -1358,7 +1360,8 @@ export default function SandboxesTab({ isAdmin }: { isAdmin: boolean }) {
 				{createOpen && (
 				<div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink-900/40 p-4 sm:p-8"
 					onClick={() => setCreateOpen(false)}>
-				<div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-ink-200 bg-card p-5 shadow-xl"
+				<div ref={createRef} role="dialog" aria-modal="true" aria-label="New sandbox" tabIndex={-1}
+					className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-ink-200 bg-card p-5 shadow-xl outline-none"
 					onClick={(e) => e.stopPropagation()}>
 				<div className="mb-3 flex items-center justify-between">
 					<h3 className="text-title font-medium text-ink-900">New sandbox</h3>

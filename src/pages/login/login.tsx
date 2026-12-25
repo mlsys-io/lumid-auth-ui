@@ -241,7 +241,7 @@ export function Login({ onLogin }: LoginProps) {
 							className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
 							onClick={() => setShowPassword(!showPassword)}
 							disabled={loading}
-							tabIndex={-1}
+							aria-label={showPassword ? 'Hide password' : 'Show password'}
 						>
 							{showPassword ? (
 								<EyeOff className="h-4 w-4 text-muted-foreground" />
@@ -264,7 +264,6 @@ export function Login({ onLogin }: LoginProps) {
 							className="p-0 h-auto text-xs text-muted-foreground hover:text-ink-900"
 							onClick={() => navigate('/auth/forgot-password')}
 							disabled={loading}
-							tabIndex={-1}
 						>
 							Forgot password?
 						</Button>
@@ -288,16 +287,6 @@ export function Login({ onLogin }: LoginProps) {
 						Sign Up
 					</Button>
 				</div>
-
-				<div className="relative">
-					<div className="absolute inset-0 flex items-center">
-						<Separator className="w-full" />
-					</div>
-					<div className="relative flex justify-center text-xs uppercase">
-						<span className="bg-card px-2 text-ink-600">Or</span>
-					</div>
-				</div>
-
 			</form>
 		</div>
 	);
