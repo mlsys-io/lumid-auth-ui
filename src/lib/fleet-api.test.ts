@@ -113,6 +113,8 @@ check("home, office and NUS make no new old-style boxes (410): the page and the 
 check("the Docker section says where CPU containers go and no longer calls GPU Docker closed", () => {
 	const t = JSON.stringify(SBX_DOCKER_STACKS);
 	eq(["beside_key", "shared_folder", "group_member"].every((w) => t.includes(w)), true);
+	for (const k of ["lumid.gpu", "lumid.docker", "lumid.disk_gb", "lumid.beside_key", "lumid.shared_folder"])
+		eq(SBX_QUICKSTART.code.includes(k) && agentGuide("home").includes(k), true, k);
 	eq(/not open yet|cannot run it yet/.test(t), false);
 	for (const site of ["home", "office", "nus"] as const) eq(agentGuide(site).includes("beside_key"), true, site);
 });
