@@ -1,5 +1,5 @@
 // Run through src/workflow/workflow.test.ts (the repo has no standalone test runner).
-import { costWords, durationWords, siteName, gpuWordsOfRun, sizeWordsOfRun, startedByWords, stateWords, typeWordsOfRun, type SandboxRun } from "./sandbox-runs";
+import { costWords, durationWords, siteName, gpuWordsOfRun, partOfWords, sizeWordsOfRun, startedByWords, stateWords, typeWordsOfRun, type SandboxRun } from "./sandbox-runs";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -36,6 +36,11 @@ check("a job shows its exit code, others how they ended", () => {
 	eq(stateWords({ ...base, job_status: "failed", exit_code: 7, outcome: "failed" }), "failed · exit 7");
 	eq(stateWords({ ...base, end_reason: "api_kill" }), "ended");
 	eq(stateWords({ ...base, outcome: "failed", end_reason: "no_capacity" }), "failed: no capacity");
+});
+check("a run says the stack or the sandbox it belongs to", () => {
+	eq(partOfWords(base), "");
+	eq(partOfWords({ ...base, beside_of: "abcdefgh12345678" }), "beside …12345678");
+	eq(partOfWords({ ...base, stack: "task-07", beside_of: "abcdefgh12345678" }), "stack task-07");
 });
 check("unknown kinds and sites are shown as they are", () => {
 	eq(startedByWords("new_kind"), "new_kind");

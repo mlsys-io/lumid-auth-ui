@@ -70,7 +70,7 @@ check("GPU cards: chips and counts", () => {
 	eq(cardChips(node("s0")).map((c) => c.kind), ["free", "down"]);
 	eq(cardsText(node("mini4")), "1 of 2 cards free");
 	eq(cardsText(node("luyao4")), "0 of 1 card free · 2 of 3 slices free");
-	eq(cardsText(node("s0")), "0 of 1 card free · 1 not healthy", "a lost server has nothing free");
+	eq(cardsText(node("s0")), "0 of 1 card free · 1 set aside", "a lost server has nothing free");
 	eq(cardsText(node("c1")), "", "CPU server has no cards");
 });
 

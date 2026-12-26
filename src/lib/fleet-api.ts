@@ -178,12 +178,61 @@ export const SBX_DOCKER_STACKS = {
 			"bridge networks, container DNS, published ports and docker compose behave as they do on a laptop. Pick the disk " +
 			"with \"disk_gb\" (10 to 100). The ready-made docker template already has Docker 29.10.2, Compose and buildx: run " +
 			"as root and start the daemon with with-dockerd. A 13 GB image pulls and runs; you can also build an image and push " +
-			"it to a registry you run inside the same sandbox. A GPU with Docker is not open yet.",
+			"it to a registry you run inside the same sandbox.",
 		code: [
 			"curl -s -X POST https://api.sbx.runmesh.ai/api/v1/sandboxes \\",
 			"  -H \"X-API-Key: $E2B_API_KEY\" -H 'content-type: application/json' \\",
 			"  -d '{\"template\":\"docker\",\"docker\":true,\"disk_gb\":30,\"timeout_s\":3600,\"user\":\"root\"}'",
 			"# inside it:  dockerd-start && docker run --rm hello-world",
+		].join("\n"),
+	},
+	beside: {
+		title: "CPU containers that belong to a sandbox: start them beside it",
+		body:
+			"A program inside a sandbox can start more sandboxes on the same server, for example a database next to a GPU job. " +
+			"Each is its own microVM at normal CPU speed. Create the first sandbox with \"beside_key\": true and it gets a key " +
+			"that can only start CPU sandboxes beside it. They reach each other by name, and with \"shared_folder\": true all " +
+			"see the same /shared folder. image takes any Docker image and command is what docker run would take; a new image is " +
+			"built first, so repeat the call while the answer says image_building. They end with the first sandbox. Copy what " +
+			"you need out of /shared before then.",
+		code: [
+			"# 1. outside: a GPU sandbox that may start others",
+			"curl -s -X POST https://api.sbx.runmesh.ai/api/v1/sandboxes \\",
+			"  -H \"X-API-Key: $E2B_API_KEY\" -H 'content-type: application/json' \\",
+			"  -d '{\"template\":\"gpu-cuda\",\"gpu\":{\"slices\":1},\"beside_key\":true,\"shared_folder\":true,\"timeout_s\":3600}'",
+			"",
+			"# 2. inside it: a Redis microVM on the same server (the GPU image has python3, not curl)",
+			"cat > start_db.py <<'EOF'",
+			"import json, os, time, urllib.error, urllib.request",
+			"req = urllib.request.Request(os.environ['SBX_API_URL'] + '/api/v1/sandboxes',",
+			"    data=json.dumps({'image': 'redis:7', 'command': [], 'size': 'c2m2', 'group_member': 'db'}).encode(),",
+			"    headers={'Authorization': 'Bearer ' + os.environ['SBX_BESIDE_KEY'], 'Content-Type': 'application/json'})",
+			"while True:",
+			"    try:",
+			"        print(json.load(urllib.request.urlopen(req))['dns_name']); break",
+			"    except urllib.error.HTTPError as e:",
+			"        why = e.read().decode()",
+			"        if 'image_building' not in why: raise SystemExit(why)",
+			"        time.sleep(10)",
+			"EOF",
+			"python3 start_db.py   # prints its address, db.g-….internal; the name answers a few seconds later",
+			"",
+			"# from outside, the same thing: \"beside\": \"<sandbox id>\" in a normal create",
+		].join("\n"),
+	},
+	gpuDocker: {
+		title: "Docker with a GPU",
+		body:
+			"Works on the NVIDIA servers and is on for test accounts only, until its security review; other accounts are refused. " +
+			"A container takes one slice with --device nvidia.com/gpu=slice0 (slice1, slice2, …) or everything with " +
+			"nvidia.com/gpu=all, not both in one sandbox. Memory is limited per slice; compute is shared, so use a whole card " +
+			"for timed work. A sandbox that holds more GPU memory than it rented is stopped. CPU work inside these containers " +
+			"is slow: start it beside the sandbox instead. AMD GPUs cannot run Docker inside a sandbox.",
+		code: [
+			"curl -s -X POST https://api.sbx.runmesh.ai/api/v1/sandboxes \\",
+			"  -H \"X-API-Key: $E2B_API_KEY\" -H 'content-type: application/json' \\",
+			"  -d '{\"template\":\"docker\",\"docker\":true,\"gpu\":{\"slices\":2},\"timeout_s\":3600}'",
+			"# inside it:  dockerd-start && docker run --rm --device nvidia.com/gpu=slice0 <image> nvidia-smi",
 		].join("\n"),
 	},
 	stacks: {
@@ -323,6 +372,12 @@ ${site === "nus" ? "- NUS is admin+: other accounts get 403 from every call exce
   a whole card or ~8 GB slices, no pause. What the fleet has free right now: GET https://lum.id/api/v1/me/fleet/sbx-roster.
 - With a lum.id token: POST https://lum.id/api/v1/me/sbx/sandboxes ${JSON.stringify(SBX_CREATE_EXAMPLE)}
   (leave out \`server\`, \`template\` and \`gpu\` for a CPU box anywhere; GET /api/v1/me/sbx/hardware lists what you can choose).
+- Docker: {"template":"docker","docker":true,"disk_gb":40}, then \`dockerd-start\` as root. No folders, no GPU (GPU with Docker is on for
+  test accounts only). ${SBX_DOCKER_STACKS.lifetime}
+- CPU containers next to a GPU box: create it with "beside_key":true,"shared_folder":true. Inside, POST $SBX_API_URL/api/v1/sandboxes with
+  \`Authorization: Bearer $SBX_BESIDE_KEY\` and {"image":"redis:7","command":[],"size":"c2m2","group_member":"db"}: a microVM on the same
+  server, reached at the answer's dns_name, with the same /shared folder. It ends with its parent.
+- Several services from one Compose file: POST https://api.sbx.runmesh.ai/api/v1/stacks (runmesh key).
 - Folders: ${SBX_MOUNTS_INTRO}
 ${SBX_MOUNT_TABLE.map((m) => `  - ${m.volumes.join(" + ")} -> ${m.path} (${m.access})`).join("\n")}
 - The rest of this brief is about this site's older boxes, which are being retired: list, extend, save and delete still
@@ -355,7 +410,7 @@ To publish a web app / notebook: PUT ${sbx}/sandboxes/job1/ports  {"ports":[{"po
    (web apps and notebooks; your lum.id login is never forwarded to it). Protect the service with a password/token.
 In every box: /mnt/datasets, /mnt/models, /mnt/images (the cluster's shared stores, read-only, same paths as a
 machine login) and HF_ENDPOINT = the site's Hugging Face mirror.
-Docker inside: only in boxes that already have it (no site makes a new one, and the sandbox service cannot run it yet).
+Docker inside: a new box with it comes from the sandbox service (above). Of these older boxes, only those already made with it have it.
 Those were made with "docker":true (their own dockerd, images on a 50 GiB disk)${site === "nus" ? `. Add "gpu":1 as well for
 one whole card cut into MIG slices, one per container: docker run --device nvidia.com/gpu=0 …
 At NUS the box's /var/lib/docker is your kept Docker cache (300 GB per machine, one box at a time; GET ${sbx}/docker-cache),

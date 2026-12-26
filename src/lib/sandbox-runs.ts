@@ -26,6 +26,9 @@ export interface SandboxRun {
 	seconds: number;
 	cost_micro: number;
 	start_ms?: number;
+	docker?: boolean;
+	beside_of?: string; // the sandbox it was started beside, on the same server
+	stack?: string;
 }
 
 export type SandboxRunsSort = 'created' | 'who' | 'started_by' | 'type' | 'size' | 'where' | 'duration' | 'state' | 'cost' | 'sandbox';
@@ -34,7 +37,7 @@ export type SandboxRunsSort = 'created' | 'who' | 'started_by' | 'type' | 'size'
 export interface SandboxRunsQuery {
 	sort: SandboxRunsSort;
 	order: 'asc' | 'desc';
-	type: '' | 'cpu' | 'gpu';
+	type: '' | 'cpu' | 'gpu' | 'docker';
 	state: '' | 'running' | 'paused' | 'ok' | 'failed' | 'never_started';
 	site: string;
 	started_by: string;
@@ -160,6 +163,12 @@ export function gpuWordsOfRun(r: SandboxRun): string {
 	const cards = Number.isInteger(Math.round(r.gpu_cards * 100) / 100) ? `${Math.round(r.gpu_cards)}` : r.gpu_cards.toFixed(2);
 	const model = (r.gpu_model ?? '').replace(/^NVIDIA /, '');
 	return model ? `${cards} × ${model}` : `${cards} card${r.gpu_cards > 1 ? 's' : ''}`;
+}
+
+/** What the run is part of: a stack, or the sandbox it was started beside ('' for a run on its own). */
+export function partOfWords(r: SandboxRun): string {
+	if (r.stack) return `stack ${r.stack}`;
+	return r.beside_of ? `beside …${r.beside_of.slice(-8)}` : '';
 }
 
 /** State and exit in one line. "Ended" says the sandbox closed normally, not that its work succeeded. */

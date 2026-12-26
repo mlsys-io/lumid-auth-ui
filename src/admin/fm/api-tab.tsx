@@ -82,7 +82,7 @@ export default function ApiTab() {
 
 			{/* Docker inside a sandbox, and stacks (2026-12-26). Words and code in lib/fleet-api SBX_DOCKER_STACKS. */}
 			<section className="rounded-lg border border-lagoon-200 bg-card p-4" data-testid="api-sbx-docker-stacks">
-				{[SBX_DOCKER_STACKS.docker, SBX_DOCKER_STACKS.stacks].map((b, i) => (
+				{[SBX_DOCKER_STACKS.docker, SBX_DOCKER_STACKS.beside, SBX_DOCKER_STACKS.gpuDocker, SBX_DOCKER_STACKS.stacks].map((b, i) => (
 					<div key={b.title} className={i === 0 ? "" : "mt-5"}>
 						<h3 className="text-title font-medium text-ink-900">{b.title}</h3>
 						<p className="mt-1 max-w-3xl text-caption text-ink-700">{b.body}</p>

@@ -279,6 +279,22 @@ export function run(): number {
 }
 export const caseCount = checks.length;
 
+check("a Docker box asks for its template and disk, no folders, and never pauses", () => {
+	const b = sbxCreateBody({ ...base, docker: true, folders: true });
+	eq([b.template, b.docker, b.disk_gb, "auto_pause" in b, "mounts" in b], ["docker", true, 40, false, false]);
+	const g = sbxCreateBody({ ...base, gpu: "slice1", docker: true });
+	eq([g.template, "docker" in g], [SBX_GPU_TEMPLATE, false], "a GPU box stays a GPU box");
+	eq(sbxSummary({ size: "c2m4", idleHours: 4, gpu: "none", folders: true, docker: true }).includes("a Docker box cannot pause"), true);
+});
+
+check("a box that may start others beside it shares a folder and does not pause", () => {
+	const b = sbxCreateBody({ ...base, beside: true });
+	eq([b.beside_key, b.shared_folder, "auto_pause" in b], [true, true, false]);
+	const g = sbxCreateBody({ ...base, gpu: "slice1", beside: true, folders: true });
+	eq([g.beside_key, g.shared_folder, "mounts" in g], [true, true, true]);
+	eq(sbxCreateBody(base).auto_pause, true, "a plain box still pauses");
+});
+
 check("a size over 8 vCPU is sent as vcpu and mem_mib, never with a size name", () => {
 	const b = sbxCreateBody({ ...base, size: "c64m256" });
 	eq([b.vcpu, b.mem_mib, "size" in b].join(), "64,262144,false");

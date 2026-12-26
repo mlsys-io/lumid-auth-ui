@@ -67,7 +67,7 @@ export function stateWord(state: string): { word: string; tone: ServerView["stat
 export function cardChips(n: SbxNode): CardChip[] {
 	return (n.gpu?.cards ?? []).map((c) => {
 		const label = `card ${c.index}${c.memoryMib ? ` · ${gib(c.memoryMib)} GB` : ""}`;
-		if (!c.healthy) return { key: `c${c.index}`, kind: "down" as const, title: `${label}, not healthy` };
+		if (!c.healthy) return { key: `c${c.index}`, kind: "down" as const, title: `${label}, set aside (used outside sandboxes, or needs a check)` };
 		if (c.shared) return { key: `c${c.index}`, kind: "slice" as const, title: `${label}, sliced, ${c.inUse ? "in use" : "free"}` };
 		if (c.inUse) return { key: `c${c.index}`, kind: "whole" as const, title: `${label}, rented whole` };
 		return { key: `c${c.index}`, kind: "free" as const, title: `${label}, free` };
@@ -86,7 +86,7 @@ export function cardsText(n: SbxNode): string {
 	const parts: string[] = [];
 	if (whole.length) parts.push(`${free(whole)} of ${countOf(whole.length, "card")} free`);
 	if (slices.length) parts.push(`${free(slices)} of ${countOf(slices.length, "slice")} free`);
-	if (cards.length > ok.length) parts.push(`${cards.length - ok.length} not healthy`);
+	if (cards.length > ok.length) parts.push(`${cards.length - ok.length} set aside`);
 	return parts.join(" · ");
 }
 
@@ -375,7 +375,7 @@ export function gpuServerView(n: SbxNode, model = ""): GpuServerView | null {
 		const from = cells.length;
 		for (let i = 0; i < u; i++) {
 			const key = `c${c.index}s${i}`;
-			if (!c.healthy) { cells.push({ key, kind: "down", title: `card ${c.index}, not healthy` }); continue; }
+			if (!c.healthy) { cells.push({ key, kind: "down", title: `card ${c.index}, set aside (used outside sandboxes, or needs a check)` }); continue; }
 			let kind: SliceCell["kind"] = "free";
 			if (!takesWork(n)) kind = "down";
 			else if (c.inUse && !c.shared) kind = "taken";

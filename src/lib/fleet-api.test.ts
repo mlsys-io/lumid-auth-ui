@@ -1,5 +1,5 @@
 // Research Fleet API reference. Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { OFFICE_GPU_MOVED_NOTE, SBX_CREATE_EXAMPLE, SBX_MOUNTS_INTRO, SBX_MOUNT_TABLE, SBX_QUICKSTART, FLEET_API, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls } from "./fleet-api";
+import { OFFICE_GPU_MOVED_NOTE, SBX_CREATE_EXAMPLE, SBX_DOCKER_STACKS, SBX_MOUNTS_INTRO, SBX_MOUNT_TABLE, SBX_QUICKSTART, FLEET_API, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls } from "./fleet-api";
 import { headingId } from "./heading-id";
 import { SBX_FOLDERS } from "./sbx-create";
 
@@ -108,6 +108,13 @@ check("home, office and NUS make no new old-style boxes (410): the page and the 
 		// Only the office brief shows a create call, and only for a GB10.
 		eq(g.includes("curl -s -X POST") && g.includes('"gpu_product":"NVIDIA GB10"'), site === "office", site);
 	}
+});
+
+check("the Docker section says where CPU containers go and no longer calls GPU Docker closed", () => {
+	const t = JSON.stringify(SBX_DOCKER_STACKS);
+	eq(["beside_key", "shared_folder", "group_member"].every((w) => t.includes(w)), true);
+	eq(/not open yet|cannot run it yet/.test(t), false);
+	for (const site of ["home", "office", "nus"] as const) eq(agentGuide(site).includes("beside_key"), true, site);
 });
 
 check("the office note names the cards that moved and what the form still offers", () => {

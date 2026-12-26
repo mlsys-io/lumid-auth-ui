@@ -117,6 +117,7 @@ import {
 	sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIsLive, sbxRefusalAction, sbxKeyReused, sbxListErrorWords, sbxNameProblem, sbxNameTaken, sbxShells,
 	sbxStateWord, sbxSummary, skippedWords, SBX_KEY_REUSED_WORDS,
 	type SbxGpu, type SbxLife, type SbxSize,
+	SBX_DOCKER_DISK_GB,
 } from "../../lib/sbx-create";
 import { ANY_HW, cpuName, hwBody, hwCardTypes, hwMost, hwOptions, hwRoomWords, serverName, shortModel, siteName, type HwPick, type HwServer } from "../../lib/sbx-hardware";
 import { getMyUsername } from "../../api/username";
@@ -313,6 +314,8 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 	const [idle, setIdle] = useState<number>(SBX_IDLE_HOURS[0]);
 	const [gpu, setGpu] = useState<SbxGpu>("none");
 	const [folders, setFolders] = useState(true);
+	const [docker, setDocker] = useState(false);
+	const [beside, setBeside] = useState(false);
 	// Where it must run ("" = any). The servers this account may use, read again every 20 s; null = not known (yet).
 	const [hw, setHw] = useState<HwServer[] | null>(null);
 	const [pick, setPick] = useState<HwPick>(ANY_HW);
@@ -334,7 +337,7 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 	const nonce = useRef<string | null>(null);
 	// The last refusal, said under the Create button until the form changes (a toast was gone before "top up" could be read).
 	const [refused, setRefused] = useState<{ words: string; action: ReturnType<typeof sbxRefusalAction> } | null>(null);
-	useEffect(() => { nonce.current = null; setRefused(null); }, [name, size, idle, gpu, folders, pick]);
+	useEffect(() => { nonce.current = null; setRefused(null); }, [name, size, idle, gpu, folders, docker, beside, pick]);
 	const roster = useSbxRoster();
 	// Prices come from the servers the choices leave; without that list, the roster (admins only), then the price book (null).
 	const cardTypes = useMemo(() => (hw?.length ? hwCardTypes(hw, pick) : roster?.status === "ok" ? sbxCardTypes(roster.roster.nodes) : null), [hw, pick, roster]);
@@ -353,7 +356,7 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 		setBusy(true); setMade(null); setRefused(null);
 		if (!nonce.current) nonce.current = newNonce();
 		try {
-			const res = await createSbxSandbox(sbxCreateBody({ user, name, size, idleHours: idle, gpu, folders, where: hwBody(pick), gpuModel: pick.gpuModel, nonce: nonce.current }));
+			const res = await createSbxSandbox(sbxCreateBody({ user, name, size, idleHours: idle, gpu, folders, docker, beside, where: hwBody(pick), gpuModel: pick.gpuModel, nonce: nonce.current }));
 			nonce.current = null;
 			if (res?.id) rememberMade(user, res);
 			const n = name.trim();
@@ -444,9 +447,33 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 					<p className="mt-1.5 max-w-2xl text-xs text-ink-700" data-testid="sbx-where-room">{hwRoomWords(hw, pick, gpu, box.vcpu, box.memGi)}</p>
 				</Section>
 			)}
+			<Section title="Containers">
+				<div className="max-w-2xl space-y-1.5 text-xs text-ink-700">
+					<label className="flex items-start gap-2">
+						<input type="checkbox" className="mt-0.5" checked={docker && gpu === "none"} disabled={gpu !== "none"} onChange={(e) => setDocker(e.target.checked)} data-testid="sbx-docker" />
+						<span>
+							Docker inside
+							<span className="block text-ink-600">
+								{gpu !== "none" ? "With a GPU this is on for test accounts only, until its security review. For CPU containers next to a GPU box, use the option below."
+									: `A real Linux kernel, Docker with Compose, and a ${SBX_DOCKER_DISK_GB} GB disk. Start it with dockerd-start. No site folders in this kind of box yet.`}
+							</span>
+						</span>
+					</label>
+					<label className="flex items-start gap-2">
+						<input type="checkbox" className="mt-0.5" checked={beside} onChange={(e) => setBeside(e.target.checked)} data-testid="sbx-beside" />
+						<span>
+							Let programs inside start CPU sandboxes beside it
+							<span className="block text-ink-600">
+								They run on the same server at normal CPU speed, reach this box by name and share its /shared folder. They end when it ends, and are billed like any sandbox.{" "}
+								<Link to="/studio/research-fleet/api" className="text-plum-700 underline">How to start one</Link>
+							</span>
+						</span>
+					</label>
+				</div>
+			</Section>
 			<Section title="Folders">
 				<label className="flex max-w-2xl items-start gap-2 text-xs text-ink-700">
-					<input type="checkbox" className="mt-0.5" checked={folders} onChange={(e) => setFolders(e.target.checked)} data-testid="sbx-folders" />
+					<input type="checkbox" className="mt-0.5" checked={folders && !(docker && gpu === "none")} disabled={docker && gpu === "none"} onChange={(e) => setFolders(e.target.checked)} data-testid="sbx-folders" />
 					<span>
 						{SBX_FOLDERS.map((f, i) => (
 							<Fragment key={f.path}>{i > 0 && " · "}<code className="rounded bg-ink-50 px-1">{f.path}</code> {f.words}</Fragment>
@@ -479,7 +506,7 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 				)}
 			</Section>
 			<div className="flex flex-wrap items-end justify-between gap-3 border-t border-ink-200 pt-3">
-				<p className="min-w-0 max-w-md text-meta text-ink-800" data-testid="create-summary">{sbxSummary({ size, idleHours: idle, gpu, folders })}</p>
+				<p className="min-w-0 max-w-md text-meta text-ink-800" data-testid="create-summary">{sbxSummary({ size, idleHours: idle, gpu, folders, docker, beside })}</p>
 				<Button onClick={() => void create()} disabled={busy || !user || !!problem} data-testid="sbx-create-button">
 					{busy ? "creating…" : "Create sandbox"}
 				</Button>
