@@ -10,7 +10,7 @@ import { ariaSort, SortButton } from '@/components/ui/sort-head';
 import { StatTile } from '@/components/ui/stat-tile';
 import { plainCause } from '@/lib/activity';
 import {
-	costWords, DEFAULT_RUNS_QUERY, durationWords, isFiltered, runsParams, sortRunsBy, gpuWordsOfRun, hoursWords, siteName, sizeWordsOfRun, startedByWords, stateWords, typeWordsOfRun,
+	costWords, DEFAULT_RUNS_QUERY, durationWords, isFiltered, runsParams, sortRunsBy, gpuWordsOfRun, hoursWords, partOfWords, siteName, sizeWordsOfRun, startedByWords, stateWords, typeWordsOfRun,
 	type SandboxBucket, type SandboxRunsPage, type SandboxRunsQuery, type SandboxRunsSort, type SandboxStats, type SandboxWindowKey,
 } from '@/lib/sandbox-runs';
 
@@ -185,7 +185,7 @@ function Runs() {
 					<Input type="search" aria-label="Search runs" value={typed} maxLength={200} onChange={(e) => setTyped(e.target.value)}
 						placeholder={page?.all ? 'Search person, job, app, template, server, sandbox id' : 'Search job, app, template, server, sandbox id'}
 						className="h-8 w-full sm:w-80 md:text-meta" />
-					<Pick label="Type" value={query.type} onChange={(v) => set({ type: v as SandboxRunsQuery['type'] })} options={[['cpu', 'CPU'], ['gpu', 'GPU']]} />
+					<Pick label="Type" value={query.type} onChange={(v) => set({ type: v as SandboxRunsQuery['type'] })} options={[['cpu', 'CPU'], ['gpu', 'GPU'], ['docker', 'Docker']]} />
 					<Pick label="State" value={query.state} onChange={(v) => set({ state: v as SandboxRunsQuery['state'] })} options={STATE_CHOICES} />
 					<Pick label="Site" value={query.site} onChange={(v) => set({ site: v })}
 						options={(page?.facets?.sites ?? []).map((s) => [s, siteName(s)])} />
@@ -223,7 +223,7 @@ function Runs() {
 				<tbody className="max-lg:block">
 					{page?.runs.map((r) => {
 						const started = [startedByWords(r.started_by), r.job || r.app].filter(Boolean).join(' · ');
-						const type = [typeWordsOfRun(r), gpuWordsOfRun(r)].filter(Boolean).join(' · ');
+						const type = [typeWordsOfRun(r), gpuWordsOfRun(r), r.docker ? 'Docker' : ''].filter(Boolean).join(' · ');
 						const size = `${sizeWordsOfRun(r)} · ${r.template}`;
 						const where = [siteName(r.site), r.server].filter(Boolean).join(' · ');
 						const account = r.account_id?.replace(/^acct_/, '') ?? '';
@@ -245,6 +245,7 @@ function Runs() {
 								<DTd className={cell}>
 									<span className={line} title={where}>{where}</span>
 									<span className="block truncate font-mono text-nano text-ink-600" title={r.id}>…{r.id.slice(-8)}</span>
+									{partOfWords(r) && <span className={`${line} text-nano text-ink-600`} title={r.stack ? `Service of stack ${r.stack}` : `Started beside ${r.beside_of}, on the same server`}>{partOfWords(r)}</span>}
 								</DTd>
 								<DTd align="right" className={`${cell} max-lg:text-left`}>
 									<span className="block">{durationWords(r.seconds)}</span>

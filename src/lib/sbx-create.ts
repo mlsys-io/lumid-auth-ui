@@ -54,6 +54,9 @@ export function sizeBody(size: SbxSize): { size?: string } | { vcpu: number; mem
 /** How long a box may sit with nobody connected (sbx's timeout_s). */
 export const SBX_IDLE_HOURS = [1, 4, 8] as const;
 
+/** The disk of a Docker box: images and containers live on it. */
+export const SBX_DOCKER_DISK_GB = 40;
+
 /** The box's own home ($HOME in every template), on its own disk: always deleted with the box, whatever is mounted. */
 export const SBX_OWN_HOME = "/home/user";
 
@@ -269,6 +272,10 @@ export interface SbxCreateInput {
 	/** Where it must run (lib/sbx-hardware hwBody); absent = anywhere. */
 	where?: { site?: string; server?: string; cpu_model?: string };
 	gpuModel?: string;
+	/** Docker inside, on a microVM. CPU only here; it takes no folders and is deleted when idle, not paused. */
+	docker?: boolean;
+	/** Programs in this box may start CPU sandboxes beside it, on the same server, with /shared in common. */
+	beside?: boolean;
 	/** One per submit (newNonce), kept for a retry of that submit. */
 	nonce: string;
 }
@@ -278,25 +285,32 @@ export function sbxCreateBody(o: SbxCreateInput): Record<string, unknown> {
 	const name = o.name.trim();
 	const ask = gpuAsk(o.gpu);
 	const gpu = ask && { ...ask, ...(o.gpuModel ? { model: o.gpuModel } : {}) };
+	const docker = !gpu && !!o.docker;
+	const folders = o.folders && !docker;
 	return {
 		...sizeBody(o.size),
 		class: "interactive",
 		...(o.where ?? {}),
 		timeout_s: Math.round(o.idleHours * 3600),
 		// A GPU box runs the GPU template (the default one is CPU and refuses a GPU), and can only be killed, never paused.
-		...(gpu ? { template: SBX_GPU_TEMPLATE, gpu } : { auto_pause: true }),
+		...(gpu ? { template: SBX_GPU_TEMPLATE, gpu } : docker ? { template: "docker", docker: true, disk_gb: SBX_DOCKER_DISK_GB } : o.beside ? {} : { auto_pause: true }),
+		...(o.beside ? { beside_key: true, shared_folder: true } : {}),
 		metadata: { "lumid.ssh.name": name, "lumid.ssh.user": o.user, "lumid.class": "interactive" },
 		idempotency_key: sbxIdempotencyKey(o.user, name, o.nonce),
-		...(o.folders ? { mounts: SBX_FOLDERS.flatMap((f) => f.volumes.map((volume) => ({ volume, optional: true }))) } : {}),
+		...(folders ? { mounts: SBX_FOLDERS.flatMap((f) => f.volumes.map((volume) => ({ volume, optional: true }))) } : {}),
 	};
 }
 
 /** What happens to a box when it sits idle, from what sbx said (create answer) or, before create, what was asked.
  *  `pauses` = sbx keeps it paused; otherwise it is deleted. Mirrors the gateway's idleLine. */
-export interface SbxLife { gpu: boolean; pauses: boolean | null; homeKept: boolean | null }
+export interface SbxLife { gpu: boolean; pauses: boolean | null; homeKept: boolean | null;
+	/** Before create: why a CPU box without folders cannot pause. */
+	cannot?: string }
 
 /** Before create: a CPU box asked without folders pauses; with folders it pauses only if none could be mounted. */
-export function lifeAsked(o: Pick<SbxCreateInput, "gpu" | "folders">): SbxLife {
+export function lifeAsked(o: Pick<SbxCreateInput, "gpu" | "folders" | "docker" | "beside">): SbxLife {
+	if (o.gpu === "none" && (o.docker || o.beside)) return { gpu: false, pauses: false, homeKept: o.folders && !o.docker ? null : false,
+		cannot: o.docker ? "a Docker box cannot pause" : "a box with a shared folder cannot pause" };
 	if (o.gpu !== "none") return { gpu: true, pauses: false, homeKept: o.folders ? null : false };
 	return { gpu: false, pauses: o.folders ? null : true, homeKept: o.folders ? null : false };
 }
@@ -318,7 +332,7 @@ export function lifeWords(l: SbxLife, hours: number): string {
 	const idle = `${hours} h with nobody connected`;
 	const when = l.gpu ? `It is deleted after ${idle} (a GPU box cannot pause)`
 		: l.pauses === true ? `It pauses after ${idle} and wakes when you connect again (a paused box is kept for days)`
-		: l.pauses === false ? `It is deleted after ${idle} (a box with folders mounted cannot pause)`
+		: l.pauses === false ? `It is deleted after ${idle} (${l.cannot ?? "a box with folders mounted cannot pause"})`
 		: `After ${idle} it pauses if no folder was mounted, else it is deleted`;
 	const home = l.homeKept === true ? `your mounted home folder is kept, ${SBX_OWN_HOME} is deleted with it`
 		: l.homeKept === false ? `${SBX_OWN_HOME} is deleted with it`
@@ -327,10 +341,11 @@ export function lifeWords(l: SbxLife, hours: number): string {
 }
 
 /** The line beside Create: what you are about to make. */
-export function sbxSummary(o: Pick<SbxCreateInput, "size" | "idleHours" | "gpu" | "folders">): string {
+export function sbxSummary(o: Pick<SbxCreateInput, "size" | "idleHours" | "gpu" | "folders" | "docker" | "beside">): string {
+	const docker = o.gpu === "none" && !!o.docker;
 	const s = SBX_SIZES.find((x) => x.size === o.size) ?? SBX_SIZES[0];
 	return `A sandbox with ${o.size === "gpu" ? "CPU and memory matched to its GPU" : `${s.vcpu} vCPU and ${s.memGi} GiB`}${o.gpu !== "none" ? ` and ${gpuLabel(o.gpu)}` : ""}` +
-		`${o.folders ? ", asking for your site folders" : ""}. ${lifeWords(lifeAsked(o), o.idleHours)} Billed per minute while it runs.`;
+		`${docker ? `, Docker and a ${SBX_DOCKER_DISK_GB} GB disk` : ""}${o.folders && !docker ? ", asking for your site folders" : ""}${o.beside ? ", able to start CPU sandboxes beside it" : ""}. ${lifeWords(lifeAsked(o), o.idleHours)} Billed per minute while it runs.`;
 }
 
 /** The Delete confirmation for a sandbox-service box: what goes, and whether the home folder stays. */
