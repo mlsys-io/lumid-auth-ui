@@ -165,6 +165,13 @@ export const SBX_QUICKSTART = {
 		"curl -s -X POST https://api.sbx.runmesh.ai/api/v1/sandboxes \\",
 		"  -H \"X-API-Key: $E2B_API_KEY\" -H 'content-type: application/json' \\",
 		"  -d '{\"template\":\"gpu-cuda\",\"gpu\":{\"slices\":1},\"timeout_s\":900}'     # whole card: \"gpu\":{\"count\":1}",
+		"",
+		"# the same options from the E2B SDK go in metadata",
+		"Sandbox.create('gpu-cuda', timeout=3600, metadata={",
+		"    'lumid.gpu': 'slices=1',          # or 'count=1' for a whole card",
+		"    'lumid.beside_key': 'true',       # may start CPU sandboxes beside it",
+		"    'lumid.shared_folder': 'true'})   # /shared, the same folder in all of them",
+		"Sandbox.create('docker', timeout=3600, metadata={'lumid.docker': 'true', 'lumid.disk_gb': '30'})",
 	].join("\n"),
 };
 
@@ -193,7 +200,8 @@ export const SBX_DOCKER_STACKS = {
 			"Each is its own microVM at normal CPU speed. Create the first sandbox with \"beside_key\": true and it gets a key " +
 			"that can only start CPU sandboxes beside it. They reach each other by name, and with \"shared_folder\": true all " +
 			"see the same /shared folder. image takes any Docker image and command is what docker run would take; a new image is " +
-			"built first, so repeat the call while the answer says image_building. They end with the first sandbox. Copy what " +
+			"built first, so repeat the call while the answer says image_building. They end with the first sandbox. A whole GB10 " +
+			"takes most of its machine, so add \"size\": \"c4m8\" to leave room for them. Copy what " +
 			"you need out of /shared before then.",
 		code: [
 			"# 1. outside: a GPU sandbox that may start others",
@@ -377,6 +385,8 @@ ${site === "nus" ? "- NUS is admin+: other accounts get 403 from every call exce
 - CPU containers next to a GPU box: create it with "beside_key":true,"shared_folder":true. Inside, POST $SBX_API_URL/api/v1/sandboxes with
   \`Authorization: Bearer $SBX_BESIDE_KEY\` and {"image":"redis:7","command":[],"size":"c2m2","group_member":"db"}: a microVM on the same
   server, reached at the answer's dns_name, with the same /shared folder. It ends with its parent.
+- The E2B SDK has no field for these: put them in metadata, as strings: "lumid.gpu":"slices=1" (or "count=1"), "lumid.docker":"true",
+  "lumid.disk_gb":"40", "lumid.beside_key":"true", "lumid.shared_folder":"true", "lumid.site", "lumid.server", "lumid.image":"redis:7".
 - Several services from one Compose file: POST https://api.sbx.runmesh.ai/api/v1/stacks (runmesh key).
 - Folders: ${SBX_MOUNTS_INTRO}
 ${SBX_MOUNT_TABLE.map((m) => `  - ${m.volumes.join(" + ")} -> ${m.path} (${m.access})`).join("\n")}
