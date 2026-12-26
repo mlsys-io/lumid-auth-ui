@@ -282,6 +282,9 @@ export const caseCount = checks.length;
 check("a Docker box asks for its template and disk, no folders, and never pauses", () => {
 	const b = sbxCreateBody({ ...base, docker: true, folders: true });
 	eq([b.template, b.docker, b.disk_gb, "auto_pause" in b, "mounts" in b], ["docker", true, 40, false, false]);
+	eq(sbxCreateBody({ ...base, docker: true, diskGb: 20 }).disk_gb, 20);
+	eq("disk_gb" in sbxCreateBody({ ...base, diskGb: 20 }), false, "only a Docker box has a disk size");
+	eq(sbxSummary({ size: "c2m4", idleHours: 4, gpu: "none", folders: false, docker: true, diskGb: 20 }).includes("a 20 GB disk"), true);
 	const g = sbxCreateBody({ ...base, gpu: "slice1", docker: true });
 	eq([g.template, "docker" in g], [SBX_GPU_TEMPLATE, false], "a GPU box stays a GPU box");
 	eq(sbxSummary({ size: "c2m4", idleHours: 4, gpu: "none", folders: true, docker: true }).includes("a Docker box cannot pause"), true);

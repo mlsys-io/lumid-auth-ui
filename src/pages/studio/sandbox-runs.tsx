@@ -183,7 +183,7 @@ function Runs() {
 			{(can || changed) && (
 				<div className="flex flex-wrap items-center gap-2" data-testid="sandbox-runs-filters">
 					<Input type="search" aria-label="Search runs" value={typed} maxLength={200} onChange={(e) => setTyped(e.target.value)}
-						placeholder={page?.all ? 'Search person, job, app, template, server, sandbox id' : 'Search job, app, template, server, sandbox id'}
+						placeholder={page?.all ? 'Search person, job, app, stack, template, server, sandbox id' : 'Search job, app, stack, template, server, sandbox id'}
 						className="h-8 w-full sm:w-80 md:text-meta" />
 					<Pick label="Type" value={query.type} onChange={(v) => set({ type: v as SandboxRunsQuery['type'] })} options={[['cpu', 'CPU'], ['gpu', 'GPU'], ['docker', 'Docker']]} />
 					<Pick label="State" value={query.state} onChange={(v) => set({ state: v as SandboxRunsQuery['state'] })} options={STATE_CHOICES} />
@@ -245,7 +245,11 @@ function Runs() {
 								<DTd className={cell}>
 									<span className={line} title={where}>{where}</span>
 									<span className="block truncate font-mono text-nano text-ink-600" title={r.id}>…{r.id.slice(-8)}</span>
-									{partOfWords(r) && <span className={`${line} text-nano text-ink-600`} title={r.stack ? `Service of stack ${r.stack}` : `Started beside ${r.beside_of}, on the same server`}>{partOfWords(r)}</span>}
+									{partOfWords(r) && (
+										<button type="button" data-testid="sandbox-run-part" onClick={() => { const q = r.stack || r.beside_of || ''; setTyped(q); ask({ ...DEFAULT_RUNS_QUERY, q }); }}
+											className={`${line} max-w-full text-left text-nano text-plum-700 hover:underline`}
+											title={r.stack ? `Show every service of stack ${r.stack}` : `Show ${r.beside_of} and what was started beside it`}>{partOfWords(r)}</button>
+									)}
 								</DTd>
 								<DTd align="right" className={`${cell} max-lg:text-left`}>
 									<span className="block">{durationWords(r.seconds)}</span>

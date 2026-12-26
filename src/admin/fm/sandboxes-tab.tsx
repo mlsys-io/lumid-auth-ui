@@ -118,6 +118,7 @@ import {
 	sbxStateWord, sbxSummary, skippedWords, SBX_KEY_REUSED_WORDS,
 	type SbxGpu, type SbxLife, type SbxSize,
 	SBX_DOCKER_DISK_GB,
+	SBX_DOCKER_DISKS,
 } from "../../lib/sbx-create";
 import { ANY_HW, cpuName, hwBody, hwCardTypes, hwMost, hwOptions, hwRoomWords, serverName, shortModel, siteName, type HwPick, type HwServer } from "../../lib/sbx-hardware";
 import { getMyUsername } from "../../api/username";
@@ -315,6 +316,7 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 	const [gpu, setGpu] = useState<SbxGpu>("none");
 	const [folders, setFolders] = useState(true);
 	const [docker, setDocker] = useState(false);
+	const [diskGb, setDiskGb] = useState<number>(SBX_DOCKER_DISK_GB);
 	const [beside, setBeside] = useState(false);
 	// Where it must run ("" = any). The servers this account may use, read again every 20 s; null = not known (yet).
 	const [hw, setHw] = useState<HwServer[] | null>(null);
@@ -337,7 +339,7 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 	const nonce = useRef<string | null>(null);
 	// The last refusal, said under the Create button until the form changes (a toast was gone before "top up" could be read).
 	const [refused, setRefused] = useState<{ words: string; action: ReturnType<typeof sbxRefusalAction> } | null>(null);
-	useEffect(() => { nonce.current = null; setRefused(null); }, [name, size, idle, gpu, folders, docker, beside, pick]);
+	useEffect(() => { nonce.current = null; setRefused(null); }, [name, size, idle, gpu, folders, docker, diskGb, beside, pick]);
 	const roster = useSbxRoster();
 	// Prices come from the servers the choices leave; without that list, the roster (admins only), then the price book (null).
 	const cardTypes = useMemo(() => (hw?.length ? hwCardTypes(hw, pick) : roster?.status === "ok" ? sbxCardTypes(roster.roster.nodes) : null), [hw, pick, roster]);
@@ -356,7 +358,7 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 		setBusy(true); setMade(null); setRefused(null);
 		if (!nonce.current) nonce.current = newNonce();
 		try {
-			const res = await createSbxSandbox(sbxCreateBody({ user, name, size, idleHours: idle, gpu, folders, docker, beside, where: hwBody(pick), gpuModel: pick.gpuModel, nonce: nonce.current }));
+			const res = await createSbxSandbox(sbxCreateBody({ user, name, size, idleHours: idle, gpu, folders, docker, diskGb, beside, where: hwBody(pick), gpuModel: pick.gpuModel, nonce: nonce.current }));
 			nonce.current = null;
 			if (res?.id) rememberMade(user, res);
 			const n = name.trim();
@@ -455,10 +457,20 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 							Docker inside
 							<span className="block text-ink-600">
 								{gpu !== "none" ? "With a GPU this is on for test accounts only, until its security review. For CPU containers next to a GPU box, use the option below."
-									: `A real Linux kernel, Docker with Compose, and a ${SBX_DOCKER_DISK_GB} GB disk. Start it with dockerd-start. No site folders in this kind of box yet.`}
+									: "A real Linux kernel and Docker with Compose. Start it with dockerd-start. No site folders in this kind of box yet."}
 							</span>
 						</span>
 					</label>
+					{docker && gpu === "none" && (
+						<label className="ml-5 flex flex-wrap items-center gap-2">
+							Disk for images and containers
+							<select value={diskGb} onChange={(e) => setDiskGb(Number(e.target.value))} data-testid="sbx-disk"
+								className="rounded-md border border-ink-300 px-2 py-1 text-sm">
+								{SBX_DOCKER_DISKS.map((n) => <option key={n} value={n}>{n} GB</option>)}
+							</select>
+							<span className="text-ink-600">The server sets all of it aside, so a smaller one finds room more easily.</span>
+						</label>
+					)}
 					<label className="flex items-start gap-2">
 						<input type="checkbox" className="mt-0.5" checked={beside} onChange={(e) => setBeside(e.target.checked)} data-testid="sbx-beside" />
 						<span>
@@ -469,6 +481,10 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 							</span>
 						</span>
 					</label>
+					<p className="text-ink-600" data-testid="sbx-stacks-note">
+						Several services that belong together (a Compose file, with a shared /scratch folder)? Start them as a stack from code:{" "}
+						<Link to="/studio/research-fleet/api" className="text-plum-700 underline">see the API page</Link>.
+					</p>
 				</div>
 			</Section>
 			<Section title="Folders">
@@ -506,7 +522,7 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 				)}
 			</Section>
 			<div className="flex flex-wrap items-end justify-between gap-3 border-t border-ink-200 pt-3">
-				<p className="min-w-0 max-w-md text-meta text-ink-800" data-testid="create-summary">{sbxSummary({ size, idleHours: idle, gpu, folders, docker, beside })}</p>
+				<p className="min-w-0 max-w-md text-meta text-ink-800" data-testid="create-summary">{sbxSummary({ size, idleHours: idle, gpu, folders, docker, diskGb, beside })}</p>
 				<Button onClick={() => void create()} disabled={busy || !user || !!problem} data-testid="sbx-create-button">
 					{busy ? "creating…" : "Create sandbox"}
 				</Button>
