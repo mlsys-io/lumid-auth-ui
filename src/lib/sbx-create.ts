@@ -56,6 +56,8 @@ export const SBX_IDLE_HOURS = [1, 4, 8] as const;
 
 /** The disk of a Docker box: images and containers live on it. */
 export const SBX_DOCKER_DISK_GB = 40;
+/** The sizes offered. The server sets the whole disk aside, so a smaller one finds room more easily. */
+export const SBX_DOCKER_DISKS = [20, 40, 100] as const;
 
 /** The box's own home ($HOME in every template), on its own disk: always deleted with the box, whatever is mounted. */
 export const SBX_OWN_HOME = "/home/user";
@@ -274,6 +276,8 @@ export interface SbxCreateInput {
 	gpuModel?: string;
 	/** Docker inside, on a microVM. CPU only here; it takes no folders and is deleted when idle, not paused. */
 	docker?: boolean;
+	/** Its disk in GB (SBX_DOCKER_DISKS); absent = SBX_DOCKER_DISK_GB. */
+	diskGb?: number;
 	/** Programs in this box may start CPU sandboxes beside it, on the same server, with /shared in common. */
 	beside?: boolean;
 	/** One per submit (newNonce), kept for a retry of that submit. */
@@ -293,7 +297,7 @@ export function sbxCreateBody(o: SbxCreateInput): Record<string, unknown> {
 		...(o.where ?? {}),
 		timeout_s: Math.round(o.idleHours * 3600),
 		// A GPU box runs the GPU template (the default one is CPU and refuses a GPU), and can only be killed, never paused.
-		...(gpu ? { template: SBX_GPU_TEMPLATE, gpu } : docker ? { template: "docker", docker: true, disk_gb: SBX_DOCKER_DISK_GB } : o.beside ? {} : { auto_pause: true }),
+		...(gpu ? { template: SBX_GPU_TEMPLATE, gpu } : docker ? { template: "docker", docker: true, disk_gb: o.diskGb ?? SBX_DOCKER_DISK_GB } : o.beside ? {} : { auto_pause: true }),
 		...(o.beside ? { beside_key: true, shared_folder: true } : {}),
 		metadata: { "lumid.ssh.name": name, "lumid.ssh.user": o.user, "lumid.class": "interactive" },
 		idempotency_key: sbxIdempotencyKey(o.user, name, o.nonce),
@@ -341,11 +345,11 @@ export function lifeWords(l: SbxLife, hours: number): string {
 }
 
 /** The line beside Create: what you are about to make. */
-export function sbxSummary(o: Pick<SbxCreateInput, "size" | "idleHours" | "gpu" | "folders" | "docker" | "beside">): string {
+export function sbxSummary(o: Pick<SbxCreateInput, "size" | "idleHours" | "gpu" | "folders" | "docker" | "diskGb" | "beside">): string {
 	const docker = o.gpu === "none" && !!o.docker;
 	const s = SBX_SIZES.find((x) => x.size === o.size) ?? SBX_SIZES[0];
 	return `A sandbox with ${o.size === "gpu" ? "CPU and memory matched to its GPU" : `${s.vcpu} vCPU and ${s.memGi} GiB`}${o.gpu !== "none" ? ` and ${gpuLabel(o.gpu)}` : ""}` +
-		`${docker ? `, Docker and a ${SBX_DOCKER_DISK_GB} GB disk` : ""}${o.folders && !docker ? ", asking for your site folders" : ""}${o.beside ? ", able to start CPU sandboxes beside it" : ""}. ${lifeWords(lifeAsked(o), o.idleHours)} Billed per minute while it runs.`;
+		`${docker ? `, Docker and a ${o.diskGb ?? SBX_DOCKER_DISK_GB} GB disk` : ""}${o.folders && !docker ? ", asking for your site folders" : ""}${o.beside ? ", able to start CPU sandboxes beside it" : ""}. ${lifeWords(lifeAsked(o), o.idleHours)} Billed per minute while it runs.`;
 }
 
 /** The Delete confirmation for a sandbox-service box: what goes, and whether the home folder stays. */

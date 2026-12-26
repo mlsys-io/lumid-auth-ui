@@ -116,6 +116,9 @@ check("the Docker section says where CPU containers go and no longer calls GPU D
 	for (const k of ["lumid.gpu", "lumid.docker", "lumid.disk_gb", "lumid.beside_key", "lumid.shared_folder"])
 		eq(SBX_QUICKSTART.code.includes(k) && agentGuide("home").includes(k), true, k);
 	eq(/not open yet|cannot run it yet/.test(t), false);
+	// The Compose key is a volume, and the folder is there at every site (2026-12-27).
+	eq(SBX_DOCKER_STACKS.stacks.body.includes("scratch:/scratch") && SBX_DOCKER_STACKS.stacks.code.includes("scratch:/scratch"), true);
+	eq(/scratch: true|home site today/.test(t), false);
 	for (const site of ["home", "office", "nus"] as const) eq(agentGuide(site).includes("beside_key"), true, site);
 });
 
