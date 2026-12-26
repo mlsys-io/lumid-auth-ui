@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Bot, Copy, KeyRound } from "lucide-react";
-import { AMD_ACCESS, AMD_FLEET_BASE, FLEET_API, SBX_MOUNTS_INTRO, SBX_MOUNT_TABLE, SBX_QUICKSTART, FLEET_SITES, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls, type FleetSite } from "../../lib/fleet-api";
+import { AMD_ACCESS, AMD_FLEET_BASE, FLEET_API, SBX_DOCKER_STACKS, SBX_MOUNTS_INTRO, SBX_MOUNT_TABLE, SBX_QUICKSTART, FLEET_SITES, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls, type FleetSite } from "../../lib/fleet-api";
 
 const METHOD_TONE: Record<string, string> = {
 	GET: "bg-lagoon-50 text-lagoon-700", POST: "bg-gold-50 text-gold-700",
@@ -78,6 +78,24 @@ export default function ApiTab() {
 						</tbody>
 					</table>
 				</div>
+			</section>
+
+			{/* Docker inside a sandbox, and stacks (2026-12-26). Words and code in lib/fleet-api SBX_DOCKER_STACKS. */}
+			<section className="rounded-lg border border-lagoon-200 bg-card p-4" data-testid="api-sbx-docker-stacks">
+				{[SBX_DOCKER_STACKS.docker, SBX_DOCKER_STACKS.stacks].map((b, i) => (
+					<div key={b.title} className={i === 0 ? "" : "mt-5"}>
+						<h3 className="text-title font-medium text-ink-900">{b.title}</h3>
+						<p className="mt-1 max-w-3xl text-caption text-ink-700">{b.body}</p>
+						<div className="mt-2 flex min-w-0 items-start gap-2">
+							<pre className="min-w-0 flex-1 overflow-x-auto rounded bg-ink-50 px-2 py-1.5 font-mono text-caption text-ink-800">{b.code}</pre>
+							<button type="button" onClick={() => void copy(b.code)} aria-label={`copy ${b.title}`}
+								className="mt-1 shrink-0 rounded p-1 text-ink-600 hover:bg-ink-100 hover:text-ink-900">
+								<Copy className="h-3.5 w-3.5" aria-hidden />
+							</button>
+						</div>
+					</div>
+				))}
+				<p className="mt-4 max-w-3xl text-caption text-ink-700">{SBX_DOCKER_STACKS.lifetime}</p>
 			</section>
 
 			<section className="rounded-lg border border-plum-200 bg-card p-4" data-testid="agent-guide">
