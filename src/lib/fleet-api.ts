@@ -168,6 +168,61 @@ export const SBX_QUICKSTART = {
 	].join("\n"),
 };
 
+// Docker inside a sandbox and stacks of sandboxes (2026-12-26). Both are live on the
+// runmesh.ai sandbox service; the words here are what was measured on it, not a plan.
+export const SBX_DOCKER_STACKS = {
+	docker: {
+		title: "Docker inside a sandbox",
+		body:
+			"Ask for it with \"docker\": true. The service puts that sandbox on a microVM with a real Linux kernel, so " +
+			"bridge networks, container DNS, published ports and docker compose behave as they do on a laptop. Pick the disk " +
+			"with \"disk_gb\" (10 to 100). The ready-made docker template already has Docker 29.10.2, Compose and buildx: run " +
+			"as root and start the daemon with with-dockerd. A 13 GB image pulls and runs; you can also build an image and push " +
+			"it to a registry you run inside the same sandbox. A GPU with Docker is not open yet.",
+		code: [
+			"curl -s -X POST https://api.sbx.runmesh.ai/api/v1/sandboxes \\",
+			"  -H \"X-API-Key: $E2B_API_KEY\" -H 'content-type: application/json' \\",
+			"  -d '{\"template\":\"docker\",\"docker\":true,\"disk_gb\":30,\"timeout_s\":3600,\"user\":\"root\"}'",
+			"# inside it:  dockerd-start && docker run --rm hello-world",
+		].join("\n"),
+	},
+	stacks: {
+		title: "A stack: several sandboxes on one private network",
+		body:
+			"One Compose file starts one task's services together. Inside the stack a service reaches another by its bare name " +
+			"(dsm:8000); only ports under expose are open, and nothing crosses between stacks. From outside, an exposed port is " +
+			"https://<port>-<sandbox id>.sbx.runmesh.ai with the stack's E2B-Traffic-Access-Token header. replace swaps one " +
+			"service — its image changed, say — while the others keep running. scratch: true gives the whole stack one shared " +
+			"/scratch folder (home site today). x-runmesh carries the per-service size, docker, disk_gb and gpu.",
+		code: [
+			"# compose.yaml",
+			"# name: task-07",
+			"# x-runmesh: {site: nus}",
+			"# services:",
+			"#   dsm:",
+			"#     image: docker",
+			"#     user: root",
+			"#     command: [\"with-dockerd\",\"sleep\",\"infinity\"]",
+			"#     expose: [\"8000\"]",
+			"#     x-runmesh: {vcpu: 6, mem_mib: 10240, docker: true, disk_gb: 60}",
+			"#   agent:",
+			"#     image: common",
+			"#     command: [\"sleep\",\"infinity\"]",
+			"",
+			"S=https://api.sbx.runmesh.ai/api/v1",
+			"curl -s -X POST $S/stacks -H \"X-API-Key: $E2B_API_KEY\" -H 'content-type: application/json' \\",
+			"  -d \"$(jq -Rs '{compose: ., timeout_s: 3600}' compose.yaml)\"",
+			"curl -s $S/stacks/task-07 -H \"X-API-Key: $E2B_API_KEY\"          # services, their ids and URLs",
+			"curl -s -X POST $S/stacks/task-07/replace -H \"X-API-Key: $E2B_API_KEY\" \\",
+			"  -H 'content-type: application/json' -d \"$(jq -Rs '{compose: ., services: [\"dsm\"]}' compose.yaml)\"",
+			"curl -s -X DELETE $S/stacks/task-07 -H \"X-API-Key: $E2B_API_KEY\"  # take it down",
+		].join("\n"),
+	},
+	// The caps the service enforces on timeout_s (sbx-api SBX_MAX_TIMEOUT / SBX_GPU_MAX_TIMEOUT,
+	// live 2026-12-26). The fleet's own SSH boxes keep their own, different limits (LIMITS above).
+	lifetime: "A sandbox lives up to 60 hours without a GPU and 36 hours with one; a longer timeout_s is capped, not refused.",
+};
+
 /** The folders of a sandbox-service box: which volume name opens which path, and who may write there. */
 export const SBX_MOUNTS_INTRO =
 	"Name the folders you want in `mounts` when you create a sandbox; without it, no folder is there. For your own files in a shared store, ask for " +
