@@ -14,12 +14,15 @@ export type ChipKind = "free" | "whole" | "slice" | "down";
 export interface CardChip { key: string; kind: ChipKind; title: string }
 
 export type EngineKind = "gvisor" | "microvm";
-/** One part of a server's CPU bar: `share` = the part of the server's vCPUs that kind of sandbox can have (the part's width), `pct` = how full it is. */
-export interface EngineHalf { kind: EngineKind; label: string; share: number; pct: number }
+/** One kind of sandbox a server runs and its part of the CPU bar: the vCPUs its sandboxes use, and that as a part of the server's
+ *  vCPUs. Both kinds take from the same cores, so there is no "its half" (operator, 2026-12-27: each server shows its use by kind). */
+export interface EngineUse { kind: EngineKind; label: string; used: number; pct: number; sandboxes: number }
 const ENGINES: readonly (readonly [EngineKind, string, string])[] = [["gvisor", "gVisor", "gvisor"], ["microvm", "microVM", "firecracker"]];
-/** A server reports ONE kind today, which then has all of it: one full-width part, no divider (operator, 2026-12-23: the real ratio, not half and half). */
-export function engineHalves(n: SbxNode): EngineHalf[] {
-	return ENGINES.filter(([, , runtime]) => runtime === n.runtime).map(([kind, label]) => ({ kind, label, share: 100, pct: pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal) }));
+/** Every kind the server runs, gVisor first, also one that runs nothing now; none when the server has not said. */
+export function engineUse(n: SbxNode): EngineUse[] {
+	const cap = n.vcpuCap || n.vcpuTotal;
+	return ENGINES.flatMap(([kind, label, runtime]) => n.runtimes.filter((r) => r.runtime === runtime)
+		.map((r) => ({ kind, label, used: r.vcpuUsed, pct: cap > 0 ? Math.min(100, (r.vcpuUsed / cap) * 100) : 0, sandboxes: r.sandboxes })));
 }
 
 export interface ServerView {
@@ -34,8 +37,8 @@ export interface ServerView {
 	slotsTotal: number;
 	slotsText: string;
 	vcpuPct: number;
-	/** The tile's CPU bar, one part per kind of sandbox the server runs, sized by its real share; empty when the server has not said. */
-	engines: EngineHalf[];
+	/** The tile's CPU bar, one part per kind of sandbox the server runs; empty when the server has not said. */
+	engines: EngineUse[];
 	vcpuText: string;
 	memPct: number;
 	memText: string;
@@ -105,7 +108,7 @@ export function serverView(n: SbxNode): ServerView {
 		slotsTotal,
 		slotsText: `${n.liveSandboxes} of ${slotsTotal} in use${up ? ` · ${n.slotsFree} free` : ""}`,
 		vcpuPct: pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal),
-		engines: engineHalves(n),
+		engines: engineUse(n),
 		vcpuText: `${n.vcpuUsed} of ${n.vcpuCap || n.vcpuTotal} vCPU in use`,
 		memPct: pct(n.memMibUsed, n.memMibCap || n.memMibTotal),
 		memText: `${gib(n.memMibUsed)} of ${gib(n.memMibCap || n.memMibTotal)} GB in use`,
@@ -530,17 +533,17 @@ export function serverCountWords(nodes: SbxNode[], whole: number): string {
 	return `${countOf(nodes.length, "server")}, ${up === nodes.length ? "all" : up} taking work${whole ? `, and ${countOf(whole, "GB10 / AMD 395 machine")} that ${whole === 1 ? "rents" : "rent"} only whole` : ""}`;
 }
 
-/** The CPU sandboxes' two kinds of server, for the two bars on one line (operator, 2026-12-23): gVisor and microVM
- *  (Firecracker). Cores and memory of the servers taking work; a kind with no server has no bar. */
+/** The two kinds of sandbox over the servers taking work, for the legend: gVisor and microVM (Firecracker). A server that runs both
+ *  is counted in both, each with its own use; a kind no server runs is left out. */
 export interface CpuPool { kind: EngineKind; label: string; servers: number; pct: number; vcpuText: string; memText: string; title: string }
 export function cpuPools(nodes: SbxNode[]): CpuPool[] {
 	return ENGINES.flatMap(([kind, label, runtime]) => {
-		const ns = nodes.filter((n) => takesWork(n) && n.runtime === runtime);
-		if (!ns.length) return [];
-		const add = (f: (n: SbxNode) => number) => ns.reduce((a, n) => a + f(n), 0);
-		const cap = add((n) => capOf(n).cpu), used = add((n) => n.vcpuUsed);
-		const vcpuText = `${used} of ${cap} vCPU`, memText = `${gib(add((n) => n.memMibUsed))} of ${gib(add((n) => capOf(n).mem))} GB`;
-		return [{ kind, label, servers: ns.length, pct: pct(used, cap), vcpuText, memText,
-			title: `${label}: ${countOf(ns.length, "server")} · ${vcpuText} · ${memText} in use · ${runningWords(add((n) => n.liveSandboxes))}` }];
+		const on = nodes.filter(takesWork).flatMap((n) => n.runtimes.filter((r) => r.runtime === runtime).map((r) => ({ n, r })));
+		if (!on.length) return [];
+		const add = (f: (x: (typeof on)[number]) => number) => on.reduce((a, x) => a + f(x), 0);
+		const cap = add((x) => capOf(x.n).cpu), used = add((x) => x.r.vcpuUsed);
+		const vcpuText = `${used} of ${cap} vCPU`, memText = `${gib(add((x) => x.r.memMibUsed))} of ${gib(add((x) => capOf(x.n).mem))} GB`;
+		return [{ kind, label, servers: on.length, pct: pct(used, cap), vcpuText, memText,
+			title: `${label}: on ${countOf(on.length, "server")} · ${vcpuText} · ${memText} in use · ${runningWords(add((x) => x.r.sandboxes))}` }];
 	});
 }

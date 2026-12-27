@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { parseRoster } from "../api/sbxRoster";
 import { ROSTER_FIXTURE, ROSTER_FIXTURE_RAW } from "./sbx-roster.fixtures";
-import { engineHalves, cardModel, flatServers, sliceCounts, cpuPools, fleetWorkLine, serverCountWords, rosterHosts, runningWords, sbxRunning, siteLegend, siteSlot, cardChips, cardsText, fleetTotals, gpuServers, totalUsageLine, gpuTotalLine, groupBySite, serverView, siteUsage, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
+import { engineUse, cardModel, flatServers, sliceCounts, cpuPools, fleetWorkLine, serverCountWords, rosterHosts, runningWords, sbxRunning, siteLegend, siteSlot, cardChips, cardsText, fleetTotals, gpuServers, totalUsageLine, gpuTotalLine, groupBySite, serverView, siteUsage, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -195,11 +195,16 @@ check("true capacity: slices at the host's cap; room from what the placer has op
 	eq(cpuPools(nodesOf(mini)).length, 1, "one kind only: one bar");
 	eq(cpuPools(nodesOf(rawNode({ runtime: "firecracker", state: "draining" }))).length, 0);
 });
-check("a server's CPU bar shows the real share: the one kind it runs has all of it", () => {
-	const parts = (runtime: string) => engineHalves(nodesOf(rawNode({ runtime }))[0]).map((h) => [h.kind, h.share]);
-	eq(parts("gvisor"), [["gvisor", 100]]);
-	eq(parts("firecracker"), [["microvm", 100]]);
-	eq(parts("unknown"), [], "not reported: no split is guessed");
+check("a server's CPU bar: each kind it runs with its own use, over all of the server's vCPUs", () => {
+	const use = (n: Record<string, unknown>) => engineUse(nodesOf(rawNode(n))[0]).map((e) => [e.kind, e.used, Math.round(e.pct), e.sandboxes]);
+	const both = { runtime: "gvisor", vcpu_cap: 1200, vcpu_used: 131, mem_mib_used: 720896, runtimes: [
+		{ runtime: "gvisor", vcpu_used: 99, mem_mib_used: 589824, sandboxes: 11 }, { runtime: "firecracker", vcpu_used: 32, mem_mib_used: 131072, sandboxes: 1 }] };
+	eq(use(both), [["gvisor", 99, 8, 11], ["microvm", 32, 3, 1]], "s0 on 2026-12-27");
+	eq(use({ ...both, vcpu_used: 0, runtimes: both.runtimes.map((r) => ({ ...r, vcpu_used: 0, sandboxes: 0 })) }), [["gvisor", 0, 0, 0], ["microvm", 0, 0, 0]], "idle: both kinds still named");
+	eq(use({ runtime: "firecracker", vcpu_cap: 80, vcpu_used: 4, live_sandboxes: 1 }), [["microvm", 4, 5, 1]], "a broker without the split: the one kind has it all");
+	eq(use({ runtime: "unknown" }), [], "not reported: no split is guessed");
+	const pools = cpuPools(nodesOf(rawNode(both), rawNode({ host: "c1", runtime: "firecracker", vcpu_cap: 80, vcpu_used: 4 })));
+	eq(pools.map((p) => [p.kind, p.servers, p.vcpuText]), [["gvisor", 1, "99 of 1200 vCPU"], ["microvm", 2, "36 of 1280 vCPU"]], "a server with both kinds counts in both");
 });
 check("slice dots: s0's 4 x 17 wrap to two lines of two cards; h0, an office box and one big card stay one plain row", () => {
 	const box = (host: string, n: number, mib: number, units: number, state = "active") => gpuServers(nodesOf(rawNode({ host, state, gpu: { free: n, driver: "615",
