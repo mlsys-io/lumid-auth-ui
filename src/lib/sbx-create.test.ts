@@ -2,7 +2,7 @@
 import {
 	SBX_CARD_RATE_DEFAULT, SBX_GPU_TEMPLATE, SBX_KEYS_URL, SBX_KEY_REUSED_WORDS, SBX_TOP_UP_PATH, cardRate, gpuBookWords, gpuHourly, gpuPriceWords, sbxRefusalAction, keyPart, lifeAsked, lifeOf, lifeWords, newNonce, sbxCardTypes,
 	sbxConnect, sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIdempotencyKey, sbxIsLive, sbxKeyReused, sbxListErrorWords, sbxNameProblem, sbxNameTaken, sbxShells,
-	sbxStateWord, sbxSummary, skippedWords, type SbxGpu, matchedWords, sizeNeeds,
+	sbxStateWord, sbxSummary, skippedWords, type SbxGpu, matchedWords, sizeBody, sizeNeeds,
 } from "./sbx-create";
 import { ROSTER_FIXTURE, ROSTER_GPU_SIZES } from "./sbx-roster.fixtures";
 
@@ -279,9 +279,10 @@ export function run(): number {
 }
 export const caseCount = checks.length;
 
-check("a Docker box asks for its template and disk, no folders, and never pauses", () => {
+check("a Docker box asks for its template, its disk and the folders, and never pauses", () => {
 	const b = sbxCreateBody({ ...base, docker: true, folders: true });
-	eq([b.template, b.docker, b.disk_gb, "auto_pause" in b, "mounts" in b], ["docker", true, 40, false, false]);
+	eq([b.template, b.docker, b.disk_gb, "auto_pause" in b, "mounts" in b], ["docker", true, 40, false, true]);
+	eq(sizeBody("c128m512"), { vcpu: 128, mem_mib: 524288 }, "the largest box");
 	eq(sbxCreateBody({ ...base, docker: true, diskGb: 20 }).disk_gb, 20);
 	eq("disk_gb" in sbxCreateBody({ ...base, diskGb: 20 }), false, "only a Docker box has a disk size");
 	eq(sbxSummary({ size: "c2m4", idleHours: 4, gpu: "none", folders: false, docker: true, diskGb: 20 }).includes("a 20 GB disk"), true);

@@ -25,6 +25,7 @@ export const SBX_SIZES = [
 	{ size: "c16m64", vcpu: 16, memGi: 64 },
 	{ size: "c32m128", vcpu: 32, memGi: 128 },
 	{ size: "c64m256", vcpu: 64, memGi: 256 },
+	{ size: "c128m512", vcpu: 128, memGi: 512 },
 ] as const;
 /** "gpu" = matched to the GPU: the create names no size and the service gives 4 vCPU and 6 GiB per slice, a whole card
  *  counting as the slices sold of it (lumid-broker ADR 0075). Only with a GPU. */
@@ -274,8 +275,8 @@ export interface SbxCreateInput {
 	/** Where it must run (lib/sbx-hardware hwBody); absent = anywhere. */
 	where?: { site?: string; server?: string; cpu_model?: string };
 	gpuModel?: string;
-	/** Docker inside. Without a GPU it is a microVM: its own disk, no folders. With one (open to every account since
-	 *  2026-12-27, lumid-broker #234) it takes folders, and the service sets no disk size. Deleted when idle, not paused. */
+	/** Docker inside. Without a GPU it is a microVM with its own disk, up to 128 vCPU (lumid-broker #248). With one (open to
+	 *  every account since 2026-12-27, lumid-broker #234) this form sets no disk size. Deleted when idle, not paused. */
 	docker?: boolean;
 	/** Its disk in GB (SBX_DOCKER_DISKS); absent = SBX_DOCKER_DISK_GB. */
 	diskGb?: number;
@@ -285,16 +286,13 @@ export interface SbxCreateInput {
 	nonce: string;
 }
 
-/** Site folders: every box but a Docker one without a GPU (the service refuses that pair). */
-export const takesFolders = (o: Pick<SbxCreateInput, "gpu" | "docker">) => o.gpu !== "none" || !o.docker;
-
 /** The native create (identity POST /api/v1/me/sbx/sandboxes → the broker's sandbox_create → sbx-api NativeCreate). */
 export function sbxCreateBody(o: SbxCreateInput): Record<string, unknown> {
 	const name = o.name.trim();
 	const ask = gpuAsk(o.gpu);
 	const gpu = ask && { ...ask, ...(o.gpuModel ? { model: o.gpuModel } : {}) };
 	const docker = !!o.docker;
-	const folders = o.folders && takesFolders(o);
+	const folders = o.folders;
 	return {
 		...sizeBody(o.size),
 		class: "interactive",
@@ -353,7 +351,7 @@ export function sbxSummary(o: Pick<SbxCreateInput, "size" | "idleHours" | "gpu" 
 	const docker = !!o.docker;
 	const s = SBX_SIZES.find((x) => x.size === o.size) ?? SBX_SIZES[0];
 	return `A sandbox with ${o.size === "gpu" ? "CPU and memory matched to its GPU" : `${s.vcpu} vCPU and ${s.memGi} GiB`}${o.gpu !== "none" ? ` and ${gpuLabel(o.gpu)}` : ""}` +
-		`${!docker ? "" : o.gpu !== "none" ? ", Docker" : `, Docker and a ${o.diskGb ?? SBX_DOCKER_DISK_GB} GB disk`}${o.folders && takesFolders(o) ? ", asking for your site folders" : ""}${o.beside ? ", able to start CPU sandboxes beside it" : ""}. ${lifeWords(lifeAsked(o), o.idleHours)} Billed per minute while it runs.`;
+		`${!docker ? "" : o.gpu !== "none" ? ", Docker" : `, Docker and a ${o.diskGb ?? SBX_DOCKER_DISK_GB} GB disk`}${o.folders ? ", asking for your site folders" : ""}${o.beside ? ", able to start CPU sandboxes beside it" : ""}. ${lifeWords(lifeAsked(o), o.idleHours)} Billed per minute while it runs.`;
 }
 
 /** The Delete confirmation for a sandbox-service box: what goes, and whether the home folder stays. */
@@ -380,6 +378,7 @@ const SKIP_WORDS: Record<string, string> = {
 	other_site: "yours is at another site, not where this box runs",
 	not_on_site: "not at the machine it landed on",
 	unavailable: "unavailable right now",
+	too_many: "that server mounts fewer folders in one box",
 };
 /** One line per folder the box did not get (never silently). */
 export function skippedWords(skipped: { volume?: string; reason?: string }[] | null | undefined): string[] {
