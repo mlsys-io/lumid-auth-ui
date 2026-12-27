@@ -36,6 +36,8 @@ check("a job shows its exit code, others how they ended", () => {
 	eq(stateWords({ ...base, job_status: "failed", exit_code: 7, outcome: "failed" }), "failed · exit 7");
 	eq(stateWords({ ...base, end_reason: "api_kill" }), "ended");
 	eq(stateWords({ ...base, outcome: "failed", end_reason: "no_capacity" }), "failed: no capacity");
+	eq(stateWords({ ...base, outcome: "waiting", end_reason: "no_capacity", tries: 133, wait_seconds: 8192 }), "waited for room: 133 tries over 2 h 16 m");
+	eq(stateWords({ ...base, outcome: "waiting", end_reason: "no_capacity", tries: 1 }), "no room");
 });
 check("a run says the stack or the sandbox it belongs to", () => {
 	eq(partOfWords(base), "");
