@@ -8,7 +8,10 @@ export interface SandboxRun {
 	ended_at: string | null;
 	state: string;
 	end_reason?: string;
-	outcome: 'running' | 'ok' | 'failed';
+	/** waiting: no server had room. The request and its retries are one entry. */
+	outcome: 'running' | 'ok' | 'failed' | 'waiting';
+	tries?: number;
+	wait_seconds?: number; // first try to last
 	job_status?: string;
 	exit_code?: number;
 	account_id?: string; // admins only
@@ -38,7 +41,7 @@ export interface SandboxRunsQuery {
 	sort: SandboxRunsSort;
 	order: 'asc' | 'desc';
 	type: '' | 'cpu' | 'gpu' | 'docker';
-	state: '' | 'running' | 'paused' | 'ok' | 'failed' | 'never_started';
+	state: '' | 'running' | 'paused' | 'ok' | 'failed' | 'waiting' | 'never_started';
 	site: string;
 	started_by: string;
 	q: string;
@@ -90,6 +93,9 @@ export interface SandboxBucket {
 export interface SandboxWindow {
 	/** Sandboxes that never started, in no other figure; absent from an older backend, which counts them in total. */
 	never_started?: number;
+	/** Requests that waited for room, retries counted once; absent from an older backend. */
+	waits?: number;
+	wait_tries?: number;
 	total: SandboxBucket;
 	by_started: SandboxBucket[];
 	by_site: SandboxBucket[];
@@ -174,6 +180,10 @@ export function partOfWords(r: SandboxRun): string {
 /** State and exit in one line. "Ended" says the sandbox closed normally, not that its work succeeded. */
 export function stateWords(r: SandboxRun): string {
 	const exit = r.exit_code != null ? `exit ${r.exit_code}` : '';
+	if (r.outcome === 'waiting') {
+		const tries = r.tries ?? 1;
+		return tries > 1 ? `waited for room: ${tries} tries over ${durationWords(Math.max(1, r.wait_seconds ?? 0))}` : 'no room';
+	}
 	if (r.job_status) return [r.job_status, exit].filter(Boolean).join(' · ');
 	if (r.outcome === 'running') return r.state;
 	const why = (r.end_reason ?? '').replace(/_/g, ' ');

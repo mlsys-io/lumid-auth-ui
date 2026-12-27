@@ -25,7 +25,7 @@ const RUNS = [
 	run(3, { started_by: 'job', who: '', account_id: 'acct_lumid_jobs', job: 'lint', job_status: 'failed', exit_code: 2, outcome: 'failed' }),
 	run(4, { started_by: 'app_session', app: 'onboarding', template: 'gpu-cuda', gpu_cards: 0.33, gpu_model: 'NVIDIA RTX 4090', vcpu: 4, mem_mib: 6144, site: 'home', server: 'sample-mini4' }),
 	run(5, { started_by: 'evaluation', who: '', account_id: 'acct_lumid_mlsys', app: 'mlsys-measure', site: 'office', server: 'sample-o1' }),
-	run(6, { started_by: 'api_key', outcome: 'failed', state: 'failed', end_reason: 'no_capacity', site: '', server: '', seconds: 0, cost_micro: 0 }),
+	run(6, { started_by: 'api_key', outcome: 'waiting', tries: 133, wait_seconds: 8192, state: 'failed', end_reason: 'no_capacity', site: '', server: '', seconds: 0, cost_micro: 0 }),
 	run(7, { started_by: 'ssh', template: 'base', vcpu: 16, mem_mib: 65536, gpu_cards: 2, gpu_model: 'NVIDIA A100', seconds: 93_000, cost_micro: 58_400_000 }),
 ];
 const b = (key, runs, failed, h, gpu, cost, label) => ({ key, label, runs, running: 1, ok: runs - failed - 1, failed, sandbox_hours: h, vcpu_hours: h * 3.1, gpu_hours: gpu, cost_micro: cost * 1e6 });
@@ -35,7 +35,7 @@ const win = (m, all) => ({
 	by_site: [b('nus', 70 * m, 4 * m, 30 * m, 6 * m, 7 * m), b('cloud', 38 * m, 2 * m, 20 * m, 0, 2 * m), b('office', 20 * m, 3 * m, 14.3 * m, 5.2 * m, 5.82 * m)],
 	by_server: [b('nus/sample-s0', 44 * m, 2 * m, 21 * m, 6 * m, 6 * m), b('cloud/sample-c1', 38 * m, 2 * m, 20 * m, 0, 2 * m)],
 	...(all ? { by_person: [b('a', 61 * m, 4 * m, 12 * m, 0, 1.2 * m, 'Not attributed (lumid_jobs)'), b('b', 40 * m, 3 * m, 30 * m, 8 * m, 9 * m, 'ada@example.com'), b('c', 27 * m, 2 * m, 22.3 * m, 3.2 * m, 4.6 * m, 'grace@example.com')] } : {}),
-	start_p50_ms: 1900, start_p95_ms: 7400, never_started: 12 * m,
+	start_p50_ms: 1900, start_p95_ms: 7400, never_started: 12 * m, waits: 3 * m, wait_tries: 141 * m,
 });
 
 let failed = 0;
@@ -84,6 +84,8 @@ try {
 		expect(/by person/i.test(text) === (role === 'admin'), 'per-person breakdown is admin only');
 		expect(text.includes('Not attributed') === (role === 'admin'), 'unattributed runs are admin only');
 		expect(text.includes('never started (not counted above)'), 'never started is its own figure');
+		expect(/\d waited for room/.test(text), 'waits for room are their own figure');
+		expect(text.includes('waited for room: 133 tries over 2 h 16 m'), 'a wait is one row');
 		const over = await fits(page);
 		expect(over <= 0, `no sideways scroll of page or table (over by ${over}px)`);
 		await page.screenshot({ path: `${OUT}/${role}-${width}.png`, fullPage: true });

@@ -92,6 +92,7 @@ function Stats() {
 			<p className="text-meta tabular-nums text-ink-700" data-testid="sandbox-outcomes">
 				{t.ok.toLocaleString()} ended normally · <span className={t.failed ? 'text-brick-700' : ''}>{t.failed.toLocaleString()} failed</span>
 				{done > 0 && ` (${((100 * t.failed) / done).toFixed(1)}% of finished)`}
+				{!!w.waits && <span data-testid="sandbox-waits" title={`${(w.wait_tries ?? w.waits).toLocaleString()} tries in all`}> · {w.waits.toLocaleString()} waited for room</span>}
 				{w.never_started != null && <span data-testid="sandbox-never-started"> · {w.never_started.toLocaleString()} never started (not counted above)</span>}
 				{w.start_p50_ms != null && ` · time to start: ${(w.start_p50_ms / 1000).toFixed(1)} s median, ${((w.start_p95_ms ?? 0) / 1000).toFixed(1)} s at the 95th percentile`}
 			</p>
@@ -106,7 +107,7 @@ function Stats() {
 }
 
 const STATE_CHOICES: [SandboxRunsQuery['state'], string][] = [
-	['running', 'Running or starting'], ['paused', 'Paused'], ['ok', 'Ended'], ['failed', 'Failed'], ['never_started', 'Never started'],
+	['running', 'Running or starting'], ['paused', 'Paused'], ['ok', 'Ended'], ['failed', 'Failed'], ['waiting', 'Waited for room'], ['never_started', 'Never started'],
 ];
 
 // A cell never widens its column; below lg each row is a two-column block.
