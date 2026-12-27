@@ -37,6 +37,8 @@ export interface ServerView {
 	slotsTotal: number;
 	slotsText: string;
 	vcpuPct: number;
+	/** All the vCPUs it may hand out. */
+	vcpuCap: number;
 	/** The tile's CPU bar, one part per kind of sandbox the server runs; empty when the server has not said. */
 	engines: EngineUse[];
 	vcpuText: string;
@@ -108,6 +110,7 @@ export function serverView(n: SbxNode): ServerView {
 		slotsTotal,
 		slotsText: `${n.liveSandboxes} of ${slotsTotal} in use${up ? ` · ${n.slotsFree} free` : ""}`,
 		vcpuPct: pct(n.vcpuUsed, n.vcpuCap || n.vcpuTotal),
+		vcpuCap: n.vcpuCap || n.vcpuTotal,
 		engines: engineUse(n),
 		vcpuText: `${n.vcpuUsed} of ${n.vcpuCap || n.vcpuTotal} vCPU in use`,
 		memPct: pct(n.memMibUsed, n.memMibCap || n.memMibTotal),
