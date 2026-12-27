@@ -272,9 +272,23 @@ function Runs() {
 	);
 }
 
+/** Who can start a sandbox, and where to do it. Same facts as the Sandboxes form and the API page. */
+function StartOne() {
+	return (
+		<p className="max-w-3xl text-meta text-ink-700" data-testid="sandbox-start-one">
+			Every account can start sandboxes on the home and office servers, with a GPU, with Docker, or both; NUS is for admins.
+			They are billed per second from your runmesh.ai balance.{' '}
+			<a href="/studio/research-fleet/sandboxes" className="text-gold-700 hover:underline">New sandbox</a>
+			{' · '}
+			<a href="/studio/research-fleet/api" className="text-gold-700 hover:underline">From code, or several at once as a stack</a>
+		</p>
+	);
+}
+
 export default function SandboxRunsSection() {
 	return (
 		<div className="space-y-4">
+			<StartOne />
 			<Stats />
 			<Runs />
 		</div>

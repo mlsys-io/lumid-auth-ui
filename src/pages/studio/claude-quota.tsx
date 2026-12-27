@@ -2946,7 +2946,7 @@ export default function StudioClaudeQuota() {
 			<PageHeader
 				className="pb-0"
 				title="Lumid Resource Dashboard"
-				subtitle={isAdmin ? 'Claude pool quota, model throughput, credit and GPUs — live.' : 'Claude pool quota and model throughput — live.'}
+				subtitle={isAdmin ? 'Claude pool quota, model throughput, credit, sandboxes and GPUs — live.' : 'Claude pool quota and model throughput — live.'}
 				actions={
 					<>
 						{lastFetch && (

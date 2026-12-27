@@ -286,7 +286,11 @@ check("a Docker box asks for its template and disk, no folders, and never pauses
 	eq("disk_gb" in sbxCreateBody({ ...base, diskGb: 20 }), false, "only a Docker box has a disk size");
 	eq(sbxSummary({ size: "c2m4", idleHours: 4, gpu: "none", folders: false, docker: true, diskGb: 20 }).includes("a 20 GB disk"), true);
 	const g = sbxCreateBody({ ...base, gpu: "slice1", docker: true });
-	eq([g.template, "docker" in g], [SBX_GPU_TEMPLATE, false], "a GPU box stays a GPU box");
+	eq([g.template, g.docker, g.gpu, "disk_gb" in g, "auto_pause" in g], ["docker", true, { slices: 1 }, false, false], "Docker with a GPU");
+	eq("mounts" in sbxCreateBody({ ...base, gpu: "slice1", docker: true, folders: true }), true, "a GPU Docker box takes folders");
+	eq(sbxCreateBody({ ...base, gpu: "slice1" }).template, SBX_GPU_TEMPLATE);
+	const w = sbxSummary({ size: "gpu", idleHours: 4, gpu: "slice1", folders: true, docker: true });
+	eq([w.includes(", Docker, asking for your site folders"), w.includes("GB disk"), w.includes("a GPU box cannot pause")], [true, false, true]);
 	eq(sbxSummary({ size: "c2m4", idleHours: 4, gpu: "none", folders: true, docker: true }).includes("a Docker box cannot pause"), true);
 });
 
