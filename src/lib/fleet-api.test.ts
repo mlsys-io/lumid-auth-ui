@@ -115,7 +115,10 @@ check("the Docker section says where CPU containers go and no longer calls GPU D
 	eq(["beside_key", "shared_folder", "group_member"].every((w) => t.includes(w)), true);
 	for (const k of ["lumid.gpu", "lumid.docker", "lumid.disk_gb", "lumid.beside_key", "lumid.shared_folder"])
 		eq(SBX_QUICKSTART.code.includes(k) && agentGuide("home").includes(k), true, k);
-	eq(/not open yet|cannot run it yet/.test(t), false);
+	eq(/not open yet|cannot run it yet|test accounts|security review/.test(t + agentGuide("home")), false);
+	// Docker with a GPU opened to every account on 2026-12-27; NUS keeps it for admins, and the disk size is not used there.
+	eq(SBX_DOCKER_STACKS.gpuDocker.body.includes("every account") && SBX_DOCKER_STACKS.gpuDocker.body.includes("lum.id admins"), true);
+	eq("disk_gb" in JSON.parse(SBX_DOCKER_STACKS.gpuDocker.code.match(/-d '(.*)'/)![1]), false);
 	// The Compose key is a volume, and the folder is there at every site (2026-12-27).
 	eq(SBX_DOCKER_STACKS.stacks.body.includes("scratch:/scratch") && SBX_DOCKER_STACKS.stacks.code.includes("scratch:/scratch"), true);
 	eq(/scratch: true|home site today/.test(t), false);

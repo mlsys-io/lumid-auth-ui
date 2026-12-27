@@ -185,7 +185,7 @@ export const SBX_DOCKER_STACKS = {
 			"bridge networks, container DNS, published ports and docker compose behave as they do on a laptop. Pick the disk " +
 			"with \"disk_gb\" (10 to 100); the server sets all of it aside, so when the answer is \"no capacity\" because of the disk, " +
 			"ask for less. The ready-made docker template already has Docker 29.10.2, Compose and buildx: run " +
-			"as root and start the daemon with with-dockerd. A 13 GB image pulls and runs; you can also build an image and push " +
+			"as root and start the daemon with dockerd-start. A 13 GB image pulls and runs; you can also build an image and push " +
 			"it to a registry you run inside the same sandbox.",
 		code: [
 			"curl -s -X POST https://api.sbx.runmesh.ai/api/v1/sandboxes \\",
@@ -232,8 +232,8 @@ export const SBX_DOCKER_STACKS = {
 	gpuDocker: {
 		title: "Docker with a GPU",
 		body:
-			"Works on the NVIDIA servers and is on for test accounts only, until its security review; other accounts are refused. " +
-			"A container takes one slice with --device nvidia.com/gpu=slice0 (slice1, slice2, …) or everything with " +
+			"Open to every account on the NVIDIA servers at home and the office; at NUS it is for lum.id admins. Site folders work too; " +
+			"disk_gb has no effect here. A container takes one slice with --device nvidia.com/gpu=slice0 (slice1, slice2, …) or everything with " +
 			"nvidia.com/gpu=all, not both in one sandbox. Memory is limited per slice; compute is shared, so use a whole card " +
 			"for timed work. A sandbox that holds more GPU memory than it rented is stopped. CPU work inside these containers " +
 			"is slow: start it beside the sandbox instead. AMD GPUs cannot run Docker inside a sandbox.",
@@ -250,10 +250,10 @@ export const SBX_DOCKER_STACKS = {
 			"One Compose file starts one task's services together. Inside the stack a service reaches another by its bare name " +
 			"(dsm:8000); only ports under expose are open, and nothing crosses between stacks. From outside, an exposed port is " +
 			"https://<port>-<sandbox id>.sbx.runmesh.ai with the stack's E2B-Traffic-Access-Token header. replace swaps one " +
-			"service — its image changed, say — while the others keep running. volumes: [\"scratch:/scratch\"] gives the " +
+			"service (its image changed, say) while the others keep running: send the whole file again and the services to replace. It took about a minute in our test. volumes: [\"scratch:/scratch\"] gives the " +
 			"services one shared folder; it works at every site, also for Docker and GPU services. Such a stack may be kept on one " +
 			"server, and its folder is deleted about 10 minutes after the stack ends, so copy out what you need. If that server " +
-			"is full, the stack starts again on another one, so a command may run twice. x-runmesh carries the per-service size, " +
+			"is full, the stack starts again on another one, so a command may run twice. Without a site in x-runmesh the service picks one; if that site has no room the stack ends as failed with no_capacity, so delete it and send it again, or name another site. x-runmesh carries the per-service size, " +
 			"docker, disk_gb and gpu.",
 		code: [
 			"# compose.yaml",
@@ -388,8 +388,9 @@ ${site === "nus" ? "- NUS is admin+: other accounts get 403 from every call exce
   a whole card or ~8 GB slices, no pause. What the fleet has free right now: GET https://lum.id/api/v1/me/fleet/sbx-roster.
 - With a lum.id token: POST https://lum.id/api/v1/me/sbx/sandboxes ${JSON.stringify(SBX_CREATE_EXAMPLE)}
   (leave out \`server\`, \`template\` and \`gpu\` for a CPU box anywhere; GET /api/v1/me/sbx/hardware lists what you can choose).
-- Docker: {"template":"docker","docker":true,"disk_gb":40}, then \`dockerd-start\` as root. No folders, no GPU (GPU with Docker is on for
-  test accounts only). ${SBX_DOCKER_STACKS.lifetime}
+- Docker: {"template":"docker","docker":true,"disk_gb":40}, then \`dockerd-start\` as root. Takes no folders. With a GPU, add
+  "gpu":{"slices":1} and leave out disk_gb: then folders work too (home and office: every account; NUS: lum.id admins), and a container
+  gets the card with \`docker run --device nvidia.com/gpu=slice0\` (or \`=all\`). ${SBX_DOCKER_STACKS.lifetime}
 - CPU containers next to a GPU box: create it with "beside_key":true,"shared_folder":true. Inside, POST $SBX_API_URL/api/v1/sandboxes with
   \`Authorization: Bearer $SBX_BESIDE_KEY\` and {"image":"redis:7","command":[],"size":"c2m2","group_member":"db"}: a microVM on the same
   server, reached at the answer's dns_name, with the same /shared folder. It ends with its parent.
