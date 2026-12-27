@@ -2,11 +2,12 @@
 // a GPU box also shows its 8 GB slices). Data: api/sbxRoster.ts
 // (read-only roster). Words and grouping: lib/sbx-roster-view.ts (tested).
 // Until the roster is connected the section says so in one line and the GPU table carries on with the old map alone.
-import { Fragment, useMemo, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { SbxRosterResult } from "../../api/sbxRoster";
+import { countOf } from "../../lib/fleet-view";
 import { olderRunningWords, whoHasWhatTitle, type SbxUsage } from "../../lib/sbx-usage";
-import { cpuPools, flatServers, fleetWorkLine, gpuServers, serverCountWords, siteSlot, totalUsageLine, unavailableNote, type ChipKind, type CpuPool, type EngineHalf, type EngineKind, type GpuServerView, type ServerView, type SliceCell } from "../../lib/sbx-roster-view";
+import { cpuPools, flatServers, fleetWorkLine, gpuServers, serverCountWords, siteSlot, totalUsageLine, unavailableNote, type ChipKind, type CpuPool, type EngineKind, type EngineUse, type GpuServerView, type ServerView, type SliceCell } from "../../lib/sbx-roster-view";
 
 const STATE_TONE: Record<ServerView["stateTone"], string> = {
 	ok: "border-gold-300 bg-gold-50 text-gold-700",
@@ -52,27 +53,27 @@ const SLICE_CLS: Record<"free" | "taken" | "down", string> = {
 };
 const DOT_CLS: Record<ServerView["stateTone"], string> = { ok: "bg-gold-500", warn: "bg-ember-500", bad: "bg-brick-500" };
 
-const ENGINE_CLS: Record<EngineKind, { fill: string; track: string }> = {
-	gvisor: { fill: "bg-lagoon-500", track: "bg-lagoon-200" },
-	microvm: { fill: "bg-plum-500", track: "bg-plum-200" },
+const ENGINE_CLS: Record<EngineKind, { fill: string; text: string }> = {
+	gvisor: { fill: "bg-lagoon-500", text: "text-lagoon-700" },
+	microvm: { fill: "bg-plum-500", text: "text-plum-700" },
 };
 
-/** One server's CPU bar: a part per kind of sandbox it runs, as wide as that kind's real share, with a rule between two parts. */
-function EngineBar({ halves, label, text }: { halves: EngineHalf[]; label: string; text: string }) {
-	const words = halves.map((h) => `${h.label}, ${h.share}% of this server: ${text}`).join(" · ");
+/** One server's CPU use: one bar over all its vCPUs, split by kind of sandbox, and the same split as numbers in the kinds' colours
+ *  ("107/32 of 1200 vCPU": gVisor, then microVM; the legend above names the colours, the tooltip says it in words). A kind in use is
+ *  never thinner than 3 px (1 core of 1200 would not show). */
+function EngineBar({ parts, cap, text }: { parts: EngineUse[]; cap: number; text: string }) {
+	const words = `${text}: ${parts.map((p) => `${p.label} ${p.used} vCPU in ${countOf(p.sandboxes, "sandbox", "sandboxes")}`).join(", ")}`;
 	return (
 		<div title={words}>
-			<div className="flex items-center gap-1" role="img" aria-label={words} data-testid="sbx-engine-bar">
-				{halves.map((h, i) => (
-					<Fragment key={h.kind}>
-						{i > 0 && <span className="h-2.5 w-px shrink-0 bg-ink-500" aria-hidden />}
-						<div className={cn("h-1.5 min-w-0 overflow-hidden rounded-full", ENGINE_CLS[h.kind].track)} style={{ flex: `${h.share} 1 0%` }} data-engine={h.kind} data-share={h.share}>
-							<div className={cn("h-full rounded-full", ENGINE_CLS[h.kind].fill)} style={{ width: `${h.pct}%` }} />
-						</div>
-					</Fragment>
+			<div className="flex h-1.5 overflow-hidden rounded-full bg-ink-200" role="img" aria-label={words} data-testid="sbx-engine-bar">
+				{parts.map((p) => p.used > 0 && (
+					<div key={p.kind} className={cn("h-full min-w-[3px] shrink-0", ENGINE_CLS[p.kind].fill)} style={{ width: `${p.pct}%` }} data-engine={p.kind} data-used={p.used} />
 				))}
 			</div>
-			{label && <div className="mt-0.5 whitespace-nowrap text-ink-700">{label}</div>}
+			<div className="mt-0.5 tracking-tight text-ink-700" aria-hidden data-testid="sbx-engine-use">
+				{parts.map((p, i) => <span key={p.kind}>{i > 0 && "/"}<span className={cn("font-medium", ENGINE_CLS[p.kind].text)}>{p.used}</span></span>)}
+				<span className="text-nano"> of {cap} vCPU</span>
+			</div>
 		</div>
 	);
 }
@@ -92,10 +93,10 @@ export function ServerCard({ v, g, site, siteLabel }: { v: ServerView; g?: GpuSe
 				<span className="min-w-0 truncate font-medium text-ink-900">{v.hostname}</span>
 				<SiteTag site={site} label={siteLabel} />
 			</div>
-			<div className="mt-0.5 truncate text-ink-700" title={g?.cardsText}>{g ? g.cardsText : `CPU · ${vcpu}`}</div>
+			<div className="mt-0.5 truncate text-ink-700" title={g?.cardsText}>{g ? g.cardsText : v.engines.length ? "CPU" : `CPU · ${vcpu}`}</div>
 			{v.stateTone !== "ok" && <div className="truncate text-ember-700">{v.stateWord}</div>}
 			<div className="mt-1">
-				{v.engines.length ? <EngineBar halves={v.engines} label={g ? vcpu : ""} text={v.vcpuText} /> : <Bar pct={v.vcpuPct} label={g ? vcpu : ""} />}
+				{v.engines.length ? <EngineBar parts={v.engines} cap={v.vcpuCap} text={v.vcpuText} /> : <Bar pct={v.vcpuPct} label={g ? vcpu : ""} />}
 			</div>
 			{g && (
 				<div className="mt-1" data-testid={`sbx-gpu-${g.host}`} data-lines={g.layout.lines} title={`${g.slicesText} · ${g.splitText}`}>

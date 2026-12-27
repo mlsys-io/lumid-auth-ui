@@ -41,6 +41,8 @@ export interface SbxGpu {
 	slicesTotal: number;
 	slicesFree: number;
 }
+/** One kind of sandbox on a server ("gvisor" | "firecracker") and what its sandboxes use now. */
+export interface SbxRuntimeUse { runtime: string; vcpuUsed: number; memMibUsed: number; sandboxes: number }
 export interface SbxNode {
 	/** "home" | "office" | "nus" | "cloud" (anything else keeps its own name). */
 	site: string;
@@ -55,6 +57,9 @@ export interface SbxNode {
 	heartbeatAgeS: number | null;
 	/** "gvisor" | "firecracker" | "unknown" */
 	runtime: string;
+	/** What each kind of sandbox the server runs uses, its own kind first (lumid-broker #250). A broker that predates it: the
+	 *  one kind with all of the use. Empty while the server has not reported its runtime. */
+	runtimes: SbxRuntimeUse[];
 	vcpuTotal: number;
 	/** vcpuTotal x overbook: what may be committed. Equals vcpuTotal from a broker that predates it. */
 	vcpuCap: number;
@@ -125,6 +130,13 @@ export function parseRoster(raw: unknown): SbxRoster | null {
 				gpu: rec(b.gpu), vcpu: num(b.vcpu), memMib: num(b.mem_mib), endAt: Date.parse(str(b.end_at)) || null,
 			}] : [];
 		}) : null;
+		const runtime = str(n.runtime) || "unknown";
+		const vcpuUsed = typeof n.vcpu_used === "number" ? n.vcpu_used : num(n.vcpu_committed);
+		const memMibUsed = typeof n.mem_mib_used === "number" ? n.mem_mib_used : num(n.mem_mib_committed);
+		const runtimes = Array.isArray(n.runtimes) ? n.runtimes.flatMap((x): SbxRuntimeUse[] => {
+			const k = rec(x);
+			return k && str(k.runtime) ? [{ runtime: str(k.runtime), vcpuUsed: num(k.vcpu_used), memMibUsed: num(k.mem_mib_used), sandboxes: num(k.sandboxes) }] : [];
+		}) : runtime === "unknown" ? [] : [{ runtime, vcpuUsed, memMibUsed, sandboxes: num(n.live_sandboxes) }];
 		nodes.push({
 			// A GPU-only supplier at a site (onprem-gpu-office) reads as that site (office).
 			site: str(n.site).toLowerCase().replace(/^gpu-/, ""),
@@ -134,14 +146,15 @@ export function parseRoster(raw: unknown): SbxRoster | null {
 			zone: str(n.zone),
 			state: str(n.state) || "active",
 			heartbeatAgeS: typeof hb === "number" ? hb : null,
-			runtime: str(n.runtime) || "unknown",
+			runtime,
+			runtimes,
 			vcpuTotal: num(n.vcpu_total),
 			vcpuCap: num(n.vcpu_cap) || num(n.vcpu_total),
-			vcpuUsed: typeof n.vcpu_used === "number" ? n.vcpu_used : num(n.vcpu_committed),
+			vcpuUsed,
 			vcpuCommitted: num(n.vcpu_committed),
 			memMibTotal: num(n.mem_mib_total),
 			memMibCap: num(n.mem_mib_cap) || num(n.mem_mib_total),
-			memMibUsed: typeof n.mem_mib_used === "number" ? n.mem_mib_used : num(n.mem_mib_committed),
+			memMibUsed,
 			memMibCommitted: num(n.mem_mib_committed),
 			vcpuOpen: typeof n.vcpu_open === "number" ? n.vcpu_open : null,
 			memMibOpen: typeof n.mem_mib_open === "number" ? n.mem_mib_open : null,
