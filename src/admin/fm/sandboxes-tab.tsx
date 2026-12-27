@@ -114,7 +114,7 @@ import { AMD_SITE } from "./amd-notice";
 import { LEGACY_GPU_RATES, LEGACY_MAX_HOURS, LEGACY_OPTIONS_NOTE, createBodyFor, errorWords, isSbxBox, legacyGpuRate, legacyPriceWords, sbxIdFor, sshCommandOf, type SbxSandbox } from "../../lib/legacy-gpu";
 import {
 	SBX_FOLDERS, SBX_GPU_CHOICES, SBX_IDLE_HOURS, SBX_SIZES, foldersNote, gpuParts, gpuPriceWords, lifeOf, lifeWords, matchedWords, newNonce, sizeNeeds, sbxCardTypes, sbxConnect,
-	sbxCreateBody, takesFolders, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIsLive, sbxRefusalAction, sbxKeyReused, sbxListErrorWords, sbxNameProblem, sbxNameTaken, sbxShells,
+	sbxCreateBody, sbxDeleteWords, sbxDueWords, sbxErrorWords, sbxIsLive, sbxRefusalAction, sbxKeyReused, sbxListErrorWords, sbxNameProblem, sbxNameTaken, sbxShells,
 	sbxStateWord, sbxSummary, skippedWords, SBX_KEY_REUSED_WORDS,
 	type SbxGpu, type SbxLife, type SbxSize,
 	SBX_DOCKER_DISK_GB,
@@ -489,7 +489,7 @@ function SbxCreateForm({ onCreated }: { onCreated: () => void }) {
 			</Section>
 			<Section title="Folders">
 				<label className="flex max-w-2xl items-start gap-2 text-xs text-ink-700">
-					<input type="checkbox" className="mt-0.5" checked={folders && takesFolders({ gpu, docker })} disabled={!takesFolders({ gpu, docker })} onChange={(e) => setFolders(e.target.checked)} data-testid="sbx-folders" />
+					<input type="checkbox" className="mt-0.5" checked={folders} onChange={(e) => setFolders(e.target.checked)} data-testid="sbx-folders" />
 					<span>
 						{SBX_FOLDERS.map((f, i) => (
 							<Fragment key={f.path}>{i > 0 && " · "}<code className="rounded bg-ink-50 px-1">{f.path}</code> {f.words}</Fragment>

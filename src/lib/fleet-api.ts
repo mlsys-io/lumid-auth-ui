@@ -388,8 +388,8 @@ ${site === "nus" ? "- NUS is admin+: other accounts get 403 from every call exce
   a whole card or ~8 GB slices, no pause. What the fleet has free right now: GET https://lum.id/api/v1/me/fleet/sbx-roster.
 - With a lum.id token: POST https://lum.id/api/v1/me/sbx/sandboxes ${JSON.stringify(SBX_CREATE_EXAMPLE)}
   (leave out \`server\`, \`template\` and \`gpu\` for a CPU box anywhere; GET /api/v1/me/sbx/hardware lists what you can choose).
-- Docker: {"template":"docker","docker":true,"disk_gb":40}, then \`dockerd-start\` as root. Takes no folders. With a GPU, add
-  "gpu":{"slices":1} and leave out disk_gb: then folders work too (home and office: every account; NUS: lum.id admins), and a container
+- Docker: {"template":"docker","docker":true,"disk_gb":40}, then \`dockerd-start\` as root. Up to 128 vCPU where a server has them. Folders work. With a GPU, add
+  "gpu":{"slices":1} (home and office: every account; NUS: lum.id admins), and a container
   gets the card with \`docker run --device nvidia.com/gpu=slice0\` (or \`=all\`). ${SBX_DOCKER_STACKS.lifetime}
 - CPU containers next to a GPU box: create it with "beside_key":true,"shared_folder":true. Inside, POST $SBX_API_URL/api/v1/sandboxes with
   \`Authorization: Bearer $SBX_BESIDE_KEY\` and {"image":"redis:7","command":[],"size":"c2m2","group_member":"db"}: a microVM on the same
