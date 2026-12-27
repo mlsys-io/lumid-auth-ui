@@ -253,7 +253,7 @@ export const SBX_DOCKER_STACKS = {
 			"service (its image changed, say) while the others keep running: send the whole file again and the services to replace. It took about a minute in our test. volumes: [\"scratch:/scratch\"] gives the " +
 			"services one shared folder; it works at every site, also for Docker and GPU services. Such a stack may be kept on one " +
 			"server, and its folder is deleted about 10 minutes after the stack ends, so copy out what you need. If that server " +
-			"is full, the stack starts again on another one, so a command may run twice. Without a site in x-runmesh the service picks one; if that site has no room the stack ends as failed with no_capacity, so delete it and send it again, or name another site. x-runmesh carries the per-service size, " +
+			"is full, the stack starts again on another one, so a command may run twice. Without a site in x-runmesh the service picks one and moves on to the next while it is full; failed with no_capacity means no site had room, so delete it and try later. x-runmesh carries the per-service size, " +
 			"docker, disk_gb and gpu.",
 		code: [
 			"# compose.yaml",
