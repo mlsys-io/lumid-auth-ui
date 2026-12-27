@@ -71,7 +71,8 @@ function EngineBar({ parts, cap, text }: { parts: EngineUse[]; cap: number; text
 				))}
 			</div>
 			<div className="mt-0.5 tracking-tight text-ink-700" aria-hidden data-testid="sbx-engine-use">
-				{parts.map((p, i) => <span key={p.kind}>{i > 0 && "/"}<span className={cn("font-medium", ENGINE_CLS[p.kind].text)}>{p.used}</span></span>)} of {cap} vCPU
+				{parts.map((p, i) => <span key={p.kind}>{i > 0 && "/"}<span className={cn("font-medium", ENGINE_CLS[p.kind].text)}>{p.used}</span></span>)}
+				<span className="text-nano"> of {cap} vCPU</span>
 			</div>
 		</div>
 	);
