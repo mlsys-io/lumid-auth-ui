@@ -2,7 +2,7 @@
 // what is committed. Pure and tested (sbx-roster-view.test.ts); the panel (admin/fm/sbx-servers.tsx) only places it.
 import type { SbxNode } from "../api/sbxRoster";
 import { countOf, siteName } from "./fleet-view";
-import { shortCard } from "./gpu-rental";
+import { shortCard, type GpuMapNode } from "./gpu-rental";
 
 /** Sites in the order people read them; any other site follows, by name. */
 export const SITE_ORDER = ["home", "office", "nus", "cloud"];
@@ -469,6 +469,16 @@ export function rosterHosts(nodes: SbxNode[]): Set<string> {
 	const out = new Set<string>();
 	for (const n of nodes) for (const h of [n.host, n.hostname]) if (h) out.add(h.toLowerCase());
 	return out;
+}
+
+/** A server whose agent offers no GPU while the site's own GPU map shows one (gx10-bed5: an older sandbox holds its card): the
+ *  tile names the card and says who has it, never plain "CPU". null = the map shows no GPU there, or the agent offers it. */
+export function heldGpuText(n: SbxNode, m: Pick<GpuMapNode, "product" | "cards" | "whole"> | undefined): { text: string; title: string } | null {
+	if (n.gpu || !m?.product || m.cards < 1) return null;
+	const card = `${m.cards} × ${shortCard(m.product)}`;
+	return m.whole.taken > 0
+		? { text: `${card} · in use`, title: `${card}: an older sandbox, made outside this list, is using it. New sandboxes here get CPU only.` }
+		: { text: `${card} · not offered`, title: `${card}: not open to sandboxes yet. New sandboxes here get CPU only.` };
 }
 
 // ---- one flat list, colour-coded by site -----------------------------------------------------------------------------

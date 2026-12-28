@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import { parseRoster } from "../api/sbxRoster";
 import { ROSTER_FIXTURE, ROSTER_FIXTURE_RAW } from "./sbx-roster.fixtures";
-import { engineUse, cardModel, flatServers, sliceCounts, cpuPools, fleetWorkLine, serverCountWords, rosterHosts, runningWords, sbxRunning, siteLegend, siteSlot, cardChips, cardsText, fleetTotals, gpuServers, totalUsageLine, gpuTotalLine, groupBySite, serverView, siteUsage, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
+import { engineUse, cardModel, flatServers, sliceCounts, cpuPools, fleetWorkLine, serverCountWords, rosterHosts, runningWords, sbxRunning, siteLegend, siteSlot, cardChips, cardsText, fleetTotals, gpuServers, totalUsageLine, gpuTotalLine, groupBySite, heldGpuText, serverView, siteUsage, stateWord, totalLine, unavailableNote } from "./sbx-roster-view";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -94,6 +94,16 @@ check("c-fleet: 19 servers sort luyao-c1..c19 by number, not text", () => {
 	eq(groupBySite(ns)[0].servers.map((s) => s.hostname), ["luyao-c1", "luyao-c2", "luyao-c3", "luyao-c10", "luyao-c19"]);
 });
 check("gpu-office reads as office", () => { eq(nodesOf(rawNode({ supplier: "onprem-gpu-office", site: "gpu-office" }))[0].site, "office"); });
+check("gb10 reads as office", () => { eq(nodesOf(rawNode({ supplier: "onprem-gb10", site: "gb10" }))[0].site, "office"); });
+check("a GPU the agent does not offer: named from the site's map with who has it, never plain CPU", () => {
+	const n = nodesOf(rawNode({ supplier: "onprem-gb10", site: "gb10", host: "gx10-bed5", gpu: null }))[0];
+	const m = (taken: number, cards = 1) => ({ product: "NVIDIA GB10", cards, whole: { total: 1, taken, kai_shared: 0 } });
+	eq(heldGpuText(n, m(1))?.text, "1 × GB10 · in use");
+	eq(heldGpuText(n, m(0))?.text, "1 × GB10 · not offered");
+	eq(heldGpuText(n, undefined), null);
+	eq(heldGpuText(n, m(0, 0)), null);
+	eq(heldGpuText({ ...n, gpu: ROSTER_FIXTURE.find((x) => x.gpu)!.gpu }, m(1)), null, "the agent offers it");
+});
 check("siteUsage: cap and use over active servers only (use = running sandboxes, cap = cores x overbook), room = warm + headroom", () => {
 	const ns = nodesOf(rawNode({ vcpu_total: 32, vcpu_cap: 160, vcpu_used: 8, vcpu_committed: 100, mem_mib_total: 49152, mem_mib_cap: 49152, mem_mib_used: 8192, mem_mib_committed: 20480, slots_free: 16 }),
 		rawNode({ host: "c2", vcpu_total: 16, vcpu_cap: 80, vcpu_used: 0, vcpu_committed: 0, mem_mib_total: 16384, mem_mib_cap: 16384, mem_mib_used: 0, mem_mib_committed: 0, slots_free: 0 }),
