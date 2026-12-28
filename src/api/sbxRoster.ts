@@ -138,8 +138,8 @@ export function parseRoster(raw: unknown): SbxRoster | null {
 			return k && str(k.runtime) ? [{ runtime: str(k.runtime), vcpuUsed: num(k.vcpu_used), memMibUsed: num(k.mem_mib_used), sandboxes: num(k.sandboxes) }] : [];
 		}) : runtime === "unknown" ? [] : [{ runtime, vcpuUsed, memMibUsed, sandboxes: num(n.live_sandboxes) }];
 		nodes.push({
-			// A GPU-only supplier at a site (onprem-gpu-office) reads as that site (office).
-			site: str(n.site).toLowerCase().replace(/^gpu-/, ""),
+			// A GPU-only supplier at a site (onprem-gpu-office) reads as that site (office); so do the GB10s, which stand there.
+			site: str(n.site).toLowerCase().replace(/^gpu-/, "").replace(/^gb10$/, "office"),
 			supplier: str(n.supplier),
 			hostname: str(n.hostname),
 			host: str(n.host) || str(n.hostname),

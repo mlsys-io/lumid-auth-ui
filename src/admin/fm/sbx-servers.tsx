@@ -6,8 +6,9 @@ import { useMemo, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { SbxRosterResult } from "../../api/sbxRoster";
 import { countOf } from "../../lib/fleet-view";
+import type { GpuMapNode } from "../../lib/gpu-rental";
 import { olderRunningWords, whoHasWhatTitle, type SbxUsage } from "../../lib/sbx-usage";
-import { cpuPools, flatServers, fleetWorkLine, gpuServers, serverCountWords, siteSlot, totalUsageLine, unavailableNote, type ChipKind, type CpuPool, type EngineKind, type EngineUse, type GpuServerView, type ServerView, type SliceCell } from "../../lib/sbx-roster-view";
+import { cpuPools, flatServers, fleetWorkLine, gpuServers, heldGpuText, serverCountWords, siteSlot, totalUsageLine, unavailableNote, type ChipKind, type CpuPool, type EngineKind, type EngineUse, type GpuServerView, type ServerView, type SliceCell } from "../../lib/sbx-roster-view";
 
 const STATE_TONE: Record<ServerView["stateTone"], string> = {
 	ok: "border-gold-300 bg-gold-50 text-gold-700",
@@ -84,7 +85,7 @@ function SliceDot({ c }: { c: SliceCell }) {
 }
 
 /** One server, as little text as fits: name and cluster, what it is, cores in use, and for a GPU box its slices. */
-export function ServerCard({ v, g, site, siteLabel }: { v: ServerView; g?: GpuServerView; site: string; siteLabel: string }) {
+export function ServerCard({ v, g, held, site, siteLabel }: { v: ServerView; g?: GpuServerView; held?: { text: string; title: string } | null; site: string; siteLabel: string }) {
 	const vcpu = v.vcpuText.replace(" in use", "");
 	return (
 		<div className={cn("rounded-md border p-1.5 text-micro", siteTileCls(site))} data-testid={`sbx-server-${v.hostname}`} data-site={site}>
@@ -93,7 +94,7 @@ export function ServerCard({ v, g, site, siteLabel }: { v: ServerView; g?: GpuSe
 				<span className="min-w-0 truncate font-medium text-ink-900">{v.hostname}</span>
 				<SiteTag site={site} label={siteLabel} />
 			</div>
-			<div className="mt-0.5 truncate text-ink-700" title={g?.cardsText}>{g ? g.cardsText : v.engines.length ? "CPU" : `CPU · ${vcpu}`}</div>
+			<div className="mt-0.5 truncate text-ink-700" title={g?.cardsText ?? held?.title}>{g ? g.cardsText : held ? held.text : v.engines.length ? "CPU" : `CPU · ${vcpu}`}</div>
 			{v.stateTone !== "ok" && <div className="truncate text-ember-700">{v.stateWord}</div>}
 			<div className="mt-1">
 				{v.engines.length ? <EngineBar parts={v.engines} cap={v.vcpuCap} text={v.vcpuText} /> : <Bar pct={v.vcpuPct} label={g ? vcpu : ""} />}
@@ -159,8 +160,10 @@ export { useSbxRoster } from "./sbx-data";
  *  Running sbx sandboxes are ONE count, read off `usage` (lib/sbx-usage sbxUsage: the roster's, plus the whole GB10 / AMD 395
  *  boxes sbx rents through an old site, from the GPU maps, the admin list and your own sbx list). The summary line, the
  *  legend, the /code summary bar and "Who has what" all read that same object. */
-export function SbxSection({ res, models, others, extras, usage }: {
+export function SbxSection({ res, models, siteGpus, others, extras, usage }: {
 	res: SbxRosterResult | null; models?: Map<string, string>; others?: ReactNode;
+	/** The sites' own GPU maps by machine name: names a card the server's agent does not offer. */
+	siteGpus?: Map<string, GpuMapNode>;
 	/** Servers a site runs but sbx rents out (GB10, Radeon 8060S): tiles in the same grid as every server, no heading of their own. */
 	extras?: ReactNode;
 	/** THE usage (lib/sbx-usage sbxUsage): the running count, the legend and the whole-machine servers all come from it. */
@@ -188,7 +191,7 @@ export function SbxSection({ res, models, others, extras, usage }: {
 			</div>
 			<FleetLegend sites={usage.legend} pools={pools} gpus={gpus.size > 0} whole={extraCount > 0} />
 			<div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-1" data-testid="sbx-every-server">
-				{flat.map((f) => <ServerCard key={f.view.key} v={f.view} g={gpus.get(f.view.key)} site={f.site} siteLabel={f.label} />)}
+				{flat.map((f) => <ServerCard key={f.view.key} v={f.view} g={gpus.get(f.view.key)} held={heldGpuText(f.node, siteGpus?.get(f.view.hostname.toLowerCase()))} site={f.site} siteLabel={f.label} />)}
 				{extras}
 				{!count && <p className="col-span-full text-caption text-ink-600">No sandbox servers reported.</p>}
 			</div>

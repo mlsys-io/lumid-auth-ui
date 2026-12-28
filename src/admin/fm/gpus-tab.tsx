@@ -165,6 +165,7 @@ export default function GpusTab({ admin = false, mine = true, show = "all", comp
 	// same one the /code summary bar reads, so the bar, the grid, the legend and Who has what can never disagree.
 	const { usage, roster: sbxRes, models: gpuModels, maps, adminBoxes } = useSbxUsage({ admin, mine });
 	const { state, loading, reload: load, at } = maps;
+	const siteGpus = useMemo(() => new Map(Object.values(state).flatMap((s) => s.map?.nodes ?? []).map((n) => [machineName(n.node).toLowerCase(), n] as const)), [state]);
 	const now = at || Date.now();
 	const running = usage.running;
 	const oldRows = usage.old;
@@ -189,7 +190,7 @@ export default function GpusTab({ admin = false, mine = true, show = "all", comp
 				)}
 			</div>
 
-				<SbxSection res={sbxRes} models={gpuModels} usage={usage}
+				<SbxSection res={sbxRes} models={gpuModels} siteGpus={siteGpus} usage={usage}
 					// GB10 and Radeon 8060S machines are created, billed and killed through the sandbox API now (their own site runs the box):
 					// they sit in the same grid as every other server, no heading of their own (operator 2026-12-22).
 					extras={viaApi.map(({ site, n }) => <MachineCard key={`${site}/${n.node}`} n={n} site={site} />)}
