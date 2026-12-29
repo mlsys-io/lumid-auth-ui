@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { isOAuthContinuation, isSafeReturnTo } from "./return-to";
+import { isOAuthContinuation, isSafeReturnTo, needsFullLoad } from "./return-to";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -18,6 +18,14 @@ check("open redirects and other server paths stay refused", () => {
 	for (const bad of ["https://evil.example/", "//evil.example", "/oauth/token", "/oauth/authorizeX", "/api/v1/me", "javascript:alert(1)", ""]) {
 		eq(isSafeReturnTo(bad), false, bad);
 		eq(isOAuthContinuation(bad), false, bad);
+	}
+});
+check("standalone doc pages load from nginx after sign-in; in-app docs do not", () => {
+	eq(isSafeReturnTo("/studio/docs/flowmesh_sbx.html"), true, "safe");
+	eq(needsFullLoad("/studio/docs/flowmesh_sbx.html"), true, "page");
+	eq(needsFullLoad(AUTHZ), true, "authorize");
+	for (const no of ["/studio/docs/workflows", "/studio/docs", "/studio", "https://evil.example/studio/docs/x.html", "//evil.example/studio/docs/x.html", "/studio/docs/../x.html", null]) {
+		eq(needsFullLoad(no), false, String(no));
 	}
 });
 check("SPA prefixes unchanged, and they are not server navigations", () => {

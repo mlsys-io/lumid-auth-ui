@@ -87,6 +87,13 @@ export function isSafeReturnTo(raw: string | null | undefined, origin?: string):
 	return isSafePath(raw) || raw === '/';
 }
 
+/** A return_to that must be reached with a full page load because this SPA does not
+ *  serve it: the OIDC authorize continuation, and the standalone pages nginx serves at
+ *  /studio/docs/<name>.html (the in-app reader's slugs have no extension). */
+export function needsFullLoad(raw: string | null | undefined): boolean {
+	return isOAuthContinuation(raw) || (!!raw && /^\/studio\/docs\/[\w-]+\.html(?:[?#]|$)/.test(raw));
+}
+
 /** A same-origin path served by the identity backend (not this SPA) that must be
  *  reached with a full page load, e.g. the OIDC authorize continuation. */
 export function isOAuthContinuation(raw: string | null | undefined): boolean {
