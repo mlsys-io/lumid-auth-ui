@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts. Shapes: CLAUDE-CODE.md section 12.3.
 import {
-	askFailed,
+	askFailed, optionWords,
 	asOfWords, foldTerminal, foldWork, frameFor, parseRequestFrame, parseTerminal, parseTerminals, parseWork, parseWorkMap, pickTerminal, QUIET_MS, REQUEST_MS, safeHttps,
 	switchAnswered, switchNeedsCommand, switchSeen, switchTick, switchWords, terminalLine, terminalsByExperiment, workLine, type SwitchState,
 } from "./terminals";
@@ -67,13 +67,30 @@ check("the node's words", () => {
 	eq(line([]), null);
 	eq(asOfWords(parseWork({ prs: [], as_of: "2026-12-29T10:00:00Z" })!, Date.parse("2026-12-29T10:05:30Z")), "as of 5 min ago");
 });
-check("which terminal is offered first", () => {
+check("which terminal is offered: a clear one, or the person chooses", () => {
 	const list = [T("a", { state: "busy", name: "one" }), T("b", { name: "two", project_dir: "/other" }), T("c", { name: "three", project_dir: "/there" })];
-	eq(pickTerminal(list, null)?.id, "b", "an idle one");
+	eq(pickTerminal(list, null), null, "several, nothing to go by");
+	eq(pickTerminal([list[1]], null)?.id, "b", "the only one");
 	eq(pickTerminal(list, { id: "a", name: "", machine: "", project_dir: "" })?.id, "a", "the last one used");
 	eq(pickTerminal(list, { id: "gone", name: "three", machine: "devbox", project_dir: "/there" })?.id, "c", "the same place in a new process");
 	eq(pickTerminal(list, null, { machine: "devbox", project_dir: "/there" })?.id, "c", "the session's folder");
 	eq(pickTerminal([], null), null);
+});
+check("a terminal not linked yet has no folder: unknown, never a match and never a mismatch", () => {
+	const other = T("z", { name: "other", project_dir: "/z" });
+	const last = (project_dir: string) => ({ id: "gone", name: "main", machine: "devbox", project_dir });
+	eq(parseTerminals({ terminals: [raw("a", { project_dir: "", ref: "" })] }).map((t) => [t.id, t.project_dir, t.ref]), [["a", "", ""]]);
+	eq(pickTerminal([other, T("a", { project_dir: "/proj/app" })], last(""))?.id, "a", "remembered before it was linked");
+	eq(pickTerminal([other, T("a", { project_dir: "" })], last("/proj/app"))?.id, "a", "remembered linked, open again and not linked");
+	eq(pickTerminal([other, T("a", { project_dir: "/elsewhere" })], last("/proj/app")), null, "two known folders that differ");
+	eq(pickTerminal([T("a", { project_dir: "" }), T("b", { project_dir: "/proj/app" })], last("/proj/app")), null, "two could be it: the person chooses");
+	eq(pickTerminal([other, T("a", { project_dir: "" })], null, { machine: "devbox", project_dir: "" }), null, "no folder is not the same folder");
+	eq(pickTerminal([other, T("a", { project_dir: "" })], null, { machine: "devbox", project_dir: "/proj/app" }), null);
+	eq(pickTerminal([T("a", { project_dir: "" })], null, { machine: "devbox", project_dir: "/proj/app" })?.id, "a", "still offered: the plugin refuses a wrong folder, with its reason");
+});
+check("a folder is said only to tell two alike apart, and never when it isn't known", () => {
+	const a = T("a", { project_dir: "" }), b = T("b", { project_dir: "/proj/app" }), c = T("c", { name: "review", project_dir: "/r" });
+	eq([a, b, c].map((t) => optionWords(t, [a, b, c])), ["main on devbox (idle)", "main on devbox in /proj/app (idle)", "review on devbox (idle)"]);
 });
 
 const ref = "experiment:lumid-dev/other";

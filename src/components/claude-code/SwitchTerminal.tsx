@@ -13,7 +13,7 @@ import { me, MeApiError, streamTerminals } from "@/api/me";
 import { refreshTerminals, useTerminals } from "@/hooks/useTerminals";
 import { attachCommand, resumeCommand, type RefResolve } from "@/lib/claude-code";
 import {
-	askFailed, lastOf, parseRequestFrame, pickTerminal, plainText, STATE_WORDS, switchAnswered, switching, switchNeedsCommand, switchSeen, switchTick, switchWords, terminalName,
+	askFailed, lastOf, parseRequestFrame, optionWords, pickTerminal, plainText, switchAnswered, switching, switchNeedsCommand, switchSeen, switchTick, switchWords, terminalName,
 	type LastTerminal, type RequestFrame, type SwitchState, type Terminal,
 } from "@/lib/terminals";
 import { cn } from "@/lib/utils";
@@ -23,9 +23,6 @@ function readLast(): LastTerminal | null {
 	try { const v = JSON.parse(localStorage.getItem(LAST) || "null"); return v && typeof v.id === "string" ? v : null; } catch { return null; }
 }
 function keepLast(t: Terminal) { try { localStorage.setItem(LAST, JSON.stringify(lastOf(t))); } catch { /* private mode */ } }
-
-/** One choice in the list: "main on macbook (idle)". */
-const optionWords = (t: Terminal) => `${terminalName(t)}${t.name && t.machine ? ` on ${t.machine}` : ""} (${STATE_WORDS[t.state]})`;
 
 export default function SwitchTerminal({ claudeRef, res, openCommand }: { claudeRef: string; res: RefResolve; openCommand: string }) {
 	const list = useTerminals();
@@ -65,6 +62,8 @@ export default function SwitchTerminal({ claudeRef, res, openCommand }: { claude
 	const go = async (t: Terminal) => {
 		early.current = [];
 		keepLast(t);
+		// It stays the one shown while its own folder, or the list, changes.
+		setPicked(t.id);
 		setSw({ kind: "sending", terminal: t, ref: claudeRef, at: Date.now() });
 		try {
 			const request = await me.terminalOpen(t.id, claudeRef);
@@ -88,20 +87,21 @@ export default function SwitchTerminal({ claudeRef, res, openCommand }: { claude
 			{here && sw.kind !== "done" && (
 				<p className="flex items-start gap-2 text-caption text-ink-700" data-cc-here>
 					<SquareTerminal aria-hidden className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ink-600" />
-					<span className="min-w-0 break-words">Already open: {optionWords(here)}.</span>
+					<span className="min-w-0 break-words">Already open: {optionWords(here, list)}.</span>
 				</p>
 			)}
-			{chosen && (
+			{others.length > 0 && (
 				<div className="flex flex-wrap items-center gap-2">
 					{others.length > 1 && (
-						<select aria-label="Which terminal" value={chosen.id} disabled={pending} onChange={(e) => { setPicked(e.target.value); setSw({ kind: "none" }); }}
+						<select aria-label="Which terminal" value={chosen?.id ?? ""} disabled={pending} onChange={(e) => { setPicked(e.target.value); setSw({ kind: "none" }); }}
 							className={cn(fieldCls, "min-w-0 flex-1 basis-48")}>
-							{others.map((t) => <option key={t.id} value={t.id}>{optionWords(t)}</option>)}
+							{!chosen && <option value="" disabled>Choose a terminal</option>}
+							{others.map((t) => <option key={t.id} value={t.id}>{optionWords(t, others)}</option>)}
 						</select>
 					)}
-					<Button type="button" size="sm" variant="accent" disabled={pending} onClick={() => void go(chosen)} data-cc-switch-to={chosen.id}
-						className="min-w-0 max-w-full" title={`Switch ${optionWords(chosen)} to this`}>
-						<SquareTerminal className="h-3.5 w-3.5 flex-shrink-0" /><span className="min-w-0 truncate">Switch {terminalName(chosen)} to this</span>
+					<Button type="button" size="sm" variant="accent" disabled={pending || !chosen} onClick={() => { if (chosen) void go(chosen); }} data-cc-switch-to={chosen?.id ?? ""}
+						className="min-w-0 max-w-full" title={chosen ? `Switch ${optionWords(chosen, others)} to this` : "Choose a terminal first"}>
+						<SquareTerminal className="h-3.5 w-3.5 flex-shrink-0" /><span className="min-w-0 truncate">Switch {chosen ? terminalName(chosen) : "a terminal"} to this</span>
 					</Button>
 				</div>
 			)}

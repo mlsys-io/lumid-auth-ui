@@ -43,6 +43,7 @@ export function safeHttps(v: unknown): string | null {
 }
 
 export type TerminalState = "idle" | "busy" | "waiting";
+/** `project_dir` and `ref` are empty until the terminal is linked to a Lumid session. */
 export interface Terminal { id: string; name: string; machine: string; project_dir: string; session_id: string; ref: string; state: TerminalState }
 
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null);
@@ -193,12 +194,27 @@ export const asOfWords = (w: Work | undefined, nowMs: number): string => {
 export interface LastTerminal { id: string; name: string; machine: string; project_dir: string }
 export const lastOf = (t: Terminal): LastTerminal => ({ id: t.id, name: t.name, machine: t.machine, project_dir: t.project_dir });
 
-/** Which terminal to offer first: the last one used, else one already in the session's folder, else one that is idle. */
+/** Which terminal to offer: the last one used, else the one already in the session's folder, else the only one. Null when
+ *  none is clearly it: the person chooses. A terminal says its folder only once it is linked to a Lumid session, so an
+ *  empty folder is "not known": the same terminal goes from none to a path, and none is never the session's folder. */
 export function pickTerminal(list: Terminal[], last: LastTerminal | null, at?: { machine?: string; project_dir?: string } | null): Terminal | null {
-	return (last && list.find((t) => t.id === last.id))
-		|| (last && list.find((t) => t.name === last.name && t.machine === last.machine && t.project_dir === last.project_dir))
-		|| (at?.machine && at.project_dir && list.find((t) => t.machine === at.machine && t.project_dir === at.project_dir))
-		|| list.find((t) => t.state === "idle") || list[0] || null;
+	if (last) {
+		const same = list.find((t) => t.id === last.id);
+		if (same) return same;
+		const like = last.name || last.machine
+			? list.filter((t) => t.name === last.name && t.machine === last.machine && (!t.project_dir || !last.project_dir || t.project_dir === last.project_dir)) : [];
+		if (like.length) return like.length === 1 ? like[0] : null;
+	}
+	const there = at?.machine && at.project_dir ? list.filter((t) => t.machine === at.machine && t.project_dir === at.project_dir) : [];
+	if (there.length) return there.length === 1 ? there[0] : null;
+	return list.length === 1 ? list[0] : null;
+}
+
+/** One choice in the list: "main on macbook (idle)"; its folder too when another reads the same and the folder is known. */
+export function optionWords(t: Terminal, list: Terminal[] = []): string {
+	const who = (x: Terminal) => `${terminalName(x)}${x.name && x.machine ? ` on ${x.machine}` : ""}`;
+	const twin = list.some((x) => x.id !== t.id && who(x) === who(t));
+	return `${who(t)}${twin && t.project_dir ? ` in ${t.project_dir}` : ""} (${STATE_WORDS[t.state]})`;
 }
 
 export type SwitchState =

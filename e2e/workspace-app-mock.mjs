@@ -51,8 +51,8 @@ ${EXPS.map((e) => `- id: ${e.id}\n  title: ${e.title}\n  dispatch: {loop: ${e.lo
 `;
 const CYCLES = Object.fromEntries(AREAS.map(([id], k) => [id, k === 5 ? [] : [0, 1, 2].map((j) => ({ app: APP, loop: id, ts: stamp(T0 - 600 - 900 * j - 60 * k), ok: j !== 1, branch_label: j ? 'first' : 'second', key_metric: { name: 'score', value: 0.7 - j / 10 }, duration_s: 42 }))]));
 const PROPOSALS = [{ id: 'flaky-login', hypothesis: 'The login test fails one time in ten', dispatch_loop: 'studio', dispatch: { loop: 'studio' }, est_runs: 4, metric: { name: 'score', higher_is_better: true }, arms: [{ id: 'retry', label: 'Retry' }, { id: 'wait', label: 'Wait' }] }];
-const term = (o) => ({ terminal_id: 't-main', name: 'main', machine: 'macbook', project_dir: '/Users/me/lumid', claude_session_id: 's-1', ref: '', state: 'idle', plugin_version: '0.12.0', ...o });
-const TERMINALS = [term({}), term({ terminal_id: 't-review', name: 'review', claude_session_id: 's-2', state: 'waiting', ref: `experiment:${APP}/task-6` })];
+const term = (o) => ({ terminal_id: 't-main', name: 'main', machine: 'macbook', project_dir: '', claude_session_id: 's-1', ref: '', state: 'idle', plugin_version: '0.12.0', ...o });
+const TERMINALS = [term({}), term({ terminal_id: 't-review', name: 'review', claude_session_id: 's-2', state: 'waiting', project_dir: '/Users/me/lumid', ref: `experiment:${APP}/task-6` })];
 const iso = (ago) => new Date(Date.now() - ago * 1000).toISOString();
 const WORK = () => ({
 	'fix-mcp-memory': { prs: [{ repo: 'acme/tools', number: 265, state: 'open', checks: 'passing', url: 'https://github.com/acme/tools/pull/265' }], preview_url: 'https://preview.example.com/a', as_of: iso(300) },
@@ -211,7 +211,10 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		await page.locator('[data-cc-switch-to]').waitFor({ timeout: 15000 });
 		const blocks = await page.locator('[data-cc-step] [data-testid="cc-command-block"]').count();
 		if (how === 'done') { assert(blocks > 0, `${tag} switch: today's commands stay`); assert((await page.locator('[data-cc-resume]').innerText()).includes(`'/home/me/it'\\''s here'`), `${tag} switch: the folder is quoted`); await shot(page, 'switch-offer'); }
-		await page.locator('[data-cc-switch-to]').click();
+		const pick = page.getByLabel('Which terminal');
+		assert(await page.locator('[data-cc-switch-to]').isDisabled() && await pick.inputValue() === '', `${tag} switch ${how}: two terminals and nothing to go by: the person chooses`);
+		await pick.selectOption('t-main');
+		await page.locator('[data-cc-switch-to="t-main"]').click();
 		if (how !== 'gone' && how !== 'down') {
 			await page.locator('[data-cc-switch-state="waiting"]').waitFor({ timeout: 5000 });
 			assert(JSON.stringify(st.opened) === JSON.stringify([{ id: 't-main', body: { ref: `experiment:${APP}/fix-mcp-memory` } }]), `${tag} switch ${how}: sends the ref and nothing else`);
@@ -223,6 +226,14 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		if (how !== 'done' && how !== 'cancelled') assert((await end.innerText()).includes(`claude --resume`), `${tag} switch ${how}: says why and gives the command`);
 		assert(await page.locator('[data-cc-step] [data-testid="cc-command-block"]').count() === blocks, `${tag} switch ${how}: today's commands are still there`);
 		await end.scrollIntoViewIfNeeded(); await shot(page, `switch-${how}`);
+		if (how === 'done') {
+			// The same terminal in a new process, linked now: remembered by its name and machine.
+			st.terminals = [TERMINALS[1], term({ terminal_id: 't-main-2', project_dir: '/Users/me/lumid' })];
+			await page.reload({ waitUntil: 'domcontentloaded' });
+			await cc.waitFor({ timeout: 60000 }); await page.waitForTimeout(1000); await cc.click();
+			await page.locator('[data-cc-switch-to="t-main-2"]').waitFor({ timeout: 15000 });
+			assert(await page.locator('[data-cc-switch-to="t-main-2"]').isEnabled(), `${tag} switch: the last terminal used is offered again after it linked to a folder`);
+		}
 		assert(errs.length === 0, `${tag} switch ${how}: no page errors ${errs.join(' | ').slice(0, 200)}`);
 		await ctx.close();
 	}
