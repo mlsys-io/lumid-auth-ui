@@ -13,6 +13,7 @@
 //   3. How is each workflow doing? → apps[].workflows[]
 
 import { skipKind } from "@/lib/run-skip";
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 import type { MeRunRow, SparkRun } from "@/api/me";
 import { parseScheduledRunId } from "@/lib/run-routes";
 import { isVirtualScope } from "@/lib/chat-scopes";
@@ -523,24 +524,25 @@ export interface WorkflowStatusLine {
 export function workflowStatusLine(
 	cycles: Array<{ ts: string; ok?: boolean; running?: boolean; duration_s?: number }>,
 	now = Date.now() / 1000,
+	L: AppWords = NORMAL_WORDS,
 ): WorkflowStatusLine {
 	const done = cycles.filter((c) => !c.running && c.ok !== undefined);
-	if (done.length === 0) return { tone: "none", text: cycles.length ? "First run in progress" : "Hasn't run yet" };
+	if (done.length === 0) return { tone: "none", text: cycles.length ? `First ${L.one("run")} in progress` : "Hasn't run yet" };
 	const last = done[0];
 	const lastSec = dirIdToSec(last.ts);
 	if (last.ok) {
 		const dur = fmtDuration(last.duration_s);
-		return { tone: "ok", text: `Latest run succeeded${lastSec ? ` ${fmtAgo(lastSec, now)}` : ""}${dur ? ` · took ${dur}` : ""}` };
+		return { tone: "ok", text: `Latest ${L.one("run")} succeeded${lastSec ? ` ${fmtAgo(lastSec, now)}` : ""}${dur ? ` · took ${dur}` : ""}` };
 	}
 	let n = 0;
 	while (n < done.length && done[n].ok === false) n++;
 	const oldest = dirIdToSec(done[n - 1].ts);
 	const since = oldest ? fmtSince(oldest, now * 1000) : "";
-	if (n === 1) return { tone: "failing", text: `Latest run failed${lastSec ? ` ${fmtAgo(lastSec, now)}` : ""}`, runId: last.ts };
+	if (n === 1) return { tone: "failing", text: `Latest ${L.one("run")} failed${lastSec ? ` ${fmtAgo(lastSec, now)}` : ""}`, runId: last.ts };
 	// The streak reaches the end of what was LOADED (the page asks for the
 	// newest 50): its true start is unknown, so no "since" date — Activity
 	// (which reads further back) would otherwise disagree with this page.
-	if (n === done.length) return { tone: "failing", text: `The last ${n} runs all failed`, runId: last.ts };
+	if (n === done.length) return { tone: "failing", text: `The last ${n} ${L.many("run")} all failed`, runId: last.ts };
 	return { tone: "failing", text: `Failing${since ? ` since ${since}` : ""} · ${n} runs in a row`, runId: last.ts };
 }
 

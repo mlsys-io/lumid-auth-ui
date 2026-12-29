@@ -1,0 +1,143 @@
+// Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts. Shapes: CLAUDE-CODE.md section 12.3.
+import {
+	askFailed, optionWords,
+	asOfWords, foldTerminal, foldWork, frameFor, parseRequestFrame, parseTerminal, parseTerminals, parseWork, parseWorkMap, pickTerminal, QUIET_MS, REQUEST_MS, safeHttps,
+	switchAnswered, switchNeedsCommand, switchSeen, switchTick, switchWords, terminalLine, terminalsByExperiment, workLine, type SwitchState,
+} from "./terminals";
+
+type Check = { name: string; run: () => void };
+const checks: Check[] = [];
+const check = (name: string, run: () => void) => checks.push({ name, run });
+function eq(actual: unknown, expected: unknown, what = "") {
+	if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${what || "value"}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+
+const raw = (id: string, over: Record<string, unknown> = {}) => ({
+	terminal_id: id, name: "main", machine: "devbox", project_dir: "/proj/app", claude_session_id: "11111111-1111-4111-8111-111111111111",
+	ref: "experiment:lumid-dev/fix-mcp", state: "idle", plugin_version: "0.1.0", last_seen: "2026-12-29T10:00:00Z", ...over,
+});
+const T = (id: string, over = {}) => parseTerminal(raw(id, over))!;
+const pr = (over = {}) => ({ repo: "mlsys-io/lumid-auth-ui", number: 265, state: "open", checks: "passing", url: "https://github.com/x/y/pull/265", ...over });
+
+check("each frame goes to its own readers, and an unknown one to nobody", () => {
+	for (const type of ["started", "state_changed", "completed"]) eq(frameFor({ type, run: { id: "r" } }), "run");
+	eq(frameFor({ type: "app_git", app_git: { app: "a" } }), "git");
+	for (const type of ["guide", "terminal", "terminal_request", "work"]) eq(frameFor({ type }), type);
+	for (const p of [{ type: "delivery", run: { id: "r" } }, { type: "started" }, { run: {} }, { type: "app_git" }, {}, null, "x", 3, []]) eq(frameFor(p), null, JSON.stringify(p));
+});
+check("only an https address is a link", () => {
+	eq(safeHttps("https://github.com/a/b/pull/1"), "https://github.com/a/b/pull/1");
+	for (const u of ["http://a.com", "javascript:alert(1)", " https://a.com", "https://a.com/ x", "data:text/html,x", "//a.com", "https://me:pw@a.com/", "https:/a.com", "https://a.com\\@b.com", "https://a.com/\n", "", null, 5])
+		eq(safeHttps(u), null, String(u));
+});
+check("terminals: read as plain text, capped; a path or an id is kept exactly or dropped", () => {
+	eq(parseTerminals({ terminals: [raw("a"), null, { name: "no id" }, raw("b", { state: "odd" })] }).map((t) => [t.id, t.state]), [["a", "idle"], ["b", "idle"]]);
+	for (const v of [null, {}, { terminals: "x" }, []]) eq(parseTerminals(v), []);
+	const t = T("a", { name: `x\u0007\u202E${"y".repeat(100)}`, project_dir: "/a\nb", claude_session_id: "a\u0000b" });
+	eq([t.name.length, t.name.startsWith("xy"), t.project_dir, t.session_id], [60, true, "", ""]);
+});
+check("terminal frames: added, changed, gone (a timed-out one has only its id)", () => {
+	const one = foldTerminal([], { type: "terminal", terminal: raw("a"), gone: false });
+	eq(foldTerminal(one, { terminal: raw("a", { state: "waiting" }), gone: false })[0].state, "waiting");
+	eq(foldTerminal(one, { terminal: { terminal_id: "a" }, gone: true }), []);
+	eq(foldTerminal(one, { terminal: { terminal_id: "z" }, gone: true }) === one, true);
+	eq(foldTerminal(one, { nonsense: 1 }) === one, true);
+});
+check("work: read, folded by app and by time, never an older one over a newer", () => {
+	const w = parseWork({ prs: [pr(), pr({ number: -1 }), pr({ number: 7, url: "javascript:x", checks: "odd", state: "OPEN" })], preview_url: "http://x", as_of: "nope" })!;
+	eq(w, { prs: [{ repo: "mlsys-io/lumid-auth-ui", number: 265, state: "open", url: "https://github.com/x/y/pull/265", checks: "passing" }, { repo: "mlsys-io/lumid-auth-ui", number: 7, state: "open", url: null, checks: "none" }], preview_url: null, as_of: null });
+	const m = parseWorkMap({ work: { e: { prs: [], preview_url: null, as_of: "2026-12-29T10:00:00Z" } } });
+	const frame = (as_of: string, app = "a") => ({ type: "work", app, experiment: "e", work: { prs: [pr()], preview_url: null, as_of } });
+	eq(foldWork(m, "a", frame("2026-12-29T10:05:00Z")).get("e")?.prs.length, 1);
+	eq(foldWork(m, "a", frame("2026-12-29T09:00:00Z")) === m, true, "older");
+	eq(foldWork(m, "a", frame("2026-12-29T10:05:00Z", "b")) === m, true, "another app");
+	eq(parseWorkMap(null).size, 0);
+});
+check("the node's words", () => {
+	const by = terminalsByExperiment([T("a"), T("b", { state: "waiting" }), T("c", { ref: "experiment:other/fix-mcp" }), T("d", { ref: "" }), T("e", { ref: "experiment:lumid-dev/two#v2", state: "busy" })], "lumid-dev");
+	eq([...by.keys()], ["fix-mcp", "two"]);
+	eq(terminalLine(by.get("fix-mcp")), { text: "2 terminals, one needs you", tone: "attention" });
+	eq(terminalLine(by.get("two")), { text: "Terminal busy", tone: "running" });
+	eq(terminalLine(undefined), null);
+	const line = (prs: unknown[], preview_url: string | null = null) => workLine(parseWork({ prs, preview_url })!);
+	eq(line([pr()], "https://p.dev"), { text: "PR 265 open · checks passing · preview", tone: "ok" });
+	eq(line([pr({ state: "merged", checks: "failing" })]), { text: "PR 265 merged", tone: "ok" });
+	eq(line([pr(), pr({ number: 2, checks: "failing" }), pr({ number: 3, state: "merged" })]), { text: "3 PRs, 2 open · checks failing", tone: "failing" });
+	eq(line([pr({ state: "merged" }), pr({ number: 2, state: "merged" })]), { text: "2 PRs, all merged", tone: "idle" });
+	eq(line([]), null);
+	eq(asOfWords(parseWork({ prs: [], as_of: "2026-12-29T10:00:00Z" })!, Date.parse("2026-12-29T10:05:30Z")), "as of 5 min ago");
+});
+check("which terminal is offered: a clear one, or the person chooses", () => {
+	const list = [T("a", { state: "busy", name: "one" }), T("b", { name: "two", project_dir: "/other" }), T("c", { name: "three", project_dir: "/there" })];
+	eq(pickTerminal(list, null), null, "several, nothing to go by");
+	eq(pickTerminal([list[1]], null)?.id, "b", "the only one");
+	eq(pickTerminal(list, { id: "a", name: "", machine: "", project_dir: "" })?.id, "a", "the last one used");
+	eq(pickTerminal(list, { id: "gone", name: "three", machine: "devbox", project_dir: "/there" })?.id, "c", "the same place in a new process");
+	eq(pickTerminal(list, null, { machine: "devbox", project_dir: "/there" })?.id, "c", "the session's folder");
+	eq(pickTerminal([], null), null);
+});
+check("a terminal not linked yet has no folder: unknown, never a match and never a mismatch", () => {
+	const other = T("z", { name: "other", project_dir: "/z" });
+	const last = (project_dir: string) => ({ id: "gone", name: "main", machine: "devbox", project_dir });
+	eq(parseTerminals({ terminals: [raw("a", { project_dir: "", ref: "" })] }).map((t) => [t.id, t.project_dir, t.ref]), [["a", "", ""]]);
+	eq(pickTerminal([other, T("a", { project_dir: "/proj/app" })], last(""))?.id, "a", "remembered before it was linked");
+	eq(pickTerminal([other, T("a", { project_dir: "" })], last("/proj/app"))?.id, "a", "remembered linked, open again and not linked");
+	eq(pickTerminal([other, T("a", { project_dir: "/elsewhere" })], last("/proj/app")), null, "two known folders that differ");
+	eq(pickTerminal([T("a", { project_dir: "" }), T("b", { project_dir: "/proj/app" })], last("/proj/app")), null, "two could be it: the person chooses");
+	eq(pickTerminal([other, T("a", { project_dir: "" })], null, { machine: "devbox", project_dir: "" }), null, "no folder is not the same folder");
+	eq(pickTerminal([other, T("a", { project_dir: "" })], null, { machine: "devbox", project_dir: "/proj/app" }), null);
+	eq(pickTerminal([T("a", { project_dir: "" })], null, { machine: "devbox", project_dir: "/proj/app" })?.id, "a", "still offered: the plugin refuses a wrong folder, with its reason");
+});
+check("a folder is said only to tell two alike apart, and never when it isn't known", () => {
+	const a = T("a", { project_dir: "" }), b = T("b", { project_dir: "/proj/app" }), c = T("c", { name: "review", project_dir: "/r" });
+	eq([a, b, c].map((t) => optionWords(t, [a, b, c])), ["main on devbox (idle)", "main on devbox in /proj/app (idle)", "review on devbox (idle)"]);
+});
+
+const ref = "experiment:lumid-dev/other";
+const waiting = (over = {}): SwitchState => ({ kind: "waiting", terminal: T("a", over), ref, request: "r1", at: 1000 });
+const answer = (status: string, reason = "", request_id = "r1") => parseRequestFrame({ type: "terminal_request", terminal_id: "a", request_id, status, reason })!;
+check("a switch: done, refused with the reason and a command, cancelled; only this request's answer counts", () => {
+	eq(switchAnswered(waiting(), answer("done")).kind, "done");
+	const no = switchAnswered(waiting(), answer("refused", "that session is in another folder"));
+	eq([switchWords(no), switchNeedsCommand(no)], ["main didn't switch. That session is in another folder. Run this instead:", true]);
+	const c = switchAnswered(waiting(), answer("cancelled", "replaced by a newer request"));
+	eq([switchWords(c), switchNeedsCommand(c)], ["Cancelled. Replaced by a newer request.", false]);
+	const w = waiting();
+	eq(switchAnswered(w, answer("done", "", "r2")) === w, true);
+	eq(switchAnswered(no, answer("done")) === no, true, "the first answer stays");
+	eq(parseRequestFrame({ terminal_id: "a", request_id: "r1", status: "odd" }), null);
+});
+check("a switch with no answer: late only when idle, over after ten minutes, and a late answer still counts", () => {
+	eq(switchTick(waiting(), 1000 + QUIET_MS - 1).kind, "waiting");
+	const late = switchTick(waiting(), 1000 + QUIET_MS);
+	eq([late.kind, switchNeedsCommand(late), switchAnswered(late, answer("done")).kind], ["late", true, "done"]);
+	eq(switchTick(waiting({ state: "busy" }), 1000 + QUIET_MS).kind, "waiting", "busy: it answers when its turn ends");
+	eq(switchTick(waiting({ state: "busy" }), 1000 + REQUEST_MS).kind, "expired");
+});
+check("a switch whose answer was lost: read off the terminal itself", () => {
+	eq(switchSeen(waiting(), [T("a", { ref })]).kind, "done");
+	eq(switchWords(switchSeen(waiting(), [])), "Cancelled. The terminal closed.");
+	const s = switchSeen(waiting(), [T("a", { state: "waiting" })]);
+	eq(switchWords(s), "Waiting for main. It needs you there first; it switches after that.");
+	const sending: SwitchState = { kind: "sending", terminal: T("a"), ref, at: 0 };
+	eq(switchSeen(sending, []) === sending, true);
+});
+
+check("a terminal that couldn't be asked: plain words, never a server's own", () => {
+	const say = (status: number | null, m?: string) => switchWords({ kind: "failed", terminal: T("a"), reason: askFailed(status, m) });
+	eq(say(404, "no such terminal"), "Couldn't ask main. It has closed.");
+	eq(say(409), "Couldn't ask main. You have 50 terminals open; close some and try again.");
+	eq(say(503, "redis: nil"), "Couldn't ask main. Terminals can't be reached right now; try again in a minute.");
+	eq(say(415, "send JSON"), "Couldn't ask main. Something went wrong; reload the page and try again.");
+	eq(say(null, "Failed to fetch"), "Couldn't ask main. The request didn't go through; check your connection.");
+	eq(switchNeedsCommand({ kind: "failed", terminal: T("a"), reason: "" }), true);
+});
+
+export function run(): number {
+	let failed = 0;
+	for (const c of checks) {
+		try { c.run(); } catch (e) { failed++; console.error(`  ✗ terminals: ${c.name}\n    ${(e as Error).message}`); }
+	}
+	return failed;
+}
+export const caseCount = checks.length;

@@ -1,0 +1,257 @@
+// Workspace apps in Studio (CLAUDE-CODE.md section 12): an app's own words, the Claude Code work on its experiments, and
+// "Switch <terminal> to this". Rendered on FIXTURES ONLY, with 100 experiments.
+//
+//   BASE_PATH=/ VITE_API_BASE_URL=http://localhost:5398 VITE_ME_API_BASE=http://localhost:5398 npx vite --port 5398 &
+//   node e2e/workspace-app-mock.mjs http://localhost:5398
+//
+// localhost only (any off-host request is aborted); no write reaches a server. TEXT=<file> instead writes the visible
+// text of the app WITHOUT labels and without the new routes, to compare two checkouts: the text must be the same.
+import { chromium } from 'playwright';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { launchBrowser } from './_browser.mjs';
+
+const BASE = process.argv[2] || 'http://localhost:5398';
+const OUT = process.env.OUT || '/tmp/workspace-app-preview';
+mkdirSync(OUT, { recursive: true });
+const fails = []; const offsite = [];
+const assert = (c, m) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`); if (!c) fails.push(m); };
+
+const APP = 'workspace';
+const OWNER = '4886ae45-8471-4e6d-87a5-b8e8257ad112';
+const SID = '0b1e7c1e-3d6a-4f0e-9f53-5a9a3c1d2e4f';
+const T0 = process.env.TEXT ? 1798500000 : Math.floor(Date.now() / 1000);
+const stamp = (s) => new Date(s * 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+const AREAS = [['mcp', 'MCP server'], ['studio', 'Studio pages'], ['sandboxes', 'Sandboxes'], ['gateway', 'Model gateway'], ['data', 'Data lake'], ['docs', 'Written guides']];
+const LABELS = `ui:
+  labels:
+    workflow: {one: Area, many: Areas}
+    experiment: {one: Session, many: Sessions}
+    version: {one: Attempt, many: Attempts}
+    run: {one: Check, many: Checks}
+    suggested: {one: Finding, many: Findings}
+`;
+const EXPS = Array.from({ length: 100 }, (_, i) => {
+	const loop = AREAS[i % AREAS.length][0];
+	const n = i % 4;
+	// As a session is served: no versions of its own, and the server's reasons for having no results.
+	const arms = i % 8 === 4 || i === 6 ? [] : [{ id: 'first', label: 'First try' }, { id: 'second', label: 'Second try' }];
+	const zero = i % 8 === 4 ? { unrecorded: true, n_zero_reason: 'the runs recorded no row' } : n === 0 && i ? { unfed: true, unfed_reason: 'no workflow feeds it' } : {};
+	const agg = (mean, k) => ({ n: k, mean, metric_mean: mean });
+	return {
+		...zero, id: i === 0 ? 'fix-mcp-memory' : `task-${i}`, title: i === 0 ? 'Fix the memory leak' : `Task ${i} of ${AREAS[i % AREAS.length][1]}`, hypothesis: 'The change holds', kind: 'arms', status: 'open',
+		loops: [loop], dispatch: { loop }, metric: { name: 'score', higher_is_better: true }, higher_is_better: true, min_samples: 3, arms,
+		variants: n === 0 || i === 6 ? {} : { first: agg(0.5, n), second: agg(0.5 + i / 400, n) }, n_results: i === 6 ? 0 : n * 2, best_variant: n === 3 ? 'second' : null, criteria_met: n === 3,
+	};
+});
+const SPEC = `title: Workspace
+workflows:
+${AREAS.map(([id, t]) => `- id: ${id}\n  title: ${t}\n  run: manual\n  steps: {python: check}\n  feedback:\n  - step: check\n    metrics:\n    - {name: score, better: higher}`).join('\n')}
+experiments:
+${EXPS.map((e) => `- id: ${e.id}\n  title: ${e.title}\n  dispatch: {loop: ${e.loops[0]}}\n  metric: {name: score, higher_is_better: true}${e.arms.length ? '\n  arms:\n  - {id: first, label: First try}\n  - {id: second, label: Second try}' : ''}`).join('\n')}
+`;
+const CYCLES = Object.fromEntries(AREAS.map(([id], k) => [id, k === 5 ? [] : [0, 1, 2].map((j) => ({ app: APP, loop: id, ts: stamp(T0 - 600 - 900 * j - 60 * k), ok: j !== 1, branch_label: j ? 'first' : 'second', key_metric: { name: 'score', value: 0.7 - j / 10 }, duration_s: 42 }))]));
+const PROPOSALS = [{ id: 'flaky-login', hypothesis: 'The login test fails one time in ten', dispatch_loop: 'studio', dispatch: { loop: 'studio' }, est_runs: 4, metric: { name: 'score', higher_is_better: true }, arms: [{ id: 'retry', label: 'Retry' }, { id: 'wait', label: 'Wait' }] }];
+const term = (o) => ({ terminal_id: 't-main', name: 'main', machine: 'macbook', project_dir: '', claude_session_id: 's-1', ref: '', state: 'idle', plugin_version: '0.12.0', ...o });
+const TERMINALS = [term({}), term({ terminal_id: 't-review', name: 'review', claude_session_id: 's-2', state: 'waiting', project_dir: '/Users/me/lumid', ref: `experiment:${APP}/task-6` })];
+const iso = (ago) => new Date(Date.now() - ago * 1000).toISOString();
+const WORK = () => ({
+	'fix-mcp-memory': { prs: [{ repo: 'acme/tools', number: 265, state: 'open', checks: 'passing', url: 'https://github.com/acme/tools/pull/265' }], preview_url: 'https://preview.example.com/a', as_of: iso(300) },
+	'task-6': { prs: [{ repo: 'acme/tools', number: 266, state: 'open', checks: 'failing', url: 'javascript:alert(1)' }, { repo: 'acme/tools', number: 267, state: 'open', checks: 'running', url: 'http://example.com/267' }], preview_url: 'http://preview.example.com/b', as_of: iso(7200) },
+});
+const json = (status, body) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+const ok = (data) => json(200, { ret_code: 0, message: 'ok', data });
+
+/** labels: the app sets its own words. routes: identity has the section 12 routes. */
+async function context(b, { width, height, phone = false, dark = false, labels = true, routes = true, open = 'ok', resolve = {} }) {
+	const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
+	const st = { reads: { terminals: 0, work: 0 }, opened: [], open, terminals: structuredClone(TERMINALS), unmocked: new Set() };
+	await ctx.addInitScript((isDark) => {
+		if (isDark) { const on = () => document.documentElement?.classList.add('dark'); on(); document.addEventListener('DOMContentLoaded', on); }
+		// The runs stream, held open here so that a test can send a frame on it or drop it.
+		const real = window.fetch.bind(window); const live = new Set();
+		window.__frame = (f) => live.forEach((c) => c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(f)}\n\n`)));
+		window.__drop = () => { live.forEach((c) => c.close()); live.clear(); };
+		window.__streams = 0;
+		window.fetch = (input, init) => {
+			const url = typeof input === 'string' ? input : input.url ?? String(input);
+			if (!url.includes('/me/runs/stream')) return real(input, init);
+			window.__streams++;
+			let c0; const body = new ReadableStream({ start(c) { c0 = c; live.add(c); c.enqueue(new TextEncoder().encode(': open\n\n')); }, cancel() { live.delete(c0); } });
+			init?.signal?.addEventListener('abort', () => { if (live.delete(c0)) c0.error(new DOMException('aborted', 'AbortError')); });
+			return Promise.resolve(new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+		};
+	}, dark);
+	await ctx.route('**/*', async (route) => {
+		const req = route.request(); const u = new URL(req.url()); const p = decodeURIComponent(u.pathname); const M = '/api/v1/me';
+		if (u.hostname !== 'localhost' && u.hostname !== '127.0.0.1') { offsite.push(req.url()); return route.abort(); }
+		if (routes && p === `${M}/terminals`) { st.reads.terminals++; return route.fulfill(json(200, { terminals: st.terminals })); }
+		if (routes && p === `${M}/apps/${APP}/work`) { st.reads.work++; return route.fulfill(json(200, { work: WORK() })); }
+		if (routes && req.method() === 'POST' && p.startsWith(`${M}/terminals/`) && p.endsWith('/open')) {
+			st.opened.push({ id: p.split('/').at(-2), body: req.postDataJSON() });
+			if (!/^application\/json/.test(req.headers()['content-type'] || '')) return route.fulfill(json(415, { ret_code: 1415, message: 'send JSON' }));
+			return route.fulfill(st.open === 'ok' ? json(200, { request_id: `r-${st.opened.length}` })
+				: st.open === 'down' ? json(503, { ret_code: 1503, message: 'terminals are not available right now; try again shortly' }) : json(404, { ret_code: 1404, message: 'no such terminal: it may have closed' }));
+		}
+		if (p.startsWith('/api/') && req.method() !== 'GET') return route.fulfill(ok({}));
+		if (p === '/api/v1/user') return route.fulfill(ok({ id: 'u-1', username: 'someone', email: 'someone@example.com', role: 'user', status: 'active', invitation_code: 'x' }));
+		if (p === `${M}/apps`) return route.fulfill(ok({ apps: [{ name: APP, has_manifest: true, has_xpcloud: true, tenant: true, status: 'ready', ui: { sidebar: { label: 'Workspace' } } }] }));
+		if (p === `${M}/runs`) return route.fulfill(ok({ runs: [], count: 0, total: 0, next_cursor: '', as_of: iso(0) }));
+		if (p === '/api/v1/identity/personal-access-tokens') return route.fulfill(ok({ tokens: [] }));
+		if (p === `${M}/apps/${APP}/config`) { const yaml = SPEC + (labels ? LABELS : ''); return route.fulfill(ok({ app: APP, yaml, bytes: yaml.length, sha: 'spec1' })); }
+		if (p === `${M}/workflows`) return route.fulfill(ok({ workflows: AREAS.map(([loop, title]) => ({ slug: `${APP}:${loop}`, kind: 'scheduled', app: APP, loop, name: loop, display_name: title, schedule: '@trigger', definition: { name: loop } })), count: AREAS.length, as_of: iso(0) }));
+		if (p === `${M}/experiments` || p === `${M}/apps/${APP}/experiments`) return route.fulfill(ok({ experiments: EXPS.map((e) => ({ ...e, app: APP })), count: EXPS.length }));
+		if (p.startsWith(`${M}/apps/${APP}/experiments/`)) { const e = EXPS.find((x) => x.id === p.split('/').pop()); return route.fulfill(e ? ok({ ...e, series: [] }) : json(404, { ret_code: 1404, message: 'no' })); }
+		if (p === `${M}/apps/${APP}/data` && u.searchParams.get('tool') === 'proposals') return route.fulfill(ok({ proposals: PROPOSALS }));
+		if (p === `${M}/cycles`) { const c = CYCLES[u.searchParams.get('loop') || ''] ?? []; return route.fulfill(ok({ cycles: c, count: c.length })); }
+		if (p === `${M}/refs/resolve`) {
+			const ref = u.searchParams.get('ref') || '';
+			return route.fulfill(json(200, { ref, app: APP, owner: 'u-1', is_owner: true, clone_url: `https://xp.io/${OWNER}/${APP}.git`, checkout: { kind: 'branch', value: 'cc/fix-mcp-memory' }, path: 'notes/fix-mcp-memory.md', ...resolve }));
+		}
+		if (p === '/api/v1/repos') return route.fulfill(json(200, { repos: [] }));
+		if (p === '/api/v1/skills/catalog') return route.fulfill(json(200, { cards: [] }));
+		if (['xhr', 'fetch', 'eventsource'].includes(req.resourceType())) { st.unmocked.add(p); return route.fulfill(json(404, { ret_code: 404, message: 'fixture: not mocked' })); }
+		return route.continue();
+	});
+	const page = await ctx.newPage();
+	const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
+	return { ctx, page, st, errs };
+}
+
+const url = (q = '') => `${BASE}/studio/apps/${APP}${q}`;
+const settle = async (page) => { await page.locator('[data-kind], table, [data-exp-id], [data-testid="claude-code-button"]').first().waitFor({ timeout: 60000 }); await page.waitForTimeout(3500); };
+/** What a person can read, and what a screen reader or a hover says. */
+const words = (page) => page.evaluate(() => [document.body.innerText, ...[...document.querySelectorAll('[aria-label],[title],[placeholder]')].map((e) => [e.getAttribute('aria-label'), e.getAttribute('title'), e.getAttribute('placeholder')].filter(Boolean).join(' | '))].join('\n'));
+const VIEWS = [['graph', ''], ['list', '?view=list'], ['flat', '?view=tree'], ['workflow', '?wf=mcp'], ['workflow-empty', '?wf=docs'], ['experiment', '?exp=fix-mcp-memory'], ['experiment-done', '?exp=task-3'], ['run', `/w/mcp/r/${CYCLES.mcp[0].ts}`], ['suggestion', '?suggestion=flaky-login']];
+const b = await launchBrowser(chromium);
+
+if (process.env.TEXT) {
+	const out = [];
+	for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for (const [name, q] of VIEWS) {
+		const { ctx, page } = await context(b, { width, height, phone, labels: false, routes: false });
+		await page.clock.setFixedTime(T0 * 1000);
+		await page.addInitScript(() => { Math.random = () => 0.42; });
+		await page.goto(url(q), { waitUntil: 'domcontentloaded' });
+		await settle(page);
+		// The camera decides which dots carry their text at a given moment: compare each different line once.
+		out.push(`##### ${width}px ${name}\n${[...new Set((await words(page)).split('\n'))].sort().join('\n')}`);
+		await page.screenshot({ path: `${OUT}/plain-${width}-${name}.png` });
+		await ctx.close();
+	}
+	writeFileSync(process.env.TEXT, out.join('\n'));
+	await b.close();
+	process.exit(0);
+}
+
+for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for (const dark of [false, true]) {
+	if (process.env.ONLY && process.env.ONLY !== `${width}-${dark ? 'dark' : 'light'}`) continue;
+	const tag = `${width}-${dark ? 'dark' : 'light'}`;
+	const shot = (page, n) => page.screenshot({ path: `${OUT}/${tag}-${n}.png` });
+	// 1. the app's own words, on every view
+	for (const [name, q] of VIEWS) {
+		const { ctx, page, errs } = await context(b, { width, height, phone, dark });
+		await page.goto(url(q), { waitUntil: 'domcontentloaded' });
+		await settle(page);
+		const t = await words(page);
+		if (!dark) writeFileSync(`${OUT}/words-${width}-${name}.txt`, t);
+		assert(errs.length === 0, `${tag} ${name}: no page errors ${errs.join(' | ').slice(0, 200)}`);
+		assert(/\b(session|area|attempt|check|finding)s?\b/i.test(t), `${tag} ${name}: the app's own words show`);
+		assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${tag} ${name}: no sideways scroll`);
+		await shot(page, name);
+		await ctx.close();
+	}
+	// 2. the work on the experiments, from the read and then from frames alone
+	{
+		const { ctx, page, st, errs } = await context(b, { width, height, phone, dark });
+		await page.goto(url('?exp=task-6'), { waitUntil: 'domcontentloaded' });
+		const box = page.locator('[data-exp-work]');
+		await box.first().waitFor({ timeout: 60000 });
+		assert(await box.locator('[data-work-terminal="waiting"]').count() === 1, `${tag} work: the terminal that needs the person is said`);
+		assert(await box.locator('[data-work-pr]').count() === 2 && await box.locator('a').count() === 0, `${tag} work: links that are not https are plain text`);
+		await page.waitForTimeout(1500);
+		await box.first().scrollIntoViewIfNeeded(); await shot(page, 'work-panel');
+		const before = { ...st.reads };
+		await page.evaluate(([app]) => {
+			window.__frame({ type: 'a_new_kind', run: { run_id: 'x', app } });
+			window.__frame({ type: 'work', app, experiment: 'task-6', work: { prs: [{ repo: 'acme/tools', number: 266, state: 'merged', checks: 'passing', url: 'https://github.com/acme/tools/pull/266' }], preview_url: 'https://preview.example.com/c', as_of: new Date().toISOString() } });
+			window.__frame({ type: 'terminal', terminal: { terminal_id: 't-review' }, gone: true });
+		}, [APP]);
+		await box.locator('[data-work-preview] a').waitFor({ timeout: 5000 });
+		assert(await box.locator('[data-work-terminal]').count() === 0 && await box.locator('a[href="https://github.com/acme/tools/pull/266"]').count() === 1, `${tag} work: frames change the pull request and close the terminal`);
+		await page.waitForTimeout(8000);
+		assert(st.reads.terminals === before.terminals && st.reads.work === before.work, `${tag} work: frames cause no read and nothing polls (${JSON.stringify(st.reads)})`);
+		const opened = await page.evaluate(() => { const n = window.__streams; window.__drop(); return n; });
+		await page.waitForFunction((n) => window.__streams > n, opened, { timeout: 20000 });
+		await page.waitForTimeout(800);
+		assert(st.reads.terminals > before.terminals && st.reads.work > before.work, `${tag} work: both lists are read again when the stream reconnects`);
+		assert(errs.length === 0, `${tag} work: no page errors ${errs.join(' | ').slice(0, 200)}`);
+		await ctx.close();
+	}
+	// 2b. tracked work's own status, and which cc/ branches count as drafts
+	for (const labels of [true, false]) {
+		const { ctx, page, errs } = await context(b, { width, height, phone, dark, labels });
+		await page.goto(url('?view=list'), { waitUntil: 'domcontentloaded' });
+		await page.locator('table, [data-row-work]').first().waitFor({ timeout: 60000 }); await page.waitForTimeout(2500);
+		const t = await words(page);
+		if (labels) assert(!/records no results|Can't start/.test(t) && /Not started yet/.test(t) && /Open in a terminal, needs you/.test(t) && /PR open/.test(t), `${tag} status: a session stands where its terminal and PRs stand`);
+		else assert(/records no results/.test(t) && /Can't start/.test(t) && !/PR open/.test(t), `${tag} status: an app without the label keeps its words`);
+		await shot(page, labels ? 'status-list' : 'status-list-plain');
+		await page.evaluate(([app]) => { for (const br of ['main', 'cc/fix-mcp-memory', 'cc/task-6', 'cc/something-else']) window.__frame({ type: 'app_git', app_git: { app, ref: `refs/heads/${br}`, sha: 'e4cf30b3bf481ebe52da84ec8ccd616143b9c1b9', tag: null, published: false, pushed_at: new Date().toISOString(), client: 'git', sync: 'synced' } }); }, [APP]);
+		await page.waitForTimeout(1500);
+		const chip = await page.locator('[data-app-git]').first().innerText();
+		if (!phone) assert(chip.includes(labels ? '1 draft' : '3 drafts') && !(labels && /drafts/.test(chip)), `${tag} drafts: ${labels ? "a session's own branch is not counted" : 'every branch is counted'} (${chip.replace(/\s+/g, ' ').trim()})`);
+		assert(errs.length === 0, `${tag} status: no page errors ${errs.join(' | ').slice(0, 200)}`);
+		await ctx.close();
+	}
+	// 3. "Switch main to this": waiting, then done; refused with its command; a closed terminal
+	for (const how of ['done', 'refused', 'cancelled', 'gone', 'down']) {
+		const { ctx, page, st, errs } = await context(b, { width, height, phone, dark, open: how === 'gone' || how === 'down' ? how : 'ok', resolve: { session_id: SID, machine: 'office', project_dir: "/home/me/it's here" } });
+		await page.goto(url('?exp=fix-mcp-memory'), { waitUntil: 'domcontentloaded' });
+		const cc = page.locator(`[data-claude-code="experiment:${APP}/fix-mcp-memory"]`).first();
+		await cc.waitFor({ timeout: 60000 }); await page.waitForTimeout(1000); await cc.click();
+		await page.locator('[data-cc-switch-to]').waitFor({ timeout: 15000 });
+		const blocks = await page.locator('[data-cc-step] [data-testid="cc-command-block"]').count();
+		if (how === 'done') { assert(blocks > 0, `${tag} switch: today's commands stay`); assert((await page.locator('[data-cc-resume]').innerText()).includes(`'/home/me/it'\\''s here'`), `${tag} switch: the folder is quoted`); await shot(page, 'switch-offer'); }
+		const pick = page.getByLabel('Which terminal');
+		assert(await page.locator('[data-cc-switch-to]').isDisabled() && await pick.inputValue() === '', `${tag} switch ${how}: two terminals and nothing to go by: the person chooses`);
+		await pick.selectOption('t-main');
+		await page.locator('[data-cc-switch-to="t-main"]').click();
+		if (how !== 'gone' && how !== 'down') {
+			await page.locator('[data-cc-switch-state="waiting"]').waitFor({ timeout: 5000 });
+			assert(JSON.stringify(st.opened) === JSON.stringify([{ id: 't-main', body: { ref: `experiment:${APP}/fix-mcp-memory` } }]), `${tag} switch ${how}: sends the ref and nothing else`);
+			if (how === 'done') await shot(page, 'switch-waiting');
+			await page.evaluate((status) => window.__frame({ type: 'terminal_request', terminal_id: 't-main', request_id: 'r-1', status, reason: status === 'refused' ? 'that session belongs to another folder' : status === 'cancelled' ? 'replaced by a newer request' : '' }), how);
+		}
+		const end = page.locator(`[data-cc-switch-state="${how === 'gone' || how === 'down' ? 'failed' : how}"]`);
+		await end.waitFor({ timeout: 5000 });
+		if (how !== 'done' && how !== 'cancelled') assert((await end.innerText()).includes(`claude --resume`), `${tag} switch ${how}: says why and gives the command`);
+		assert(await page.locator('[data-cc-step] [data-testid="cc-command-block"]').count() === blocks, `${tag} switch ${how}: today's commands are still there`);
+		await end.scrollIntoViewIfNeeded(); await shot(page, `switch-${how}`);
+		if (how === 'done') {
+			// The same terminal in a new process, linked now: remembered by its name and machine.
+			st.terminals = [TERMINALS[1], term({ terminal_id: 't-main-2', project_dir: '/Users/me/lumid' })];
+			await page.reload({ waitUntil: 'domcontentloaded' });
+			await cc.waitFor({ timeout: 60000 }); await page.waitForTimeout(1000); await cc.click();
+			await page.locator('[data-cc-switch-to="t-main-2"]').waitFor({ timeout: 15000 });
+			assert(await page.locator('[data-cc-switch-to="t-main-2"]').isEnabled(), `${tag} switch: the last terminal used is offered again after it linked to a folder`);
+		}
+		assert(errs.length === 0, `${tag} switch ${how}: no page errors ${errs.join(' | ').slice(0, 200)}`);
+		await ctx.close();
+	}
+	// 4. a server without the routes, an app without labels: nothing new, and no error
+	{
+		const { ctx, page, errs } = await context(b, { width, height, phone, dark, labels: false, routes: false });
+		await page.goto(url('?exp=fix-mcp-memory'), { waitUntil: 'domcontentloaded' });
+		const cc = page.locator(`[data-claude-code="experiment:${APP}/fix-mcp-memory"]`).first();
+		await cc.waitFor({ timeout: 60000 }); await page.waitForTimeout(1500); await cc.click();
+		await page.locator('[data-testid="cc-command-block"]').first().waitFor({ timeout: 15000 });
+		await page.waitForTimeout(800);
+		assert(await page.locator('[data-testid="cc-switch"], [data-exp-work], [data-exp-terminal], [data-exp-pr]').count() === 0, `${tag} plain: no switch and no work line`);
+		assert(errs.length === 0 && !/not mocked/.test(await words(page)), `${tag} plain: no error shown`);
+		await shot(page, 'plain-dialog');
+		await ctx.close();
+	}
+}
+assert(offsite.length === 0, `nothing off this machine was asked (${[...new Set(offsite)].slice(0, 3).join(', ')})`);
+await b.close();
+console.log(fails.length ? `\n${fails.length} FAILED` : '\nall passed');
+process.exit(fails.length ? 1 : 0);

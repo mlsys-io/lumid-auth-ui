@@ -53,6 +53,30 @@ test('open block: an odd folder name is quoted everywhere it is used', () => {
 	assert.match(b, /^\[ -d 'my app'\/\.git \] \|\| git clone -q 'https:\/\/xp\.io\/demo\/my app\.git' 'my app'\ncd 'my app' && /);
 });
 
+const SID = '5f0c1c9e-0b1a-4d5e-9c55-0123456789ab';
+test('resume: from the folder the session ran in, every value quoted; nothing when either is missing or odd', () => {
+	assert.equal(C.resumeCommand({ session_id: SID, project_dir: '/proj/demo-app' }), `cd /proj/demo-app && claude --resume ${SID}`);
+	assert.equal(C.resumeCommand({ session_id: SID, project_dir: "/home/a b/it's; rm -rf ~" }), `cd '/home/a b/it'\\''s; rm -rf ~' && claude --resume ${SID}`);
+	assert.equal(C.resumeCommand({ session_id: SID, project_dir: '/x$(id)`id`' }), `cd '/x$(id)\`id\`' && claude --resume ${SID}`);
+	for (const r of [{ session_id: SID }, { project_dir: '/a' }, { session_id: null, project_dir: '/a' }, { session_id: '--dangerously-skip-permissions', project_dir: '/a' },
+		{ session_id: `${SID}; id`, project_dir: '/a' }, { session_id: SID, project_dir: 'a/b' }, { session_id: SID, project_dir: '-/a' }, { session_id: SID, project_dir: '/a\nid' }, { session_id: SID, project_dir: '/a\u202Eb' }, { session_id: 5, project_dir: {} }])
+		assert.equal(C.resumeCommand(r), null, JSON.stringify(r));
+});
+test('attach: only a session id', () => {
+	assert.equal(C.attachCommand(SID), `claude attach ${SID}`);
+	for (const id of [null, undefined, '', '-x', '--help1234', 'a b c d e f g h', '$(id)aaaaaaaa']) assert.equal(C.attachCommand(id), null);
+});
+test("an app's own words are in the title, never in the ref or the commands", () => {
+	const L = { one: (n) => ({ workflow: 'area', experiment: 'session', version: 'attempt', run: 'check' })[n] };
+	assert.equal(C.openTitle('experiment:demo-app/lat', L), 'Open this session');
+	assert.equal(C.openTitle('experiment:demo-app/lat#v2', L), 'Open this attempt');
+	assert.equal(C.openTitle('app:demo-app', L), 'Open this app');
+	assert.equal(C.refWords('experiment:demo-app/lat#v2', L), 'attempt v2 of the session lat');
+	assert.equal(C.refWords('run:demo-app/screen@20261212T160841Z', L), 'this check of screen');
+	assert.equal(C.refApp('experiment:demo-app/lat#v2'), 'demo-app');
+	assert.equal(C.refApp('chat:t_1'), null);
+});
+
 test('version ref carries the #version into the open prompt', () => {
 	const o = C.openBlock({ ...base, ref: 'experiment:demo-app/lat#v2', checkout: { kind: 'sha', value: SHA } });
 	assert.match(o, /claude "\/mcp__lumid__open experiment:demo-app\/lat#v2"$/);
@@ -142,6 +166,14 @@ test('git state: main head, tag, draft branches, deleted ref', () => {
 	assert.equal(s.heads.main.sha, SHA, 'a tag push does not move main');
 	s = C.reduceGit(s, ev({ ref: 'refs/heads/cc/topic', sha: '0'.repeat(40) }));
 	assert.deepEqual(C.draftBranches(s), []);
+});
+
+test('counted drafts: in an app that tracks its work, cc/<its own experiment> is not one more draft', () => {
+	let s = C.emptyGit();
+	for (const b of ['main', 'cc/fix-login', 'cc/topic', 'try-it']) s = C.reduceGit(s, ev({ ref: `refs/heads/${b}` }));
+	assert.deepEqual(C.countedDrafts(s, null), ['cc/fix-login', 'cc/topic', 'try-it'], 'every other app: unchanged');
+	assert.deepEqual(C.countedDrafts(s, new Set(['fix-login', 'try-it'])), ['cc/topic', 'try-it']);
+	assert.deepEqual(C.countedDrafts(s, 'reading'), ['try-it'], 'no count that shrinks a moment later');
 });
 
 test('badge words: sha, version, pushed ago, via client', () => {

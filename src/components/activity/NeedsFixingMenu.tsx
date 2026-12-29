@@ -7,6 +7,7 @@
 // Same window as the sidebar's per-app count (useShellActivity, 3 days), so the
 // number on the app's row and the number on this button agree.
 
+import { useAppWords } from "@/hooks/useAppWords";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRight, ChevronDown } from "lucide-react";
@@ -19,6 +20,7 @@ import { useRunsFeed } from "./hooks";
 export const NEEDS_FIXING_DAYS = 3;
 
 export default function NeedsFixingMenu({ app }: { app: string }) {
+	const L = useAppWords(app);
 	const { runs } = useRunsFeed(NEEDS_FIXING_DAYS);
 	const [open, setOpen] = useState(false);
 	if (!runs || !app) return null;
@@ -32,7 +34,7 @@ export default function NeedsFixingMenu({ app }: { app: string }) {
 				<button
 					type="button"
 					data-needs-fixing={n}
-					aria-label={`${n} workflow${n === 1 ? "" : "s"} need fixing — show them`}
+					aria-label={`${L.n(n, "workflow")} need fixing — show them`}
 					className="inline-flex items-center gap-1.5 h-6 rounded-full border border-brick-200 bg-brick-50 px-2.5 text-caption font-medium text-brick-700 hover:bg-brick-100 transition-colors"
 				>
 					<AlertTriangle className="w-3.5 h-3.5" aria-hidden />
@@ -56,7 +58,7 @@ export default function NeedsFixingMenu({ app }: { app: string }) {
 									<span className="min-w-0 flex-1">
 										<span className="flex items-baseline gap-2">
 											<span className="font-medium text-caption text-ink-900 truncate">{loopLabel(wf.name, wf.loop)}</span>
-											<span className="ml-auto flex-shrink-0 inline-flex items-center gap-0.5 text-micro text-ink-700">Open run <ArrowRight className="w-3 h-3" /></span>
+											<span className="ml-auto flex-shrink-0 inline-flex items-center gap-0.5 text-micro text-ink-700">Open {L.one("run")} <ArrowRight className="w-3 h-3" /></span>
 										</span>
 										<span className="block text-micro text-ink-700 line-clamp-2">
 											{failingSentence(f, span)} · <span className="text-brick-700">{f.cause}</span>

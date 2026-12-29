@@ -4,6 +4,8 @@
 // instrument measures; identical measurements run once. These functions turn
 // that into the lines the panel shows, and are pure so they can be tested.
 
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
+
 export interface MeasureInstrument {
 	name: string;
 	about: string;
@@ -55,6 +57,6 @@ export function instrumentChoices(registry?: MeasureInstrument[] | null): Array<
  * numbers come from one central run every install reads, so the reader knows
  * they are not their own runs and that there is nothing for them to start.
  */
-export function sharedLine(e: { shared?: boolean } | null | undefined): string | null {
-	return e?.shared ? "Measured once for everyone: every install reads the same central runs, so there is nothing you need to run." : null;
+export function sharedLine(e: { shared?: boolean } | null | undefined, L: AppWords = NORMAL_WORDS): string | null {
+	return e?.shared ? `Measured once for everyone: every install reads the same central ${L.many("run")}, so there is nothing you need to run.` : null;
 }

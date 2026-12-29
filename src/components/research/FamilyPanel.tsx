@@ -4,6 +4,7 @@
 // result at each feedback step (the same reading as EvidenceGrid), the best
 // marked, and each row opens that version's own panel.
 
+import { useAppWords } from "@/hooks/useAppWords";
 import { useMemo } from "react";
 import { MessagesSquare } from "lucide-react";
 import type { MeExperiment } from "@/api/me";
@@ -27,6 +28,7 @@ export default function FamilyPanel({ app, e, f, spec, specText, style, onClose,
 	/** A row was clicked: open that version's panel. */
 	onPickVersion: (version: string) => void;
 }) {
+	const L = useAppWords(app);
 	const steps = useMemo(() => experimentSteps(spec, e, specText), [spec, e, specText]);
 	const rows = useExperimentRows(app, e.id);
 	const metric = e.metric?.name || e.metric_name || "";
@@ -42,13 +44,13 @@ export default function FamilyPanel({ app, e, f, spec, specText, style, onClose,
 		? { version: ev.best.version, value: ev.best.value, unit: bestStep.unit, metric: bestStep.metric, step: ev.steps.length > 1 ? bestStep.label : undefined }
 		: null);
 	const bestId = ev?.best?.version ?? f.best?.id ?? null;
-	const st = familyStatus(f);
+	const st = familyStatus(f, L);
 	const ask = () => window.dispatchEvent(new CustomEvent("studio:ask", { detail: {
 		prompt: `In the ${experimentLabel(e)} experiment, which ${f.keyWords || "version"} works best for ${f.name} (${f.sub}), and what should I try next?`,
 		context: { app, loop: e.dispatch?.loop || e.loops?.[0] },
 	} }));
 	return (
-		<PanelShell kicker="Versions" title={f.name} label={`Versions: ${f.name}`} style={style} onClose={onClose}
+		<PanelShell kicker={L.Many("version")} title={f.name} label={`${L.Many("version")}: ${f.name}`} style={style} onClose={onClose}
 			onBack={onBack} backLabel={`Back to ${experimentLabel(e)}`}
 			actions={<button type="button" onClick={ask} aria-label="Ask about it" title="Ask the chat which value works best"
 				className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900"><MessagesSquare className="h-3.5 w-3.5" /></button>}
@@ -68,7 +70,7 @@ export default function FamilyPanel({ app, e, f, spec, specText, style, onClose,
 						<table className="w-full border-separate border-spacing-0 text-caption">
 							<thead>
 								<tr>
-									<th scope="col" className="px-1 pb-1 text-left align-bottom text-micro font-medium text-ink-600">{f.keyWords || "Version"}</th>
+									<th scope="col" className="px-1 pb-1 text-left align-bottom text-micro font-medium text-ink-600">{f.keyWords || L.One("version")}</th>
 									{ev.steps.map((s) => (
 										<th key={s.step} scope="col" className="px-1 pb-1 text-left align-bottom text-micro font-medium text-ink-800">
 											{ev.steps.length === 1 ? s.metricLabel || s.label : s.label}
@@ -106,7 +108,7 @@ export default function FamilyPanel({ app, e, f, spec, specText, style, onClose,
 						</table>
 					</div>
 				)}
-				<p className="text-micro text-ink-600">Each row opens that version.</p>
+				<p className="text-micro text-ink-600">Each row opens that {L.one("version")}.</p>
 			</div>
 		</PanelShell>
 	);

@@ -1,12 +1,16 @@
 // run-words — short, tested wording for run panels and hovers (round 15, tester "words I could not follow").
 // Pure; tested in r15-ux.test.ts.
 
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
+
 /** What Keep does to a run: the platform stamps an advisory mark next to the run (LumidOS mark_run, bin/lumid-trajectory:
  *  "neither rewrites history"), which the run views read as the chosen run. Said no larger than that (round 15, 2026-12-16:
  *  "hover only says what this run learned carries forward") — no claim about what later runs start from. */
-export const KEEP_HINT = "Keep this run: it is marked as the one you chose. Nothing is changed or deleted; its steps and numbers stay as they are.";
+export const keepHint = (L: AppWords) => `Keep this ${L.one("run")}: it is marked as the one you chose. Nothing is changed or deleted; its steps and numbers stay as they are.`;
+export const KEEP_HINT = keepHint(NORMAL_WORDS);
 /** What Discard does (the same kind of mark): the run views grey it out. */
-export const DISCARD_HINT = "Discard this run: it is greyed out as not worth keeping. Nothing is deleted; its steps and numbers stay in the record.";
+export const discardHint = (L: AppWords) => `Discard this ${L.one("run")}: it is greyed out as not worth keeping. Nothing is deleted; its steps and numbers stay in the record.`;
+export const DISCARD_HINT = discardHint(NORMAL_WORDS);
 
 /** A one-sentence hover for a measurement name that would otherwise show only its variable name. */
 const EXPLAIN: Array<[RegExp, string]> = [

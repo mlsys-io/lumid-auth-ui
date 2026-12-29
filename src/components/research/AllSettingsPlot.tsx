@@ -11,6 +11,7 @@ import { useNavigate } from "react-router-dom";
 import type { MeExperiment } from "@/api/me";
 import { landscapeEmptyWords, dimName, goodStep, inBrushes, layoutParallel, placeTitles, rampLines, spacedTicks, tickNum, tickWords, BASE_TICK, TOGGLE_ROOM, type LandscapeGoal, type LandscapeRun, type ParBrush } from "@/lib/goal-landscape";
 import { experimentLabel, versionLabel, humanId } from "@/lib/research-map";
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
 import { dirIdToSec, fmtAgo } from "@/lib/activity";
 import { runPath } from "@/lib/run-routes";
@@ -42,9 +43,11 @@ const WORD_ROOM = TICK_UP + ASC + DESC + 2 * PAD_W - 5; // titles end (backing i
 /** Cut to `n` characters, with an ellipsis. */
 const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, Math.max(1, n - 1))}…`);
 
-export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFill, corner = null, lastScore }: { app: string; loop: string; runs: LandscapeRun[]; exps: MeExperiment[]; goal: LandscapeGoal; branchFill: string | null;
+export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFill, corner = null, lastScore, words: L = NORMAL_WORDS }: { app: string; loop: string; runs: LandscapeRun[]; exps: MeExperiment[]; goal: LandscapeGoal; branchFill: string | null;
 	/** The workflow's own latest run's number (GoalLandscape's `lastScore`), named when nothing here has the metric. */
 	lastScore?: string | null;
+	/** The app's own words (`ui.labels`). */
+	words?: AppWords;
 	/** Floats at the plot's top-left (the 3D | All settings toggle); the axis titles start below it. */
 	corner?: ReactNode }) {
 	const navigate = useNavigate();
@@ -60,7 +63,7 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 	const { label: mLabel, unit } = humanMetric(goal.metric);
 	const fmt = (v: number) => fmtMetricValue(v, unit, goal.metric);
 	const n = P.axes.length;
-	if (n < 2 || !P.lines.length) return <p className="text-caption text-ink-600" data-landscape-empty>{landscapeEmptyWords(mLabel, lastScore)}</p>;
+	if (n < 2 || !P.lines.length) return <p className="text-caption text-ink-600" data-landscape-empty>{landscapeEmptyWords(mLabel, lastScore, L)}</p>;
 
 	// Wide enough for its axes; one unit is one pixel once it outgrows the panel, so the 11 px text stays 11 px.
 	const W = Math.max(W0, PAD.l + PAD.r + (n - 1) * AXIS_ROOM);
@@ -106,17 +109,17 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 						<p className="truncate"><span className="font-medium text-ink-900">{expOf.get(hov.exp) ? versionLabel(expOf.get(hov.exp)!, hov.version) : humanId(hov.version)}</span>
 							<span className="text-ink-600"> · {expOf.get(hov.exp) ? experimentLabel(expOf.get(hov.exp)!) : humanId(hov.exp)}</span></p>
 						<p className="truncate">{mLabel} <span className="font-mono tabular-nums text-ink-900">{fmt(hov.value)}</span>
-							<span className="text-ink-600">{P.mixed ? ` · ${measuredByWords(hov.by)}` : ""} · {(() => { const s = dirIdToSec(hov.id); return s ? fmtAgo(s) : hov.id; })()} · click to open the run</span></p>
+							<span className="text-ink-600">{P.mixed ? ` · ${measuredByWords(hov.by)}` : ""} · {(() => { const s = dirIdToSec(hov.id); return s ? fmtAgo(s) : hov.id; })()} · click to open the {L.one("run")}</span></p>
 					</div>
 				) : brushed
-					? <p>{keptRuns} of {allRuns} runs in the ranges you picked. <button type="button" onClick={() => setBrush({})} className="underline hover:text-ink-900" data-landscape-brush-clear>Clear</button></p>
-					: <p>Point at a line to see its run, click to open it; drag along an axis to keep a range.</p>}
+					? <p>{keptRuns} of {allRuns} {L.many("run")} in the ranges you picked. <button type="button" onClick={() => setBrush({})} className="underline hover:text-ink-900" data-landscape-brush-clear>Clear</button></p>
+					: <p>Point at a line to see its {L.one("run")}, click to open it; drag along an axis to keep a range.</p>}
 			</div>
 			<div className="relative mx-auto max-w-[26rem]">
 				{corner && <div className="absolute left-0 top-0 z-10">{corner}</div>}
 				<div className={cn(scrolls && "scrollbar-x-visible overflow-x-auto")} data-landscape-par-scroll={scrolls ? "" : undefined}>
 				<svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} style={scrolls ? { minWidth: W } : undefined} className={cn("block w-full select-none", scrolls ? "touch-pan-x" : "touch-none")} role="img"
-					aria-label={`${allRuns} runs across ${n - 1} setting${n === 2 ? "" : "s"} and ${mLabel}${brushed ? `; ${keptRuns} in the ranges picked` : ""}`}
+					aria-label={`${allRuns} ${L.many("run")} across ${n - 1} setting${n === 2 ? "" : "s"} and ${mLabel}${brushed ? `; ${keptRuns} in the ranges picked` : ""}`}
 					onPointerMove={(ev) => {
 						const d = drag.current; if (!d) return;
 						const q = toBox(ev.clientX, ev.clientY);
@@ -272,7 +275,7 @@ export default function AllSettingsPlot({ app, loop, runs, exps, goal, branchFil
 					</svg>
 					<span>Darker lines score better on {mLabel}.{P.mixed ? " Dashed: simulated; solid: measured on a GPU." : ""}</span>
 				</p>
-				{P.without > 0 && <p className="text-ink-600">{P.without} run{P.without === 1 ? " doesn't" : "s don't"} report {mLabel}, so {P.without === 1 ? "it isn't" : "they aren't"} drawn.</p>}
+				{P.without > 0 && <p className="text-ink-600">{L.n(P.without, "run")} {P.without === 1 ? "doesn't" : "don't"} report {mLabel}, so {P.without === 1 ? "it isn't" : "they aren't"} drawn.</p>}
 			</div>
 			<details className="text-micro text-ink-700">
 				<summary className="cursor-pointer text-ink-600 hover:text-ink-900">As a table{brushed ? ` (${kept} in range)` : ""}</summary>

@@ -18,6 +18,7 @@ import { toCycleId } from "@/lib/cycle-id";
 import { notStartedReason } from "@/lib/run-skip";
 import { commitOfResult, filesOfResult, noteSaveEnded, noteSaveStarted } from "@/lib/own-saves";
 import { APP_LOCAL_EDIT_EVENT, isLocalOnly } from "@/lib/app-fork";
+import { frameFor } from "@/lib/terminals";
 import { STREAM_HEALTHY_MS, streamRetryDelayMs } from "@/lib/stream-retry";
 
 export const ME_BASE =
@@ -388,6 +389,17 @@ function runPressed<T>(app: string, loop: string, versions: string[] = []): (r: 
   };
 }
 
+/** A route that answers bare JSON, no envelope (refs/resolve, terminals, work). A refusal still says why in the envelope. */
+async function bareCall(method: "GET" | "POST", path: string, body?: unknown): Promise<unknown> {
+  const r = await fetch(`${ME_BASE}/api/v1/me${path}`, {
+    method, credentials: "include",
+    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  });
+  const out = await r.json().catch(() => null) as { ret_code?: number; error?: string; message?: string } | null;
+  if (!r.ok) throw new MeApiError(r.status, out?.ret_code ?? r.status, out?.message || out?.error || r.statusText || `HTTP ${r.status}`);
+  return out;
+}
+
 export const me = {
   // The one call the "Claude Code" button needs (CLAUDE-CODE.md section 7): where the
   // object lives in git. Never cached: a run's sha and a chat's session are exact.
@@ -401,6 +413,15 @@ export const me = {
     if (!out) throw new MeApiError(502, 502, "unexpected answer from refs/resolve");
     return out;
   },
+  // The person's open Claude Code terminals, and the work behind an app's experiments (section 12.3). Bare JSON, read
+  // through lib/terminals, never call(), which would return only `data`. A 404 means this identity doesn't have the routes yet.
+  terminals: () => bareCall("GET", "/terminals"),
+  terminalOpen: async (id: string, ref: string): Promise<string> => {
+    const r = await bareCall("POST", `/terminals/${encodeURIComponent(id)}/open`, { ref }) as { request_id?: unknown } | null;
+    if (typeof r?.request_id !== "string" || !r.request_id) throw new MeApiError(502, 502, "unexpected answer from terminals/open");
+    return r.request_id;
+  },
+  appWork: (app: string) => bareCall("GET", `/apps/${encodeURIComponent(app)}/work`),
   // The git state of an app's install, with the conflict report when there is one; and the request
   // to sync it again (drop_local: true = match git, a backup of Studio's changes is kept).
   appGitConflict: async (app: string): Promise<SyncConflict | null> => {
@@ -1497,6 +1518,11 @@ export interface MeStudyDefinition {
 export interface MeExperiment {
   /** The spec's own name for it (a `title:`), when it declares one. */
   title?: string | null;
+  /** Never served: the app's own word for a version, laid on for the page (lib/research-map withVersionWords). */
+  version_word?: string;
+  /** Never served: what Claude Code is doing on it, for an app that tracks its work as experiments, while it has no
+   *  results of its own (lib/research-map withWorkStatus). */
+  work_status?: { tone: "ok" | "running" | "failing" | "attention" | "idle"; text: string };
   id: string; hypothesis: string; kind: "explore" | "arms" | "regression";
   /** Measured once centrally for every install (the spec's `shared: true`):
    *  identity serves the operator's state, so these runs are not this user's own. */
@@ -1914,19 +1940,27 @@ export interface MeRunDetail {
 // identity multiplexes `app_git` events on the same stream (CLAUDE-CODE.md
 // section 8), so the browser must not open a second socket. The connection
 // opens with the first subscriber and closes with the last.
-type StreamHandler = { run?: (evt: any) => void; git?: (ev: MeAppGitEvent) => void; guide?: (ev: MeGuideEvent) => void; error?: (e: unknown) => void };
+type StreamHandler = {
+  run?: (evt: any) => void; git?: (ev: MeAppGitEvent) => void; guide?: (ev: MeGuideEvent) => void;
+  /** Read by lib/terminals, which trusts none of it. */
+  terminal?: (frame: unknown) => void; terminalRequest?: (frame: unknown) => void; work?: (frame: unknown) => void;
+  /** The connection (re)opened: frames sent before it are lost, so read the list again. */
+  open?: () => void;
+  error?: (e: unknown) => void;
+};
 const streamSubs = new Set<StreamHandler>();
 let streamCtl: AbortController | null = null;
 
 function dispatchStreamData(payload: any) {
-  if (payload && payload.type === "app_git" && payload.app_git) {
-    streamSubs.forEach((h) => h.git?.(payload.app_git as MeAppGitEvent));
-  } else if (payload && payload.type === "guide") {
+  // A frame nobody here knows is dropped: run subscribers would read it as a run row.
+  switch (frameFor(payload)) {
+    case "run": streamSubs.forEach((h) => h.run?.(payload)); break;
+    case "git": streamSubs.forEach((h) => h.git?.(payload.app_git as MeAppGitEvent)); break;
     // A guide step ticked anywhere (this tab, another, or Claude Code through the MCP): contract C4.
-    // Never handed to run subscribers, which would read it as a run row.
-    streamSubs.forEach((h) => h.guide?.(payload as MeGuideEvent));
-  } else {
-    streamSubs.forEach((h) => h.run?.(payload));
+    case "guide": streamSubs.forEach((h) => h.guide?.(payload as MeGuideEvent)); break;
+    case "terminal": streamSubs.forEach((h) => h.terminal?.(payload)); break;
+    case "terminal_request": streamSubs.forEach((h) => h.terminalRequest?.(payload)); break;
+    case "work": streamSubs.forEach((h) => h.work?.(payload)); break;
   }
 }
 
@@ -1970,6 +2004,7 @@ function openRunsStream() {
       const reader = r.body.getReader();
       const decoder = new TextDecoder();
       let buf = "";
+      streamSubs.forEach((h) => h.open?.());
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -2037,6 +2072,11 @@ export interface MeGuideEvent { type: "guide"; app: string; guide: string; step:
 /** Same connection as streamRuns, guide events only. */
 export function streamGuide(onEvent: (ev: MeGuideEvent) => void): () => void {
   return subscribeStream({ guide: onEvent });
+}
+
+/** Same connection as streamRuns: Claude Code terminals, their answers, and the work behind experiments. */
+export function streamTerminals(h: Pick<StreamHandler, "terminal" | "terminalRequest" | "work" | "open">): () => void {
+  return subscribeStream(h);
 }
 
 /** Same connection as streamRuns, git events only. */

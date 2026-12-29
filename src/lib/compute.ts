@@ -1,3 +1,4 @@
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 // compute — the words behind the Compute panel: what machines exist, how many
 // are in use, and where this app's waiting runs stand. Pure and tested.
 //
@@ -108,9 +109,9 @@ export function experimentsAtWork(rows: readonly QueueRow[] | null | undefined):
 }
 
 /** "Running now · 2 versions · 3 waiting", "3 versions waiting to run", or "" when nothing is at work. */
-export function experimentWorkWords(w: ExperimentWork | undefined): string {
+export function experimentWorkWords(w: ExperimentWork | undefined, L: AppWords = NORMAL_WORDS): string {
 	if (!w || (w.running === 0 && w.waiting === 0)) return "";
-	const v = (n: number) => `${n} version${n === 1 ? "" : "s"}`;
+	const v = (n: number) => L.n(n, "version");
 	if (w.running > 0) return `Running now · ${v(w.running)}${w.waiting ? ` · ${w.waiting} waiting` : ""}`;
 	return `${v(w.waiting)} waiting to run`;
 }

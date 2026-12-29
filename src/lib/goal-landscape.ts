@@ -20,6 +20,7 @@
  */
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
 import type { GoalLimit } from "@/lib/app-spec";
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 import { limitsMeet } from "@/lib/goal-limits";
 import { humanMetric } from "@/lib/run-answer";
 import { measuredByWords, rowMeasuredBy, type MeasuredBy } from "@/lib/measured-by";
@@ -886,11 +887,11 @@ export function placeTitles(xs: number[], widths: number[], W: number, maxRows =
  *  the same runs: 2026-12-20 onboarding pass, "Profit $14.96" in the head sat over "No runs with Net realized yet",
  *  and "Score 81.2" over "No runs with Score yet" — the head reads the workflow's own runs, the plot only its
  *  experiments' versions. */
-export function landscapeEmptyWords(metricLabel: string, lastScore?: string | null): string {
-	const tail = `run versions of an experiment to see them here.`;
-	if (!lastScore) return `No runs with ${metricLabel} yet: ${tail}`;
+export function landscapeEmptyWords(metricLabel: string, lastScore?: string | null, L: AppWords = NORMAL_WORDS): string {
+	const tail = `run ${L.many("version")} of ${L.a("experiment")} to see them here.`;
+	if (!lastScore) return `No ${L.many("run")} with ${metricLabel} yet: ${tail}`;
 	// The run's own number is named only when it is the number the plot shows: "none has a Net realized yet… Its own
 	// latest run: Profit $7.22" named two metrics in one breath (2026-12-21 pass).
-	if (!lastScore.toLowerCase().startsWith(`${metricLabel.toLowerCase()} `)) return `This plot shows its experiments' versions, and none has a ${metricLabel} yet: ${tail}`;
-	return `This plot shows its experiments' versions, and none has a ${metricLabel} yet: ${tail} Its own latest run: ${lastScore}.`;
+	if (!lastScore.toLowerCase().startsWith(`${metricLabel.toLowerCase()} `)) return `This plot shows its ${L.manys("experiment")} ${L.many("version")}, and none has a ${metricLabel} yet: ${tail}`;
+	return `This plot shows its ${L.manys("experiment")} ${L.many("version")}, and none has a ${metricLabel} yet: ${tail} Its own latest ${L.one("run")}: ${lastScore}.`;
 }

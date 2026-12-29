@@ -1207,3 +1207,9 @@ with no workflow at all.
 - **Claude Code dialog** is two blocks: "Set up this computer (once)" and "Open this …" (`openBlock`). The second is
   idempotent: it clones only if `<dir>/.git` is missing, then fetches and switches. `test:claude-code` (node ≥22)
   pastes it twice into a real temp repo.
+- **Workspace apps** (LumidOS `docs/architecture/CLAUDE-CODE.md` section 12). An app's own words (`ui.labels`) come from
+  `lib/app-labels` (`useAppWords(app)`): write a sentence with `L.a("run")`, `L.n(3, "version")`, `L.manys(…)`, never by
+  replacing words in a finished one, and keep the real nouns in refs, stored data and chat prompts. Terminals and work
+  are bare JSON read as untrusted by `lib/terminals`; `useTerminals`/`useAppWork` read on load and reconnect, frames do
+  the rest, a 404 hides them. An app that sets `labels.experiment` tracks work: with no results, its experiments say
+  where the terminal and PR stand (`withWorkStatus`). Check: `e2e/workspace-app-mock.mjs` (fixtures, 100 experiments).

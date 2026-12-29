@@ -10,6 +10,7 @@
 //
 // Pure and tested (`experiment-verdict.test.ts`); words follow the glossary ("can't tell apart yet", "winning").
 
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 import type { MeExperiment, MeExperimentPair, MeExperimentVariantAgg } from "@/api/me";
 import type { Tone } from "@/lib/research-map";
 
@@ -174,7 +175,8 @@ const baselineOf = (e: MeExperiment): string | undefined => {
  * - two or more with no range yet → "X is ahead of Y", both means, and that the range comes with more results.
  * Null when nothing has results.
  */
-export function experimentVerdict(e: MeExperiment, opts: { label: (id: string) => string; fmt: (v: number) => string; metricLabel?: string }): VerdictWords | null {
+export function experimentVerdict(e: MeExperiment, opts: { label: (id: string) => string; fmt: (v: number) => string; metricLabel?: string; words?: AppWords }): VerdictWords | null {
+	const L = opts.words ?? NORMAL_WORDS;
 	const hib = !(e.higher_is_better === false || e.metric?.higher_is_better === false);
 	const declared = new Set((e.arms || []).map((a) => a.id));
 	const vs = e.variants || {};
@@ -188,13 +190,13 @@ export function experimentVerdict(e: MeExperiment, opts: { label: (id: string) =
 	const { label, fmt } = opts;
 	const what = opts.metricLabel ? ` on ${opts.metricLabel}` : "";
 	if (e.comparable === false) {
-		return { tone: "attention", head: "Can't compare yet", detail: "Its versions were measured differently, so their numbers can't be ranked against each other." };
+		return { tone: "attention", head: "Can't compare yet", detail: `Its ${L.many("version")} were measured differently, so their numbers can't be ranked against each other.` };
 	}
 	if (ranked.length === 1) {
 		const only = ranked[0];
-		if (all.length > 1) return { tone: "running", head: `Only ${label(only)} is within your goal's limit`, leader: only, detail: `It scores ${fmt(vs[only].mean)}${what}. The other ${all.length === 2 ? "version is" : `${all.length - 1} versions are`} over the limit, so ${all.length === 2 ? "it is" : "they are"} not ranked.` };
+		if (all.length > 1) return { tone: "running", head: `Only ${label(only)} is within your goal's limit`, leader: only, detail: `It scores ${fmt(vs[only].mean)}${what}. The other ${all.length === 2 ? `${L.one("version")} is` : `${all.length - 1} ${L.many("version")} are`} over the limit, so ${all.length === 2 ? "it is" : "they are"} not ranked.` };
 		const n = vs[only].n;
-		return { tone: "idle", head: `Only ${label(only)} has results so far`, detail: `${n} result${n === 1 ? "" : "s"}, ${fmt(vs[only].mean)} on average. Run another version to compare it with.`, leader: only, separated: null };
+		return { tone: "idle", head: `Only ${label(only)} has results so far`, detail: `${n} result${n === 1 ? "" : "s"}, ${fmt(vs[only].mean)} on average. Run another ${L.one("version")} to compare it with.`, leader: only, separated: null };
 	}
 	const better = (a: string, b: string) => (hib ? vs[a].mean - vs[b].mean : vs[b].mean - vs[a].mean);
 	const byMean = [...ranked].sort((a, b) => -better(a, b));
@@ -210,13 +212,13 @@ export function experimentVerdict(e: MeExperiment, opts: { label: (id: string) =
 		const d = e.ranked?.decidedBy;
 		const same = `Both score ${fmt(vs[leader].mean)}${what}`;
 		return d && d.arm === leader
-			? { tone: "running", head: `${label(leader)} is ahead on ${d.label}`, leader, rival, diff: 0, range: null, separated: null, detail: `${same}, so ${d.label} decides. ${unsureWords(e, vs[leader].n, vs[rival].n)}` }
+			? { tone: "running", head: `${label(leader)} is ahead on ${d.label}`, leader, rival, diff: 0, range: null, separated: null, detail: `${same}, so ${d.label} decides. ${unsureWords(e, vs[leader].n, vs[rival].n, L)}` }
 			: { tone: "running", head: `${label(leader)} and ${label(rival)} are tied`, leader, rival, diff: 0, range: null, separated: null, detail: `${same}: nothing tells them apart yet.` };
 	}
 	if (!pair || !pair.ci95) {
 		return {
 			tone: "running", head: `${label(leader)} is ahead of ${label(rival)}`, leader, rival, diff: vs[leader].mean - vs[rival].mean, range: null, separated: null,
-			detail: `${fmt(vs[leader].mean)} against ${fmt(vs[rival].mean)}${what} (${vs[leader].n} and ${vs[rival].n} results${e.counted_from_runs ? ", counted from its runs" : ""}). ${unsureWords(e, vs[leader].n, vs[rival].n)}`,
+			detail: `${fmt(vs[leader].mean)} against ${fmt(vs[rival].mean)}${what} (${vs[leader].n} and ${vs[rival].n} results${e.counted_from_runs ? `, counted from its ${L.many("run")}` : ""}). ${unsureWords(e, vs[leader].n, vs[rival].n, L)}`,
 		};
 	}
 	const [lo, hi] = pair.ci95;
@@ -227,7 +229,7 @@ export function experimentVerdict(e: MeExperiment, opts: { label: (id: string) =
 		const won = e.criteria_met;
 		return {
 			tone: won ? "ok" : "running", head: won ? `Winning: ${label(leader)}` : `${label(leader)} is ahead`, leader, rival, diff: pair.delta, range: [lo, hi], separated,
-			detail: `${diffWords} The whole range is on one side of zero, so the difference is real${won ? "." : ", but the experiment's rule for calling it isn't met yet."}`,
+			detail: `${diffWords} The whole range is on one side of zero, so the difference is real${won ? "." : `, but the ${L.one("experiment")}'s rule for calling it isn't met yet.`}`,
 		};
 	}
 	const power = num(pair.n_for_80pct_power);
@@ -240,8 +242,8 @@ export function experimentVerdict(e: MeExperiment, opts: { label: (id: string) =
 /** Why there is no range yet, without contradicting the counts beside it. It said "it does once each version has
  *  results it can compare" over 3 and 3 results (2026-12-20): the reason was that lum.id's summary of the experiment
  *  counted none of them (the counts came from its runs), not that results were missing. */
-export function unsureWords(e: Pick<MeExperiment, "counted_from_runs">, nLeader: number, nRival: number): string {
-	if (e.counted_from_runs) return "These numbers are counted straight from its runs. lum.id hasn't scored the experiment yet, so it can't say yet how sure the difference is.";
+export function unsureWords(e: Pick<MeExperiment, "counted_from_runs">, nLeader: number, nRival: number, L: AppWords = NORMAL_WORDS): string {
+	if (e.counted_from_runs) return `These numbers are counted straight from its ${L.many("run")}. lum.id hasn't scored the ${L.one("experiment")} yet, so it can't say yet how sure the difference is.`;
 	if (Math.min(nLeader, nRival) < 2) return "How sure that is needs at least two results of each.";
 	return "lum.id hasn't worked out how sure that is yet.";
 }
@@ -249,8 +251,8 @@ export function unsureWords(e: Pick<MeExperiment, "counted_from_runs">, nLeader:
 /** What "Its runs" says when it lists none. The run boxes come from the workflow's runs, the answer table from the
  *  experiment's results; the two must never disagree, so with results counted it points at the table instead of
  *  claiming there are none (2026-12-20: "No runs of this experiment yet" under "3 results · 3 results"). */
-export function experimentRunsEmptyWords(o: { results: number; scanned?: number | null; more?: boolean }): string {
+export function experimentRunsEmptyWords(o: { results: number; scanned?: number | null; more?: boolean }, L: AppWords = NORMAL_WORDS): string {
 	if (o.results > 0) return `Its ${o.results} result${o.results === 1 ? " is" : "s are"} listed in the table above.`;
-	if (o.more) return `None of the workflow's latest ${o.scanned ?? 0} runs are of this experiment.`;
-	return "No runs of this experiment yet.";
+	if (o.more) return `None of the ${L.one("workflow")}'s latest ${o.scanned ?? 0} ${L.many("run")} are of this ${L.one("experiment")}.`;
+	return `No ${L.many("run")} of this ${L.one("experiment")} yet.`;
 }

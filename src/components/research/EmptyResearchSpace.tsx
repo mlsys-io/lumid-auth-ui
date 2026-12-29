@@ -13,6 +13,8 @@
 // workflow for approval; nothing is saved without a press) or build it step by
 // step (the New workflow sheet, opened by the map around this — openNewWorkflow).
 
+import { useAppWords } from "@/hooks/useAppWords";
+import type { AppWords } from "@/lib/app-labels";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -29,9 +31,9 @@ import { cn } from "@/lib/utils";
 // Where each step's node sits on the stage (percent): one column per step, left to right,
 // the way the tree grows (app → workflow → its setups → a comparison).
 const STEPS = [
-	{ n: 1, title: "Add a workflow", text: "What to measure, and how a result is judged.", x: 30, y: 34 },
-	{ n: 2, title: "New experiment", text: "Run it with a few inputs; each version becomes a dot, coloured by how it did.", x: 54, y: 34 },
-	{ n: 3, title: "Compare and decide", text: "Pick two dots to see which is ahead, then ask what to run next.", x: 78, y: 34 },
+	{ n: 1, title: (L: AppWords) => `Add ${L.a("workflow")}`, text: () => "What to measure, and how a result is judged.", x: 30, y: 34 },
+	{ n: 2, title: (L: AppWords) => `New ${L.one("experiment")}`, text: (L: AppWords) => `Run it with a few inputs; each ${L.one("version")} becomes a dot, coloured by how it did.`, x: 54, y: 34 },
+	{ n: 3, title: () => "Compare and decide", text: () => "Pick two dots to see which is ahead, then ask what to run next.", x: 78, y: 34 },
 ] as const;
 // The setups fan out from the workflow: three faint dots in step 2's column.
 const SETUP_YS = [20, 34, 48] as const;
@@ -54,6 +56,7 @@ const EDGES = [
 export default function EmptyResearchSpace({ app }: { app: string }) {
 	const { ref: stageRef, height } = useStageHeight();
 	const title = appTitle(app);
+	const L = useAppWords(app);
 	// The goal comes first on a new app: what it is trying to find out (asked,
 	// optionally, on New app; here it can be added or made measurable in place).
 	const graph = useAppGraph(app);
@@ -92,15 +95,15 @@ export default function EmptyResearchSpace({ app }: { app: string }) {
 				<div data-setup-guide data-setup-step={1} data-tone="plum" className="overflow-hidden rounded-xl border border-plum-200 border-t-4 border-t-plum-400 bg-card shadow-e1">
 					<div className="flex flex-wrap items-start gap-4 px-4 py-3">
 						<div className="min-w-0 flex-1 space-y-1.5">
-							<h2 className="flex items-center gap-2 text-meta font-semibold text-ink-900"><WorkflowIcon className="h-4 w-4 text-plum-700" aria-hidden />Set up {title}: add its first workflow</h2>
+							<h2 className="flex items-center gap-2 text-meta font-semibold text-ink-900"><WorkflowIcon className="h-4 w-4 text-plum-700" aria-hidden />Set up {title}: add its first {L.one("workflow")}</h2>
 							<ol className="grid gap-x-6 gap-y-1 text-caption text-ink-700 sm:grid-cols-3">
-								<li><span className="font-medium text-ink-900">1 · Plan</span> — what it should find out, and how a run is judged{graph.graph.spec.goal ? " (goal set)" : ""}</li>
+								<li><span className="font-medium text-ink-900">1 · Plan</span> — what it should find out, and how {L.a("run")} is judged{graph.graph.spec.goal ? " (goal set)" : ""}</li>
 								<li><span className="font-medium text-ink-900">2 · Data</span> — what it reads: pick, link a warehouse table, or type it in{graph.graph.spec.dataEntries.length ? ` (${graph.graph.spec.dataEntries.length} ready)` : ""}</li>
 								<li><span className="font-medium text-ink-900">3 · Steps</span> — draw them, or let the chat build them from the plan</li>
 							</ol>
 						</div>
 						<button type="button" onClick={() => openNewWorkflow(app)} data-setup-action="workflow" data-empty-action="build" className={cn("self-center", TONE.plum.button)}>
-							<WorkflowIcon className="h-3.5 w-3.5" aria-hidden />Add a workflow
+							<WorkflowIcon className="h-3.5 w-3.5" aria-hidden />Add {L.a("workflow")}
 						</button>
 					</div>
 				</div>
@@ -157,8 +160,8 @@ export default function EmptyResearchSpace({ app }: { app: string }) {
 									<span className="relative flex h-5 w-5 items-center justify-center rounded-full border border-dashed border-plum-400 bg-card text-micro font-medium text-plum-700">{s.n}</span>
 								</span>
 								<span className="min-w-0 rounded bg-ink-50 px-1">
-									<span className="block text-caption font-medium text-ink-800">{s.title}</span>
-									<span className="block text-micro leading-snug text-ink-600">{s.text}</span>
+									<span className="block text-caption font-medium text-ink-800">{s.title(L)}</span>
+									<span className="block text-micro leading-snug text-ink-600">{s.text(L)}</span>
 								</span>
 							</div>
 						</div>

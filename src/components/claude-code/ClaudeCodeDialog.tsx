@@ -8,6 +8,8 @@
 //   2 Open this <object>            clone if not cloned yet, move the checkout, open it in Claude Code
 //                                   (idempotent: paste it again in the same folder and it reuses the clone)
 //
+// Above them, when there is one: an open terminal to switch to this, or the session to continue (SwitchTerminal).
+//
 // The one form format (ui/form-dialog): pop-up, labelled fields, Cancel + accent primary.
 // Only tokens (ink / gold / brick) are used, so light and dark follow the theme.
 
@@ -21,33 +23,16 @@ import { me, ME_BASE } from "@/api/me";
 import { listPATs, mintPAT, revokePAT, type PATInfo } from "@/api/identity";
 import { copyText } from "@/lib/save-text";
 import {
-	buildChatBlocks, chatThread, pushWords, connectedTokens, continueWords, createContinueRunner, groundedApp, expiryState, expiryWords, openTitle, refWords, tokenNeedingRotation,
+	buildChatBlocks, chatThread, pushWords, connectedTokens, continueWords, createContinueRunner, groundedApp, expiryState, expiryWords, openTitle, refApp, refWords, tokenNeedingRotation,
 	type ContinueState, type RefResolve,
 } from "@/lib/claude-code";
 import { cn } from "@/lib/utils";
+import { useAppWords } from "@/hooks/useAppWords";
+import CodeBlock from "@/components/claude-code/CodeBlock";
+import SwitchTerminal from "@/components/claude-code/SwitchTerminal";
 
 // One runner for the page: a strict-mode double mount or a quick reopen shares the call in flight.
 const runContinue = createContinueRunner(ME_BASE, (url, init) => fetch(url, init));
-
-function CodeBlock({ text, label }: { text: string; label: string }) {
-	const [done, setDone] = useState(false);
-	const copy = async () => {
-		if (await copyText(text)) { setDone(true); window.setTimeout(() => setDone(false), 1600); }
-		else toast.error("Couldn't copy. Select the text and copy it by hand.");
-	};
-	return (
-		// The copy button has its own column: a long line scrolls inside the code's box and never runs under it
-		// (a right padding only pads the END of a scrolled line, so the clone line ran under the icon).
-		<div className="flex items-start rounded-lg border border-ink-200 bg-ink-50">
-			<pre aria-label={label} data-cc-block={label} data-testid="cc-command-block" tabIndex={0}
-				className="min-w-0 flex-1 overflow-x-auto py-2.5 pl-3 pr-2 font-mono text-caption leading-relaxed text-ink-900">{text}</pre>
-			<button type="button" onClick={copy} aria-label={`Copy: ${label}`} title="Copy" data-cc-copy
-				className="m-1.5 inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-ink-50 text-ink-600 hover:bg-ink-100 hover:text-ink-900">
-				{done ? <Check className="h-3.5 w-3.5 text-gold-700" /> : <Copy className="h-3.5 w-3.5" />}
-			</button>
-		</div>
-	);
-}
 
 function Step({ n, title, children, hint }: { n: number; title: string; children: React.ReactNode; hint?: React.ReactNode }) {
 	return (
@@ -64,6 +49,7 @@ function Step({ n, title, children, hint }: { n: number; title: string; children
 
 export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: string; onClose: () => void }) {
 	const [res, setRes] = useState<RefResolve | null>(null);
+	const L = useAppWords(refApp(claudeRef));
 	const [err, setErr] = useState<string | null>(null);
 	const [tokens, setTokens] = useState<PATInfo[] | null>(null);
 	const [name, setName] = useState("");
@@ -164,7 +150,7 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 
 	return (
 		<FormDialog size="lg" title="Open in Claude Code" label="Open in Claude Code" onClose={onClose}
-			description={<>Move your own terminal to {refWords(claudeRef)}. Files go through git; actions (runs, feedback, results) go through the Lumid tools.</>}
+			description={<>Move your own terminal to {refWords(claudeRef, L)}. Files go through git; actions ({L.many("run")}, feedback, results) go through the Lumid tools.</>}
 			// One way to close: the ✕ (a footer "Close" beside it was a second, 2026-12-21 fresh-user pass).
 			footer={<FormFooter action="Copy commands" actionIcon={<Copy className="h-3.5 w-3.5" />}
 				actionDisabled={!blocks || !showBlocks} onAction={copyAll}
@@ -198,6 +184,7 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 
 			{showBlocks && <>
 				{cont.kind === "error" && <p className="text-caption font-medium text-ember-700" data-testid="cc-stale">These commands may be out of date: your latest session was not saved to git.</p>}
+				<SwitchTerminal claudeRef={claudeRef} res={res!} openCommand={blocks.open} />
 				<Step n={1} title="Set up this computer (once)"
 					hint={open ? undefined : <>You already have a Claude Code token. <button type="button" className="font-medium text-gold-700 underline-offset-2 hover:underline" onClick={() => setMachineOpen(true)}>Show these commands again</button></>}>
 					{open && <>
@@ -246,7 +233,7 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 					</>}
 				</Step>
 
-				<Step n={2} title={openTitle(claudeRef)} hint="Paste it in the folder that holds your clones. It clones the app the first time, moves your copy to this state, then opens it in Claude Code.">
+				<Step n={2} title={openTitle(claudeRef, L)} hint="Paste it in the folder that holds your clones. It clones the app the first time, moves your copy to this state, then opens it in Claude Code.">
 					<CodeBlock label="open this" text={blocks.open} />
 					<ul className="list-disc space-y-0.5 pl-5 text-caption text-ink-600">
 						{blocks.notes.map((n) => <li key={n}>{n}</li>)}

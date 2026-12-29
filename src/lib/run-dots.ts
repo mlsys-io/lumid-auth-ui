@@ -8,6 +8,7 @@
 // counts the experiment's recorded results too, so runs older than the feed's window
 // still show; failed and running come from the feed alone.
 
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 import type { MeExperiment, MeRunRow } from "@/api/me";
 
 export type RunDot = "live" | "failed" | "done";
@@ -24,7 +25,7 @@ function loopOf(r: MeRunRow, app: string): string {
 	return r.app === app ? r.workflow_slug : "";
 }
 
-export function experimentRunDots(e: ExpLike, runs: MeRunRow[] | null, app: string, cap = RUN_DOTS_MAX): RunDots {
+export function experimentRunDots(e: ExpLike, runs: MeRunRow[] | null, app: string, cap = RUN_DOTS_MAX, L: AppWords = NORMAL_WORDS): RunDots {
 	const loops = new Set([...(e.loops ?? []), e.dispatch?.loop].filter((x): x is string => !!x));
 	const versions = new Set([...Object.keys(e.variants ?? {}), ...(e.arms ?? []).map((a) => a.id)]);
 	let ok = 0, failed = 0, live = 0;
@@ -42,7 +43,7 @@ export function experimentRunDots(e: ExpLike, runs: MeRunRow[] | null, app: stri
 	while (nl + nf + nd > cap) { if (nd > 1) nd--; else if (nf > 1) nf--; else nl--; }
 	const dots: RunDot[] = [...Array(nl).fill("live"), ...Array(nf).fill("failed"), ...Array(nd).fill("done")];
 	const parts = [done && `${done} done`, failed && `${failed} failed`, live && `${live} running`].filter(Boolean);
-	const words = total === 0 ? "no runs yet" : `${total} run${total === 1 ? "" : "s"}${parts.length ? `: ${parts.join(", ")}` : ""}`;
+	const words = total === 0 ? `no ${L.many("run")} yet` : `${L.n(total, "run")}${parts.length ? `: ${parts.join(", ")}` : ""}`;
 	return { dots, total, done, failed, live, words };
 }
 

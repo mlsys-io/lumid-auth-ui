@@ -10,6 +10,7 @@
 // shown in Compute (ComputePanel). An app whose runs need a subject this
 // button cannot know (dispatch.ask) hands the request to the chat instead.
 
+import { useAppWords } from "@/hooks/useAppWords";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Play } from "lucide-react";
 import { me, waitForIntent, type MeExperiment } from "@/api/me";
@@ -37,6 +38,7 @@ const sentByExperiment = new Map<string, Sent>();
 // the button used to say "Queued" once and go quiet while runs started,
 // finished in ~20 s and added results nobody saw arrive.
 function useBatch(app: string, sent: Sent | null, onFinished: () => void): BatchProgress | null {
+	const L = useAppWords(app);
 	const [prog, setProg] = useState<BatchProgress | null>(null);
 	const finished = useRef(onFinished);
 	finished.current = onFinished;
@@ -46,7 +48,7 @@ function useBatch(app: string, sent: Sent | null, onFinished: () => void): Batch
 		const t0 = Date.now();
 		// What each run showed at the last read: a state never goes back (progress read 10 done, then 9).
 		let last: BatchRunState[] | undefined;
-		setProg(batchProgress([], sent.intents, sent.labels));
+		setProg(batchProgress([], sent.intents, sent.labels, undefined, undefined, L));
 		const tick = async () => {
 			try {
 				const q = await me.appQueue(app);
@@ -64,7 +66,7 @@ function useBatch(app: string, sent: Sent | null, onFinished: () => void): Batch
 		};
 		timer = window.setTimeout(tick, 1200);
 		return () => { stop = true; window.clearTimeout(timer); };
-	}, [app, sent]);
+	}, [app, sent, L]);
 	return prog;
 }
 
@@ -112,6 +114,7 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 	selected?: string[];
 	/** Versions with a row at any step (see triedVersions). */
 	tried?: string[] }) {
+	const L = useAppWords(app);
 	const key = only ? `${e.id}:${only}` : e.id;
 	const [busy, setBusy] = useState(false);
 	const [sent, setSentState] = useState<Sent | null>(() => sentByExperiment.get(key) ?? null);
@@ -149,13 +152,13 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 	const estimate = choice ? estimateThrough(rows, steps, choice.until, { usage }) : null;
 	const gpuToday = useGpuToday(!!estimate && estimate.gpu_s > 0);
 	const instruments = useMemo(() => specServices(graph?.spec), [graph?.spec]);
-	const press = choice ? pressWords({ runs: ids.length, estimate, usage, through: choice.through, instruments, gpuToday }) : null;
+	const press = choice ? pressWords({ runs: ids.length, estimate, usage, through: choice.through, instruments, gpuToday, words: L }) : null;
 	// Shared experiments are measured centrally (sharedLine): nothing to run here.
 	// Everything this press would run is already in line: say so instead of offering it twice.
 	if (loop && !ids.length && inLine && !batchLive && !e.shared) {
 		return (
 			<p className="text-micro text-ink-700" role="status" data-versions-in-line>
-				{inLine === 1 ? (only ? "Its run is queued or running." : "1 run of this experiment is queued or running.") : `${inLine} runs of this experiment are queued or running.`}
+				{inLine === 1 ? (only ? `Its ${L.one("run")} is queued or running.` : `1 ${L.one("run")} of this ${L.one("experiment")} is queued or running.`) : `${inLine} ${L.many("run")} of this ${L.one("experiment")} are queued or running.`}
 			</p>
 		);
 	}
@@ -163,7 +166,7 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 	// A finished gated round asks for new versions (Add versions), not the same
 	// ones again; one version's own panel still offers "Run X once".
 	if (!only && !sel && roundOver(e)) return null;
-	const label = runPressLabel({ ids, untried, only, selected: !!sel, labelOf: (id) => (only || sel ? versionLabel(e, id) : humanId(id)) });
+	const label = runPressLabel({ ids, untried, only, selected: !!sel, labelOf: (id) => (only || sel ? versionLabel(e, id) : humanId(id)), words: L });
 
 	const go = async () => {
 		setErr(null);
@@ -205,7 +208,7 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 				.then((rs) => {
 					const refused = rs.map((r) => (r?.result || {}) as Record<string, unknown>).filter((o) => o.ok === false);
 					if (!refused.length) return;
-					const why = String(refused[0].error || "The scheduler could not queue every run.");
+					const why = String(refused[0].error || `The scheduler could not queue every ${L.one("run")}.`);
 					// Every run refused: nothing is queued, so the batch ("1 run queued — waiting for a free
 					// machine") must go; only some refused: the rest are queued and the batch stays.
 					if (refused.length === ids.length) { setSent(null); setErr(why); }
@@ -260,7 +263,7 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 				<p className={cn("text-micro", prog.finished && prog.failed ? "text-brick-700" : prog.finished ? "text-gold-700" : "text-ink-700")} role="status">{prog.text}</p>
 			)}
 			{sent && "chat" in sent && <p className="text-caption text-ink-700" role="status">Handed to the chat — it needs a detail only you can give.</p>}
-			{err && <p className="text-caption text-brick-700" role="alert">{sent ? "Couldn\u2019t queue every run: " : "Couldn\u2019t queue: "}{err}</p>}
+			{err && <p className="text-caption text-brick-700" role="alert">{sent ? "Couldn\u2019t queue every " + L.one("run") + ": " : "Couldn\u2019t queue: "}{err}</p>}
 		</div>
 	);
 }

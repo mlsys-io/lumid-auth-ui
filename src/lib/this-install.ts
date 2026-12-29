@@ -11,6 +11,7 @@
 // everything is counted as before. Pure and tested (this-install.test.ts).
 
 import type { MeWorkflowRow } from "@/api/me";
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 
 /** `installed_at` as epoch ms; null when absent or unreadable. A number is seconds or ms. */
 export function installedMs(raw: unknown): number | null {
@@ -83,6 +84,6 @@ export function seriesSinceInstall<S extends { points: Array<{ ts?: string }> }>
 }
 
 /** The fold's words over the earlier install's runs. */
-export function earlierRunsWords(n: number): string {
-	return `${n} run${n === 1 ? "" : "s"} from before you installed it again`;
+export function earlierRunsWords(n: number, L: AppWords = NORMAL_WORDS): string {
+	return `${L.n(n, "run")} from before you installed it again`;
 }

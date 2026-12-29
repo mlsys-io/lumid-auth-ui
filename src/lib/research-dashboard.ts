@@ -3,6 +3,7 @@
 // here, tested, never inline (round 9, 2026-11-27: "simple but informative,
 // control and inspiring" — show progress, not inventory).
 
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 import { rowVersionFailure } from "@/lib/version-failure";
 import type { MeExperiment, MeRunRow, MeWorkflowRow } from "@/api/me";
 import { bestOf, experimentStatus, humanId, versionLabel, type Tone, experimentLabel} from "@/lib/research-map";
@@ -143,6 +144,11 @@ export function failingWorkflows(rows: Map<string, MeWorkflowRow>, label: (id: s
 		});
 }
 
+/** "3 ideas to try", or "3 findings" in an app with its own word for them. */
+export function ideasWords(k: number, L: AppWords = NORMAL_WORDS): string {
+	return L.has("suggested") ? L.n(k, "suggested") : `${L.n(k, "suggested")} to try`;
+}
+
 export interface Headline { text: string; tone: Tone; select?: string }
 
 /** One sentence on what matters most right now, in this order: a new best
@@ -155,9 +161,9 @@ export function researchHeadline(input: {
 	firstIdea?: string;
 	/** experiment id → the leader last seen by this viewer (to say "new"). */
 	seen?: Record<string, string>; now?: number;
-}): Headline | null {
+}, L: AppWords = NORMAL_WORDS): Headline | null {
 	const now = input.now ?? Date.now() / 1000;
-	const ideas = input.ideas ? `${input.ideas} idea${input.ideas === 1 ? "" : "s"} to try` : "";
+	const ideas = input.ideas ? ideasWords(input.ideas, L) : "";
 	const tail = (s: string) => (ideas && s ? `${s} · ${ideas}` : s || ideas);
 	const fresh = bestResults(input.exps).find((b) => {
 		const at = b.updatedAt ? Date.parse(b.updatedAt) / 1000 : NaN;
@@ -172,7 +178,7 @@ export function researchHeadline(input: {
 	}
 	if (ideas) return { tone: "attention", select: input.firstIdea, text: `${ideas[0].toUpperCase()}${ideas.slice(1)} — open one to decide` };
 	for (const e of input.exps) {
-		const st = experimentStatus(e);
+		const st = experimentStatus(e, L);
 		if (st.text.startsWith("Collecting results")) return { tone: "running", select: `exp:${e.id}`, text: `${experimentLabel(e)}: ${st.text[0].toLowerCase()}${st.text.slice(1)}` };
 	}
 	return null;
