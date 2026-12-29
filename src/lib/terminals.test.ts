@@ -1,8 +1,8 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts. Shapes: CLAUDE-CODE.md section 12.3.
 import {
 	askFailed, optionWords,
-	asOfWords, foldTerminal, foldWork, frameFor, parseRequestFrame, parseTerminal, parseTerminals, parseWork, parseWorkMap, pickTerminal, QUIET_MS, REQUEST_MS, safeHttps,
-	switchAnswered, switchNeedsCommand, switchSeen, switchTick, switchWords, terminalLine, terminalsByExperiment, workLine, type SwitchState,
+	asOfWords, deliveryMoving, deliveryWords, foldTerminal, foldWork, frameFor, parseRequestFrame, parseTerminal, parseTerminals, parseWork, parseWorkMap, pickTerminal, QUIET_MS, REQUEST_MS, safeHttps,
+	switchAnswered, switchNeedsCommand, switchSeen, switchTick, switchWords, terminalLine, terminalsByExperiment, workLine, workStatus, type SwitchState,
 } from "./terminals";
 
 type Check = { name: string; run: () => void };
@@ -45,13 +45,42 @@ check("terminal frames: added, changed, gone (a timed-out one has only its id)",
 });
 check("work: read, folded by app and by time, never an older one over a newer", () => {
 	const w = parseWork({ prs: [pr(), pr({ number: -1 }), pr({ number: 7, url: "javascript:x", checks: "odd", state: "OPEN" })], preview_url: "http://x", as_of: "nope" })!;
-	eq(w, { prs: [{ repo: "mlsys-io/lumid-auth-ui", number: 265, state: "open", url: "https://github.com/x/y/pull/265", checks: "passing" }, { repo: "mlsys-io/lumid-auth-ui", number: 7, state: "open", url: null, checks: "none" }], preview_url: null, as_of: null });
+	eq(w, { prs: [{ repo: "mlsys-io/lumid-auth-ui", number: 265, state: "open", url: "https://github.com/x/y/pull/265", checks: "passing", delivery: null }, { repo: "mlsys-io/lumid-auth-ui", number: 7, state: "open", url: null, checks: "none", delivery: null }], preview_url: null, as_of: null });
 	const m = parseWorkMap({ work: { e: { prs: [], preview_url: null, as_of: "2026-12-29T10:00:00Z" } } });
 	const frame = (as_of: string, app = "a") => ({ type: "work", app, experiment: "e", work: { prs: [pr()], preview_url: null, as_of } });
 	eq(foldWork(m, "a", frame("2026-12-29T10:05:00Z")).get("e")?.prs.length, 1);
 	eq(foldWork(m, "a", frame("2026-12-29T09:00:00Z")) === m, true, "older");
 	eq(foldWork(m, "a", frame("2026-12-29T10:05:00Z", "b")) === m, true, "another app");
 	eq(parseWorkMap(null).size, 0);
+});
+check("delivery: read as data, kept when a terminal reports, and said in words", () => {
+	const steps = (gate: string, rest = "pending") => [{ name: "checks", state: "done" }, { name: "gate", state: gate }, { name: "canary", state: rest }];
+	const W = (delivery: unknown, over = {}) => parseWork({ prs: [pr({ delivery, ...over })], as_of: "2026-12-29T10:00:00Z" })!;
+	const D = (state: string, over = {}) => W({ state, trial: false, detail: "", steps: [], ...over }).prs[0].delivery!;
+	for (const bad of [null, "x", {}, { state: "odd" }]) eq(W(bad).prs[0].delivery, null, JSON.stringify(bad));
+	eq(D("done", { trial: undefined }).trial, true, "not said to be real");
+	eq(D("failed", { detail: `a\u202E${"b".repeat(300)}`, steps: [{ name: "constructor", state: "done" }, { name: "gate", state: "odd" }, null, { name: "merge", state: "done", x: 1 }] }),
+		{ state: "failed", trial: false, detail: `a${"b".repeat(199)}`, steps: [{ name: "merge", state: "done" }] });
+
+	const m = new Map([["e", W({ state: "running", trial: false, steps: steps("done", "running") })]]);
+	eq(deliveryMoving(m), true); eq(deliveryMoving(new Map([["e", W({ state: "done", trial: false })]])), false); eq(deliveryMoving(new Map()), false);
+	const after = foldWork(m, "a", { app: "a", experiment: "e", work: { prs: [pr({ state: "merged" }), pr({ number: 9 })], as_of: "2026-12-29T10:05:00Z" } }).get("e")!;
+	eq(after.prs.map((p) => [p.number, p.state, p.delivery?.state ?? null]), [[265, "merged", "running"], [9, "open", null]]);
+
+	const words = (state: string, over = {}) => deliveryWords(D(state, over));
+	eq(words("running", { steps: steps("done", "running") }), { text: "Delivery: live for some users first", tone: "running" });
+	eq(words("running").text, "Delivery: starting");
+	eq(words("waiting", { steps: steps("waiting") }), { text: "Delivery: waiting for your approval", tone: "attention" });
+	eq(words("failed", { steps: steps("done", "failed") }), { text: "Delivery failed at: canary", tone: "failing" });
+	eq(words("done").text, "Delivered");
+	for (const s of ["running", "waiting", "done", "failed", "stopped"]) eq(words(s, { trial: true }).text.startsWith("Trial run"), true, s);
+
+	const status = (d: unknown, over = {}) => workStatus(undefined, W(d, over)).text;
+	eq(status({ state: "waiting", trial: false }), "Waiting for your approval");
+	eq(status({ state: "running", trial: false }, { state: "merged" }), "Being delivered");
+	eq(status({ state: "failed", trial: false }, { state: "merged" }), "Delivery failed");
+	eq(status({ state: "failed", trial: false }, { state: "closed" }), "PR closed");
+	eq(status({ state: "failed", trial: true }), "PR open", "a trial run never speaks for the work");
 });
 check("the node's words", () => {
 	const by = terminalsByExperiment([T("a"), T("b", { state: "waiting" }), T("c", { ref: "experiment:other/fix-mcp" }), T("d", { ref: "" }), T("e", { ref: "experiment:lumid-dev/two#v2", state: "busy" })], "lumid-dev");

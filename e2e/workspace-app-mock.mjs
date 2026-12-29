@@ -54,6 +54,9 @@ const PROPOSALS = [{ id: 'flaky-login', hypothesis: 'The login test fails one ti
 const term = (o) => ({ terminal_id: 't-main', name: 'main', machine: 'macbook', project_dir: '', claude_session_id: 's-1', ref: '', state: 'idle', plugin_version: '0.12.0', ...o });
 const TERMINALS = [term({}), term({ terminal_id: 't-review', name: 'review', claude_session_id: 's-2', state: 'waiting', project_dir: '/Users/me/lumid', ref: `experiment:${APP}/task-6` })];
 const iso = (ago) => new Date(Date.now() - ago * 1000).toISOString();
+const STEPS = ['checks', 'image', 'preview', 'gate', 'merge', 'release', 'canary', 'verify'];
+/** A delivery whose first steps are done, the next is `at`, and the rest is still to come. */
+const DELIVERY = (state, n, at, over = {}) => ({ state, trial: false, commit: '0123456789ab', detail: '', steps: STEPS.map((name, i) => ({ name, state: i < n ? 'done' : i === n ? at : 'pending' })), as_of: iso(20), ...over });
 const WORK = () => ({
 	'fix-mcp-memory': { prs: [{ repo: 'acme/tools', number: 265, state: 'open', checks: 'passing', url: 'https://github.com/acme/tools/pull/265' }], preview_url: 'https://preview.example.com/a', as_of: iso(300) },
 	'task-6': { prs: [{ repo: 'acme/tools', number: 266, state: 'open', checks: 'failing', url: 'javascript:alert(1)' }, { repo: 'acme/tools', number: 267, state: 'open', checks: 'running', url: 'http://example.com/267' }], preview_url: 'http://preview.example.com/b', as_of: iso(7200) },
@@ -64,7 +67,7 @@ const ok = (data) => json(200, { ret_code: 0, message: 'ok', data });
 /** labels: the app sets its own words. routes: identity has the section 12 routes. */
 async function context(b, { width, height, phone = false, dark = false, labels = true, routes = true, open = 'ok', resolve = {} }) {
 	const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
-	const st = { reads: { terminals: 0, work: 0 }, opened: [], open, terminals: structuredClone(TERMINALS), unmocked: new Set() };
+	const st = { reads: { terminals: 0, work: 0 }, opened: [], open, terminals: structuredClone(TERMINALS), unmocked: new Set(), work: {} };
 	await ctx.addInitScript((isDark) => {
 		if (isDark) { const on = () => document.documentElement?.classList.add('dark'); on(); document.addEventListener('DOMContentLoaded', on); }
 		// The runs stream, held open here so that a test can send a frame on it or drop it.
@@ -85,7 +88,7 @@ async function context(b, { width, height, phone = false, dark = false, labels =
 		const req = route.request(); const u = new URL(req.url()); const p = decodeURIComponent(u.pathname); const M = '/api/v1/me';
 		if (u.hostname !== 'localhost' && u.hostname !== '127.0.0.1') { offsite.push(req.url()); return route.abort(); }
 		if (routes && p === `${M}/terminals`) { st.reads.terminals++; return route.fulfill(json(200, { terminals: st.terminals })); }
-		if (routes && p === `${M}/apps/${APP}/work`) { st.reads.work++; return route.fulfill(json(200, { work: WORK() })); }
+		if (routes && p === `${M}/apps/${APP}/work`) { st.reads.work++; return route.fulfill(json(200, { work: { ...WORK(), ...st.work } })); }
 		if (routes && req.method() === 'POST' && p.startsWith(`${M}/terminals/`) && p.endsWith('/open')) {
 			st.opened.push({ id: p.split('/').at(-2), body: req.postDataJSON() });
 			if (!/^application\/json/.test(req.headers()['content-type'] || '')) return route.fulfill(json(415, { ret_code: 1415, message: 'send JSON' }));
@@ -184,6 +187,33 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		await page.waitForTimeout(800);
 		assert(st.reads.terminals > before.terminals && st.reads.work > before.work, `${tag} work: both lists are read again when the stream reconnects`);
 		assert(errs.length === 0, `${tag} work: no page errors ${errs.join(' | ').slice(0, 200)}`);
+		await ctx.close();
+	}
+	// 2a. where a pull request's delivery is; looked at again by itself only while one is moving
+	{
+		const { ctx, page, st, errs } = await context(b, { width, height, phone, dark });
+		const PR = (number, state, delivery) => ({ repo: 'acme/tools', number, state, checks: 'passing', url: `https://github.com/acme/tools/pull/${number}`, delivery });
+		const set = (first) => { st.work = { 'fix-mcp-memory': { prs: [PR(265, 'open', first), PR(266, 'merged', DELIVERY('failed', 6, 'failed', { detail: 'the smoke test answered 502 on /api/v1/health three times' })), PR(267, 'open', DELIVERY('done', 8, 'done', { trial: true }))], preview_url: null, as_of: iso(300) } }; };
+		set(DELIVERY('waiting', 3, 'waiting'));
+		await page.clock.install();
+		await page.goto(url('?exp=fix-mcp-memory'), { waitUntil: 'domcontentloaded' });
+		const at = page.locator('[data-exp-work] [data-work-delivery]');
+		await at.first().waitFor({ timeout: 60000 });
+		const text = await page.locator('[data-exp-work]').first().innerText();
+		for (const w of ['Delivery: waiting for your approval', 'Delivery failed at: canary', 'answered 502', 'Trial run finished, nothing was shipped']) assert(text.includes(w), `${tag} delivery: says "${w}"`);
+		assert(await at.first().locator('[data-step]').count() === 8, `${tag} delivery: all eight steps`);
+		assert(await page.evaluate(() => { const e = document.querySelector('[data-exp-work]'); return e.scrollWidth <= e.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1; }), `${tag} delivery: fits the panel`);
+		await page.waitForTimeout(1500);
+		await page.locator('[data-exp-work]').first().scrollIntoViewIfNeeded(); await shot(page, 'delivery');
+		let n = st.reads.work;
+		set(DELIVERY('done', 8, 'done'));
+		await page.clock.runFor(31_000);
+		await page.getByText('Delivered', { exact: true }).first().waitFor({ timeout: 5000 });
+		assert(st.reads.work === n + 1, `${tag} delivery: read once more after 30 s (${n} -> ${st.reads.work})`);
+		n = st.reads.work;
+		await page.clock.runFor(95_000); await page.waitForTimeout(500);
+		assert(st.reads.work === n, `${tag} delivery: not read again once it ended`);
+		assert(errs.length === 0, `${tag} delivery: no page errors ${errs.join(' | ').slice(0, 200)}`);
 		await ctx.close();
 	}
 	// 2b. tracked work's own status, and which cc/ branches count as drafts

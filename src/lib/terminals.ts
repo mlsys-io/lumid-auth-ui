@@ -78,8 +78,27 @@ export function foldTerminal(list: Terminal[], frame: unknown): Terminal[] {
 }
 
 export type Checks = "passing" | "failing" | "running" | "none";
-export interface WorkPR { repo: string; number: number; state: string; checks: Checks; url: string | null }
+/** A pull request's way to production, one run of Lumid's delivery pipeline. `trial`: it only says what it would do. */
+export const DELIVERY_STEPS = { checks: "Checks", image: "Build", preview: "Preview", gate: "Approval", merge: "Merge", release: "Release", canary: "Canary", verify: "Live check" } as const;
+export type DeliveryStepName = keyof typeof DELIVERY_STEPS;
+const STEP_STATES = ["pending", "running", "waiting", "done", "skipped", "failed"] as const;
+const DELIVERY_STATES = ["running", "waiting", "done", "failed", "stopped"] as const;
+export type StepState = (typeof STEP_STATES)[number];
+export interface Delivery { state: (typeof DELIVERY_STATES)[number]; trial: boolean; detail: string; steps: { name: DeliveryStepName; state: StepState }[] }
+export interface WorkPR { repo: string; number: number; state: string; checks: Checks; url: string | null; delivery: Delivery | null }
 export interface Work { prs: WorkPR[]; preview_url: string | null; as_of: string | null }
+
+function parseDelivery(raw: unknown): Delivery | null {
+	const r = obj(raw);
+	const state = DELIVERY_STATES.find((s) => s === r?.state);
+	if (!r || !state) return null;
+	const steps = (Array.isArray(r.steps) ? r.steps : []).slice(0, 20).flatMap((x): Delivery["steps"] => {
+		const name = obj(x)?.name, st = STEP_STATES.find((s) => s === obj(x)?.state);
+		return typeof name === "string" && Object.hasOwn(DELIVERY_STEPS, name) && st ? [{ name: name as DeliveryStepName, state: st }] : [];
+	});
+	// Only a clear "no" makes it a real release.
+	return { state, trial: r.trial !== false, detail: plainText(r.detail, 200), steps };
+}
 
 export function parseWork(raw: unknown): Work | null {
 	const r = obj(raw);
@@ -91,6 +110,7 @@ export function parseWork(raw: unknown): Work | null {
 		return [{
 			repo: plainText(p.repo, 100), number, state: plainText(p.state, 16).toLowerCase(), url: safeHttps(p.url),
 			checks: p.checks === "passing" || p.checks === "failing" || p.checks === "running" ? p.checks : "none",
+			delivery: parseDelivery(p.delivery),
 		}];
 	});
 	return { prs, preview_url: safeHttps(r.preview_url), as_of: typeof r.as_of === "string" && Number.isFinite(Date.parse(r.as_of)) ? r.as_of : null };
@@ -103,7 +123,12 @@ export function parseWorkMap(raw: unknown): WorkMap {
 	return out;
 }
 
-/** One `work` frame laid on an app's map; an older report never replaces a newer one. */
+/** Something is on its way to production, so the page should look again soon: no frame says how a delivery moves. */
+export const deliveryMoving = (map: WorkMap): boolean =>
+	[...map.values()].some((w) => w.prs.some((p) => p.delivery?.state === "running" || p.delivery?.state === "waiting"));
+
+/** One `work` frame laid on an app's map; an older report never replaces a newer one. A frame comes from the terminal,
+ *  which knows nothing of deliveries, so a pull request keeps the one it had. */
 export function foldWork(map: WorkMap, app: string, frame: unknown): WorkMap {
 	const f = obj(frame);
 	const id = typeof f?.experiment === "string" ? f.experiment : "";
@@ -111,7 +136,8 @@ export function foldWork(map: WorkMap, app: string, frame: unknown): WorkMap {
 	if (!w) return map;
 	const had = map.get(id);
 	if (had?.as_of && w.as_of && Date.parse(w.as_of) < Date.parse(had.as_of)) return map;
-	return new Map(map).set(id, w);
+	const prs = w.prs.map((p) => ({ ...p, delivery: p.delivery ?? had?.prs.find((x) => x.repo === p.repo && x.number === p.number)?.delivery ?? null }));
+	return new Map(map).set(id, { ...w, prs });
 }
 
 /** The experiment a terminal is on, when it is one of this app's (its version, if any, is dropped). */
@@ -154,6 +180,23 @@ export function prWords(p: WorkPR): string {
 }
 export const prTone = (p: WorkPR): WorkTone => (p.state === "merged" ? "ok" : p.state === "closed" ? "idle" : CHECK_TONE[p.checks]);
 
+const STEP_DOING: Record<DeliveryStepName, string> = {
+	checks: "running checks", image: "building", preview: "starting the preview", gate: "waiting for your approval",
+	merge: "merging", release: "releasing", canary: "live for some users first", verify: "checking it live",
+};
+/** Where a delivery is, in words. A trial run always says that it is one. */
+export function deliveryWords(d: Delivery): { text: string; tone: WorkTone } {
+	const at = (s: StepState) => d.steps.find((x) => x.state === s)?.name;
+	const what = d.trial ? "Trial run" : "Delivery";
+	switch (d.state) {
+		case "waiting": return d.trial ? { text: "Trial run: waiting at approval", tone: "idle" } : { text: "Delivery: waiting for your approval", tone: "attention" };
+		case "running": { const s = at("running"); return { text: `${what}: ${s ? STEP_DOING[s] : "starting"}`, tone: d.trial ? "idle" : "running" }; }
+		case "done": return d.trial ? { text: "Trial run finished, nothing was shipped", tone: "idle" } : { text: "Delivered", tone: "ok" };
+		case "stopped": return { text: `${what} stopped by a person`, tone: "idle" };
+		case "failed": { const s = at("failed"); return { text: `${what} failed${s ? ` at: ${DELIVERY_STEPS[s].toLowerCase()}` : ""}`, tone: d.trial ? "attention" : "failing" }; }
+	}
+}
+
 /** The node's one line for the work: the pull request, or how many and the check that matters most; and the preview. */
 export function workLine(w: Work | undefined): { text: string; tone: WorkTone } | null {
 	if (!w) return null;
@@ -173,7 +216,12 @@ export function workStatus(terminals: Terminal[] | undefined, w: Work | undefine
 	const prs = w?.prs ?? [], live = prs.filter((p) => !ended(p));
 	const PRs = (n: number) => (n === 1 ? "PR" : `${n} PRs`);
 	if (terminals?.[0]?.state === "waiting") return { text: "Open in a terminal, needs you", tone: "attention" };
+	// A trial run ships nothing, so it never speaks for the work.
+	const real = prs.filter((p) => p.state !== "closed").flatMap((p) => (p.delivery && !p.delivery.trial ? [p.delivery.state] : []));
+	if (real.includes("failed")) return { text: "Delivery failed", tone: "failing" };
+	if (real.includes("waiting")) return { text: "Waiting for your approval", tone: "attention" };
 	if (live.some((p) => p.checks === "failing")) return { text: "Checks failing", tone: "failing" };
+	if (real.includes("running")) return { text: "Being delivered", tone: "running" };
 	if (terminals?.length) return { text: "Open in a terminal", tone: "running" };
 	if (live.length) return { text: `${PRs(live.length)} open`, tone: "running" };
 	const merged = prs.filter((p) => p.state === "merged").length;
