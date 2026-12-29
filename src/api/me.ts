@@ -547,8 +547,11 @@ export const me = {
   // A brand-new app in your account from the research-app starter (identity
   // v0.5.532+ / scheduler new_app): 202 + an intent; it shows in Your Apps as
   // installing, then ready. Nothing is published and nothing runs.
-  newApp: (body: { name: string; title?: string; summary?: string }) =>
+  // From a template: `template` names it, `fields` are its form's values by spec path ("agents.analyst.model" → value).
+  newApp: (body: { name: string; title?: string; summary?: string; template?: { app: string; owner?: string; id: string }; fields?: Record<string, string> }) =>
     call<{ intent_id: string; app: string }>("POST", "/apps/new", body),
+  // What published apps offer under New app: {templates: [{id, app, owner, title, about, fields}]}.
+  appTemplates: () => call<unknown>("GET", "/app-templates"),
   // visibility: "public" lists it in the Marketplace, "private" keeps it to
   // you, omitted keeps what it was (identity v0.5.532+).
   // Make your own copy of an installed app you don't own (identity MeAppFork): xp.io forks its repo into the
