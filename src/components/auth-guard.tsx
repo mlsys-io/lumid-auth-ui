@@ -2,7 +2,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import React from 'react';
 import BrandLoader from './BrandLoader';
-import { isOAuthContinuation, isSafeReturnTo } from '../lib/return-to';
+import { isOAuthContinuation, isSafeReturnTo, needsFullLoad } from '../lib/return-to';
 
 // Re-exported: callback.tsx, redeem-invite.tsx and connect-google.tsx import them from here.
 export { isOAuthContinuation, isSafeReturnTo };
@@ -14,7 +14,7 @@ interface AuthGuardProps {
 
 /** Go to a vetted return_to. Server paths need a real navigation; SPA paths don't. */
 export function goReturnTo(raw: string, navigate: (to: string, opts?: { replace?: boolean }) => void) {
-	if (isOAuthContinuation(raw)) {
+	if (needsFullLoad(raw)) {
 		window.location.replace(raw);
 		return;
 	}
@@ -95,8 +95,8 @@ export function AuthGuard({ children, requireAuth = true }: AuthGuardProps) {
 		// default (`/app` for regular users, `/dashboard` for admins)
 		// so phishy external URLs can't use /auth/login as a bounce.
 		const returnTo = new URLSearchParams(location.search).get('return_to');
-		if (isOAuthContinuation(returnTo)) {
-			// Served by identity, not the SPA: a <Navigate> would stay client-side.
+		if (needsFullLoad(returnTo)) {
+			// Served by identity or nginx, not the SPA: a <Navigate> would stay client-side.
 			window.location.replace(returnTo!);
 			return <BrandLoader />;
 		}
