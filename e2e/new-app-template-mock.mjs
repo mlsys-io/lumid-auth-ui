@@ -20,7 +20,7 @@ const TEMPLATES = [
 async function open(b, { width = 1280, dark = false, templates = 'ok', taken = [], publish = 'i2' } = {}) {
 	const ctx = await b.newContext({ viewport: { width, height: 900 }, colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
 	const st = { posts: [], errors: [] };
-	await ctx.addInitScript((isDark) => { if (isDark) document.addEventListener('DOMContentLoaded', () => document.documentElement.classList.add('dark')); }, dark);
+	await ctx.addInitScript((isDark) => { if (isDark) { const on = () => document.documentElement?.classList.add('dark'); on(); document.addEventListener('DOMContentLoaded', on); setInterval(on, 100); } }, dark);
 	await ctx.route('**/*', async (route) => {
 		const u = new URL(route.request().url());
 		if (u.hostname !== 'localhost') return route.abort();
@@ -52,6 +52,8 @@ try {
 		await group.getByRole('radio', { name: /Workspace/ }).click();
 		const name = page.locator('[data-tpl-field=title]');
 		assert((await name.inputValue()) === 'Workspace', 'the name is filled in');
+		assert(JSON.stringify(await group.getByRole('radio').evaluateAll((r) => r.map((x) => x.getAttribute('aria-checked')))) === '["false","true","false"]', 'only the chosen card is marked');
+		await page.waitForTimeout(400); // the cards fade
 		assert((await page.locator('[data-tpl-id]').innerText()).includes('workspace'), 'the id is shown');
 		await page.screenshot({ path: `${OUT}/desktop.png` });
 		await page.locator('[data-tpl-create]').click();
@@ -88,6 +90,7 @@ try {
 		const { ctx, page, st } = await open(b, { width: 390, dark: true });
 		await page.getByRole('radio', { name: /Workspace/ }).click();
 		assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll at phone width');
+		await page.waitForTimeout(400);
 		await page.screenshot({ path: `${OUT}/phone-dark.png` });
 		assert(st.errors.length === 0, `no page error ${st.errors.join('; ')}`);
 		await ctx.close();
