@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { deletingIn, WORKFLOW_DELETING_EVENT } from "@/lib/delete-workflow";
 import { me, type MeWorkflowRow } from "@/api/me";
 import { readAppSpec, type AppSpec } from "@/lib/app-spec";
+import { rememberLabels } from "@/lib/app-labels";
 import { loopOfRow } from "@/hooks/useWorkflowColors";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
 import { APP_CHANGED_EVENT, type AppChanged } from "@/lib/app-refresh";
@@ -77,6 +78,7 @@ export function useAppGraph(app: string) {
 		}
 		const g: AppGraph = { text, sha, spec: prev && prev.text === text ? prev.spec : readAppSpec(text), rows, editable };
 		cache.set(app, g);
+		if (cfg.status === "fulfilled") rememberLabels(app, g.spec.labels);
 		if (live.current && onScreen.current === app) {
 			setGraph(g);
 			setError(cfg.status === "rejected" ? "Couldn't read this app's spec" : null);

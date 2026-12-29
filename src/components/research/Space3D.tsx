@@ -36,6 +36,7 @@ import { ancestorsOf, childrenOf, defaultCollapsed, TREE_COL, rowHeight } from "
 import { cn } from "@/lib/utils";
 import { RUN_LEAF_PATH, runDotCloud, type DotPlace } from "@/lib/run-dots";
 import { MouseHelp } from "@/components/research/MapHelp";
+import type { AppWords } from "@/lib/app-labels";
 
 
 export interface Space3DProps {
@@ -81,6 +82,8 @@ export interface Space3DProps {
 	/** Flat, left-to-right view (the Tree option); remount (key) to switch. */
 	flat?: boolean;
 	legend?: ReactNode;
+	/** The app's own words, for the map's help (lib/app-labels). */
+	words?: AppWords;
 	/** A control that sits first in the corner controls (the map's Tilted | Flat chip). */
 	extraControls?: ReactNode;
 }
@@ -196,7 +199,7 @@ const BOB_MS = 5200, BOB_SPREAD_MS = 1800;
 // A mouse left still this long over empty space counts as idle (the space turns).
 const POINTER_REST_MS = 3000;
 
-export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, onWarm, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard, legend, extraControls, flat = false }: Space3DProps) {
+export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, onWarm, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard, legend, words, extraControls, flat = false }: Space3DProps) {
 	const HOME_CAM = flat ? HOME_FLAT : HOME;
 	const insetRef = useRef(insetBottom);
 	insetRef.current = insetBottom;
@@ -1552,7 +1555,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				<CtlButton label="Zoom out" onClick={() => zoomStep(1 / 1.2)}><Minus className="w-3.5 h-3.5" /></CtlButton>
 				<CtlButton label="Back to the start" onClick={reset}><RotateCcw className="w-3.5 h-3.5" /></CtlButton>
 				{legend}
-				<MouseHelp />
+				<MouseHelp words={words} />
 			</div>
 			{/* How to use it — until the first time you do. */}
 			{/* On a card-coloured backing, and no label sits under it (reserved). */}

@@ -58,6 +58,9 @@ export interface RefResolve {
 	session_id?: string | null;
 	/** chat refs: has cc/<thread> been pushed yet? */
 	pushed?: boolean;
+	/** Experiment refs with working notes (section 12.2, the owner only): where its newest Claude session ran. */
+	machine?: string;
+	project_dir?: string;
 }
 
 /** Tolerate the identity envelope ({data: …}) as well as the bare shape. */
@@ -123,6 +126,25 @@ export function openBlock(r: Pick<RefResolve, "ref" | "checkout" | "session_id" 
 	return `[ -d ${dir}/.git ] || git clone -q ${sh(r.clone_url)} ${dir}\n${move}\n${open}`;
 }
 
+// ── the session behind an experiment (section 12.2) ───────────────────────────
+
+/** A session id that is one: it goes into a shell line. */
+const SESSION = /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/;
+const hasControl = (s: string) => /\p{C}/u.test(s);
+
+/** Continue the session where it ran: `claude --resume` finds it only from the folder it started in. Null when the
+ *  look-up didn't say both, or said something that is not a session id and a full path. */
+export function resumeCommand(r: Pick<RefResolve, "session_id" | "project_dir">): string | null {
+	const { session_id: id, project_dir: dir } = r;
+	if (typeof id !== "string" || !SESSION.test(id) || typeof dir !== "string" || !dir.startsWith("/") || dir.length > 1024 || hasControl(dir)) return null;
+	return `cd ${sh(dir)} && claude --resume ${sh(id)}`;
+}
+
+/** Open a session that is already running in the background (`claude attach` takes only those). */
+export function attachCommand(sessionId: string | null | undefined): string | null {
+	return typeof sessionId === "string" && SESSION.test(sessionId) ? `claude attach ${sh(sessionId)}` : null;
+}
+
 export interface Blocks {
 	/** Block 1, "Set up this computer (once)": the token, the git credential and `claude mcp add`. */
 	machine: string;
@@ -154,22 +176,26 @@ export function pushWords(r: Pick<RefResolve, "is_owner"> | null | undefined): s
 	return r.is_owner === true ? OWNER_PUSH_WORDS : VISITOR_PUSH_WORDS;
 }
 
+/** The app's own nouns (lib/app-labels AppWords, as much of it as is needed here); the normal ones when absent. */
+export interface RefNouns { one: (n: "workflow" | "experiment" | "version" | "run") => string }
+const PLAIN: RefNouns = { one: (n) => n };
+
 /** "Open this workflow", "Open this run", … — block 2's heading. */
-export function openTitle(ref: string): string {
+export function openTitle(ref: string, L: RefNouns = PLAIN): string {
 	const kind = ref.split(":")[0];
-	const noun: Record<string, string> = { app: "app", workflow: "workflow", run: "run", experiment: "experiment", chat: "conversation" };
-	if (kind === "experiment" && /#/.test(ref)) return "Open this version";
+	const noun: Record<string, string> = { app: "app", workflow: L.one("workflow"), run: L.one("run"), experiment: L.one("experiment"), chat: "conversation" };
+	if (kind === "experiment" && /#/.test(ref)) return `Open this ${L.one("version")}`;
 	return `Open this ${noun[kind] ?? "object"}`;
 }
 
 /** What the object is called in the dialog's title, in words. */
-export function refWords(ref: string): string {
+export function refWords(ref: string, L: RefNouns = PLAIN): string {
 	let m: RegExpMatchArray | null;
 	if ((m = ref.match(/^app:(.+)$/))) return `the app ${m[1]}`;
-	if ((m = ref.match(/^workflow:[^/]+\/(.+)$/))) return `the workflow ${m[1]}`;
-	if ((m = ref.match(/^run:[^/]+\/([^@]+)@(.+)$/))) return `this run of ${m[1]}`;
-	if ((m = ref.match(/^experiment:[^/]+\/([^#]+)#(.+)$/))) return `version ${m[2]} of the experiment ${m[1]}`;
-	if ((m = ref.match(/^experiment:[^/]+\/(.+)$/))) return `the experiment ${m[1]}`;
+	if ((m = ref.match(/^workflow:[^/]+\/(.+)$/))) return `the ${L.one("workflow")} ${m[1]}`;
+	if ((m = ref.match(/^run:[^/]+\/([^@]+)@(.+)$/))) return `this ${L.one("run")} of ${m[1]}`;
+	if ((m = ref.match(/^experiment:[^/]+\/([^#]+)#(.+)$/))) return `${L.one("version")} ${m[2]} of the ${L.one("experiment")} ${m[1]}`;
+	if ((m = ref.match(/^experiment:[^/]+\/(.+)$/))) return `the ${L.one("experiment")} ${m[1]}`;
 	if (ref.startsWith("chat:")) return "this conversation";
 	return ref;
 }
@@ -190,6 +216,12 @@ export type ContinueState =
 
 export const SAVING_WORDS = "Saving your session to git…";
 export const ALREADY_WORDS = "Already saving your session to git. This will update when it finishes.";
+
+/** The app a ref names; null for a chat. */
+export function refApp(ref: string): string | null {
+	const m = ref.match(/^(?:app|workflow|run|experiment):([^/]+)/);
+	return m && SLUG.test(m[1]) ? m[1] : null;
+}
 
 /** The thread id of a chat ref, or null. */
 export function chatThread(ref: string): string | null {
@@ -368,6 +400,13 @@ export function badgeHead(s: AppGitState): GitHead | null {
 
 export function draftBranches(s: AppGitState): string[] {
 	return Object.keys(s.heads).filter(isDraftBranch).sort();
+}
+
+/** The drafts the header counts. In an app that tracks its Claude Code work as experiments, `cc/<experiment>` is that
+ *  work's own branch (CLAUDE-CODE.md section 12.2), shown on its experiment, so it is not one more draft. `experiments`:
+ *  null = not such an app (every branch counts); "reading" = not known yet, so no cc/ branch is counted. */
+export function countedDrafts(s: AppGitState, experiments: ReadonlySet<string> | "reading" | null): string[] {
+	return draftBranches(s).filter((b) => !(experiments && b.startsWith("cc/") && (experiments === "reading" || experiments.has(b.slice(3)))));
 }
 
 export function clientWords(client?: string): string {

@@ -20,6 +20,7 @@ import type { AppSpec, FeedbackMetric, FeedbackStep, GoalLimit } from "@/lib/app
 import { experimentLoop, humanId } from "@/lib/research-map";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
 import { gpuOfRow } from "@/lib/measured-by";
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 
 /** A feedback step as the grid needs it. */
 export interface EvidenceStepSpec { step: string; gate?: string; service?: string; metrics: Array<Pick<FeedbackMetric, "name"> & Partial<Omit<FeedbackMetric, "name">>> }
@@ -549,9 +550,9 @@ export function cellWords(c: EvidenceCell, s: EvidenceStep): string {
 
 /** A step's footer: "12 runs · $0.40" — "results" when the numbers came
  *  from the state's means (a result isn't always its own run). */
-export function stepFootWords(s: EvidenceStep, fromState = false): string {
-	if (!s.runs) return fromState ? "No results yet" : "No runs yet";
-	const parts = [plural(s.runs, fromState ? "result" : "run")];
+export function stepFootWords(s: EvidenceStep, fromState = false, L: AppWords = NORMAL_WORDS): string {
+	if (!s.runs) return fromState ? "No results yet" : `No ${L.many("run")} yet`;
+	const parts = [fromState ? plural(s.runs, "result") : L.n(s.runs, "run")];
 	if (s.cost_usd > 0) parts.push(usd(s.cost_usd));
 	return parts.join(" · ");
 }
@@ -564,9 +565,9 @@ export function stepPassWords(s: EvidenceStep): string {
 }
 
 /** The one button: "Run the 3 ready versions through Sandbox (about 3 runs)". */
-export function nextWords(n: EvidenceNext): string {
-	const who = n.runs === 1 ? `Run ${n.labels[0]}` : `Run the ${n.runs} ready versions`;
-	return `${who} through ${n.label} (about ${plural(n.runs, "run")})`;
+export function nextWords(n: EvidenceNext, L: AppWords = NORMAL_WORDS): string {
+	const who = n.runs === 1 ? `Run ${n.labels[0]}` : `Run the ${n.runs} ready ${L.many("version")}`;
+	return `${who} through ${n.label} (about ${L.n(n.runs, "run")})`;
 }
 
 /** Versions with a run going or queued for this experiment, from the app's queue. */
@@ -583,7 +584,7 @@ export function runningVersions(rows: Array<{ experiment_id?: string | null; sta
 
 /** "Best so far: A — Held out score 0.7 at Stress test" (the step is named only
  *  when there is more than one). "" when nothing has a number yet. */
-export function bestWords(ev: Evidence): string {
+export function bestWords(ev: Evidence, L: AppWords = NORMAL_WORDS): string {
 	const b = ev.best;
 	if (!b) return "";
 	const st = ev.steps.find((s) => s.step === b.step)!;
@@ -596,7 +597,7 @@ export function bestWords(ev: Evidence): string {
 			+ `${b.decidedBy.label} decides (${fmtMetricValue(b.decidedBy.value, b.decidedBy.unit, b.decidedBy.name)})`;
 	}
 	if (others > 0) {
-		return `${others + 1} versions tie at ${num}${at} — it can't tell them apart. Add a metric that can, or a harder test.`;
+		return `${others + 1} ${L.many("version")} tie at ${num}${at} — it can't tell them apart. Add a metric that can, or a harder test.`;
 	}
 	return `Best so far: ${label} — ${num}${at}`;
 }
@@ -648,7 +649,7 @@ export function runFailureWords(reason: string): string {
  * the run's reason (the runs feed; 2026-12-09, a version the simulator refused
  * showed only "—" and the panel went on to "compare them").
  */
-export function answerOf(ev: Evidence, decided = false, runFailed?: ReadonlyMap<string, string>): Answer {
+export function answerOf(ev: Evidence, decided = false, runFailed?: ReadonlyMap<string, string>, L: AppWords = NORMAL_WORDS): Answer {
 	const st = ev.steps.find((s) => s.step === ev.best?.step) ?? [...ev.steps].reverse().find((s) => !s.flag) ?? ev.steps[0];
 	const pairs = ev.versions.map((v) => /^(.{1,32}?) = (.+)$/.exec(v.label));
 	const shared = pairs.every((p) => p && p[1] === pairs[0]![1]) && pairs.length > 0;
@@ -670,7 +671,7 @@ export function answerOf(ev: Evidence, decided = false, runFailed?: ReadonlyMap<
 		return { id: v.id, label: short.get(v.id) ?? v.label, value, mark, ...(!prev && at?.value != null ? { n: at.value } : {}), ...(prev ? { earlier: prev.s.label } : {}),
 			...(!prev && at?.gpu ? { gpu: at.gpu } : {}),
 			...(failed ? { why: `didn't pass ${failed.s.label}${failed.c?.reason ? ` — ${failed.c.reason}` : ""}` } : {}),
-			...(broke != null ? { why: `its run failed ${runFailureWords(broke)}`.trim() } : {}),
+			...(broke != null ? { why: `its ${L.one("run")} failed ${runFailureWords(broke)}`.trim() } : {}),
 			...(!failed && broke == null && overWhy ? { why: overWhy } : {}) };
 	});
 	let lead = "", why = "";
@@ -680,7 +681,7 @@ export function answerOf(ev: Evidence, decided = false, runFailed?: ReadonlyMap<
 		const others = (b.tied ?? [b.version]).filter((x) => x !== b.version);
 		if (others.length && !b.decidedBy) {
 			const all = b.tied ?? [b.version, ...others];
-			lead = `${all.length} versions tie at ${num}`;
+			lead = `${all.length} ${L.many("version")} tie at ${num}`;
 			why = `${andList(all.map((x) => short.get(x) ?? humanId(x)))}; nothing tells them apart yet`;
 		} else {
 			lead = `${short.get(b.version) ?? humanId(b.version)} ${decided ? "wins" : "leads"} — ${num}`;
@@ -690,16 +691,16 @@ export function answerOf(ev: Evidence, decided = false, runFailed?: ReadonlyMap<
 		}
 	}
 	if (!b && ev.over.size) {
-		lead = `No version is within the limit yet`;
-		why = `${andList(ev.limits.map(limitWords))}; ${ev.over.size === 1 ? "1 version is" : `${ev.over.size} versions are`} over it`;
+		lead = `No ${L.one("version")} is within the limit yet`;
+		why = `${andList(ev.limits.map(limitWords))}; ${ev.over.size === 1 ? `1 ${L.one("version")} is` : `${ev.over.size} ${L.many("version")} are`} over it`;
 	} else if (b && ev.over.size) {
-		why = [why, `${ev.over.size === 1 ? "1 version is" : `${ev.over.size} versions are`} over the limit and not ranked`].filter(Boolean).join("; ");
+		why = [why, `${ev.over.size === 1 ? `1 ${L.one("version")} is` : `${ev.over.size} ${L.many("version")} are`} over the limit and not ranked`].filter(Boolean).join("; ");
 	}
 	const runs = ev.steps.reduce((n, s) => n + s.runs, 0);
 	const cost = ev.steps.reduce((n, s) => n + s.cost_usd, 0);
-	const foot = !runs ? (ev.fromState ? "No results yet" : "No runs yet") : [plural(runs, ev.fromState ? "result" : "run"), ...(cost > 0 ? [usd(cost)] : [])].join(" · ");
+	const foot = !runs ? (ev.fromState ? "No results yet" : `No ${L.many("run")} yet`) : [ev.fromState ? plural(runs, "result") : L.n(runs, "run"), ...(cost > 0 ? [usd(cost)] : [])].join(" · ");
 	const metricLabel = (st?.metricLabel || st?.label || "") + (ev.steps.length > 1 && st ? ` at ${st.label}` : "");
-	return { header: shared ? pairs[0]![1] : "Version", metricLabel, higherIsBetter: st?.higherIsBetter ?? true, lead, why, rows, foot };
+	return { header: shared ? pairs[0]![1] : L.One("version"), metricLabel, higherIsBetter: st?.higherIsBetter ?? true, lead, why, rows, foot };
 }
 
 /**

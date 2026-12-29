@@ -4,6 +4,7 @@
 // nothing else — the runs start when the reader presses "Run the N untried
 // versions" in the experiment's panel (manual dispatch).
 
+import { useAppWords } from "@/hooks/useAppWords";
 import { valueProblem } from "@/lib/form-checks";
 import { uniqueMetricLabels } from "@/lib/compare-sides";
 import { useEffect, useMemo, useState } from "react";
@@ -47,6 +48,7 @@ import { cn } from "@/lib/utils";
 export function TrySetupsBody({ app, wf, spec, onCreated }: {
 	app: string; wf: SpecWorkflow; spec: AppSpec; onCreated: (experimentId: string) => void;
 }) {
+	const L = useAppWords(app);
 	// The inputs a run can set (null while reading the steps file).
 	const [inputs, setInputs] = useState<string[] | null>(null);
 	useEffect(() => {
@@ -189,10 +191,10 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 				arms,
 			} as Parameters<typeof me.upsertExperiment>[1]);
 			window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["experiments"] } }));
-			toast.success(`${arms.length} versions ready`, { description: `Nothing has run yet. Press “Run the ${arms.length} untried versions” when you're ready.` });
+			toast.success(`${arms.length} ${L.many("version")} ready`, { description: `Nothing has run yet. Press “Run the ${arms.length} untried ${L.many("version")}” when you're ready.` });
 			onCreated(id);
 		} catch (e) {
-			toast.error("Couldn't set up the experiment", { description: plainCause(String((e as Error).message || e)) });
+			toast.error(`Couldn't set up the ${L.one("experiment")}`, { description: plainCause(String((e as Error).message || e)) });
 		} finally { setBusy(false); }
 	};
 	const chip = (v: string, on: boolean, flip: (v: string) => void = toggle) => (
@@ -208,10 +210,10 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 			) : noInputs ? (
 				// Nothing to vary: say so, and offer the two ways to fix it.
 				<div className="space-y-2 rounded-lg border border-ember-200 bg-ember-50 px-3 py-2.5" data-no-inputs>
-					<p className="text-caption text-ink-800">{wfLabel(wf)} has no inputs, so every version would run exactly the same. Make the setting you want to try an input first (a city, a model, a threshold) — then come back here.</p>
+					<p className="text-caption text-ink-800">{wfLabel(wf)} has no inputs, so every {L.one("version")} would run exactly the same. Make the setting you want to try an input first (a city, a model, a threshold) — then come back here.</p>
 					<div className="flex flex-wrap items-center gap-3">
 						<Button size="sm" variant="secondary" onClick={() => openEditWorkflow(app, wf.id, "inputs")}>Add an input…</Button>
-						<AskChatLink onClick={askChat}>or ask the chat to add it and set up the experiment</AskChatLink>
+						<AskChatLink onClick={askChat}>or ask the chat to add it and set up the {L.one("experiment")}</AskChatLink>
 					</div>
 				</div>
 			) : (
@@ -239,7 +241,7 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 							{bad && <p className="text-caption text-brick-700" role="alert" data-value-problem>{bad}</p>}
 						</div>
 					</Field>
-					<Field label="And across" htmlFor="ts-vary2" hint={choice2 ? choice2.about ?? "One version per combination of the two settings' values." : "A second setting makes a grid: one version per combination."}>
+					<Field label="And across" htmlFor="ts-vary2" hint={choice2 ? choice2.about ?? `One ${L.one("version")} per combination of the two settings' values.` : `A second setting makes a grid: one ${L.one("version")} per combination.`}>
 						<select id="ts-vary2" value={choice2 ? key2 : ""} onChange={(e) => pick2(e.target.value)} className={fieldCls} data-grid-setting>
 							<option value="">nothing else</option>
 							{choices.filter((c) => c.key !== key).map((c) => <option key={c.key} value={c.key}>{c.label ?? c.title}</option>)}
@@ -275,21 +277,21 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 							<Field label="Judged on" htmlFor="ts-metric">
 								<select id="ts-metric" value={metric} onChange={(e) => { setMetric(e.target.value); setChangingMetric(false); }} className={fieldCls}>
 									{!metrics.some((m) => m.name === metric) && <option value="">Pick a number…</option>}
-									{metrics.map((m) => <option key={m.name} value={m.name}>{metricLabels[m.name] ?? humanMetric(m.name).label} — {m.from === "feedback" ? `${m.better} is better` : "from its last run"}</option>)}
+									{metrics.map((m) => <option key={m.name} value={m.name}>{metricLabels[m.name] ?? humanMetric(m.name).label} — {m.from === "feedback" ? `${m.better} is better` : `from its last ${L.one("run")}`}</option>)}
 								</select>
 							</Field>
 						) : (
 							<Field label="Judged on" htmlFor="ts-metric" hint="It has reported no numbers yet — run it once, or type the name of one it returns.">
-								<input id="ts-metric" value={metric} onChange={(e) => setMetric(e.target.value.trim())} placeholder="a number its runs report" className={cn(fieldCls, "font-mono")} />
+								<input id="ts-metric" value={metric} onChange={(e) => setMetric(e.target.value.trim())} placeholder={`a number its ${L.many("run")} report`} className={cn(fieldCls, "font-mono")} />
 							</Field>
 						)}
 					</div>
-					<Field label="Name" optional htmlFor="ts-name" hint={name.trim() ? `Shown as “${experimentNameWords(experimentId({ name, workflow: wf.id, settings: [] }))}”.` : "Leave it empty and the name says the workflow and what it changes."}>
+					<Field label="Name" optional htmlFor="ts-name" hint={name.trim() ? `Shown as “${experimentNameWords(experimentId({ name, workflow: wf.id, settings: [] }))}”.` : `Leave it empty and the name says the ${L.one("workflow")} and what it changes.`}>
 						<input id="ts-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="e.g. Max concurrency on GB10" className={fieldCls} />
 					</Field>
 					{question && arms.length >= 2 && (
 						<p className="rounded-lg bg-ink-50 px-3 py-2 text-caption text-ink-700" data-question>
-							Asks: <span className="text-ink-900">{question}</span> — {arms.length} versions: {grid
+							Asks: <span className="text-ink-900">{question}</span> — {arms.length} {L.many("version")}: {grid
 								? gridAsksWords({ title: choice!.title, values: [...new Set(picked.map((v) => v.trim()).filter(Boolean))] }, { title: choice2!.title, values: [...new Set(picked2.map((v) => v.trim()).filter(Boolean))] })
 								: arms.map((a) => a.description.split(" = ").pop()).join(" · ")}
 						</p>
@@ -300,16 +302,16 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 							<button type="button" className="font-medium underline underline-offset-2" onClick={() => setExcluded(refused.map((r) => r.id))}>Leave them out</button>
 						</p>
 					)}
-					{excluded.length > 0 && <p className="text-caption text-ink-600" data-gpu-left-out>{excluded.length} version{excluded.length === 1 ? "" : "s"} left out because the GPU would refuse {excluded.length === 1 ? "it" : "them"}.</p>}
+					{excluded.length > 0 && <p className="text-caption text-ink-600" data-gpu-left-out>{L.n(excluded.length, "version")} left out because the GPU would refuse {excluded.length === 1 ? "it" : "them"}.</p>}
 					{estimate && arms.length >= 2 && <p className="text-caption text-ink-700" data-gpu-estimate>Expect: {estimate}.</p>}
 					{tooMany && <p className="rounded-lg border border-ember-200 bg-ember-50 px-3 py-2 text-caption text-ember-700" data-grid-warning>{tooMany}</p>}
-					{needsData && !data && <p className="text-caption text-ember-700">This workflow names no data to run on — add it in its definition first.</p>}
+					{needsData && !data && <p className="text-caption text-ember-700">This {L.one("workflow")} names no data to run on — add it in its definition first.</p>}
 				</>
 			)}
 			<div className="flex flex-wrap items-center gap-2 border-t border-ink-100 pt-3">
 				{!noInputs && <AskChatLink onClick={askChat}>or describe it in chat</AskChatLink>}
-				<span className="ml-auto text-caption text-ink-600">{gridShort ? "Two values or more on each" : arms.length >= 2 ? `${arms.length} versions${data ? ` on ${data}` : ""}${isGpuExperiment ? " · each a real GPU run" : ""}` : noInputs ? "" : "Two values or more"}</span>
-				{!noInputs && <Button variant="accent" size="sm" onClick={create} disabled={!ready || busy}>{busy ? "Setting up…" : "Set up the experiment"}</Button>}
+				<span className="ml-auto text-caption text-ink-600">{gridShort ? "Two values or more on each" : arms.length >= 2 ? `${arms.length} ${L.many("version")}${data ? ` on ${data}` : ""}${isGpuExperiment ? ` · each a real GPU ${L.one("run")}` : ""}` : noInputs ? "" : "Two values or more"}</span>
+				{!noInputs && <Button variant="accent" size="sm" onClick={create} disabled={!ready || busy}>{busy ? "Setting up…" : `Set up the ${L.one("experiment")}`}</Button>}
 			</div>
 		</div>
 	);
@@ -319,8 +321,9 @@ export function TrySetupsBody({ app, wf, spec, onCreated }: {
 export default function TrySetups({ app, wf, spec, onClose, onCreated }: {
 	app: string; wf: SpecWorkflow; spec: AppSpec; onClose: () => void; onCreated: (experimentId: string) => void;
 }) {
+	const L = useAppWords(app);
 	return (
-		<FormDialog size="sm" label="New experiment" title="New experiment" description={wfLabel(wf)} onClose={onClose}>
+		<FormDialog size="sm" label={`New ${L.one("experiment")}`} title={`New ${L.one("experiment")}`} description={wfLabel(wf)} onClose={onClose}>
 			<TrySetupsBody app={app} wf={wf} spec={spec} onCreated={onCreated} />
 		</FormDialog>
 	);

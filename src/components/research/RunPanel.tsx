@@ -16,6 +16,7 @@
 // three columns. The address is still the run's (`/w/:loop/r/:runId`), so links, reloads and Back keep
 // working. An address may be the time Run now was pressed: `resolveRun` opens the run that press became.
 
+import { useAppWords } from "@/hooks/useAppWords";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ClaudeCodeButton from "@/components/claude-code/ClaudeCodeButton";
 import { refForRun } from "@/lib/claude-code";
@@ -41,7 +42,7 @@ import { liveRunLine, siteWords, type LiveJob } from "@/lib/run-live";
 import { runAnswer, runFiles, runFitWarning, runMark, runOutputs, runSaid } from "@/lib/run-answer";
 import { cycleStatus, runStatus } from "@/lib/runStatus";
 import { inputsWords } from "@/lib/workflow-inputs";
-import { DISCARD_HINT, KEEP_HINT, runningOnWords } from "@/lib/run-words";
+import { discardHint, keepHint, runningOnWords } from "@/lib/run-words";
 import { cn } from "@/lib/utils";
 
 const ask = (prompt: string, context: Record<string, unknown>) =>
@@ -62,6 +63,7 @@ export default function RunPanel({ app, loop, runId, version, intent, title, onC
 	onResolved: (ts: string, live: boolean) => void;
 	style?: React.CSSProperties;
 }) {
+	const L = useAppWords(app);
 	const { cycles: current, earlier, reload, watch } = useCycles(app, loop);
 	// A run of an earlier install still opens (from the runs list's fold); RunAnswerCard compares like with like.
 	const cycles = useMemo(() => (current ? [...current, ...earlier] : null), [current, earlier]);
@@ -121,7 +123,7 @@ export default function RunPanel({ app, loop, runId, version, intent, title, onC
 		<div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-micro text-ink-600" data-run-head>
 			{res.kind === "starting" ? <span className="font-medium text-lagoon-700">{sec != null && now - sec >= 30 ? "Running" : "Starting"}</span>
 				: res.kind === "reading" ? <span>Reading…</span>
-				: missing ? <span className="text-ink-700">No such run</span>
+				: missing ? <span className="text-ink-700">No such {L.one("run")}</span>
 				: <RunStatusChip info={res.kind === "live" && row?.queued ? { status: "queued", raw: "" } : info} />}
 			{sec != null && <span>{live ? "pressed " : ""}{fmtAgo(sec)}</span>}
 			{!live && duration ? <span>· took {fmtDuration(duration)}</span> : null}
@@ -131,19 +133,19 @@ export default function RunPanel({ app, loop, runId, version, intent, title, onC
 		</div>
 	);
 	const actions = (<>
-		<button type="button" title="Ask the chat why this run went the way it did (it pre-fills the chat; you press send)" data-guide="run.why" data-guide-workflow={loop}
+		<button type="button" title={`Ask the chat why this ${L.one("run")} went the way it did (it pre-fills the chat; you press send)`} data-guide="run.why" data-guide-workflow={loop}
 			onClick={() => ask(info.status === "failed"
 				? `Why did the ${title} run of ${fmtWhen(shownTs)} fail, and how do I fix it?`
 				: `Explain what the ${title} run of ${fmtWhen(shownTs)} did and what it found.`, { app, loop, cycle: { app, loop, ts: shownTs } })}
 			className="inline-flex h-6 items-center gap-1 rounded-md border border-ink-200 px-1.5 text-micro font-medium text-ink-800 hover:bg-ink-100 hover:text-ink-900"><MessagesSquare className="h-3.5 w-3.5" aria-hidden />Ask why</button>
-		<ClaudeCodeButton claudeRef={refForRun(app, loop, shownTs)} label="Open this run in Claude Code" className="h-6 w-6" />
+		<ClaudeCodeButton claudeRef={refForRun(app, loop, shownTs)} label={`Open this ${L.one("run")} in Claude Code`} className="h-6 w-6" />
 	</>);
 
 	return (
-		<PanelShell kicker="Run" title={title} sub={sub} label={`Run of ${title}`} onClose={onClose} onBack={onBack} backLabel={backLabel} actions={actions} style={style}>
+		<PanelShell kicker={L.One("run")} title={title} sub={sub} label={`${L.One("run")} of ${title}`} onClose={onClose} onBack={onBack} backLabel={backLabel} actions={actions} style={style}>
 			<div className="scrollbar-hide min-h-0 flex-1 space-y-3 overflow-y-auto px-3.5 py-3" data-run-panel={shownTs}>
-				{res.kind === "reading" ? <div className="h-24 lumen-skeleton rounded-lg" role="status" aria-label="Reading the run" />
-					: missing ? <MissingRun loop={title} runId={runId} />
+				{res.kind === "reading" ? <div className="h-24 lumen-skeleton rounded-lg" role="status" aria-label={`Reading the ${L.one("run")}`} />
+					: missing ? <MissingRun app={app} loop={title} runId={runId} />
 					: live ? <LiveRun app={app} loop={loop} ts={ts ?? runId} row={row} starting={res.kind === "starting"} elapsed={sec != null ? now - sec : null} onRunTs={setRunTs} onChanged={() => { void reload(); }} />
 					: <DoneRun app={app} loop={loop} ts={shownTs} detail={detail} row={row} cycles={cycles ?? []} answerFailed={info.status === "failed"} onChanged={() => { void reload(); }} />}
 				{/* Everything else, one fold: what it used, its logs, every number, what it produced. Open while it runs. */}
@@ -162,11 +164,12 @@ function fmtWhen(ts: string): string {
 	return s ? new Date(s * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ts;
 }
 
-function MissingRun({ loop, runId }: { loop: string; runId: string }) {
+function MissingRun({ app, loop, runId }: { app: string; loop: string; runId: string }) {
+	const L = useAppWords(app);
 	return (
 		<div role="status" className="space-y-1 rounded-lg border border-ink-200 px-3 py-3 text-caption" data-run-missing>
-			<p className="font-medium text-ink-900">There&apos;s no run <code className="font-mono text-micro">{runId}</code> in {loop}.</p>
-			<p className="text-ink-600">It may have been mistyped, or removed. Its workflow lists the runs it has.</p>
+			<p className="font-medium text-ink-900">There&apos;s no {L.one("run")} <code className="font-mono text-micro">{runId}</code> in {loop}.</p>
+			<p className="text-ink-600">It may have been mistyped, or removed. Its {L.one("workflow")} lists the {L.many("run")} it has.</p>
 		</div>
 	);
 }
@@ -179,6 +182,7 @@ function LiveRun({ app, loop, ts, row, starting, elapsed, onRunTs, onChanged }: 
 	row: { queued?: boolean; in_flight?: boolean; job?: { id?: string; site?: string; status?: string } | null; running?: boolean } | null;
 	starting: boolean; elapsed?: number | null; onRunTs?: (ts: string) => void; onChanged: () => void;
 }) {
+	const L = useAppWords(app);
 	const [job, setJob] = useState<LiveJob | null>(null);
 	const [steps, setSteps] = useState<{ list: LiveStep[]; gpu?: string } | null>(null);
 	const [ownTs, setOwnTs] = useState<string | null>(null);
@@ -219,7 +223,7 @@ function LiveRun({ app, loop, ts, row, starting, elapsed, onRunTs, onChanged }: 
 	const stepLine = steps ? liveStepsLine(steps.list, { gpu: steps.gpu, now: clock }) : "";
 	const cancel = async () => {
 		setBusy(true);
-		try { await me.stopLoop(app, loop); toast.success("Cancelling the run", { description: "It stops at its next step." }); onChanged(); }
+		try { await me.stopLoop(app, loop); toast.success(`Cancelling the ${L.one("run")}`, { description: "It stops at its next step." }); onChanged(); }
 		catch (e) { toast.error("Couldn't cancel it", { description: String((e as Error).message || e) }); }
 		finally { setBusy(false); }
 	};
@@ -252,6 +256,7 @@ function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }
 	answerFailed: boolean;
 	onChanged: () => void;
 }) {
+	const L = useAppWords(app);
 	const [acting, setActing] = useState<null | "again" | "keep" | "discard">(null);
 	const [marked, setMarked] = useState<"kept" | "discarded" | null>(null);
 	const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -278,10 +283,10 @@ function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }
 				toast.success("Started — it shows in Running as it goes.");
 			} else if (what === "keep") {
 				await me.promoteRun(app, ts, undefined, loop); setMarked("kept");
-				toast.success("Kept — marked as the run you chose.");
+				toast.success(`Kept — marked as the ${L.one("run")} you chose.`);
 			} else {
 				await me.discardRun(app, ts, undefined, loop); setMarked("discarded");
-				toast.success("Discarded — what this run learned won't carry forward.");
+				toast.success(`Discarded — what this ${L.one("run")} learned won't carry forward.`);
 			}
 			onChanged();
 		} catch (e) {
@@ -299,23 +304,23 @@ function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }
 			{fit && (
 				<p className="flex items-start gap-1.5 rounded-lg border border-ember-300 bg-ember-50 px-2 py-1.5 text-caption text-ember-700" role="alert" data-fit-warning>
 					<AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" aria-hidden />
-					<span><span className="font-medium">{fit.stage}{ranAnyway ? "'s estimate" : ""}:</span> {ranAnyway ? `${fit.words.charAt(0).toLowerCase()}${fit.words.slice(1).replace(/\.$/, "")}. The run finished anyway.` : fit.words}</span>
+					<span><span className="font-medium">{fit.stage}{ranAnyway ? "'s estimate" : ""}:</span> {ranAnyway ? `${fit.words.charAt(0).toLowerCase()}${fit.words.slice(1).replace(/\.$/, "")}. The ${L.one("run")} finished anyway.` : fit.words}</span>
 				</p>
 			)}
 			{detail === false
-				? <p className="text-caption text-ink-600">This run&apos;s details aren&apos;t kept here — only its outcome{row?.duration_s ? ` and time (${fmtDuration(row.duration_s)})` : ""}.</p>
+				? <p className="text-caption text-ink-600">This {L.one("run")}&apos;s details aren&apos;t kept here — only its outcome{row?.duration_s ? ` and time (${fmtDuration(row.duration_s)})` : ""}.</p>
 				: <div data-guide="run.result" data-guide-workflow={loop}><RunAnswerCard app={app} loop={loop} runId={ts} detail={d} listRow={row} cycles={cycles} durationS={row?.duration_s} /></div>}
 			{detail === null && <p className="text-micro text-ink-600" role="status">Reading its steps and numbers…</p>}
 			{said.length > 0 && <RunSaid parts={said} />}
 			<div className="flex flex-wrap items-center gap-1.5" data-run-actions>
-				<button type="button" onClick={() => void act("again")} disabled={acting !== null} title="Run this workflow again with the same inputs"
+				<button type="button" onClick={() => void act("again")} disabled={acting !== null} title={`Run this ${L.one("workflow")} again with the same inputs`}
 					className="inline-flex items-center gap-1 rounded-lg bg-gold-700 px-2 py-1 text-micro font-medium text-white hover:bg-gold-800 disabled:opacity-50">
 					{acting === "again" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />} Run again
 				</button>
 				{!answerFailed && (mark === "kept" ? (
 					<span className="inline-flex items-center gap-1 rounded-lg border border-gold-300 bg-gold-50 px-2 py-1 text-micro text-gold-800" data-kept><Check className="h-3 w-3" /> Kept</span>
 				) : (
-					<button type="button" onClick={() => void act("keep")} disabled={acting !== null} data-keep title={KEEP_HINT}
+					<button type="button" onClick={() => void act("keep")} disabled={acting !== null} data-keep title={keepHint(L)}
 						className="inline-flex items-center gap-1 rounded-lg border border-ink-200 bg-card px-2 py-1 text-micro text-ink-800 hover:bg-ink-50 disabled:opacity-50">
 						{acting === "keep" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />} Keep
 					</button>
@@ -330,7 +335,7 @@ function DoneRun({ app, loop, ts, detail, row, cycles, answerFailed, onChanged }
 						<button type="button" onClick={() => setConfirmDiscard(false)} className="px-1 py-1 text-micro text-ink-600 hover:text-ink-900">Cancel</button>
 					</span>
 				) : (
-					<button type="button" onClick={() => setConfirmDiscard(true)} data-discard title={DISCARD_HINT}
+					<button type="button" onClick={() => setConfirmDiscard(true)} data-discard title={discardHint(L)}
 						className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-micro text-brick-700 hover:bg-brick-50">
 						<XCircle className="h-3 w-3" /> Discard
 					</button>

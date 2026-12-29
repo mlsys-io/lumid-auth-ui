@@ -10,6 +10,7 @@
 // order survive — the same file is what the scheduler runs. Every edit is a
 // pure text → text function; the caller saves it with base_sha (409 = reload).
 
+import { parseLabels, type AppLabels } from "@/lib/app-labels";
 import { parse, parseDocument, isMap, isSeq, stringify, type Document, YAMLMap, YAMLSeq } from "yaml";
 import { stageKind, type Stage } from "./step-graph";
 
@@ -156,6 +157,8 @@ export interface AppSpec {
 	goal: AppGoal | null;
 	/** The Research tab's tiles, as saved; null = the default set. */
 	dashboard: DashTile[] | null;
+	/** `ui.labels`, the valid ones (lib/app-labels); absent when the app sets none. */
+	labels?: AppLabels;
 }
 
 const LIMIT_OPS = new Set(["<=", ">=", "<", ">", "=="]);
@@ -326,6 +329,7 @@ export function readAppSpec(text: string): AppSpec {
 		const o = obj(w);
 		add(workflowOf(o, "name" in o && !("id" in o)));
 	}
+	const labels = parseLabels(obj(d.ui).labels);
 	return {
 		title: s(d.title || d.display_name) || undefined,
 		workflows: wfs,
@@ -342,6 +346,7 @@ export function readAppSpec(text: string): AppSpec {
 		}),
 		goal: goalOf(d.goal),
 		dashboard: dashboardOf(d.dashboard),
+		...(Object.keys(labels).length ? { labels } : {}),
 	};
 }
 

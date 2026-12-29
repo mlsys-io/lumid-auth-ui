@@ -62,6 +62,12 @@ import { cellWords, evidenceOf, versionProgress, experimentSteps, limitsOf } fro
 import WorkflowPanel, { NodePanel, CompareView, RunsView, useCycles, wfLabel, type CompareSide, type PanelView } from "@/components/research/WorkflowPanel";
 import TrySetups from "@/components/research/TrySetups";
 import { useAppGraph } from "@/hooks/useAppGraph";
+import { useAppWords } from "@/hooks/useAppWords";
+import { useAppWork, useTerminals, useTrackedExperiments } from "@/hooks/useTerminals";
+import { useMinute } from "@/hooks/useMinute";
+import { asOfWords, terminalLine, terminalsByExperiment, workLine } from "@/lib/terminals";
+import WorkStatus, { WORK_TONE } from "@/components/research/WorkStatus";
+import { experimentOn } from "@/lib/app-labels";
 import { useRankedExperiments } from "@/hooks/useRankings";
 import { useExperimentDetail, useServedExperiments } from "@/hooks/useExperimentDetail";
 import { usePendingVersions } from "@/hooks/usePendingVersions";
@@ -77,7 +83,7 @@ import { dirIdToSec, fmtAgo } from "@/lib/activity";
 import {
 	buildResearchTree, comparabilityNote, experimentStatus, humanId, mapSummary, workflowCountWords, versionLabel, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
 	type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
-	shortStatus, rowStatus, experimentLoop, runsOfExperiment, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver, bestOf} from "@/lib/research-map";
+	shortStatus, rowStatus, experimentLoop, runsOfExperiment, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver, bestOf, withVersionWords} from "@/lib/research-map";
 import { experimentRunsEmptyWords, experimentVerdict, servedExperiment, servedFromRuns, type VerdictWords } from "@/lib/experiment-verdict";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
 import { loopLabel } from "@/lib/workflow-names";
@@ -303,8 +309,11 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	 *  laid out once, not as a skeleton that rebuilds itself seconds later. */
 	ready?: boolean;
 }) {
+	const L = useAppWords(app);
 	const running = useShellActivity()?.runningApps.includes(app) ?? false;
 	const atWork = useExperimentsAtWork(app);
+	// What Claude Code is doing on each experiment (section 12.3): its open terminals, pull requests, checks, preview.
+	const { terminals: ccTerminals, work: ccWork, now } = useClaudeWork(app);
 	// The graph (2026-11-25): app → workflows → experiments (setups) /
 	// variants / child nodes. Helpers fold into the workflow they serve.
 	// Versions that differ in one setting are drawn as one family node.
@@ -312,11 +321,13 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	// versions show one by one (an experiment past 8 starts folded) instead of
 	// as "group of versions" dots; suggestions live in Needs you, not here; and
 	// the only folders are ones a person made (no automatic "Other workflows").
+	// An app that names its suggestions (`ui.labels.suggested`, "Finding") wants them on the graph.
+	const drawSuggested = L.has("suggested");
 	const tree = useMemo(() => ({
-		...buildResearchTree(app, exps, [], workflows, groups, { otherNode: false }),
+		...buildResearchTree(app, exps, drawSuggested ? proposals : [], workflows, groups, { otherNode: false }),
 		families: new Map<string, VersionFamily>(),
 		drawnAs: new Map<string, string>(),
-	}), [app, exps, workflows, groups]);
+	}), [app, exps, workflows, groups, drawSuggested, drawSuggested ? proposals : null]); // eslint-disable-line react-hooks/exhaustive-deps
 	// A version has no dot of its own (2026-12-06): picked in its experiment's
 	// panel, it lights its experiment on the map.
 	// A run lights its workflow.
@@ -332,7 +343,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	// the more small dots around the experiment node"): the week's feed (the page's
 	// dashboard reads the same one) plus its recorded results; lib/run-dots.
 	const { runs: weekRuns } = useRunsFeed(7);
-	const runDotsBy = useMemo(() => new Map(exps.map((e) => [e.id, experimentRunDots(e, weekRuns, app)])), [exps, weekRuns, app]);
+	const runDotsBy = useMemo(() => new Map(exps.map((e) => [e.id, experimentRunDots(e, weekRuns, app, undefined, L)])), [exps, weekRuns, app, L]);
 	const propById = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals]);
 	const wfById = useMemo(() => new Map(workflows.map((w) => [w.id, w])), [workflows]);
 	// The "+" leaf (2026-12-03, operator: "the '+' should be on an extended leaf
@@ -357,7 +368,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	const groupById = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups]);
 	// The same count as the status line above the map (lib/research-map workflowCount): a workflow made from another
 	// is a workflow. The root left those out, so it said 5 under a header saying 6 (2026-12-20 pass).
-	const countWords = workflowCountWords(workflows);
+	const countWords = workflowCountWords(workflows, L);
 	const versionOf = useCallback((id: string) => {
 		const [, a, b] = id.split(":");
 		const e = expById.get(a);
@@ -370,17 +381,17 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		return o;
 	}, [tree]);
 	const childCount = useCallback((id: string) => tree.nodes.filter((n) => n.parent === id).length, [tree]);
-	const nodeTitle = (ref: string) => (ref === OTHER_NODE ? "Other workflows" : groupById.get(ref)?.title ?? humanId(ref));
+	const nodeTitle = (ref: string) => (ref === OTHER_NODE ? `Other ${L.many("workflow")}` : groupById.get(ref)?.title ?? humanId(ref));
 	// What the "+" leaf makes, by where it hangs: the label, and the line under it.
 	const addWords = (at: string): { label: string; sub: string } => {
-		if (at.startsWith("wf:")) { const w = wfById.get(at.slice(3)); return { label: "Add a workflow", sub: `made from ${w ? wfLabel(w) : humanId(at.slice(3))}` }; }
-		if (at.startsWith("node:")) return { label: "Add a workflow", sub: `in ${nodeTitle(at.slice(5))}` };
-		return { label: "Add a workflow", sub: "to this app" };
+		if (at.startsWith("wf:")) { const w = wfById.get(at.slice(3)); return { label: `Add ${L.a("workflow")}`, sub: `made from ${w ? wfLabel(w) : humanId(at.slice(3))}` }; }
+		if (at.startsWith("node:")) return { label: `Add ${L.a("workflow")}`, sub: `in ${nodeTitle(at.slice(5))}` };
+		return { label: `Add ${L.a("workflow")}`, sub: "to this app" };
 	};
 	const describe = useCallback((n: MapNode): string => {
 		if (n.kind === "add") { const w = addWords(n.ref); return `${w.label} ${w.sub}`; }
 		if (n.kind === "app") return `${appTitle(app)}: ${countWords}${running ? ", running now" : ""}`;
-		if (n.kind === "workflow") { const w = wfById.get(n.ref); const p = w?.parent ? wfById.get(w.parent) : undefined; return `${w ? wfLabel(w) : n.ref}${w?.parent ? ` (made from ${p ? wfLabel(p) : humanId(w.parent)})` : ""}: ${rowStatus(rows.get(n.ref)).text}`; }
+		if (n.kind === "workflow") { const w = wfById.get(n.ref); const p = w?.parent ? wfById.get(w.parent) : undefined; return `${w ? wfLabel(w) : n.ref}${w?.parent ? ` (made from ${p ? wfLabel(p) : humanId(w.parent)})` : ""}: ${rowStatus(rows.get(n.ref), L).text}`; }
 		if (n.kind === "node") return `${nodeTitle(n.ref)}: holds ${childCount(n.id)}`;
 		if (n.kind === "experiment") {
 			const e = expById.get(n.ref);
@@ -388,13 +399,14 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			const set = experimentSettings(e);
 			const tries = set.values.length ? `; tries ${set.setting ? `${set.setting.toLowerCase()} ` : ""}${set.values.map((v) => v.text).join(", ")}` : "";
 			const rd = runDotsBy.get(e.id);
-			return `${experimentLabel(e)}: ${experimentStatus(e).text}${tries}${rd && rd.total ? `; ${rd.words}` : ""}`;
+			const cc = [terminalLine(ccTerminals.get(e.id))?.text, workLine(ccWork.get(e.id))?.text].filter(Boolean).join("; ");
+			return `${experimentLabel(e)}: ${experimentStatus(e, L).text}${tries}${rd && rd.total ? `; ${rd.words}` : ""}${cc ? `; ${cc}` : ""}`;
 		}
 		if (n.kind === "version") { const v = versionOf(n.id); return v ? `${v.label}: ${v.tag}${v.tag !== "not run yet" ? `, ${v.line}` : ""}` : n.ref; }
-		if (n.kind === "family") { const f = tree.families.get(n.id); return f ? `${f.name}: ${f.sub} — ${familyStatus(f).text}` : n.ref; }
-		return `Suggested: ${humanId(n.ref)}`;
+		if (n.kind === "family") { const f = tree.families.get(n.id); return f ? `${f.name}: ${f.sub} — ${familyStatus(f, L).text}` : n.ref; }
+		return `${L.One("suggested")}: ${humanId(n.ref)}`;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [app, countWords, running, expById, versionOf, wfById, rows, childCount, groupById, tree, runDotsBy]);
+	}, [app, countWords, running, expById, versionOf, wfById, rows, childCount, groupById, tree, runDotsBy, L, ccTerminals, ccWork]);
 	// Each workflow's colour (sidebar bar = map branch = running box).
 	const colorOf = useWorkflowColors();
 	// ONE colour per branch (2026-11-27: "the balls and lines are inconsistent in
@@ -442,7 +454,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			sub={`${countWords}${running ? " · running now" : ""}`} mark={mark} />;
 		if (n.kind === "workflow") {
 			const w = wfById.get(n.ref);
-			const st = rowStatus(rows.get(n.ref));
+			const st = rowStatus(rows.get(n.ref), L);
 			const under = tree.nodes.filter((x) => x.parent === n.id);
 			const ne = under.filter((x) => x.kind === "experiment").length;
 			const nv = under.filter((x) => x.kind === "workflow" || x.kind === "node").length;
@@ -465,7 +477,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 					{tag?.best && <span className={cn("max-w-[10rem] truncate whitespace-nowrap text-nano font-medium", tag.reached ? "text-gold-700" : "text-ink-800")} title={tag.best} data-wf-best>{tag.best}</span>}
 					{!tagged && (fb || ne || nv) ? (
 						<span className="mt-0.5 max-w-[12rem] truncate whitespace-nowrap font-mono text-nano text-ink-600">
-							{[fb, ne ? `${ne} experiment${ne === 1 ? "" : "s"}` : "", nv ? `${nv} made from it` : ""].filter(Boolean).join(" · ")}
+							{[fb, ne ? L.n(ne, "experiment") : "", nv ? `${nv} made from it` : ""].filter(Boolean).join(" · ")}
 						</span>
 					) : null}
 				</>
@@ -486,15 +498,16 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			// concurrency 4 · 8 · 16 · 32", the leader in gold — never a leaf
 			// each (2026-12-06: "absorb version").
 			const e = expById.get(n.ref);
-			const st = e ? shortStatus(e) : null;
+			const st = e ? shortStatus(e, L) : null;
 			const set = e ? experimentSettings(e) : null;
 			const sw = branchOf.get(n.id);
 			const lead = (t: string) => t === "winning" || t === "leading";
 			// Its runs at work (the app's queue): running = the lagoon ring radiates and the tag's edge turns lagoon,
 			// as a running workflow's does; only waiting = the words alone.
 			const w = e ? atWork.get(e.id) : undefined;
-			const work = experimentWorkWords(w);
+			const work = experimentWorkWords(w, L);
 			const busy = !!w && w.running > 0;
+			const cc = ccWork.get(n.ref), pr = workLine(cc), term = terminalLine(ccTerminals.get(n.ref));
 			const panel = (
 				<>
 					{/* The name line is what a crowded map keeps (a compact label), so the running mark rides on it. */}
@@ -504,7 +517,11 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 						{e ? experimentLabel(e) : n.ref}
 					</span>
 					{work && <span className="max-w-[14rem] truncate whitespace-nowrap text-nano font-medium text-lagoon-700" data-exp-at-work>{work}</span>}
-					{st && <span className={cn("max-w-[14rem] truncate whitespace-nowrap text-nano", st.tone === "running" ? "text-lagoon-700" : st.tone === "failing" ? "text-brick-700" : st.tone === "attention" ? "text-ember-700" : st.tone === "ok" ? "text-gold-700" : "text-ink-600")}>{st.text}</span>}
+					{term && <span className={cn("max-w-[14rem] truncate whitespace-nowrap text-nano font-medium", WORK_TONE[term.tone])} data-exp-terminal>{term.text}</span>}
+					{pr && <span className={cn("max-w-[14rem] truncate whitespace-nowrap text-nano", WORK_TONE[pr.tone])} title={pr.text} data-exp-pr>{pr.text}</span>}
+					{pr && asOfWords(cc, now) && <span className="max-w-[14rem] truncate whitespace-nowrap text-nano text-ink-600" data-exp-as-of>{asOfWords(cc, now)}</span>}
+					{/* Tracked work's status is a shorter form of the two lines above: only said when there are none. */}
+					{st && !(e?.work_status && (term || pr)) && <span className={cn("max-w-[14rem] truncate whitespace-nowrap text-nano", st.tone === "running" ? "text-lagoon-700" : st.tone === "failing" ? "text-brick-700" : st.tone === "attention" ? "text-ember-700" : st.tone === "ok" ? "text-gold-700" : "text-ink-600")}>{st.text}</span>}
 					{set && set.values.length > 0 && (
 						<span className="mt-0.5 line-clamp-2 max-w-[14rem] whitespace-normal text-nano text-ink-700" data-settings>
 							{set.setting && <span className="text-ink-600">{set.setting} </span>}
@@ -512,7 +529,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 								// Many versions that don't share one setting (or a grid of two): a
 								// count and the leader, not a wall of labels (MLSys has 14).
 								const top = set.values.find((v) => lead(v.tag));
-								return <span>{set.values.length} versions{top ? <> · <span className="font-semibold text-gold-700">{top.text}{top.value ? ` (${top.value})` : ""}</span> leads</> : ""}</span>;
+								return <span>{L.n(set.values.length, "version")}{top ? <> · <span className="font-semibold text-gold-700">{top.text}{top.value ? ` (${top.value})` : ""}</span> leads</> : ""}</span>;
 							})() : set.values.map((v, i) => (
 								<span key={v.id}>{i > 0 && <span className="text-ink-400"> · </span>}
 									<span className={cn("font-mono", lead(v.tag) ? "font-semibold text-gold-700" : v.tag === "not run yet" ? "text-ink-500" : "text-ink-800")} title={[v.tag, v.value].filter(Boolean).join(" · ")}>{v.text}{lead(v.tag) && v.value ? ` (${v.value})` : ""}</span>
@@ -563,9 +580,9 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 				inner={<Plus className="h-2.5 w-2.5" aria-hidden />} label={w.label} labelClass="text-caption font-medium text-plum-800" sub={w.sub} subClass="text-plum-700"
 				guide={{ target: "graph.add_workflow", ...(n.ref.startsWith("wf:") ? { workflow: n.ref.slice(3) } : {}) }} />;
 		}
-		return <Dot size={DOT_SIZE.suggested} orb={false} className="bg-card border border-dashed border-gold-600" label={`Suggested: ${humanId(n.ref)}`} labelClass="text-micro font-medium text-gold-700" mark={mark} />;
+		return <Dot size={DOT_SIZE.suggested} orb={false} className="bg-card border border-dashed border-gold-600" label={`${L.One("suggested")}: ${humanId(n.ref)}`} labelClass="text-micro font-medium text-gold-700" mark={mark} />;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [app, running, countWords, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf, atWork, expShade]);
+	}, [app, running, countWords, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf, atWork, expShade, L, ccTerminals, ccWork, now]);
 	// One stage size for every app, set by the screen alone (window height less
 	// where the stage starts) — never by what's in it, whether suggestions wait, or a panel is open (two apps side by
 	// side read as two sizes otherwise; user 2026-11-25). The approval card
@@ -611,7 +628,8 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 				hoverCard={() => false}
 				selected={shown} lit={lit} grow={grow} order={order} height={height} insetRight={insetRight}
 				reselect={shown !== selected ? shown : null}
-				legend={<TaxonomyHelp />}
+				legend={<TaxonomyHelp words={L} />}
+				words={L}
 				onWarm={warm}
 				onSelect={pick} />
 		</div>
@@ -676,6 +694,14 @@ function useFailedVersionRuns(app: string, loop: string): ReadonlyMap<string, st
 	return m;
 }
 
+/** What Claude Code is doing on an app's experiments, and the clock its "as of" is said by. */
+function useClaudeWork(app: string) {
+	const list = useTerminals();
+	const terminals = useMemo(() => terminalsByExperiment(list, app), [list, app]);
+	const work = useAppWork(app);
+	return { terminals, work, now: useMinute(work.size > 0) };
+}
+
 /** The panel's content renders at a lower priority than the map around it: a click picks the node, the camera starts
  *  to glide and the map redraws first, and the panel (hundreds of rows of words behind it) follows in interruptible
  *  slices instead of one long task in front of the glide (2026-12-17, operator: "when clicking a node, camera
@@ -737,7 +763,9 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 	/** Back to the workflow it belongs to (the ← arrow and Esc), when the map draws that workflow. */
 	onBack?: () => void; backLabel?: string;
 }) {
+	const L = useAppWords(app);
 	const enter = usePanelEnter();
+	const cc = useClaudeWork(app);
 	const glided = useAfterGlide(`${app}:${e.id}`);
 	const seriesData = useSeries(app, e.id);
 	// The experiment as the richer of its two reads says it (the list's state can be older than, or blind to, the
@@ -745,7 +773,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 	// …and never as "none has run" over its own runs list (servedFromRuns: the list's read can land before the detail's).
 	const [ownRuns, setOwnRuns] = useState<MeCycleListItem[] | null>(null);
 	const ex = useMemo(() => servedFromRuns(servedExperiment(e, seriesData), ownRuns), [e, seriesData, ownRuns]);
-	const st = experimentStatus(ex);
+	const st = experimentStatus(ex, L);
 	// "Add versions" opens a sheet; a shared experiment is the operator's, not the reader's to edit.
 	const [adding, setAdding] = useState(false);
 	// One page (2026-12-09, operator: "details - can show by default but need to be
@@ -754,7 +782,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 	useEffect(() => { onForm?.(panel && adding); }, [panel, adding, onForm]);
 	useEffect(() => () => onForm?.(false), [onForm]);
 	const addVersions = !e.shared && (
-		<Button size="sm" variant={roundOver(e) ? "accent" : "ghost"} onClick={() => setAdding(true)} data-guide="experiments.add_versions" data-guide-experiment={e.id}><Plus className="w-3.5 h-3.5" /> Add versions</Button>
+		<Button size="sm" variant={roundOver(e) ? "accent" : "ghost"} onClick={() => setAdding(true)} data-guide="experiments.add_versions" data-guide-experiment={e.id}><Plus className="w-3.5 h-3.5" /> Add {L.many("version")}</Button>
 	);
 	// In the panel, the form takes the panel's place (Back / Esc return); only
 	// the page view, which has no panel, still opens it as a popup.
@@ -851,14 +879,14 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 	const q = (e as { description?: string }).description;
 	const spark = !(evolution && metric && e.comparable !== false) && evo.some((x) => x.points.length > 1) && !!metric;
 	const tagOf = (id: string) => { const v = versions.find((x) => x.id === id); return v ? { text: v.tag, className: TAG_CLS[v.tag] ?? TAG_CLS.current } : null; };
-	const note = comparabilityNote(e);
+	const note = comparabilityNote(e, L);
 	// Versions saved a moment ago that the installed app doesn't have yet (lib/pending-versions): listed already, and why
 	// they can't run yet in words (2026-12-20: the new version showed only after ~90 s of "syncing…").
 	const pendingNote = pendingVersionsWords((e.pending_arms || []).map((id) => versionLabel(e, id)));
 	// Its workflow's failed runs (the runs feed, newest first): a version whose
 	// latest run failed before any result is said as such, with the reason.
 	const runFailed = useFailedVersionRuns(app, panel && !e.shared ? experimentLoop(e) : "");
-	const nextWords = e.shared ? "" : nextStepWords(ex, steps.map((x) => x.step), seriesData?.tried, [...runFailed.keys()], { compareInline: true });
+	const nextWords = e.shared ? "" : nextStepWords(ex, steps.map((x) => x.step), seriesData?.tried, [...runFailed.keys()], { compareInline: true, words: L });
 	const progress = useMemo(() => versionProgress(expRows, steps.map((x) => x.step)), [expRows, steps]);
 	const evidence = <EvidenceGrid app={app} e={e} steps={steps} limits={limits} quietStages={quietStages} onPickVersion={onPickVersion} pickedVersion={pickedVersion} />;
 	const hasResults = versions.some((v) => v.n > 0) || !!expRows?.length;
@@ -894,19 +922,19 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 			{panel && (
 				<div className="flex items-center gap-1">
 					{onBack && (
-						<button type="button" onClick={onBack} aria-label={backLabel ?? "Back to its workflow"} title={`${backLabel ?? "Back to its workflow"} (Esc)`} data-back-to-workflow
+						<button type="button" onClick={onBack} aria-label={backLabel ?? `Back to its ${L.one("workflow")}`} title={`${backLabel ?? `Back to its ${L.one("workflow")}`} (Esc)`} data-back-to-workflow
 							className="-ml-1 mr-1 inline-flex h-6 items-center rounded-md px-1 text-ink-700 hover:bg-ink-100 hover:text-ink-900">
 							<ArrowLeft className="h-3.5 w-3.5" />
 						</button>
 					)}
-					<span className="eyebrow text-plum-700">Experiment</span>
+					<span className="eyebrow text-plum-700">{L.One("experiment")}</span>
 					<span className="ml-auto" />
 					{/* The same frame as a workflow's panel: its verbs beside its name. */}
 					<button type="button" aria-label="Ask about it" title="Ask the chat where it stands and what to do next"
 						onClick={() => window.dispatchEvent(new CustomEvent("studio:ask", { detail: { prompt: `Where does the ${experimentLabel(e)} experiment stand, and what should I do next?`, context: { app, loop } } }))}
 						className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-ink-100 hover:text-ink-900"><MessagesSquare className="h-3.5 w-3.5" /></button>
-					<ClaudeCodeButton claudeRef={refForExperiment(app, e.id, pickedVersion || undefined)} label={pickedVersion ? `Open version ${pickedVersion} in Claude Code` : "Open this experiment in Claude Code"} className="h-6 w-6" />
-					{onDelete && <button type="button" onClick={onDelete} aria-label="Delete this experiment" title="Delete this experiment (asks first)" data-delete-experiment
+					<ClaudeCodeButton claudeRef={refForExperiment(app, e.id, pickedVersion || undefined)} label={pickedVersion ? `Open ${L.one("version")} ${pickedVersion} in Claude Code` : `Open this ${L.one("experiment")} in Claude Code`} className="h-6 w-6" />
+					{onDelete && <button type="button" onClick={onDelete} aria-label={`Delete this ${L.one("experiment")}`} title={`Delete this ${L.one("experiment")} (asks first)`} data-delete-experiment
 						className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-700 hover:bg-brick-50 hover:text-brick-700"><Trash2 className="h-3.5 w-3.5" /></button>}
 					<button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)"
 						className="ml-auto -mr-1 inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-600 hover:bg-ink-100 hover:text-ink-900">
@@ -934,7 +962,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 			)}
 			{/* The procedure, one sentence: what the next move is (any gated chain). */}
 			{nextWords && !panel && <p className="text-micro text-ink-800" data-next-step>{nextWords}</p>}
-			{sharedLine(e) && <p className={cn("text-plum-700", panel ? "text-caption" : "text-micro")}>{sharedLine(e)}</p>}
+			{sharedLine(e) && <p className={cn("text-plum-700", panel ? "text-caption" : "text-micro")}>{sharedLine(e, L)}</p>}
 		</>
 	);
 	// Every version at the same number: a flat line ranks nothing (MLSys: 14
@@ -946,7 +974,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 		return shown.every((x) => x === shown[0]) ? shown[0] : null;
 	})();
 	const chart = tiedAt ? (
-		<p className="rounded-lg bg-muted/50 px-2.5 py-2 text-caption text-ink-700">Every version scores {m?.label ? `${m.label} ` : ""}{tiedAt} so far — nothing to chart yet; the next metric decides (see each step).</p>
+		<p className="rounded-lg bg-muted/50 px-2.5 py-2 text-caption text-ink-700">Every {L.one("version")} scores {m?.label ? `${m.label} ` : ""}{tiedAt} so far — nothing to chart yet; the next metric decides (see each step).</p>
 	) : series === null ? (
 		<div className="h-24 lumen-skeleton rounded-lg" role="status" aria-label="Loading how it evolved" />
 	) : evolution && metric && e.comparable !== false ? (
@@ -998,7 +1026,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 		// class: widen the style itself, as the workflow panel's forms do.
 		const wider = style ? { ...style, width: Math.max(Number(style.width) || 0, 600) } : style;
 		return (
-			<div role="dialog" aria-label={`Add versions: ${experimentLabel(e)}`} style={wider}
+			<div role="dialog" aria-label={`Add ${L.many("version")}: ${experimentLabel(e)}`} style={wider}
 				className={cn("absolute right-3 top-12 z-[6100] flex w-[37.5rem] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3", enter)}>
 				<div className="flex items-center gap-2 border-b border-ink-100 px-3.5 pb-2.5 pt-3">
 					<button type="button" onClick={() => setAdding(false)} aria-label={`Back to ${experimentLabel(e)}`} title="Back (Esc)"
@@ -1006,7 +1034,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 						<ArrowLeft className="h-3.5 w-3.5" />
 					</button>
 					<div className="min-w-0">
-						<div className="eyebrow text-plum-700">Add versions</div>
+						<div className="eyebrow text-plum-700">Add {L.many("version")}</div>
 						<div className="truncate text-title font-semibold text-ink-900">{experimentLabel(e)}</div>
 					</div>
 				</div>
@@ -1020,7 +1048,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 		// A side sheet: who/what/status pinned on top, the evidence scrolls, the
 		// next step pinned at the foot — it never scrolls out of reach.
 		return (
-			<div role="dialog" aria-label={`Experiment: ${experimentLabel(e)}`} style={style}
+			<div role="dialog" aria-label={`${L.One("experiment")}: ${experimentLabel(e)}`} style={style}
 				className={cn("absolute right-3 top-12 z-[6100] flex w-[24rem] max-w-[48%] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3 2xl:w-[28rem]", enter)}>
 				{/* No comparison yet (nothing run): the guide's "open this experiment" step rings its heading, the experiment
 				    itself, never "That control isn't on this page yet" over the open panel (2026-12-21 fresh-user pass, shot 79). */}
@@ -1030,6 +1058,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 				<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3.5 py-3">
 					{note && <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{note}</p>}
 					{pendingNote && <p role="status" data-exp-pending-versions className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{pendingNote}</p>}
+					<WorkStatus terminals={cc.terminals.get(e.id)} work={cc.work.get(e.id)} now={cc.now} />
 					{verdict && <VerdictBox v={verdict} experiment={e.id} />}
 					{answer}
 					{/* The answer table is drawn from ledger rows; with none, every declared version is still listed. */}
@@ -1041,7 +1070,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 						    and evidence - I don't see much difference … consolidate"). Both drew best so
 						    far, once against versions tried and once against spend, and the version list
 						    repeated the answer table. Now: the chart once, then the spend in words. */}
-						<Fold id="evolved" title="How it evolved, and what it cost" hint={evolution?.chain.length ? `${evolution.chain.length} version${evolution.chain.length === 1 ? "" : "s"}` : undefined}>{chart}{!chart && chain}{costs}</Fold>
+						<Fold id="evolved" title="How it evolved, and what it cost" hint={evolution?.chain.length ? L.n(evolution.chain.length, "version") : undefined}>{chart}{!chart && chain}{costs}</Fold>
 						{/* The step-by-step grid only says more than the answer when there are steps to tell apart. */}
 						{steps.length > 1 && <Fold id="steps" title="Each step" hint={`${steps.length} steps`}>{evidence}</Fold>}
 					</div>
@@ -1087,6 +1116,7 @@ function ExperimentRuns({ app, e, spec, siblings, results = 0, onRuns }: { app: 
 	/** Told this install's runs of this experiment (null while reading), so the panel's status never says none has run
 	 *  over a list of runs (2026-12-21 pass, item 3). */
 	onRuns?: (runs: MeCycleListItem[] | null) => void }) {
+	const L = useAppWords(app);
 	const loop = experimentLoop(e);
 	const wf = spec.workflows.find((w) => w.id === loop);
 	const [limit, setLimit] = useState(100);
@@ -1121,11 +1151,11 @@ function ExperimentRuns({ app, e, spec, siblings, results = 0, onRuns }: { app: 
 	useEffect(() => { if (searching) setLimit((l) => l + 100); }, [searching, limit]);
 	if (!wf) return null;
 	return (
-		<section aria-label="Its runs" className="space-y-1.5" data-exp-runs>
-			<h3 className="eyebrow">Its runs{runs?.length ? ` · ${runs.length}` : ""}</h3>
+		<section aria-label={`Its ${L.many("run")}`} className="space-y-1.5" data-exp-runs>
+			<h3 className="eyebrow">Its {L.many("run")}{runs?.length ? ` · ${runs.length}` : ""}</h3>
 			<RunsView app={app} wf={wf} cycles={searching ? null : runs} canMore={canMore} onMore={() => setLimit((l) => l + 100)}
 				onChanged={() => void reload()}
-				empty={experimentRunsEmptyWords({ results, scanned: cycles?.length ?? limit, more: canMore })} earlier={earlierRuns} />
+				empty={experimentRunsEmptyWords({ results, scanned: cycles?.length ?? limit, more: canMore }, L)} earlier={earlierRuns} />
 		</section>
 	);
 }
@@ -1134,6 +1164,7 @@ function VersionPanel({ app, e, version, style, onClose, onBack, onCompare }: {
 	app: string; e: MeExperiment; version: string; style?: React.CSSProperties;
 	onClose: () => void; onBack: () => void; onCompare: () => void;
 }) {
+	const L = useAppWords(app);
 	const enter = usePanelEnter();
 	const versionSeries = useSeries(app, e.id);
 	const v = versionsOf(e, versionSeries?.tried).find((x) => x.id === version);
@@ -1178,7 +1209,7 @@ function VersionPanel({ app, e, version, style, onClose, onBack, onCompare }: {
 		return () => window.removeEventListener("keydown", onKey);
 	}, [onBack]);
 	return (
-		<div role="dialog" aria-label={`Version: ${v?.label ?? humanId(version)}`} style={style}
+		<div role="dialog" aria-label={`${L.One("version")}: ${v?.label ?? humanId(version)}`} style={style}
 			className={cn("absolute right-3 top-12 z-[6100] flex flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3", enter)}>
 			<div className="space-y-1 border-b border-ink-100 px-3.5 pb-2.5 pt-3">
 				<div className="flex items-center gap-2">
@@ -1186,9 +1217,9 @@ function VersionPanel({ app, e, version, style, onClose, onBack, onCompare }: {
 						className="-ml-1 inline-flex h-6 items-center rounded-md px-1 text-ink-700 hover:bg-ink-100 hover:text-ink-900">
 						<ArrowLeft className="h-3.5 w-3.5" />
 					</button>
-					<span className="eyebrow text-plum-700">Version</span>
+					<span className="eyebrow text-plum-700">{L.One("version")}</span>
 					<span className="ml-auto" />
-					<ClaudeCodeButton claudeRef={refForExperiment(app, e.id, version)} label={`Open version ${v?.label ?? humanId(version)} in Claude Code`} className="h-6 w-6" />
+					<ClaudeCodeButton claudeRef={refForExperiment(app, e.id, version)} label={`Open ${L.one("version")} ${v?.label ?? humanId(version)} in Claude Code`} className="h-6 w-6" />
 					<button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)" className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-600 hover:bg-ink-100"><X className="h-3.5 w-3.5" /></button>
 				</div>
 				<div className="text-title font-semibold leading-snug text-ink-900">{v?.label ?? humanId(version)}</div>
@@ -1220,10 +1251,10 @@ function VersionPanel({ app, e, version, style, onClose, onBack, onCompare }: {
 					</section>
 				)}
 				{vWf && (
-					<section aria-label="Its runs" className="space-y-1.5" data-version-runs>
-						<h3 className="eyebrow">Its runs{vRuns?.length ? ` · ${vRuns.length}` : ""}</h3>
+					<section aria-label={`Its ${L.many("run")}`} className="space-y-1.5" data-version-runs>
+						<h3 className="eyebrow">Its {L.many("run")}{vRuns?.length ? ` · ${vRuns.length}` : ""}</h3>
 						<RunsView app={app} wf={vWf} cycles={vRuns} canMore={(loopRuns?.length ?? 0) >= vLimit} onMore={() => setVLimit((l) => l + 100)}
-							onChanged={() => void reloadRuns()} empty="No runs of this version yet." earlier={vEarlier} />
+							onChanged={() => void reloadRuns()} empty={`No ${L.many("run")} of this ${L.one("version")} yet.`} earlier={vEarlier} />
 					</section>
 				)}
 			</div>
@@ -1244,6 +1275,7 @@ const PANEL_PX = 352, PANEL_PX_2XL = 416;
 export default function ResearchMap({ app }: { app: string }) {
 	const { data, reload } = useResearchData(app);
 	const { graph, save } = useAppGraph(app);
+	const L = useAppWords(app);
 	// Where the summary tiles go: the chat rail's Summary section while the rail is
 	// open beside the page, else here (a phone's rail covers the page, so never there).
 	const railOpen = useRailTopVisible();
@@ -1468,7 +1500,10 @@ export default function ResearchMap({ app }: { app: string }) {
 	// map node, the List and the panel read the same experiment (2026-12-20: "None of its versions has run yet" on the
 	// node beside a panel saying "Strict structure is ahead, 85.4 vs 77.07").
 	const withDetails = usePendingVersions(app, useServedExperiments(app, served));
-	const exps = useRankedExperiments(app, withDetails, graph?.spec, graph?.text);
+	const ranked = useRankedExperiments(app, withDetails, graph?.spec, graph?.text);
+	const worded = useMemo(() => withVersionWords(ranked, L), [ranked, L]);
+	// Tracked Claude Code work says where it stands, on the node, the List, the panel and Needs you alike.
+	const exps = useTrackedExperiments(app, worded, L);
 	const proposals = data?.proposals ?? [];
 	// A new experiment is written by an intent the scheduler applies a moment
 	// later, so the one refetch on create usually misses it — and the panel
@@ -1524,7 +1559,7 @@ export default function ResearchMap({ app }: { app: string }) {
 	// operator: "the edit workflow page, can be larger, pop up panel on top of research graph, not individual page").
 	// It took the Research tab's place in the middle canvas from 2026-11-30.
 	const editorPop = newSheet ? (
-		<EditorPopup label={editOpen ? "Edit workflow" : "New workflow"}
+		<EditorPopup label={`${editOpen ? "Edit" : "New"} ${L.one("workflow")}`}
 			onEscape={() => { if (newOpen) setNewOpen(false); else if (editOpen) { setSelected(`wf:${editOpen}`); setEditOpen(null); } }}>
 			{newSheet}
 		</EditorPopup>
@@ -1534,7 +1569,7 @@ export default function ResearchMap({ app }: { app: string }) {
 
 	const selKind = selected?.split(":")[0];
 	const selWf = selKind === "wf" ? workflows.find((w) => `wf:${w.id}` === selected) : undefined;
-	const selNode = selKind === "node" ? (selected === `node:${OTHER_NODE}` ? { id: OTHER_NODE as "__other", title: "Other workflows", parent: "" } : groups.find((g) => `node:${g.id}` === selected)) : undefined;
+	const selNode = selKind === "node" ? (selected === `node:${OTHER_NODE}` ? { id: OTHER_NODE as "__other", title: `Other ${L.many("workflow")}`, parent: "" } : groups.find((g) => `node:${g.id}` === selected)) : undefined;
 	const selExp = selKind === "exp" ? exps.find((e) => `exp:${e.id}` === selected)
 		: selKind === "ver" || selKind === "fam" ? exps.find((e) => e.id === selected!.split(":")[1]) : undefined;
 	const selFam = selKind === "fam" && selExp ? versionFamilies(selExp).find((f) => f.id === selected) : undefined;
@@ -1557,7 +1592,7 @@ export default function ResearchMap({ app }: { app: string }) {
 	// experiment node on the graph").
 	const deleteExperiment = async (x: MeExperiment) => {
 		const label = experimentLabel(x);
-		if (!window.confirm(`Delete the experiment "${label}"?\n\nIt leaves the app and the map. Its results are kept, not erased.`)) return;
+		if (!window.confirm(`Delete the ${L.one("experiment")} "${label}"?\n\nIt leaves the app and the map. Its results are kept, not erased.`)) return;
 		const id = `delete-exp:${app}:${x.id}`;
 		toast.loading(`Deleting "${label}"…`, { id });
 		try {
@@ -1654,17 +1689,17 @@ export default function ResearchMap({ app }: { app: string }) {
 					<button type="button" onClick={close} aria-label="Close" className="ml-auto inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-600 hover:bg-ink-100"><X className="h-3.5 w-3.5" /></button>
 				</div>
 				<div className="text-title font-semibold text-ink-900">{appTitle(app)}</div>
-				<div className="text-caption text-ink-700">{mapSummary(exps, pending, workflows, !!data?.expsFailed)}</div>
+				<div className="text-caption text-ink-700">{mapSummary(exps, pending, workflows, !!data?.expsFailed, L)}</div>
 			</div>
 			<div className="scrollbar-hide min-h-0 flex-1 space-y-4 overflow-y-auto px-3.5 py-3">
 				<section className="space-y-1.5">
-					<h3 className="eyebrow">Make a new workflow</h3>
+					<h3 className="eyebrow">Make a new {L.one("workflow")}</h3>
 					<button type="button" onClick={() => setNewOpen("steps")} className="block w-full rounded-lg border border-ink-200 px-3 py-2 text-left hover:border-plum-300 hover:bg-plum-50">
 						<div className="text-caption font-medium text-ink-900">Write a new one</div>
 						<div className="text-micro text-ink-600">Its steps, data, compute and how it's measured</div>
 					</button>
 					<button type="button" onClick={() => setNewOpen("chain")} className="block w-full rounded-lg border border-ink-200 px-3 py-2 text-left hover:border-plum-300 hover:bg-plum-50">
-						<div className="text-caption font-medium text-ink-900">Chain workflows you have</div>
+						<div className="text-caption font-medium text-ink-900">Chain {L.many("workflow")} you have</div>
 						<div className="text-micro text-ink-600">Run them in order; each gets the one before's results</div>
 					</button>
 				</section>
@@ -1677,7 +1712,7 @@ export default function ResearchMap({ app }: { app: string }) {
 								<span className="h-2 w-2 flex-shrink-0 rounded-full bg-plum-500" />
 								<span className="min-w-0 flex-1 truncate text-ink-900">{wfLabel(w)}</span>
 								<button type="button" onClick={() => setVariantFor(w)} disabled={!graph.editable} className="flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-plum-300 disabled:opacity-50">Make from this</button>
-								<button type="button" onClick={() => setSetupsFor(w)} className="flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-plum-300">New experiment</button>
+								<button type="button" onClick={() => setSetupsFor(w)} className="flex-shrink-0 rounded-md border border-ink-200 px-1.5 py-0.5 text-micro text-ink-800 hover:border-plum-300">New {L.one("experiment")}</button>
 							</div>
 						))}
 					</section>
@@ -1688,10 +1723,10 @@ export default function ResearchMap({ app }: { app: string }) {
 	) : selProposalIdx >= 0 ? (
 		// An idea to try opens here, in the panel — no longer docked over the
 		// foot of the graph, where it covered half the space (2026-11-27).
-		<div role="dialog" aria-label="Idea to try" style={{ ...panelStyle, width: sidePx }}
+		<div role="dialog" aria-label={`${L.One("suggested")} to try`} style={{ ...panelStyle, width: sidePx }}
 			className="absolute right-3 top-3 z-[6100] flex max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-ink-200 bg-card shadow-e3 map-panel-in">
 			<div className="flex items-center gap-2 border-b border-ink-100 px-3.5 py-2">
-				<span className="eyebrow text-ember-700">Idea to try</span>
+				<span className="eyebrow text-ember-700">{L.has("suggested") ? L.One("suggested") : "Idea to try"}</span>
 				<button type="button" onClick={close} aria-label="Close" className="ml-auto inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-600 hover:bg-ink-100"><X className="h-3.5 w-3.5" /></button>
 			</div>
 			<div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto">
@@ -1709,7 +1744,9 @@ export default function ResearchMap({ app }: { app: string }) {
 	// which otherwise sat over the list's last column.
 	const listInset = sidePx + (panel && stage.width > 900 ? 56 : 24);
 	const workArea = (
-		<div className="relative min-w-0" style={{ height: workHeight }}>
+		// isolate: the map's dots and panels stack up to z 6200 among themselves; with motion reduced nothing else kept them
+		// under a dialog, and they were drawn over it.
+		<div className="relative isolate min-w-0" style={{ height: workHeight }}>
 			{listShown ? (
 				<div className="absolute inset-0" style={panelOpen ? { right: listInset } : undefined}>
 					<ResearchTable app={app} initialPicked={picksAsked.current.map((x) => `${x.exp}:${x.version}`)} exps={exps} pending={pending} workflows={workflows} groups={groups} rows={rows} wfLabel={wfLabel}
@@ -1734,7 +1771,7 @@ export default function ResearchMap({ app }: { app: string }) {
 			)}
 			{picking && (
 				<div role="status" className="absolute left-1/2 top-3 z-[6200] -translate-x-1/2 rounded-full border border-plum-200 bg-card px-3 py-1 text-caption text-plum-800 shadow-e2">
-					Click what to compare with — a workflow or a version ·{" "}
+					Click what to compare with — {L.a("workflow")} or {L.a("version")} ·{" "}
 					<button type="button" className="underline" onClick={() => setPicking(false)}>cancel</button>
 				</div>
 			)}
@@ -1778,7 +1815,7 @@ export default function ResearchMap({ app }: { app: string }) {
 			{data?.expsFailed && (
 				<p role="status" className="flex items-center gap-1.5 text-caption text-ember-700">
 					<span className="h-1.5 w-1.5 rounded-full bg-ember-500" aria-hidden />
-					This app's experiments didn't load (the server didn't answer) — trying again. Results below may be missing.
+					This app's {L.many("experiment")} didn't load (the server didn't answer) — trying again. Results below may be missing.
 				</p>
 			)}
 			{/* The summary tiles live in the chat rail's top stack while the rail is open
@@ -1806,18 +1843,18 @@ export default function ResearchMap({ app }: { app: string }) {
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="start" className="w-72">
 						<DropdownMenuItem onSelect={() => openNewWorkflow(app)} className="flex-col items-start gap-0">
-							<span className="font-medium">Workflow…</span>
-							<span className="text-micro text-ink-600">Its steps, data, compute and how it's measured — or chain workflows you have</span>
+							<span className="font-medium">{L.One("workflow")}…</span>
+							<span className="text-micro text-ink-600">Its steps, data, compute and how it's measured — or chain {L.many("workflow")} you have</span>
 						</DropdownMenuItem>
 						{workflows.filter((w) => !w.helper).length > 0 && <DropdownMenuSeparator />}
-						{workflows.filter((w) => !w.helper).length > 0 && <DropdownMenuLabel className="text-micro font-normal text-ink-600">Experiment on a workflow — try values of one input</DropdownMenuLabel>}
+						{workflows.filter((w) => !w.helper).length > 0 && <DropdownMenuLabel className="text-micro font-normal text-ink-600">{experimentOn(L, L.a("workflow"))} — try values of one input</DropdownMenuLabel>}
 						{workflows.filter((w) => !w.helper).map((w) => (
-							<DropdownMenuItem key={w.id} onSelect={() => graph && setSetupsFor(w)}>Experiment on {wfLabel(w)}…</DropdownMenuItem>
+							<DropdownMenuItem key={w.id} onSelect={() => graph && setSetupsFor(w)}>{experimentOn(L, wfLabel(w))}…</DropdownMenuItem>
 						))}
 					</DropdownMenuContent>
 				</DropdownMenu>
-				<span className="ml-auto min-w-0 truncate whitespace-nowrap font-mono text-nano uppercase tracking-wider text-ink-600">{mapSummary(exps, pending, workflows, !!data?.expsFailed)}</span>
-				<span className="hidden whitespace-nowrap font-mono text-nano text-ink-600 md:inline" title="When the map was last read (it reads again every 2 minutes and after each run)">· read {updated}</span>
+				<span className="ml-auto min-w-0 truncate whitespace-nowrap font-mono text-nano uppercase tracking-wider text-ink-600">{mapSummary(exps, pending, workflows, !!data?.expsFailed, L)}</span>
+				<span className="hidden whitespace-nowrap font-mono text-nano text-ink-600 md:inline" title={`When the map was last read (it reads again every 2 minutes and after each ${L.one("run")})`}>· read {updated}</span>
 				<span className="flex-shrink-0"><Suspense fallback={null}><NeedsFixingMenu app={app} /></Suspense></span>
 			</div>
 			{wide && layout !== "list" && !stage.fits && (

@@ -15,6 +15,8 @@
 // steps carry gates sees which versions got how far. Words come from
 // lib/evidence.ts. Nothing runs without the press.
 
+import { useAppWords } from "@/hooks/useAppWords";
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 import { queueSoon, useExperimentRows } from "@/hooks/useExperimentRows";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -59,7 +61,9 @@ export type AnswerCompare = { ids: ReadonlySet<string>; picked: readonly string[
 const ANSWER_ROWS_SHOWN = 12;
 const ANSWER_ROWS_FOUND = 40;
 
-export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFailed, lines, compare, experiment }: {
+export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFailed, lines, compare, experiment, words: L = NORMAL_WORDS }: {
+	/** The app's own words (lib/app-labels). */
+	words?: AppWords;
 	ev: Evidence; decided?: boolean;
 	/** The experiment's id, so the guide's "Read the verdict" rings this experiment's answer and no other. */
 	experiment?: string;
@@ -73,7 +77,7 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 	/** Beside the run count, right-aligned ("Details →"). */
 	foot?: React.ReactNode;
 }) {
-	const a = answerOf(ev, decided, runFailed);
+	const a = answerOf(ev, decided, runFailed, L);
 	const broke = a.rows.filter((r) => r.mark === "run failed");
 	// Over a limit or stopped at a step: the reason in the open too, not only in the row's tooltip.
 	const whyRows = a.rows.filter((r) => r.why && (r.mark === "over limit" || r.mark === "failed"));
@@ -120,7 +124,7 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 									{ticks.ids.has(r.id) && (
 										<input type="checkbox" checked={ticks.picked.includes(r.id)} onChange={() => ticks.onToggle(r.id)}
 											disabled={!ticks.picked.includes(r.id) && ticks.max != null && ticks.picked.length >= ticks.max}
-											aria-label={`Pick ${r.label}`} title={!ticks.picked.includes(r.id) && ticks.max != null && ticks.picked.length >= ticks.max ? `Compare takes up to ${ticks.max} versions at a time — untick one first` : "Run it again (with the button below) or compare it"} className="mt-0.5 h-3.5 w-3.5 cursor-pointer accent-plum-700" data-compare-tick={r.id} />
+											aria-label={`Pick ${r.label}`} title={!ticks.picked.includes(r.id) && ticks.max != null && ticks.picked.length >= ticks.max ? `Compare takes up to ${ticks.max} ${L.many("version")} at a time — untick one first` : "Run it again (with the button below) or compare it"} className="mt-0.5 h-3.5 w-3.5 cursor-pointer accent-plum-700" data-compare-tick={r.id} />
 									)}
 								</td>
 							)}
@@ -132,7 +136,7 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 									{r.gpu && <span className="inline-flex flex-shrink-0 items-center rounded border border-ink-200 px-1 text-nano text-ink-700" data-measured-on={r.gpu} title={`This number was measured on a real ${r.gpu}, not simulated`}>Measured on {r.gpu}</span>}
 									{r.mark === "over limit" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-brick-700" data-mark-over><X className="h-3 w-3" strokeWidth={3} aria-hidden />over limit</span>}
 									{r.mark === "failed" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-brick-700"><X className="h-3 w-3" strokeWidth={3} aria-hidden />didn&apos;t pass</span>}
-									{r.mark === "run failed" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-brick-700"><X className="h-3 w-3" strokeWidth={3} aria-hidden />run failed</span>}
+									{r.mark === "run failed" && <span className="inline-flex flex-shrink-0 items-center gap-0.5 text-micro text-brick-700"><X className="h-3 w-3" strokeWidth={3} aria-hidden />{L.one("run")} failed</span>}
 									{r.mark === "running" && !lines?.get(r.id) && <span className="inline-flex flex-shrink-0 items-center gap-1 text-micro text-lagoon-700"><span className="h-2 w-2 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-hidden />running</span>}
 								</span>
 								{lines?.get(r.id) && (
@@ -151,10 +155,10 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 			</table>
 			{long && (
 				<div className="flex flex-wrap items-center gap-2 text-micro text-ink-600" data-answer-long>
-					<input type="search" value={find} onChange={(ev) => setFind(ev.target.value)} placeholder="Find, e.g. 16 0.9" aria-label="Find a version"
+					<input type="search" value={find} onChange={(ev) => setFind(ev.target.value)} placeholder="Find, e.g. 16 0.9" aria-label={`Find ${L.a("version")}`}
 						className="h-7 min-w-0 flex-1 rounded-md border border-ink-200 bg-card px-2 text-caption text-ink-900 placeholder:text-ink-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50" />
 					{q
-						? <span>{rows.length ? `${rows.length}${rows.length === ANSWER_ROWS_FOUND ? "+" : ""} match` : "No version matches"}</span>
+						? <span>{rows.length ? `${rows.length}${rows.length === ANSWER_ROWS_FOUND ? "+" : ""} match` : `No ${L.one("version")} matches`}</span>
 						: <button type="button" className="font-medium text-plum-700 hover:underline" onClick={() => setShowAll((v) => !v)} data-show-all aria-expanded={showAll}>
 							{showAll ? `Show the best ${ANSWER_ROWS_SHOWN}` : `Showing the best ${rows.length} of ${a.rows.length} · Show all`}
 						</button>}
@@ -179,7 +183,7 @@ export function AnswerTable({ ev, decided, onPick, picked, action, foot, runFail
 					<Link to={ticks.href} data-compare-link
 						className="ml-auto rounded-md bg-plum-700 px-2 py-0.5 font-medium text-white hover:bg-plum-800">Compare {ticks.picked.length} →</Link>
 				) : <span className="ml-auto">{ticks.picked.length ? "tick another to compare" : "tick to run again or compare"}</span>)}
-				{ticks && ticks.max != null && ticks.picked.length >= ticks.max && <span className="basis-full text-right text-nano text-ink-600" data-compare-max>Compare takes up to {ticks.max} versions at a time.</span>}
+				{ticks && ticks.max != null && ticks.picked.length >= ticks.max && <span className="basis-full text-right text-nano text-ink-600" data-compare-max>Compare takes up to {ticks.max} {L.many("version")} at a time.</span>}
 			</div>
 			{action}
 		</section>
@@ -205,7 +209,8 @@ function AnswerPlaceholder({ rows }: { rows: number }) {
 }
 
 /** The grid itself, from a computed Evidence (the gallery renders it from fixtures). */
-export function EvidenceTable({ ev, onPick, picked, action }: {
+export function EvidenceTable({ ev, onPick, picked, action, words: L = NORMAL_WORDS }: {
+	words?: AppWords;
 	ev: Evidence;
 	onPick?: (version: string) => void;
 	picked?: string | null;
@@ -214,17 +219,17 @@ export function EvidenceTable({ ev, onPick, picked, action }: {
 }) {
 	const [all, setAll] = useState(false);
 	const rows = all ? ev.versions : ev.versions.slice(0, SHOWN);
-	const best = bestWords(ev);
+	const best = bestWords(ev, L);
 	const one = ev.steps.length === 1;
 	const stops = stopReasons(ev);
 	return (
-		<section aria-label="Each version, step by step" className="space-y-1.5" data-evidence="">
-			<h3 className="eyebrow">Each version, step by step</h3>
+		<section aria-label={`Each ${L.one("version")}, step by step`} className="space-y-1.5" data-evidence="">
+			<h3 className="eyebrow">Each {L.one("version")}, step by step</h3>
 			<div className="overflow-x-auto overscroll-x-contain">
 				<table className="w-full border-separate border-spacing-0 text-caption">
 					<thead>
 						<tr>
-							<th scope="col" className="sticky left-0 z-[1] bg-card px-1 pb-1 text-left align-bottom text-micro font-medium text-ink-600">Version</th>
+							<th scope="col" className="sticky left-0 z-[1] bg-card px-1 pb-1 text-left align-bottom text-micro font-medium text-ink-600">{L.One("version")}</th>
 							{ev.steps.map((s) => (
 								<th key={s.step} scope="col" title={s.gateText} className="min-w-[4.5rem] px-1 pb-1 text-left align-bottom font-medium">
 									<div className="text-micro leading-tight text-ink-800">{one ? s.metricLabel || s.label : s.label}</div>
@@ -277,7 +282,7 @@ export function EvidenceTable({ ev, onPick, picked, action }: {
 			</div>
 			{ev.versions.length > SHOWN && (
 				<button type="button" onClick={() => setAll((x) => !x)} className="text-micro text-ink-700 hover:text-ink-900 hover:underline">
-					{all ? "Show fewer" : `Show all ${ev.versions.length} versions`}
+					{all ? "Show fewer" : `Show all ${ev.versions.length} ${L.many("version")}`}
 				</button>
 			)}
 			{best && <p className="text-micro text-ink-700">{best}</p>}
@@ -289,7 +294,7 @@ export function EvidenceTable({ ev, onPick, picked, action }: {
 			)}
 			{ev.unplaced > 0 && (
 				<p className="text-micro text-ink-600">
-					{ev.unplaced} result{ev.unplaced === 1 ? " isn't" : "s aren't"} shown — they name no step this workflow has: {ev.unplacedNames.slice(0, 4).join("; ")}{ev.unplacedNames.length > 4 ? ` and ${ev.unplacedNames.length - 4} more` : ""}.
+					{ev.unplaced} result{ev.unplaced === 1 ? " isn't" : "s aren't"} shown — they name no step this {L.one("workflow")} has: {ev.unplacedNames.slice(0, 4).join("; ")}{ev.unplacedNames.length > 4 ? ` and ${ev.unplacedNames.length - 4} more` : ""}.
 				</p>
 			)}
 			{action}
@@ -300,6 +305,7 @@ export function EvidenceTable({ ev, onPick, picked, action }: {
 // Read the batch back from the app's queue until every run has finished
 // (the same pattern as RunVersions).
 function useBatch(app: string, sent: { intents: string[]; labels: string[] } | null, onFinished: () => void): BatchProgress | null {
+	const L = useAppWords(app);
 	const [prog, setProg] = useState<BatchProgress | null>(null);
 	const finished = useRef(onFinished);
 	finished.current = onFinished;
@@ -307,12 +313,12 @@ function useBatch(app: string, sent: { intents: string[]; labels: string[] } | n
 		if (!sent) { setProg(null); return; }
 		let stop = false, timer = 0;
 		const t0 = Date.now();
-		setProg(batchProgress([], sent.intents, sent.labels));
+		setProg(batchProgress([], sent.intents, sent.labels, undefined, undefined, L));
 		const tick = async () => {
 			try {
 				const q = await me.appQueue(app);
 				if (stop) return;
-				const p = batchProgress((q.rows || []) as QueueRow[], sent.intents, sent.labels);
+				const p = batchProgress((q.rows || []) as QueueRow[], sent.intents, sent.labels, undefined, undefined, L);
 				setProg(p);
 				if (p.finished) {
 					window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["experiments", "runs"] } }));
@@ -324,20 +330,21 @@ function useBatch(app: string, sent: { intents: string[]; labels: string[] } | n
 		};
 		timer = window.setTimeout(tick, 1200);
 		return () => { stop = true; window.clearTimeout(timer); };
-	}, [app, sent]);
+	}, [app, sent, L]);
 	return prog;
 }
 
 /** "Run the N ready versions through <step>": one queued run per version,
  *  attributed to the experiment — the same request RunVersions sends. */
 function RunReady({ app, e, next, rows, steps }: { app: string; e: MeExperiment; next?: EvidenceNext; rows?: MeExperimentRow[] | null; steps?: EvidenceStepSpec[] }) {
+	const L = useAppWords(app);
 	const usage = useAppUsage(app);
 	// Priced like RunVersions' press: what THIS step usually costs per version
 	// (earlier steps are reused — from_step), against the app's budget.
 	const press = next ? pressWords({
 		runs: next.versions.length,
 		estimate: estimateThrough(rows, (steps || []).filter((s) => s.step === next.step), next.step),
-		usage, through: humanId(next.step),
+		usage, through: humanId(next.step), words: L,
 	}) : null;
 	const [busy, setBusy] = useState(false);
 	const [sent, setSent] = useState<{ intents: string[]; labels: string[] } | null>(null);
@@ -378,7 +385,7 @@ function RunReady({ app, e, next, rows, steps }: { app: string; e: MeExperiment;
 			Promise.all(intents.map((i) => waitForIntent(i, { timeoutMs: 90_000 }).catch(() => null))).then((rs) => {
 				const refused = rs.map((r) => (r?.result || {}) as Record<string, unknown>).filter((o) => o.ok === false);
 				if (!refused.length) return;
-				setErr(String(refused[0].error || "The scheduler could not queue every run."));
+				setErr(String(refused[0].error || `The scheduler could not queue every ${L.one("run")}.`));
 				// Every run refused: nothing is queued, so the "queued" batch goes.
 				if (refused.length === intents.length) setSent(null);
 			});
@@ -392,14 +399,14 @@ function RunReady({ app, e, next, rows, steps }: { app: string; e: MeExperiment;
 	return (
 		<div className="min-w-0 space-y-1 pt-0.5">
 			<Button size="sm" variant="secondary" onClick={go} disabled={busy || running || chat || !next || !!press?.blocked} className="h-auto min-h-8 whitespace-normal py-1 text-left text-caption">
-				<Play className="h-3.5 w-3.5 flex-shrink-0" /> {busy ? "Queuing…" : running ? "Running…" : next ? nextWords(next) : "Nothing else is ready"}
+				<Play className="h-3.5 w-3.5 flex-shrink-0" /> {busy ? "Queuing…" : running ? "Running…" : next ? nextWords(next, L) : "Nothing else is ready"}
 			</Button>
 			{press && press.text.includes("about") && !running && (
 				<p className={cn("text-micro", press.blocked ? "text-brick-700" : "text-ink-700")}>{press.text}</p>
 			)}
 			{prog && <p className={cn("text-micro", prog.finished && prog.failed ? "text-brick-700" : prog.finished ? "text-gold-700" : "text-ink-700")} role="status">{prog.text}</p>}
 			{chat && <p className="text-caption text-ink-700" role="status">Handed to the chat — it needs a detail only you can give.</p>}
-			{err && <p className="text-caption text-brick-700" role="alert">{sent ? "Couldn\u2019t queue every run: " : "Couldn\u2019t queue: "}{err}</p>}
+			{err && <p className="text-caption text-brick-700" role="alert">{sent ? "Couldn\u2019t queue every " + L.one("run") + ": " : "Couldn\u2019t queue: "}{err}</p>}
 		</div>
 	);
 }
@@ -424,6 +431,7 @@ export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion
 	quietStages?: string[];
 	onPickVersion?: (version: string) => void; pickedVersion?: string | null;
 }) {
+	const L = useAppWords(app);
 	// The rows are the panel's shared, kept read (hooks/useExperimentRows), so a
 	// revisit shows the answer at once instead of popping it in.
 	const rows = useExperimentRows(app, e.id);
@@ -456,11 +464,11 @@ export default function EvidenceGrid({ app, e, steps, quietStages, onPickVersion
 	if (!ev || ev.steps.every((s) => s.runs === 0)) return null;
 	const done = !!e.status && /concluded|done|archived|closed/i.test(e.status);
 	if (compact) {
-		return <AnswerTable experiment={e.id} ev={ev} decided={!!e.criteria_met && e.comparable !== false} onPick={onPickVersion} picked={pickedVersion} foot={foot} runFailed={runFailed} lines={lines} compare={compare}
+		return <AnswerTable words={L} experiment={e.id} ev={ev} decided={!!e.criteria_met && e.comparable !== false} onPick={onPickVersion} picked={pickedVersion} foot={foot} runFailed={runFailed} lines={lines} compare={compare}
 			action={done ? null : <RunReady app={app} e={e} next={ev.next[0]} rows={rows} steps={steps} />} />;
 	}
 	return (
-		<EvidenceTable ev={ev} onPick={onPickVersion} picked={pickedVersion}
+		<EvidenceTable words={L} ev={ev} onPick={onPickVersion} picked={pickedVersion}
 			action={done ? null : <RunReady app={app} e={e} next={ev.next[0]} rows={rows} steps={steps} />} />
 	);
 }

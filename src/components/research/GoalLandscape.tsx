@@ -14,6 +14,7 @@
  * surface (its runs and its height axis too).
  * Layout and words: `lib/goal-landscape.ts` (tested).
  */
+import { useAppWords } from "@/hooks/useAppWords";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Minus, Plus, RotateCcw } from "lucide-react";
@@ -109,6 +110,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 	lastScore?: string | null;
 	/** What the workflow itself sets (`workflowSettings`): a version that left a setting alone ran with it. */
 	settings?: Record<string, string | number> }) {
+	const appW = useAppWords(app);
 	const navigate = useNavigate();
 	const [readRuns, setRuns] = useState<LandscapeRun[] | null>(null);
 	const settingsKey = JSON.stringify(settings ?? {});
@@ -278,7 +280,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 		<div className="space-y-1.5" role="status" data-landscape-waiting>
 			<div className="mx-auto h-7 lumen-skeleton" aria-hidden />
 			<div className="relative mx-auto aspect-[3/2] lumen-skeleton">
-				<p className="absolute inset-0 flex items-center justify-center text-caption text-ink-600">Reading its experiments&apos; runs…</p>
+				<p className="absolute inset-0 flex items-center justify-center text-caption text-ink-600">Reading its {appW.manys("experiment")} {appW.many("run")}…</p>
 			</div>
 		</div>
 	);
@@ -295,17 +297,17 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 	// 3D, or every run across every setting at once (parallel coordinates) — offered once some setting varies.
 	const viewToggle = dims.length > 0 && (
 		<div className="flex items-center" data-landscape-view>
-			<Segmented<PlotKind> size="sm" className="h-6 bg-card/90 text-micro shadow-e1" aria-label="How to show the runs" value={plotKind} onChange={setPlotKind}
-				options={[{ value: "3d", label: "3D", title: "The settings you pick on the floor, the number as height" }, { value: "all", label: "All settings", title: "Every run as a line across every setting" }]} />
+			<Segmented<PlotKind> size="sm" className="h-6 bg-card/90 text-micro shadow-e1" aria-label={`How to show the ${appW.many("run")}`} value={plotKind} onChange={setPlotKind}
+				options={[{ value: "3d", label: "3D", title: "The settings you pick on the floor, the number as height" }, { value: "all", label: "All settings", title: `Every ${appW.one("run")} as a line across every setting` }]} />
 		</div>
 	);
 	if (plotKind === "all" && dims.length > 0) return (
 		<div className={cn("space-y-1.5", riseClass)} onAnimationEnd={(e) => { if (e.target === e.currentTarget) risen(); }} data-goal-landscape>
-			<AllSettingsPlot app={app} loop={loop} runs={runs} exps={exps} goal={g} branchFill={branchFill} corner={viewToggle || null} lastScore={lastScore} />
+			<AllSettingsPlot app={app} loop={loop} runs={runs} exps={exps} goal={g} branchFill={branchFill} corner={viewToggle || null} lastScore={lastScore} words={appW} />
 			{missedLine}
 		</div>
 	);
-	if (!meshMode && (!L || !L.points.length)) return missed > 0 ? <>{viewToggle}{missedLine}</> : <>{viewToggle}<p className="text-caption text-ink-600" data-landscape-empty>{landscapeEmptyWords(mLabel, lastScore)}</p></>;
+	if (!meshMode && (!L || !L.points.length)) return missed > 0 ? <>{viewToggle}{missedLine}</> : <>{viewToggle}<p className="text-caption text-ink-600" data-landscape-empty>{landscapeEmptyWords(mLabel, lastScore, appW)}</p></>;
 
 	// What stands on the floor: the picked settings' meshes (one per metric), else the cloud of setups (`L`).
 	type Layer = Pick<Mesh, "metric" | "better" | "by" | "lo" | "hi" | "line" | "lineH" | "best" | "meetsBy" | "points"> & { exps: string[] };
@@ -381,11 +383,11 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 	const setZ = (i: number) => { if (HA && HA.ticks[i] !== undefined) setSlice({ key: HA.key, value: HA.ticks[i] }); };
 	const setAll = () => { if (held) setSlice({ key: held, value: null, all: true }); };
 	const sliceEmpty = !!Z && M!.meshes.every((m) => !m.points.length);
-	const runsWord = (n: number) => `${n} run${n === 1 ? "" : "s"}`;
+	const runsWord = (n: number) => appW.n(n, "run");
 	const allTitle = `Every value of ${held ? dimName(held) : ""} together, averaged per cell · ${runsWord(heldRuns.length)}`;
 	const thirdRow = meshMode && HA && HA.ticks.length > 1 && (
 		<div className="mx-auto text-micro text-ink-700" data-landscape-third>
-			<div className="flex min-w-0 flex-nowrap items-center gap-1.5" title={`Runs also differ in ${dimName(HA.key)}: the plot shows them at one of its values, or at All of them averaged per cell`}>
+			<div className="flex min-w-0 flex-nowrap items-center gap-1.5" title={`${appW.Many("run")} also differ in ${dimName(HA.key)}: the plot shows them at one of its values, or at All of them averaged per cell`}>
 				<span className="flex-shrink-0">At</span>
 				{offFloor.length > 1 ? (
 					<select value={HA.key} onChange={(ev) => setPick(pick, ev.target.value)} aria-label="The setting shown one value at a time"
@@ -411,7 +413,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 					</div>
 				)}
 			</div>
-			{sliceEmpty && <p className="mt-0.5 text-ink-600">No runs at this value.</p>}
+			{sliceEmpty && <p className="mt-0.5 text-ink-600">No {appW.many("run")} at this value.</p>}
 		</div>
 	);
 
@@ -517,7 +519,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 								<Icon className="h-3 w-3" aria-hidden />
 							</button>
 						))}
-						<PlotMouseHelp metric={words.map((w) => w.label).join(" / ")} meshes={meshMode} className="grid h-5 w-5 place-items-center rounded border border-ink-200 bg-card/90 text-ink-700 hover:bg-ink-50 hover:text-ink-900" />
+						<PlotMouseHelp words={appW} metric={words.map((w) => w.label).join(" / ")} meshes={meshMode} className="grid h-5 w-5 place-items-center rounded border border-ink-200 bg-card/90 text-ink-700 hover:bg-ink-50 hover:text-ink-900" />
 					</div>
 			</div>
 			{thirdRow}
@@ -525,8 +527,8 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 				{viewToggle && <div ref={setToggleEl} className="absolute left-0 top-0 z-10">{viewToggle}</div>}
 				<svg viewBox={`0 0 ${W} ${H}`} className={cn("block w-full touch-none select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/40", "cursor-default active:cursor-move")} role="img"
 					aria-label={meshMode
-						? `${allPoints.length} runs of ${counts.length} experiment${counts.length === 1 ? "" : "s"} across ${dimName(M!.x.key)}${M!.y ? ` and ${dimName(M!.y.key)}` : ""}; height ${words.map((w) => w.label).join(" and ")}${meetWords ? `; ${met} ${meetWords}` : ""}`
-						: `${allPoints.length} runs of ${counts.length} experiment${counts.length === 1 ? "" : "s"}, by version and ${mLabel}${meetWords ? `; ${met} ${meetWords}` : ""}`}
+						? `${allPoints.length} ${appW.many("run")} of ${appW.n(counts.length, "experiment")} across ${dimName(M!.x.key)}${M!.y ? ` and ${dimName(M!.y.key)}` : ""}; height ${words.map((w) => w.label).join(" and ")}${meetWords ? `; ${met} ${meetWords}` : ""}`
+						: `${allPoints.length} ${appW.many("run")} of ${appW.n(counts.length, "experiment")}, by ${appW.one("version")} and ${mLabel}${meetWords ? `; ${met} ${meetWords}` : ""}`}
 					ref={svgRefCb}
 					onPointerDown={(ev) => {
 						pointers.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
@@ -647,7 +649,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 						<p>{words[hov.li].label} <span className="font-mono tabular-nums text-ink-900">{words[hov.li].fmt(hov.p.value)}</span>{hov.p.meets != null ? ` · ${meetsHover(layers[hov.li].meetsBy, hov.p.meets)}` : ""}</p>
 						{mixed && <p className="text-ink-600" data-landscape-tip-by>{measuredByWords(hov.p.by)}</p>}
 						{meshMode && <p className="text-ink-600">{[M!.x.key, M!.y?.key, held].filter(Boolean).map((k) => `${dimName(k!)} ${tickWords(hov.p.settings[k!] ?? BASE_TICK)}`).join(" · ")}</p>}
-						<p className="text-ink-600">{(() => { const s = dirIdToSec(hov.p.id); return s ? fmtAgo(s) : hov.p.id; })()} · click to open the run</p>
+						<p className="text-ink-600">{(() => { const s = dirIdToSec(hov.p.id); return s ? fmtAgo(s) : hov.p.id; })()} · click to open the {appW.one("run")}</p>
 					</div>
 				)}
 			</div>
@@ -659,7 +661,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 							{/* The axis titles already say the unit and which way is better (↑); the legend only ties a colour to
 							    its experiments (2026-12-14, operator: "many text are repetitive"). */}
 							{(() => { const names = [...new Set(m.exps.map(expName))]; return (
-								<span className="min-w-0" title={names.join("\n")}>{surfaceName(m.metric, m.by, mixed)} · {names.length === 1 ? names[0] : `${names.length} experiments`}</span>
+								<span className="min-w-0" title={names.join("\n")}>{surfaceName(m.metric, m.by, mixed)} · {names.length === 1 ? names[0] : `${names.length} ${appW.many("experiment")}`}</span>
 							); })()}
 						</p>
 					))}
@@ -675,7 +677,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 						<thead><tr className="text-ink-600">
 							<th className="font-normal">{dimName(M!.x.key)}</th>
 							{M!.y && <th className="font-normal">{dimName(M!.y.key)}</th>}
-							<th className="font-normal">Number</th><th className="font-normal">Average</th><th className="font-normal">Runs</th>
+							<th className="font-normal">Number</th><th className="font-normal">Average</th><th className="font-normal">{appW.Many("run")}</th>
 						</tr></thead>
 						<tbody>
 							{M!.meshes.flatMap((m, li) => m.cells.map((c) => (
@@ -691,7 +693,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 					</table>
 				) : (
 					<table className="mt-1 w-full text-left">
-						<thead><tr className="text-ink-600"><th className="font-normal">Version</th><th className="font-normal">{mLabel}</th><th className="font-normal">Goal</th></tr></thead>
+						<thead><tr className="text-ink-600"><th className="font-normal">{appW.One("version")}</th><th className="font-normal">{mLabel}</th><th className="font-normal">Goal</th></tr></thead>
 						<tbody>
 							{[...L!.points].sort((a, b) => b.h - a.h).map((p) => (
 								<tr key={runKey(p)}>

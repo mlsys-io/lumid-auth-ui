@@ -12,6 +12,7 @@
 // for several at once. Both go through parseNewVersions → addVersions, the
 // same save as before. Logic and words: lib/version-form.ts (tested).
 
+import { useAppWords } from "@/hooks/useAppWords";
 import { useId, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -84,6 +85,7 @@ function SettingRow({ f, value, onChange, onReset, onRemove, choice }: {
  *  2026-11-28: "reuse the panel, don't pop up another"), or in the popup below
  *  for a caller with no panel. `onDone` runs after Cancel and after a save. */
 export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperiment; onDone: () => void }) {
+	const L = useAppWords(app);
 	const onClose = onDone;
 	const { graph, save } = useAppGraph(app);
 	const text = graph?.text ?? "";
@@ -95,7 +97,7 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 	const template = useMemo(() => (text ? versionTemplate(text, e.id) : ""), [text, e.id]);
 	const existing = useMemo(() => arms.map((a) => ({ id: String(a.id), label: versionLabel(e, String(a.id)), settings: versionSettings(a) })), [arms, e]);
 	const choices = useSetupChoices(app, graph?.spec.workflows.find((w) => w.id === loop));
-	const firstLabel = arms[0] ? versionLabel(e, String(arms[0].id)) : "its first version";
+	const firstLabel = arms[0] ? versionLabel(e, String(arms[0].id)) : `its first ${L.one("version")}`;
 
 	// ── the form ──
 	const [mode, setMode] = useState<"form" | "text">("form");
@@ -164,12 +166,12 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 			// (~90 s in the 2026-12-20 pass). List the saved versions at once (lib/pending-versions) until it does.
 			rememberSavedVersions(app, e.id, versions);
 			window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["experiments"] } }));
-			toast.success(`${n} version${n === 1 ? "" : "s"} added to ${experimentLabel(e)}`, {
+			toast.success(`${L.n(n, "version")} added to ${experimentLabel(e)}`, {
 				description: savedVersionsToast(n),
 			});
 			onClose();
 		} catch (ex) {
-			toast.error("Couldn't add the versions", { description: String((ex as Error).message || ex) });
+			toast.error(`Couldn't add the ${L.many("version")}`, { description: String((ex as Error).message || ex) });
 		} finally {
 			setBusy(false);
 		}
@@ -198,7 +200,7 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 						<div className="space-y-1">
 							<label className="block text-caption font-medium text-ink-900" htmlFor="add-version-about">What it changes</label>
 							<textarea id="add-version-about" value={about} onChange={(ev) => setAbout(ev.target.value)} rows={2}
-								placeholder="What this version changes, and why it might win" className={cn(fieldCls, "resize-y text-body")} />
+								placeholder={`What this ${L.one("version")} changes, and why it might win`} className={cn(fieldCls, "resize-y text-body")} />
 						</div>
 						<div>
 							<div className="mb-1 text-caption font-medium text-ink-900">Settings</div>
@@ -211,7 +213,7 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 									))}
 								</div>
 							) : (
-								<p className="text-caption text-ink-600">The first version sets nothing of its own yet.</p>
+								<p className="text-caption text-ink-600">The first {L.one("version")} sets nothing of its own yet.</p>
 							)}
 							{addable.length ? (
 								<div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -229,12 +231,12 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 				) : (
 					<>
 						<p className="text-caption text-ink-700">
-							One entry per version: an <span className="font-mono">id</span>, a <span className="font-mono">title</span>, what it changes (<span className="font-mono">about</span>), and the inputs it sets
+							One entry per {L.one("version")}: an <span className="font-mono">id</span>, a <span className="font-mono">title</span>, what it changes (<span className="font-mono">about</span>), and the inputs it sets
 							{inputs.length ? <> — {inputs.map((k, i) => <span key={k}>{i ? ", " : ""}<span className="font-mono">{k}</span></span>)}</> : null}.
 							Paste several to add them at once.
 						</p>
 						<textarea
-							aria-label="New versions (YAML or JSON)"
+							aria-label={`New ${L.many("version")} (YAML or JSON)`}
 							value={value}
 							onChange={(ev) => setDraft(ev.target.value)}
 							spellCheck={false}
@@ -261,7 +263,7 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
 				<div className="flex items-center justify-end gap-2">
 					<Button size="sm" variant="ghost" onClick={onClose}>Cancel</Button>
 					<Button size="sm" variant="accent" disabled={!ready} onClick={add}>
-						{busy ? "Adding…" : n > 1 ? `Add ${n} versions` : "Add the version"}
+						{busy ? "Adding…" : n > 1 ? `Add ${n} ${L.many("version")}` : `Add the ${L.one("version")}`}
 					</Button>
 				</div>
 		</div>
@@ -272,11 +274,12 @@ export function AddVersionsBody({ app, e, onDone }: { app: string; e: MeExperime
  *  panel that opens it animates with a transform, which made it the containing
  *  block of this fixed overlay — the sheet was clipped inside the panel. */
 export default function AddVersions({ app, e, onClose }: { app: string; e: MeExperiment; onClose: () => void }) {
+	const L = useAppWords(app);
 	return createPortal((
-		<div role="dialog" aria-label="Add versions" className="fixed inset-0 z-[7000] flex items-center justify-center bg-ink-900/30 p-4" onClick={onClose}>
+		<div role="dialog" aria-label={`Add ${L.many("version")}`} className="fixed inset-0 z-[7000] flex items-center justify-center bg-ink-900/30 p-4" onClick={onClose}>
 			<div className="flex max-h-[90vh] w-full max-w-xl flex-col gap-3 rounded-xl border border-ink-200 bg-card p-4 shadow-e3 map-panel-in" onClick={(ev) => ev.stopPropagation()}>
 				<div>
-					<div className="eyebrow text-plum-700">Add versions</div>
+					<div className="eyebrow text-plum-700">Add {L.many("version")}</div>
 					<div className="text-title font-semibold text-ink-900">{experimentLabel(e)}</div>
 				</div>
 				<AddVersionsBody app={app} e={e} onDone={onClose} />

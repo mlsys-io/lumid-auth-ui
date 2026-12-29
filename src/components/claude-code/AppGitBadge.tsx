@@ -7,7 +7,8 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { AlertTriangle, GitCommitHorizontal, GitFork, Loader2 } from "lucide-react";
 import { useAppGit } from "@/hooks/useAppGit";
-import { badgeHead, badgeWords, commitUrl, draftBranches, refForApp, syncDetail, syncWords } from "@/lib/claude-code";
+import { useExperimentIds } from "@/hooks/useExperimentIds";
+import { badgeHead, badgeWords, commitUrl, countedDrafts, refForApp, syncDetail, syncWords } from "@/lib/claude-code";
 import ClaudeCodeButton from "./ClaudeCodeButton";
 const GitConflictDialog = lazy(() => import("./GitConflictDialog"));
 const ForkAppDialog = lazy(() => import("./ForkAppDialog"));
@@ -29,7 +30,7 @@ export default function AppGitBadge({ app, version, className }: { app: string; 
 
 	const words = head ? badgeWords(state, now, version) : "";
 	const sync = head?.branch === "main" ? syncWords(state.sync) : null;
-	const drafts = draftBranches(state);
+	const drafts = countedDrafts(state, useExperimentIds(app, state));
 	const href = head ? commitUrl(cloneUrl, head.sha) : null;
 	const pill = cn("inline-flex min-w-[6rem] max-w-full items-center gap-1.5 rounded-md border border-ink-200 bg-card px-2 py-1 text-micro text-ink-700");
 	const body = (

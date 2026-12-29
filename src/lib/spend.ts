@@ -21,6 +21,7 @@
 // Pure functions only; every word the UI shows about spend is made here.
 
 import type { MeExperimentRow } from "@/api/me";
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 
 /** One run's (or one measurement's) usage, as the contract names it. */
 export interface Usage {
@@ -365,6 +366,8 @@ export function pressWords(input: {
 	usage?: MeUsage | null;
 	/** "GPU sandbox" — what the runs go through, in words. */
 	through?: string;
+	/** The app's own words (lib/app-labels). */
+	words?: AppWords;
 	/** Says what runs instead of "Run N versions": "Run Screen once". */
 	what?: string;
 	/** GPU measurements in the last 24 h (`gpuMeasurementsToday`) and the daily cap, when known. */
@@ -373,7 +376,7 @@ export function pressWords(input: {
 	instruments?: string[];
 }): { text: string; blocked: boolean; spends: boolean } {
 	const n = Math.max(0, Math.floor(input.runs));
-	const runs = `${n} ${n === 1 ? "version" : "versions"}`;
+	const runs = (input.words ?? NORMAL_WORDS).n(n, "version");
 	const head = input.what ?? (input.through ? `Run ${runs} through ${input.through}` : `Run ${runs}`);
 	const e = input.estimate;
 	if (!e || !((e.gpu_s ?? 0) > 0 || (e.cpu_s ?? 0) > 0 || (e.cost_usd ?? 0) > 0)) return { text: head, blocked: false, spends: false };
@@ -386,7 +389,7 @@ export function pressWords(input: {
 	let cost: string;
 	if (leadUsd) {
 		const each = dollarWords(per.cost_usd, perNotional);
-		cost = n > 1 ? `${each} a version, ${dollars(total.cost_usd)} in all` : each;
+		cost = n > 1 ? `${each} ${(input.words ?? NORMAL_WORDS).a("version")}, ${dollars(total.cost_usd)} in all` : each;
 		if (total.gpu_s > 0) cost += ` · ${deviceWords(total)}`;
 	} else {
 		cost = deviceWords(total) || dollarWords(total.cost_usd, total.notional_usd);
