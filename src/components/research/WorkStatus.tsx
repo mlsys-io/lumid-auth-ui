@@ -2,8 +2,8 @@
 // checks, and the preview (lib/terminals, hooks/useTerminals). Nothing when there is none. The node on the map says the
 // same in one or two lines; the links are here, because a node is itself a button.
 
-import { ExternalLink, GitPullRequest, SquareTerminal } from "lucide-react";
-import { asOfWords, prTone, STATE_WORDS, terminalName, type Terminal, type Work, type WorkTone } from "@/lib/terminals";
+import { Check, Circle, CircleDot, ExternalLink, GitPullRequest, Minus, SquareTerminal, X } from "lucide-react";
+import { asOfWords, deliveryWords, DELIVERY_STEPS, prTone, STATE_WORDS, terminalName, type Delivery, type StepState, type Terminal, type Work, type WorkTone } from "@/lib/terminals";
 import { cn } from "@/lib/utils";
 
 export const WORK_TONE: Record<WorkTone, string> = {
@@ -15,6 +15,31 @@ const linkCls = "inline-flex min-w-0 items-center gap-1 font-medium text-ink-900
 /** An address from a work report: lib/terminals has already dropped anything but https. */
 function Out({ href, children }: { href: string; children: React.ReactNode }) {
 	return <a href={href} target="_blank" rel="noopener noreferrer" className={linkCls}><span className="min-w-0 truncate">{children}</span><ExternalLink aria-hidden className="h-3 w-3 flex-shrink-0 text-ink-600" /></a>;
+}
+
+const STEP: Record<StepState, { Icon: typeof Check; tone: WorkTone; word: string }> = {
+	pending: { Icon: Circle, tone: "idle", word: "not started" }, running: { Icon: CircleDot, tone: "running", word: "running" },
+	waiting: { Icon: CircleDot, tone: "attention", word: "waiting" }, done: { Icon: Check, tone: "ok", word: "done" },
+	skipped: { Icon: Minus, tone: "idle", word: "skipped" }, failed: { Icon: X, tone: "failing", word: "failed" },
+};
+
+/** A pull request's way to production: one line in words, its steps, and why it failed. */
+function DeliveryStatus({ d }: { d: Delivery }) {
+	const w = deliveryWords(d);
+	return (
+		<div className="mt-0.5 space-y-0.5 pl-5" data-work-delivery={d.state}>
+			<p className={WORK_TONE[w.tone]}>{w.text}</p>
+			{d.steps.length > 0 && (
+				<ol aria-label="Delivery steps" className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-micro text-ink-600">
+					{d.steps.map((s) => {
+						const { Icon, tone, word } = STEP[s.state];
+						return <li key={s.name} className="inline-flex items-center gap-0.5" data-step={s.name} title={word}><Icon aria-hidden className={cn("h-3 w-3 flex-shrink-0", WORK_TONE[tone])} />{DELIVERY_STEPS[s.name]}<span className="sr-only"> {word}</span></li>;
+					})}
+				</ol>
+			)}
+			{d.state === "failed" && d.detail && <p className="break-words text-micro text-ink-600">{d.detail}</p>}
+		</div>
+	);
 }
 
 export default function WorkStatus({ terminals, work, now }: { terminals?: Terminal[]; work?: Work; now: number }) {
@@ -32,11 +57,11 @@ export default function WorkStatus({ terminals, work, now }: { terminals?: Termi
 					</li>
 				))}
 				{work?.prs.map((p) => (
-					<li key={`${p.repo}#${p.number}`} className="flex min-w-0 items-center gap-1.5" data-work-pr={p.number}>
+					<li key={`${p.repo}#${p.number}`} data-work-pr={p.number}><div className="flex min-w-0 items-center gap-1.5">
 						<GitPullRequest aria-hidden className="h-3.5 w-3.5 flex-shrink-0 text-ink-600" />
 						{p.url ? <Out href={p.url}>{p.repo} #{p.number}</Out> : <span className="min-w-0 truncate text-ink-900">{p.repo} #{p.number}</span>}
 						<span className={cn("ml-auto flex-shrink-0", WORK_TONE[prTone(p)])}>{p.state === "merged" || p.state === "closed" ? p.state : [p.state, CHECKS[p.checks]].filter(Boolean).join(" · ")}</span>
-					</li>
+					</div>{p.delivery && <DeliveryStatus d={p.delivery} />}</li>
 				))}
 				{work?.preview_url && <li className="flex min-w-0 items-center gap-1.5" data-work-preview><Out href={work.preview_url}>Open the preview</Out></li>}
 			</ul>

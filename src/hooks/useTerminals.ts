@@ -2,7 +2,8 @@
 // an app's experiments (CLAUDE-CODE.md section 12.3; the reading is lib/terminals).
 //
 // Read on load and each time the runs stream (re)opens or the page comes back to the front; changes in between arrive as
-// frames on that stream. Nothing polls. When the server doesn't have the routes (404) or won't serve this person, there
+// frames on that stream. Only a delivery on its way to production is looked at again by itself, every 30 s while the
+// page is in front, because no frame tells how it moves. When the server doesn't have the routes (404) or won't serve this person, there
 // is simply nothing to show.
 
 import { useMemo, useSyncExternalStore } from "react";
@@ -10,25 +11,33 @@ import { me, MeApiError, streamTerminals } from "@/api/me";
 import type { MeExperiment } from "@/api/me";
 import type { AppWords } from "@/lib/app-labels";
 import { withWorkStatus } from "@/lib/research-map";
-import { foldTerminal, foldWork, parseTerminals, parseWorkMap, terminalsByExperiment, workStatus, type Terminal, type WorkMap } from "@/lib/terminals";
+import { deliveryMoving, foldTerminal, foldWork, parseTerminals, parseWorkMap, terminalsByExperiment, workStatus, type Terminal, type WorkMap } from "@/lib/terminals";
 
 interface Store<T> { get: () => T; subscribe: (f: () => void) => () => void; refresh: () => void }
 
+const AGAIN_MS = 30_000;
+
 /** One kept value: `read` fills it, frames change it, and frames that land during a read are laid on its answer. */
-function liveStore<T>(empty: T, read: () => Promise<T>, frame: "terminal" | "work", fold: (v: T, f: unknown) => T): Store<T> {
+function liveStore<T>(empty: T, read: () => Promise<T>, frame: "terminal" | "work", fold: (v: T, f: unknown) => T, moving: (v: T) => boolean = () => false): Store<T> {
 	const subs = new Set<() => void>();
+	let timer: ReturnType<typeof setTimeout> | undefined;
 	let value = empty, off = false, reading = false, again = false, during: unknown[] = [], stop: (() => void) | null = null;
 	const set = (v: T) => { if (v !== value) { value = v; subs.forEach((f) => f()); } };
 	const refresh = () => {
 		if (off || !subs.size) return;
 		if (reading) { again = true; return; }
+		clearTimeout(timer);
 		reading = true; during = [];
 		read().then((v) => set(during.reduce<T>(fold, v)))
 			.catch((e) => {
 				// Not there, or not for this person: say nothing and don't ask again until the page is loaded again.
 				if (e instanceof MeApiError && [401, 403, 404].includes(e.status)) { off = true; set(empty); }
 			})
-			.finally(() => { reading = false; if (again) { again = false; refresh(); } });
+			.finally(() => {
+				reading = false;
+				if (again) { again = false; refresh(); }
+				else if (subs.size && moving(value)) timer = setTimeout(onShow, AGAIN_MS);
+			});
 	};
 	const onFrame = (f: unknown) => { if (off) return; if (reading) during.push(f); set(fold(value, f)); };
 	const onShow = () => { if (document.visibilityState === "visible") refresh(); };
@@ -42,7 +51,7 @@ function liveStore<T>(empty: T, read: () => Promise<T>, frame: "terminal" | "wor
 				stop = () => { end(); document.removeEventListener("visibilitychange", onShow); };
 				refresh();
 			}
-			return () => { subs.delete(f); if (!subs.size) { stop?.(); stop = null; } };
+			return () => { subs.delete(f); if (!subs.size) { clearTimeout(timer); stop?.(); stop = null; } };
 		},
 	};
 }
@@ -59,7 +68,7 @@ const byApp = new Map<string, Store<WorkMap>>();
 const NOT_READ: Store<WorkMap> = { get: () => NO_WORK, subscribe: never, refresh: () => {} };
 function workOf(app: string): Store<WorkMap> {
 	let s = byApp.get(app);
-	if (!s) byApp.set(app, s = liveStore<WorkMap>(NO_WORK, () => me.appWork(app).then(parseWorkMap), "work", (v, f) => foldWork(v, app, f)));
+	if (!s) byApp.set(app, s = liveStore<WorkMap>(NO_WORK, () => me.appWork(app).then(parseWorkMap), "work", (v, f) => foldWork(v, app, f), deliveryMoving));
 	return s;
 }
 /** null = this page doesn't need it: nothing is read. */
