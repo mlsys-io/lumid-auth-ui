@@ -67,7 +67,7 @@ const ok = (data) => json(200, { ret_code: 0, message: 'ok', data });
 /** labels: the app sets its own words. routes: identity has the section 12 routes. */
 async function context(b, { width, height, phone = false, dark = false, labels = true, routes = true, open = 'ok', resolve = {} }) {
 	const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
-	const st = { reads: { terminals: 0, work: 0 }, opened: [], open, terminals: structuredClone(TERMINALS), unmocked: new Set(), work: {} };
+	const st = { reads: { terminals: 0, work: 0 }, opened: [], open, terminals: structuredClone(TERMINALS), cloud: null, unmocked: new Set(), work: {} };
 	await ctx.addInitScript((isDark) => {
 		if (isDark) { const on = () => document.documentElement?.classList.add('dark'); on(); document.addEventListener('DOMContentLoaded', on); }
 		// The runs stream, held open here so that a test can send a frame on it or drop it.
@@ -88,6 +88,7 @@ async function context(b, { width, height, phone = false, dark = false, labels =
 		const req = route.request(); const u = new URL(req.url()); const p = decodeURIComponent(u.pathname); const M = '/api/v1/me';
 		if (u.hostname !== 'localhost' && u.hostname !== '127.0.0.1') { offsite.push(req.url()); return route.abort(); }
 		if (routes && p === `${M}/terminals`) { st.reads.terminals++; return route.fulfill(json(200, { terminals: st.terminals })); }
+		if (routes && p === `${M}/cloud-sessions`) return route.fulfill(json(200, { session: st.cloud }));
 		if (routes && p === `${M}/apps/${APP}/work`) { st.reads.work++; return route.fulfill(json(200, { work: { ...WORK(), ...st.work } })); }
 		if (routes && req.method() === 'POST' && p.startsWith(`${M}/terminals/`) && p.endsWith('/open')) {
 			st.opened.push({ id: p.split('/').at(-2), body: req.postDataJSON() });
@@ -268,6 +269,44 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		assert(errs.length === 0, `${tag} switch ${how}: no page errors ${errs.join(' | ').slice(0, 200)}`);
 		await ctx.close();
 	}
+	// 3b. a session in the cloud: said on the page, and only brought back, on its own computer
+	{
+		const { ctx, page, st, errs } = await context(b, { width, height, phone, dark, resolve: { session_id: SID, machine: 'macbook', project_dir: '/home/me/x' } });
+		const C = (o) => ({ id: 'c-1', name: 'fix-mcp-memory', ref: `experiment:${APP}/fix-mcp-memory`, claude_session_id: SID, sandbox_id: 'sbx-1', machine: 'macbook', started_at: iso(600), ends_at: iso(-7 * 3600), state: 'busy', needs: '', last_seen: iso(5), ...o });
+		st.cloud = C({});
+		st.terminals = [term({}), term({ terminal_id: 't-old', name: 'old copy', claude_session_id: SID, ref: `experiment:${APP}/fix-mcp-memory` }), term({ terminal_id: 't-far', name: 'far', machine: 'office', claude_session_id: 's-9' })];
+		await page.goto(url('?exp=fix-mcp-memory'), { waitUntil: 'domcontentloaded' });
+		const row = page.locator('[data-exp-work] [data-work-cloud]').first();
+		await row.waitFor({ timeout: 60000 });
+		assert(/In the cloud, working/.test(await row.innerText()) && /turn your computer off/.test(await row.innerText()), `${tag} cloud: working, and the computer can be off`);
+		await page.evaluate((s) => window.__frame({ type: 'cloud_session', session: s }), C({ state: 'waiting', needs: 'Bash' }));
+		await page.locator('[data-work-cloud="waiting"]').first().waitFor({ timeout: 5000 });
+		assert(/needs you[\s\S]*permission to use Bash/.test(await row.innerText()), `${tag} cloud: a frame says it needs you, and why`);
+		assert(await page.evaluate(() => { const e = document.querySelector('[data-exp-work]'); return e.scrollWidth <= e.clientWidth + 1; }), `${tag} cloud: fits the panel`);
+		await page.waitForTimeout(1200); await row.scrollIntoViewIfNeeded(); await shot(page, 'cloud-panel');
+		const cc = page.locator(`[data-claude-code="experiment:${APP}/fix-mcp-memory"]`).first();
+		st.cloud = C({ state: 'waiting', needs: 'Bash' });
+		await cc.click();
+		await page.locator('[data-cc-switch-to="t-main"]').waitFor({ timeout: 15000 });
+		const box = page.getByRole('dialog', { name: 'Open in Claude Code' });
+		const t = await box.innerText();
+		assert(/Bring it back to main/.test(t) && await page.getByLabel('Which terminal').count() === 0, `${tag} cloud: only a terminal on its own computer, never the one with the old copy`);
+		assert(!/claude --resume|claude attach|git clone/.test(t) && await page.locator('[data-cc-first-time]').count() === 0 && t.includes('/lumid:sessions fix-mcp-memory'), `${tag} cloud: no shell command that would open the old copy`);
+		await shot(page, 'cloud-dialog');
+		await page.locator('[data-cc-switch-to="t-main"]').click();
+		await page.locator('[data-cc-switch-state="waiting"]').waitFor({ timeout: 5000 });
+		assert(JSON.stringify(st.opened) === JSON.stringify([{ id: 't-main', body: { ref: `experiment:${APP}/fix-mcp-memory` } }]), `${tag} cloud: sends the ref and nothing else`);
+		await page.evaluate(() => window.__frame({ type: 'terminal_request', terminal_id: 't-main', request_id: 'r-1', status: 'refused', reason: 'It is still in the cloud: the sandbox did not answer. Try again.' }));
+		const no = page.locator('[data-cc-switch-state="refused"]');
+		await no.waitFor({ timeout: 5000 });
+		assert(/still in the cloud/.test(await no.innerText()) && !/claude --resume|Run this/.test(await no.innerText()), `${tag} cloud: a refusal gives no shell command either`);
+		await no.scrollIntoViewIfNeeded(); await shot(page, 'cloud-refused');
+		await page.evaluate(() => window.__frame({ type: 'cloud_session', session: null }));
+		await page.locator('[data-cc-cloud]').waitFor({ state: 'detached', timeout: 5000 });
+		assert(await page.locator('[data-cc-send]').count() === 1 && await page.locator('[data-work-cloud]').count() === 0, `${tag} cloud: back again, the page and the dialog say so`);
+		assert(errs.length === 0, `${tag} cloud: no page errors ${errs.join(' | ').slice(0, 200)}`);
+		await ctx.close();
+	}
 	// 4. a server without the routes, an app without labels: nothing new, and no error
 	{
 		const { ctx, page, errs } = await context(b, { width, height, phone, dark, labels: false, routes: false });
@@ -276,7 +315,7 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		await cc.waitFor({ timeout: 60000 }); await page.waitForTimeout(1500); await cc.click();
 		await page.locator('[data-testid="cc-command-block"]').first().waitFor({ timeout: 15000 });
 		await page.waitForTimeout(800);
-		assert(await page.locator('[data-testid="cc-switch"], [data-exp-work], [data-exp-terminal], [data-exp-pr]').count() === 0, `${tag} plain: no switch and no work line`);
+		assert(await page.locator('[data-testid="cc-switch"], [data-exp-work], [data-exp-terminal], [data-exp-pr], [data-exp-cloud], [data-work-cloud]').count() === 0, `${tag} plain: no switch and no work line`);
 		assert(errs.length === 0 && !/not mocked/.test(await words(page)), `${tag} plain: no error shown`);
 		await shot(page, 'plain-dialog');
 		await ctx.close();

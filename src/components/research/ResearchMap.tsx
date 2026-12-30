@@ -63,9 +63,9 @@ import WorkflowPanel, { NodePanel, CompareView, RunsView, useCycles, wfLabel, ty
 import TrySetups from "@/components/research/TrySetups";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { useAppWords } from "@/hooks/useAppWords";
-import { useAppWork, useTerminals, useTrackedExperiments } from "@/hooks/useTerminals";
+import { useAppWork, useCloudSession, useTerminals, useTrackedExperiments } from "@/hooks/useTerminals";
 import { useMinute } from "@/hooks/useMinute";
-import { asOfWords, terminalLine, terminalsByExperiment, workLine } from "@/lib/terminals";
+import { asOfWords, cloudLine, cloudOn, terminalLine, terminalsByExperiment, workLine } from "@/lib/terminals";
 import WorkStatus, { WORK_TONE } from "@/components/research/WorkStatus";
 import { experimentOn } from "@/lib/app-labels";
 import { useRankedExperiments } from "@/hooks/useRankings";
@@ -313,7 +313,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	const running = useShellActivity()?.runningApps.includes(app) ?? false;
 	const atWork = useExperimentsAtWork(app);
 	// What Claude Code is doing on each experiment (section 12.3): its open terminals, pull requests, checks, preview.
-	const { terminals: ccTerminals, work: ccWork, now } = useClaudeWork(app);
+	const { terminals: ccTerminals, work: ccWork, cloud: ccCloud, now } = useClaudeWork(app);
 	// The graph (2026-11-25): app → workflows → experiments (setups) /
 	// variants / child nodes. Helpers fold into the workflow they serve.
 	// Versions that differ in one setting are drawn as one family node.
@@ -399,14 +399,14 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			const set = experimentSettings(e);
 			const tries = set.values.length ? `; tries ${set.setting ? `${set.setting.toLowerCase()} ` : ""}${set.values.map((v) => v.text).join(", ")}` : "";
 			const rd = runDotsBy.get(e.id);
-			const cc = [terminalLine(ccTerminals.get(e.id))?.text, workLine(ccWork.get(e.id))?.text].filter(Boolean).join("; ");
+			const cc = [cloudLine(cloudOn(ccCloud, app, e.id))?.text, terminalLine(ccTerminals.get(e.id))?.text, workLine(ccWork.get(e.id))?.text].filter(Boolean).join("; ");
 			return `${experimentLabel(e)}: ${experimentStatus(e, L).text}${tries}${rd && rd.total ? `; ${rd.words}` : ""}${cc ? `; ${cc}` : ""}`;
 		}
 		if (n.kind === "version") { const v = versionOf(n.id); return v ? `${v.label}: ${v.tag}${v.tag !== "not run yet" ? `, ${v.line}` : ""}` : n.ref; }
 		if (n.kind === "family") { const f = tree.families.get(n.id); return f ? `${f.name}: ${f.sub} — ${familyStatus(f, L).text}` : n.ref; }
 		return `${L.One("suggested")}: ${humanId(n.ref)}`;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [app, countWords, running, expById, versionOf, wfById, rows, childCount, groupById, tree, runDotsBy, L, ccTerminals, ccWork]);
+	}, [app, countWords, running, expById, versionOf, wfById, rows, childCount, groupById, tree, runDotsBy, L, ccTerminals, ccWork, ccCloud]);
 	// Each workflow's colour (sidebar bar = map branch = running box).
 	const colorOf = useWorkflowColors();
 	// ONE colour per branch (2026-11-27: "the balls and lines are inconsistent in
@@ -507,7 +507,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			const w = e ? atWork.get(e.id) : undefined;
 			const work = experimentWorkWords(w, L);
 			const busy = !!w && w.running > 0;
-			const cc = ccWork.get(n.ref), pr = workLine(cc), term = terminalLine(ccTerminals.get(n.ref));
+			const cc = ccWork.get(n.ref), pr = workLine(cc), term = terminalLine(ccTerminals.get(n.ref)), away = cloudLine(cloudOn(ccCloud, app, n.ref));
 			const panel = (
 				<>
 					{/* The name line is what a crowded map keeps (a compact label), so the running mark rides on it. */}
@@ -517,11 +517,12 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 						{e ? experimentLabel(e) : n.ref}
 					</span>
 					{work && <span className="max-w-[14rem] truncate whitespace-nowrap text-nano font-medium text-lagoon-700" data-exp-at-work>{work}</span>}
+					{away && <span className={cn("max-w-[14rem] truncate whitespace-nowrap text-nano font-medium", WORK_TONE[away.tone])} data-exp-cloud>{away.text}</span>}
 					{term && <span className={cn("max-w-[14rem] truncate whitespace-nowrap text-nano font-medium", WORK_TONE[term.tone])} data-exp-terminal>{term.text}</span>}
 					{pr && <span className={cn("max-w-[14rem] truncate whitespace-nowrap text-nano", WORK_TONE[pr.tone])} title={pr.text} data-exp-pr>{pr.text}</span>}
 					{pr && asOfWords(cc, now) && <span className="max-w-[14rem] truncate whitespace-nowrap text-nano text-ink-600" data-exp-as-of>{asOfWords(cc, now)}</span>}
-					{/* Tracked work's status is a shorter form of the two lines above: only said when there are none. */}
-					{st && !(e?.work_status && (term || pr)) && <span className={cn("max-w-[14rem] truncate whitespace-nowrap text-nano", st.tone === "running" ? "text-lagoon-700" : st.tone === "failing" ? "text-brick-700" : st.tone === "attention" ? "text-ember-700" : st.tone === "ok" ? "text-gold-700" : "text-ink-600")}>{st.text}</span>}
+					{/* Tracked work's status is a shorter form of the lines above: only said when there are none. */}
+					{st && !(e?.work_status && (away || term || pr)) && <span className={cn("max-w-[14rem] truncate whitespace-nowrap text-nano", st.tone === "running" ? "text-lagoon-700" : st.tone === "failing" ? "text-brick-700" : st.tone === "attention" ? "text-ember-700" : st.tone === "ok" ? "text-gold-700" : "text-ink-600")}>{st.text}</span>}
 					{set && set.values.length > 0 && (
 						<span className="mt-0.5 line-clamp-2 max-w-[14rem] whitespace-normal text-nano text-ink-700" data-settings>
 							{set.setting && <span className="text-ink-600">{set.setting} </span>}
@@ -582,7 +583,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		}
 		return <Dot size={DOT_SIZE.suggested} orb={false} className="bg-card border border-dashed border-gold-600" label={`${L.One("suggested")}: ${humanId(n.ref)}`} labelClass="text-micro font-medium text-gold-700" mark={mark} />;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [app, running, countWords, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf, atWork, expShade, L, ccTerminals, ccWork, now]);
+	}, [app, running, countWords, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf, atWork, expShade, L, ccTerminals, ccWork, ccCloud, now]);
 	// One stage size for every app, set by the screen alone (window height less
 	// where the stage starts) — never by what's in it, whether suggestions wait, or a panel is open (two apps side by
 	// side read as two sizes otherwise; user 2026-11-25). The approval card
@@ -699,7 +700,8 @@ function useClaudeWork(app: string) {
 	const list = useTerminals();
 	const terminals = useMemo(() => terminalsByExperiment(list, app), [list, app]);
 	const work = useAppWork(app);
-	return { terminals, work, now: useMinute(work.size > 0) };
+	const cloud = useCloudSession();
+	return { terminals, work, cloud, now: useMinute(work.size > 0) };
 }
 
 /** The panel's content renders at a lower priority than the map around it: a click picks the node, the camera starts
@@ -1058,7 +1060,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 				<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3.5 py-3">
 					{note && <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{note}</p>}
 					{pendingNote && <p role="status" data-exp-pending-versions className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{pendingNote}</p>}
-					<WorkStatus terminals={cc.terminals.get(e.id)} work={cc.work.get(e.id)} now={cc.now} />
+					<WorkStatus terminals={cc.terminals.get(e.id)} cloud={cloudOn(cc.cloud, app, e.id)} work={cc.work.get(e.id)} now={cc.now} />
 					{verdict && <VerdictBox v={verdict} experiment={e.id} />}
 					{answer}
 					{/* The answer table is drawn from ledger rows; with none, every declared version is still listed. */}

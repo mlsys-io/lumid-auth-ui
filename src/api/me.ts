@@ -416,6 +416,8 @@ export const me = {
   // The person's open Claude Code terminals, and the work behind an app's experiments (section 12.3). Bare JSON, read
   // through lib/terminals, never call(), which would return only `data`. A 404 means this identity doesn't have the routes yet.
   terminals: () => bareCall("GET", "/terminals"),
+  /** The session that goes on in the cloud (section 12.7), or null in `session`. */
+  cloudSession: () => bareCall("GET", "/cloud-sessions"),
   terminalOpen: async (id: string, ref: string): Promise<string> => {
     const r = await bareCall("POST", `/terminals/${encodeURIComponent(id)}/open`, { ref }) as { request_id?: unknown } | null;
     if (typeof r?.request_id !== "string" || !r.request_id) throw new MeApiError(502, 502, "unexpected answer from terminals/open");
@@ -1946,7 +1948,7 @@ export interface MeRunDetail {
 type StreamHandler = {
   run?: (evt: any) => void; git?: (ev: MeAppGitEvent) => void; guide?: (ev: MeGuideEvent) => void;
   /** Read by lib/terminals, which trusts none of it. */
-  terminal?: (frame: unknown) => void; terminalRequest?: (frame: unknown) => void; work?: (frame: unknown) => void;
+  terminal?: (frame: unknown) => void; terminalRequest?: (frame: unknown) => void; work?: (frame: unknown) => void; cloudSession?: (frame: unknown) => void;
   /** The connection (re)opened: frames sent before it are lost, so read the list again. */
   open?: () => void;
   error?: (e: unknown) => void;
@@ -1964,6 +1966,7 @@ function dispatchStreamData(payload: any) {
     case "terminal": streamSubs.forEach((h) => h.terminal?.(payload)); break;
     case "terminal_request": streamSubs.forEach((h) => h.terminalRequest?.(payload)); break;
     case "work": streamSubs.forEach((h) => h.work?.(payload)); break;
+    case "cloud_session": streamSubs.forEach((h) => h.cloudSession?.(payload)); break;
   }
 }
 
@@ -2078,7 +2081,7 @@ export function streamGuide(onEvent: (ev: MeGuideEvent) => void): () => void {
 }
 
 /** Same connection as streamRuns: Claude Code terminals, their answers, and the work behind experiments. */
-export function streamTerminals(h: Pick<StreamHandler, "terminal" | "terminalRequest" | "work" | "open">): () => void {
+export function streamTerminals(h: Pick<StreamHandler, "terminal" | "terminalRequest" | "work" | "cloudSession" | "open">): () => void {
   return subscribeStream(h);
 }
 

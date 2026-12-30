@@ -1,9 +1,9 @@
-// WorkStatus — what Claude Code is doing on an experiment, in its panel: its open terminals, its pull requests and their
+// WorkStatus — what Claude Code is doing on an experiment, in its panel: its open terminals, its session in the cloud, its pull requests and their
 // checks, and the preview (lib/terminals, hooks/useTerminals). Nothing when there is none. The node on the map says the
 // same in one or two lines; the links are here, because a node is itself a button.
 
-import { Check, Circle, CircleDot, ExternalLink, GitPullRequest, Minus, SquareTerminal, X } from "lucide-react";
-import { asOfWords, deliveryWords, DELIVERY_STEPS, prTone, STATE_WORDS, terminalName, type Delivery, type StepState, type Terminal, type Work, type WorkTone } from "@/lib/terminals";
+import { Check, Circle, CircleDot, Cloud, ExternalLink, GitPullRequest, Minus, SquareTerminal, X } from "lucide-react";
+import { asOfWords, cloudLine, cloudWords, deliveryWords, DELIVERY_STEPS, prTone, STATE_WORDS, terminalName, type CloudSession, type Delivery, type StepState, type Terminal, type Work, type WorkTone } from "@/lib/terminals";
 import { cn } from "@/lib/utils";
 
 export const WORK_TONE: Record<WorkTone, string> = {
@@ -42,13 +42,26 @@ function DeliveryStatus({ d }: { d: Delivery }) {
 	);
 }
 
-export default function WorkStatus({ terminals, work, now }: { terminals?: Terminal[]; work?: Work; now: number }) {
+/** "9:40 PM", in the person's own clock. */
+export const clockWords = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+export default function WorkStatus({ terminals, cloud, work, now }: { terminals?: Terminal[]; cloud?: CloudSession; work?: Work; now: number }) {
 	const has = !!work && (work.prs.length > 0 || !!work.preview_url);
-	if (!terminals?.length && !has) return null;
+	const there = cloudLine(cloud);
+	if (!terminals?.length && !cloud && !has) return null;
 	return (
 		<section aria-label="Work in Claude Code" className="space-y-1.5" data-exp-work>
 			<h3 className="eyebrow">Claude Code</h3>
 			<ul className="space-y-1 text-caption">
+				{cloud && there && (
+					<li data-work-cloud={cloud.state}>
+						<div className="flex min-w-0 items-center gap-1.5">
+							<Cloud aria-hidden className="h-3.5 w-3.5 flex-shrink-0 text-ink-600" />
+							<span className={cn("min-w-0", WORK_TONE[there.tone])}>{there.text}</span>
+						</div>
+						<p className="mt-0.5 break-words pl-5 text-micro leading-relaxed text-ink-600">{cloudWords(cloud, clockWords)}</p>
+					</li>
+				)}
 				{terminals?.map((t) => (
 					<li key={t.id} className="flex min-w-0 items-center gap-1.5" data-work-terminal={t.state}>
 						<SquareTerminal aria-hidden className="h-3.5 w-3.5 flex-shrink-0 text-ink-600" />

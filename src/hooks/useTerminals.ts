@@ -11,14 +11,14 @@ import { me, MeApiError, streamTerminals } from "@/api/me";
 import type { MeExperiment } from "@/api/me";
 import type { AppWords } from "@/lib/app-labels";
 import { withWorkStatus } from "@/lib/research-map";
-import { deliveryMoving, foldTerminal, foldWork, parseTerminals, parseWorkMap, terminalsByExperiment, workStatus, type Terminal, type WorkMap } from "@/lib/terminals";
+import { cloudOn, deliveryMoving, foldCloud, foldTerminal, foldWork, parseCloud, parseTerminals, parseWorkMap, terminalsByExperiment, workStatus, type CloudSession, type Terminal, type WorkMap } from "@/lib/terminals";
 
 interface Store<T> { get: () => T; subscribe: (f: () => void) => () => void; refresh: () => void }
 
 const AGAIN_MS = 30_000;
 
 /** One kept value: `read` fills it, frames change it, and frames that land during a read are laid on its answer. */
-function liveStore<T>(empty: T, read: () => Promise<T>, frame: "terminal" | "work", fold: (v: T, f: unknown) => T, moving: (v: T) => boolean = () => false): Store<T> {
+function liveStore<T>(empty: T, read: () => Promise<T>, frame: "terminal" | "work" | "cloudSession", fold: (v: T, f: unknown) => T, moving: (v: T) => boolean = () => false): Store<T> {
 	const subs = new Set<() => void>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let value = empty, off = false, reading = false, again = false, during: unknown[] = [], stop: (() => void) | null = null;
@@ -63,6 +63,12 @@ export const useTerminals = (on = true): Terminal[] => useSyncExternalStore(on ?
 /** Read the list now (the dialog opened). */
 export const refreshTerminals = terminals.refresh;
 
+const cloud = liveStore<CloudSession | null>(null, () => me.cloudSession().then(parseCloud), "cloudSession", foldCloud);
+/** The person's session in the cloud: one at most. */
+export const useCloudSession = (on = true): CloudSession | null => useSyncExternalStore(on ? cloud.subscribe : never, on ? cloud.get : () => null);
+/** Read it now (the dialog opened). */
+export const refreshCloudSession = cloud.refresh;
+
 const NO_WORK: WorkMap = new Map();
 const byApp = new Map<string, Store<WorkMap>>();
 const NOT_READ: Store<WorkMap> = { get: () => NO_WORK, subscribe: never, refresh: () => {} };
@@ -81,12 +87,12 @@ export function useAppWork(app: string | null): WorkMap {
  *  withWorkStatus). The same array for an app that doesn't name its experiments, and until a status changes. */
 export function useTrackedExperiments(app: string, exps: MeExperiment[], L: AppWords): MeExperiment[] {
 	const on = L.has("experiment");
-	const list = useTerminals(on), work = useAppWork(on ? app : null);
+	const list = useTerminals(on), work = useAppWork(on ? app : null), away = useCloudSession(on);
 	const key = useMemo(() => {
 		if (!on) return "";
 		const open = terminalsByExperiment(list, app);
-		return JSON.stringify(exps.map((e) => [e.id, workStatus(open.get(e.id), work.get(e.id))]));
-	}, [on, list, work, app, exps]);
+		return JSON.stringify(exps.map((e) => [e.id, workStatus(open.get(e.id), work.get(e.id), cloudOn(away, app, e.id))]));
+	}, [on, list, work, away, app, exps]);
 	return useMemo(() => {
 		if (!key) return exps;
 		const by = new Map(JSON.parse(key) as Array<[string, ReturnType<typeof workStatus>]>);

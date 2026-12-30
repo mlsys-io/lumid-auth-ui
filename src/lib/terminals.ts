@@ -1,6 +1,6 @@
 // terminals — the person's open Claude Code terminals and the work behind an experiment, as Studio shows them.
 //
-// Contract: LumidOS docs/architecture/CLAUDE-CODE.md section 12.3 (GET /me/terminals, POST /me/terminals/:id/open,
+// Contract: LumidOS docs/architecture/CLAUDE-CODE.md section 12.7 for the session in the cloud, and 12.3 (GET /me/terminals, POST /me/terminals/:id/open,
 // GET /me/apps/:app/work, and the terminal / terminal_request / work frames of /me/runs/stream).
 //
 // Pure: no React, no fetch. Everything here was written by a machine somewhere, so it is read as untrusted: plain text
@@ -10,7 +10,7 @@ import { agoWords } from "@/lib/claude-code";
 
 // ── the stream's frames ──────────────────────────────────────────────────────
 
-export type StreamFrame = "run" | "git" | "guide" | "terminal" | "terminal_request" | "work";
+export type StreamFrame = "run" | "git" | "guide" | "terminal" | "terminal_request" | "work" | "cloud_session";
 const RUN_TYPES = new Set(["started", "state_changed", "completed"]);
 
 /** Who a frame on /me/runs/stream is for. null = nobody here knows it: it is dropped, never handed to the run
@@ -20,7 +20,7 @@ export function frameFor(payload: unknown): StreamFrame | null {
 	if (!p) return null;
 	switch (p.type) {
 		case "app_git": return p.app_git ? "git" : null;
-		case "guide": case "terminal": case "terminal_request": case "work": return p.type;
+		case "guide": case "terminal": case "terminal_request": case "work": case "cloud_session": return p.type;
 		default: return RUN_TYPES.has(String(p.type)) && p.run && typeof p.run === "object" ? "run" : null;
 	}
 }
@@ -155,6 +155,47 @@ export function terminalsByExperiment(list: Terminal[], app: string): Map<string
 }
 const RANK: Record<TerminalState, number> = { waiting: 0, busy: 1, idle: 2 };
 
+// ── the session in the cloud ─────────────────────────────────────────────────
+
+const CLOUD_STATES = ["starting", "busy", "waiting", "idle", "ended"] as const;
+/** One session at most goes on in the cloud, sent there from a terminal on `machine`. `needs`: the tool it waits for. */
+export interface CloudSession { id: string; ref: string; session_id: string; machine: string; ends_at: string | null; state: (typeof CLOUD_STATES)[number]; needs: string }
+
+/** From `{session}`, as the read and the frame both carry it. null = none is there. */
+export function parseCloud(raw: unknown): CloudSession | null {
+	const s = obj(obj(raw)?.session);
+	const id = exact(s?.id, 64), ref = exact(s?.ref, 300);
+	if (!s || !id || !ref) return null;
+	return {
+		id, ref, session_id: exact(s.claude_session_id, 128), machine: plainText(s.machine, 60), needs: plainText(s.needs, 60),
+		ends_at: typeof s.ends_at === "string" && Number.isFinite(Date.parse(s.ends_at)) ? s.ends_at : null,
+		state: CLOUD_STATES.find((x) => x === s.state) ?? "busy",
+	};
+}
+/** A frame says all there is; one that says nothing about a session changes nothing. */
+export const foldCloud = (now: CloudSession | null, frame: unknown): CloudSession | null => (Object.hasOwn(obj(frame) ?? {}, "session") ? parseCloud(frame) : now);
+
+/** The cloud session, when it is this experiment's. */
+export const cloudOn = (c: CloudSession | null, app: string, experiment: string): CloudSession | undefined => (c && experimentOf(c.ref, app) === experiment ? c : undefined);
+
+const CLOUD_WORDS: Record<CloudSession["state"], { text: string; tone: WorkTone }> = {
+	starting: { text: "starting", tone: "running" }, busy: { text: "working", tone: "running" }, waiting: { text: "needs you", tone: "attention" },
+	idle: { text: "finished", tone: "ok" }, ended: { text: "stopped", tone: "attention" },
+};
+/** "In the cloud, needs you": the node's line, and the status of the work. */
+export const cloudLine = (c: CloudSession | undefined): { text: string; tone: WorkTone } | null => (c ? { ...CLOUD_WORDS[c.state], text: `In the cloud, ${CLOUD_WORDS[c.state].text}` } : null);
+
+/** What the person can do about it. Nobody can answer it there: it waits until it is back. */
+export function cloudWords(c: CloudSession, clock: (iso: string) => string): string {
+	const from = c.machine ? `on ${c.machine}` : "on the computer it was sent from";
+	switch (c.state) {
+		case "waiting": return `It waits for your permission${c.needs ? ` to use ${c.needs}` : ""}. Bring it back ${from} to answer.`;
+		case "idle": return `It has finished what it was told. Bring it back ${from}.`;
+		case "ended": return `It has stopped there. Bring it back ${from} to go on.`;
+		default: return `You can turn your computer off.${c.ends_at ? ` It stops by ${clock(c.ends_at)} at the latest.` : ""} Bring it back ${from}.`;
+	}
+}
+
 // ── in words ─────────────────────────────────────────────────────────────────
 
 export const STATE_WORDS: Record<TerminalState, string> = { idle: "idle", busy: "busy", waiting: "needs you" };
@@ -212,9 +253,11 @@ export function workLine(w: Work | undefined): { text: string; tone: WorkTone } 
 }
 
 /** Where a piece of tracked work stands, in a few words: the one thing that matters most, else "Not started yet". */
-export function workStatus(terminals: Terminal[] | undefined, w: Work | undefined): { text: string; tone: WorkTone } {
+export function workStatus(terminals: Terminal[] | undefined, w: Work | undefined, cloud?: CloudSession): { text: string; tone: WorkTone } {
 	const prs = w?.prs ?? [], live = prs.filter((p) => !ended(p));
 	const PRs = (n: number) => (n === 1 ? "PR" : `${n} PRs`);
+	const there = cloudLine(cloud);
+	if (there?.tone === "attention") return there;
 	if (terminals?.[0]?.state === "waiting") return { text: "Open in a terminal, needs you", tone: "attention" };
 	// A trial run ships nothing, so it never speaks for the work.
 	const real = prs.filter((p) => p.state !== "closed").flatMap((p) => (p.delivery && !p.delivery.trial ? [p.delivery.state] : []));
@@ -222,6 +265,7 @@ export function workStatus(terminals: Terminal[] | undefined, w: Work | undefine
 	if (real.includes("waiting")) return { text: "Waiting for your approval", tone: "attention" };
 	if (live.some((p) => p.checks === "failing")) return { text: "Checks failing", tone: "failing" };
 	if (real.includes("running")) return { text: "Being delivered", tone: "running" };
+	if (there) return there;
 	if (terminals?.length) return { text: "Open in a terminal", tone: "running" };
 	if (live.length) return { text: `${PRs(live.length)} open`, tone: "running" };
 	const done = prs.filter((p) => p.state === "merged"), merged = done.length;
@@ -316,7 +360,8 @@ export function switchTick(s: SwitchState, now: number): SwitchState {
 
 const sentence = (r: string) => { const t = r.trim().replace(/[.\s]+$/, ""); return t ? t[0].toUpperCase() + t.slice(1) + "." : ""; };
 
-export function switchWords(s: SwitchState): string {
+/** `away`: the session is in the cloud. The dialog already shows the one command there is, so none is announced here. */
+export function switchWords(s: SwitchState, away = false): string {
 	if (s.kind === "none") return "";
 	const name = terminalName(s.terminal);
 	// A name the person gave is written as given, also at the start of a sentence.
@@ -325,11 +370,11 @@ export function switchWords(s: SwitchState): string {
 		case "sending": return `Asking ${name}…`;
 		case "waiting": return s.terminal.state === "waiting" ? `Waiting for ${name}. It needs you there first; it switches after that.`
 			: s.terminal.state === "busy" ? `Waiting for ${name}. It is busy and switches when it finishes this turn.` : `Waiting for ${name}…`;
-		case "late": return `No answer from ${name} yet. It can still switch; or run the command yourself.`;
+		case "late": return `No answer from ${name} yet. It can still ${away ? "answer" : "switch; or run the command yourself"}.`;
 		case "done": return `Done. ${Name} is on this now.`;
-		case "refused": return `${Name} didn't switch. ${sentence(s.reason) || "It gave no reason."}${openElsewhere(s) ? "" : " Run this instead:"}`;
+		case "refused": return `${Name} didn't switch. ${sentence(s.reason) || "It gave no reason."}${away || openElsewhere(s) ? "" : " Run this instead:"}`;
 		case "cancelled": return `Cancelled. ${sentence(s.reason) || `It was cancelled in ${name}.`}`;
-		case "expired": return `No answer from ${name} in 10 minutes, so the request ended. Run this instead:`;
+		case "expired": return `No answer from ${name} in 10 minutes, so the request ended.${away ? "" : " Run this instead:"}`;
 		case "failed": return `Couldn't ask ${name}. ${sentence(s.reason)}`.trim();
 	}
 }
