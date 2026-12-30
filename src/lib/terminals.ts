@@ -224,7 +224,8 @@ export function workStatus(terminals: Terminal[] | undefined, w: Work | undefine
 	if (real.includes("running")) return { text: "Being delivered", tone: "running" };
 	if (terminals?.length) return { text: "Open in a terminal", tone: "running" };
 	if (live.length) return { text: `${PRs(live.length)} open`, tone: "running" };
-	const merged = prs.filter((p) => p.state === "merged").length;
+	const done = prs.filter((p) => p.state === "merged"), merged = done.length;
+	if (merged && done.every((p) => p.delivery && !p.delivery.trial && p.delivery.state === "done")) return { text: "Delivered", tone: "ok" };
 	if (merged) return { text: `${PRs(merged)} merged`, tone: "ok" };
 	if (prs.length) return { text: `${PRs(prs.length)} closed`, tone: "idle" };
 	return w?.preview_url ? { text: "Preview ready", tone: "running" } : { text: "Not started yet", tone: "idle" };

@@ -79,6 +79,9 @@ check("delivery: read as data, kept when a terminal reports, and said in words",
 	eq(status({ state: "waiting", trial: false }), "Waiting for your approval");
 	eq(status({ state: "running", trial: false }, { state: "merged" }), "Being delivered");
 	eq(status({ state: "failed", trial: false }, { state: "merged" }), "Delivery failed");
+	eq(status({ state: "done", trial: false }, { state: "merged" }), "Delivered");
+	eq(status({ state: "done", trial: true }, { state: "merged" }), "PR merged", "a trial run delivered nothing");
+	eq(workStatus(undefined, parseWork({ prs: [pr({ state: "merged", delivery: { state: "done", trial: false } }), pr({ number: 2, state: "merged" })] })!).text, "2 PRs merged", "one of the two was not delivered");
 	eq(status({ state: "failed", trial: false }, { state: "closed" }), "PR closed");
 	eq(status({ state: "failed", trial: true }), "PR open", "a trial run never speaks for the work");
 });
