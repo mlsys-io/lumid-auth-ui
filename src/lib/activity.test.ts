@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeRunRow } from "@/api/me";
-import { normalizeRun, groupActivity, plainCause, fmtDuration, fmtTypical, progressOf, isOverdue, loopOfRun, workflowStatusLine, nextFireSec, dirIdToSec, fmtAgo, fmtSince, failingSentence, didntRun, runCountWords, plural, runListGroups, runGroupDetail, runGroupLabel, isRemovedApp, removedAppsToggleLabel, onlyRemovedAppsWords, REMOVED_APP, windowSince, WINDOW_SHARE_MS, appStoppedWords } from "./activity";
+import { normalizeRun, withoutJobs, groupActivity, plainCause, fmtDuration, fmtTypical, progressOf, isOverdue, loopOfRun, workflowStatusLine, nextFireSec, dirIdToSec, fmtAgo, fmtSince, failingSentence, didntRun, runCountWords, plural, runListGroups, runGroupDetail, runGroupLabel, isRemovedApp, removedAppsToggleLabel, onlyRemovedAppsWords, REMOVED_APP, windowSince, WINDOW_SHARE_MS, appStoppedWords } from "./activity";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -105,6 +105,11 @@ check("every run failed → covers the window", () => {
 check("recovered workflow is not failing", () => {
 	const a = groupActivity([mk("qr", "h", "failed"), mk("qr", "h", "succeeded")]);
 	eq(a.failing.length, 0);
+});
+check("data jobs left out for a surface that lists them itself", () => {
+	const rows = [mk("qr", "bt", "running"), { ...mk("", "", "running"), kind: "job" as const, run_id: "job:1", workflow_slug: "job:x" }];
+	eq(groupActivity(rows).running.length, 2);
+	eq(groupActivity(withoutJobs(rows)).running.map((r) => r.run.app).join(), "qr");
 });
 check("running run listed with its workflow's typical duration", () => {
 	const rows = [mk("qr", "bt", "succeeded", { duration_s: 40 }), mk("qr", "bt", "succeeded", { duration_s: 60 }), mk("qr", "bt", "running", { duration_s: undefined })];

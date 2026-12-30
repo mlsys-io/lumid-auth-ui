@@ -197,6 +197,12 @@ export function normalizeRun<T extends { state: string; reason?: string | null }
 		? { ...r, state: "canceled" } : r;
 }
 
+/** The feed without its data jobs (kind "job"), for a surface that reads those
+ *  from lum.id/data itself: listing both would draw one running job twice. */
+export function withoutJobs<T extends { kind?: string }>(rows: T[]): T[] {
+	return rows.filter((r) => r.kind !== "job");
+}
+
 /** Group /me/runs rows into the Activity view. `app` narrows to one app. */
 export function groupActivity(rows: MeRunRow[], opts: { app?: string } = {}): Activity {
 	const byWf = new Map<string, { app: string; loop: string; rows: MeRunRow[] }>();
