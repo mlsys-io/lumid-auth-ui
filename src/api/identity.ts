@@ -75,13 +75,13 @@ export async function mintPAT(payload: {
 export interface TerminalSignIn { machine: string; state: 'pending' | 'approved' | 'denied'; started_at: string; expires_in: number }
 
 export async function getTerminalSignIn(code: string): Promise<TerminalSignIn> {
-	const r = await apiClient.get<DataResponse<TerminalSignIn>>(`/api/v1/claude-code/login/${encodeURIComponent(code)}`);
+	const r = await apiClient.get<DataResponse<TerminalSignIn>>(`/api/v1/identity/claude-code/login/${encodeURIComponent(code)}`);
 	return r.data.data;
 }
 
 /** The answer. The token goes to the terminal, never through this page. */
 export async function answerTerminalSignIn(code: string, approve: boolean): Promise<void> {
-	await apiClient.post(`/api/v1/claude-code/login/${encodeURIComponent(code)}`, { approve });
+	await apiClient.post(`/api/v1/identity/claude-code/login/${encodeURIComponent(code)}`, { approve });
 }
 
 export async function listPATs(): Promise<PATInfo[]> {
