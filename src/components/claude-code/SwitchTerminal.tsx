@@ -14,7 +14,7 @@ import { refreshTerminals, useTerminals } from "@/hooks/useTerminals";
 import { attachCommand, resumeCommand, type RefResolve } from "@/lib/claude-code";
 import {
 	askFailed, lastOf, openElsewhere, parseRequestFrame, optionWords, pickTerminal, plainText, switchAnswered, switching, switchNeedsCommand, switchSeen, switchTick, switchWords, terminalName,
-	type LastTerminal, type RequestFrame, type SwitchState, type Terminal,
+	type CloudSession, type LastTerminal, type RequestFrame, type SwitchState, type Terminal,
 } from "@/lib/terminals";
 import { cn } from "@/lib/utils";
 
@@ -24,8 +24,11 @@ function readLast(): LastTerminal | null {
 }
 function keepLast(t: Terminal) { try { localStorage.setItem(LAST, JSON.stringify(lastOf(t))); } catch { /* private mode */ } }
 
-/** `typed`: the dialog shows a command to type in Claude Code, so no shell command is offered before something fails. */
-export default function SwitchTerminal({ claudeRef, res, openCommand, typed }: { claudeRef: string; res: RefResolve; openCommand: string; typed?: boolean }) {
+/** `cloud`: this session is in the cloud, so the terminal brings it back, on the computer it came from and nowhere else.
+ *  No shell command then: it would open the old copy and split the conversation in two.
+ *  `canSend`: nothing is in the cloud, so the open session may go there.
+ *  `typed`: the dialog shows a command to type in Claude Code, so no shell command is offered before something fails. */
+export default function SwitchTerminal({ claudeRef, res, openCommand, typed, cloud, canSend }: { claudeRef: string; res: RefResolve; openCommand: string; typed?: boolean; cloud?: CloudSession; canSend?: boolean }) {
 	const list = useTerminals();
 	const [picked, setPicked] = useState<string | null>(null);
 	const [last] = useState(readLast);
@@ -53,10 +56,11 @@ export default function SwitchTerminal({ claudeRef, res, openCommand, typed }: {
 	}, [pending]);
 
 	const sessionId = res.session_id ?? null;
-	const here = list.find((t) => t.ref === claudeRef || (!!sessionId && t.session_id === sessionId)) ?? null;
-	const others = list.filter((t) => t.id !== here?.id);
+	const here = cloud ? null : list.find((t) => t.ref === claudeRef || (!!sessionId && t.session_id === sessionId)) ?? null;
+	// A terminal that still shows the old copy cannot take the session back over it.
+	const others = cloud ? list.filter((t) => (!cloud.machine || t.machine === cloud.machine) && t.session_id !== cloud.session_id) : list.filter((t) => t.id !== here?.id);
 	const chosen = others.find((t) => t.id === picked) ?? pickTerminal(others, last, res);
-	const resume = resumeCommand(res);
+	const resume = cloud ? null : resumeCommand(res);
 	const attach = here && here.session_id === sessionId ? attachCommand(sessionId) : null;
 	const byHand = attach ?? resume ?? openCommand;
 
@@ -82,13 +86,13 @@ export default function SwitchTerminal({ claudeRef, res, openCommand, typed }: {
 		}
 	};
 
-	if (!list.length && (typed || !resume) && sw.kind === "none") return null;
+	if ((cloud ? !others.length : !list.length) && (typed || !resume) && sw.kind === "none") return null;
 	return (
 		<section aria-label="Continue where you are" className="space-y-3" data-testid="cc-switch" data-state={sw.kind}>
 			{here && sw.kind !== "done" && (
 				<p className="flex items-start gap-2 text-caption text-ink-700" data-cc-here>
 					<SquareTerminal aria-hidden className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ink-600" />
-					<span className="min-w-0 break-words">Already open: {optionWords(here, list)}.</span>
+					<span className="min-w-0 break-words">Already open: {optionWords(here, list)}.{canSend && <> To let it go on in the cloud while your computer is off, type <code className="font-mono" data-cc-send>/lumid:sessions send</code> there.</>}</span>
 				</p>
 			)}
 			{others.length > 0 && (
@@ -101,8 +105,8 @@ export default function SwitchTerminal({ claudeRef, res, openCommand, typed }: {
 						</select>
 					)}
 					<Button type="button" size="sm" variant="accent" disabled={pending || !chosen} onClick={() => { if (chosen) void go(chosen); }} data-cc-switch-to={chosen?.id ?? ""}
-						className="min-w-0 max-w-full" title={chosen ? `Switch ${optionWords(chosen, others)} to this` : "Choose a terminal first"}>
-						<SquareTerminal className="h-3.5 w-3.5 flex-shrink-0" /><span className="min-w-0 truncate">Switch {chosen ? terminalName(chosen) : "a terminal"} to this</span>
+						className="min-w-0 max-w-full" title={chosen ? (cloud ? `Bring it back to ${optionWords(chosen, others)}` : `Switch ${optionWords(chosen, others)} to this`) : "Choose a terminal first"}>
+						<SquareTerminal className="h-3.5 w-3.5 flex-shrink-0" /><span className="min-w-0 truncate">{cloud ? `Bring it back to ${chosen ? terminalName(chosen) : "a terminal"}` : `Switch ${chosen ? terminalName(chosen) : "a terminal"} to this`}</span>
 					</Button>
 				</div>
 			)}
@@ -112,9 +116,9 @@ export default function SwitchTerminal({ claudeRef, res, openCommand, typed }: {
 					<p className="flex items-start gap-2">
 						{(sw.kind === "sending" || sw.kind === "waiting") && <RefreshCw aria-hidden className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 animate-spin" />}
 						{sw.kind === "done" && <Check aria-hidden className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-gold-700" />}
-						<span className="min-w-0 flex-1 break-words">{switchWords(sw)}</span>
+						<span className="min-w-0 flex-1 break-words">{switchWords(sw, !!cloud)}</span>
 					</p>
-					{switchNeedsCommand(sw) && <CodeBlock label="run it yourself" text={byHand} />}
+					{!cloud && switchNeedsCommand(sw) && <CodeBlock label="run it yourself" text={byHand} />}
 				</div>
 			)}
 			{(attach || (resume && !typed)) && !switchNeedsCommand(sw) && !openElsewhere(sw) && sw.kind !== "done" && (

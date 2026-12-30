@@ -13,8 +13,8 @@
 // being cut to "C…", and the status and best result sit under it.
 
 import { useAppWords } from "@/hooks/useAppWords";
-import { useAppWork, useTerminals } from "@/hooks/useTerminals";
-import { terminalLine, terminalsByExperiment, workLine } from "@/lib/terminals";
+import { useAppWork, useCloudSession, useTerminals } from "@/hooks/useTerminals";
+import { cloudLine, cloudOn, terminalLine, terminalsByExperiment, workLine } from "@/lib/terminals";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { savePicks, startPicks } from "@/lib/compare-picks";
 import { Link } from "react-router-dom";
@@ -85,11 +85,11 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 }) {
 	const L = useAppWords(app);
 	// What Claude Code is doing on each experiment, in the words the map's node says it.
-	const ccWork = useAppWork(app), ccList = useTerminals();
+	const ccWork = useAppWork(app), ccList = useTerminals(), ccCloud = useCloudSession();
 	const ccWords = useMemo(() => {
 		const on = terminalsByExperiment(ccList, app);
-		return (id: string) => [terminalLine(on.get(id))?.text, workLine(ccWork.get(id))?.text].filter(Boolean).join(" · ") || undefined;
-	}, [ccList, ccWork, app]);
+		return (id: string) => [cloudLine(cloudOn(ccCloud, app, id))?.text, terminalLine(on.get(id))?.text, workLine(ccWork.get(id))?.text].filter(Boolean).join(" · ") || undefined;
+	}, [ccList, ccWork, ccCloud, app]);
 	const [q, setQ] = useState("");
 	const [filter, setFilter] = useState<Filter>("all");
 	const [closed, setClosed] = useState<Set<string>>(() => new Set());

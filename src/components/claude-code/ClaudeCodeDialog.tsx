@@ -11,12 +11,14 @@
 //
 // Above them, when there is one: an open terminal to switch to this, or the session to continue (SwitchTerminal).
 //
+// A session that is in the cloud can only be brought back, by a terminal on the computer it came from: that is all it shows.
+//
 // The one form format (ui/form-dialog): pop-up, labelled fields, Cancel + accent primary.
 // Only tokens (ink / gold / brick) are used, so light and dark follow the theme.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Check, Copy, RefreshCw } from "lucide-react";
+import { Check, Cloud, Copy, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { FormDialog, FormFooter } from "@/components/ui/form-dialog";
 import { Button } from "@/components/ui/button";
@@ -32,6 +34,9 @@ import { cn } from "@/lib/utils";
 import { useAppWords } from "@/hooks/useAppWords";
 import CodeBlock from "@/components/claude-code/CodeBlock";
 import SwitchTerminal from "@/components/claude-code/SwitchTerminal";
+import { clockWords, WORK_TONE } from "@/components/research/WorkStatus";
+import { refreshCloudSession, useCloudSession } from "@/hooks/useTerminals";
+import { cloudLine, cloudOn, cloudWords, experimentOf } from "@/lib/terminals";
 
 // One runner for the page: a strict-mode double mount or a quick reopen shares the call in flight.
 const runContinue = createContinueRunner(ME_BASE, (url, init) => fetch(url, init));
@@ -50,18 +55,18 @@ function Step({ n, title, children, hint }: { n: number; title: string; children
 }
 
 /** With a command to type in Claude Code, that is what shows; the shell steps fold away under it. */
-function Shell({ typed, children }: { typed: string | null; children: React.ReactNode }) {
+function Shell({ typed, away, children }: { typed: string | null; away?: boolean; children: React.ReactNode }) {
 	if (!typed) return <>{children}</>;
 	return (
 		<>
 			<div className="space-y-2" data-cc-typed>
-				<p className="text-caption text-ink-700">Or type this in Claude Code:</p>
+				<p className="text-caption text-ink-700">{away ? "Or type this in Claude Code, on that computer:" : "Or type this in Claude Code:"}</p>
 				<CodeBlock label="open in Claude Code" text={typed} />
 			</div>
-			<details data-cc-first-time>
+			{!away && <details data-cc-first-time>
 				<summary className="cursor-pointer text-caption font-medium text-gold-700 underline-offset-2 hover:underline">First time, or on another computer</summary>
 				<div className="mt-3 space-y-4">{children}</div>
-			</details>
+			</details>}
 		</>
 	);
 }
@@ -140,7 +145,12 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 	const blocks = res && cont.kind !== "saving" ? buildChatBlocks(res, saved) : null;
 	// After a failed save the commands are only offered on request, and marked as possibly stale.
 	const showBlocks = !!blocks && (cont.kind !== "error" || showStale);
-	const typed = sessionCommand(claudeRef);
+	const inCloud = useCloudSession();
+	useEffect(() => { refreshCloudSession(); }, []);
+	const cloudApp = refApp(claudeRef), cloudExp = cloudApp ? experimentOf(claudeRef, cloudApp) : null;
+	const away = cloudApp && cloudExp ? cloudOn(inCloud, cloudApp, cloudExp) : undefined;
+	const there = cloudLine(away);
+	const typed = sessionCommand(claudeRef) ?? (away ? "/lumid:sessions" : null);
 	const copyAll = async () => {
 		if (!blocks) return;
 		if (await copyText(typed ?? blocks.open)) toast.success("Copied"); else toast.error("Couldn't copy. Select the text and copy it by hand.");
@@ -152,7 +162,7 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 			// One way to close: the ✕ (a footer "Close" beside it was a second, 2026-12-21 fresh-user pass).
 			footer={<FormFooter action={typed ? "Copy command" : "Copy commands"} actionIcon={<Copy className="h-3.5 w-3.5" />}
 				actionDisabled={!blocks || !showBlocks} onAction={copyAll}
-				note={pushWords(res)} />}>
+				note={away ? undefined : pushWords(res)} />}>
 			{err && <p role="alert" className="rounded-lg border border-brick-200 bg-brick-50 px-3 py-2 text-caption text-brick-700">{err}</p>}
 			{!err && !res && <div className="space-y-3" role="status" aria-label="Loading"><Skeleton className="h-24 rounded-lg" /><Skeleton className="h-16 rounded-lg" /></div>}
 
@@ -182,8 +192,14 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 
 			{showBlocks && <>
 				{cont.kind === "error" && <p className="text-caption font-medium text-ember-700" data-testid="cc-stale">These commands may be out of date: your latest session was not saved to git.</p>}
-				<SwitchTerminal claudeRef={claudeRef} res={res!} openCommand={blocks.open} typed={!!typed} />
-				<Shell typed={typed}>
+				{away && there && (
+					<div className="flex items-start gap-2 text-caption" role="status" data-cc-cloud={away.state}>
+						<Cloud aria-hidden className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ink-600" />
+						<p className="min-w-0 break-words text-ink-700"><span className={cn("font-medium", WORK_TONE[there.tone])}>{there.text}.</span> {cloudWords(away, clockWords)}</p>
+					</div>
+				)}
+				<SwitchTerminal claudeRef={claudeRef} res={res!} openCommand={blocks.open} typed={!!typed} cloud={away} canSend={!inCloud && !!sessionCommand(claudeRef)} />
+				<Shell typed={typed} away={!!away}>
 				<Step n={1} title="Set up this computer (once)"
 					hint={open ? undefined : <>This account already has a Claude Code token. <button type="button" className="font-medium text-gold-700 underline-offset-2 hover:underline" onClick={() => setMachineOpen(true)}>Show these commands again</button></>}>
 					{open && <>

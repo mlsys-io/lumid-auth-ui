@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts. Shapes: CLAUDE-CODE.md section 12.3.
 import {
-	askFailed, optionWords,
+	askFailed, cloudLine, cloudOn, cloudWords, foldCloud, optionWords, parseCloud,
 	asOfWords, deliveryMoving, deliveryWords, foldTerminal, foldWork, frameFor, parseRequestFrame, parseTerminal, parseTerminals, parseWork, parseWorkMap, pickTerminal, QUIET_MS, REQUEST_MS, safeHttps,
 	switchAnswered, switchNeedsCommand, switchSeen, switchTick, switchWords, terminalLine, terminalsByExperiment, workLine, workStatus, type SwitchState,
 } from "./terminals";
@@ -22,7 +22,7 @@ const pr = (over = {}) => ({ repo: "mlsys-io/lumid-auth-ui", number: 265, state:
 check("each frame goes to its own readers, and an unknown one to nobody", () => {
 	for (const type of ["started", "state_changed", "completed"]) eq(frameFor({ type, run: { id: "r" } }), "run");
 	eq(frameFor({ type: "app_git", app_git: { app: "a" } }), "git");
-	for (const type of ["guide", "terminal", "terminal_request", "work"]) eq(frameFor({ type }), type);
+	for (const type of ["guide", "terminal", "terminal_request", "work", "cloud_session"]) eq(frameFor({ type }), type);
 	for (const p of [{ type: "delivery", run: { id: "r" } }, { type: "started" }, { run: {} }, { type: "app_git" }, {}, null, "x", 3, []]) eq(frameFor(p), null, JSON.stringify(p));
 });
 check("only an https address is a link", () => {
@@ -99,6 +99,28 @@ check("the node's words", () => {
 	eq(line([]), null);
 	eq(asOfWords(parseWork({ prs: [], as_of: "2026-12-29T10:00:00Z" })!, Date.parse("2026-12-29T10:05:30Z")), "as of 5 min ago");
 });
+check("the session in the cloud: read, replaced by a frame, and said where it stands", () => {
+	const C = (over = {}) => parseCloud({ session: { id: "c1", name: "fix-mcp", ref: "experiment:lumid-dev/fix-mcp", claude_session_id: "s-1", machine: "devbox", ends_at: "2026-12-30T20:00:00Z", state: "busy", needs: "", ...over } });
+	for (const v of [null, {}, { session: null }, { session: "x" }, { session: { id: "c1" } }, { session: { id: "a\nb", ref: "r" } }]) eq(parseCloud(v), null, JSON.stringify(v));
+	eq([C({ state: "odd" })!.state, C({ ends_at: "nope" })!.ends_at, C({ needs: `B\u202Eash${"x".repeat(90)}` })!.needs.length], ["busy", null, 60]);
+	const c = C()!;
+	eq(foldCloud(c, { type: "cloud_session", session: null }), null, "brought back");
+	eq(foldCloud(c, { type: "cloud_session" }) === c, true, "says nothing");
+	eq(foldCloud(null, { session: { id: "c1", ref: "experiment:a/b", state: "waiting" } })?.state, "waiting");
+	eq([!!cloudOn(c, "lumid-dev", "fix-mcp"), !!cloudOn(c, "lumid-dev", "two"), !!cloudOn(c, "other", "fix-mcp"), !!cloudOn(null, "lumid-dev", "fix-mcp")], [true, false, false, false]);
+
+	eq(["starting", "busy", "waiting", "idle", "ended"].map((state) => cloudLine(C({ state })!)!.text), ["starting", "working", "needs you", "finished", "stopped"].map((w) => `In the cloud, ${w}`));
+	eq(cloudLine(undefined), null);
+	const clock = () => "9:40 PM";
+	eq(cloudWords(C({ state: "waiting", needs: "Bash" })!, clock), "It waits for your permission to use Bash. Bring it back on devbox to answer.");
+	eq(cloudWords(c, clock), "You can turn your computer off. It stops by 9:40 PM at the latest. Bring it back on devbox.");
+	eq(cloudWords(C({ state: "ended", machine: "" })!, clock), "It has stopped there. Bring it back on the computer it was sent from to go on.");
+
+	const failing = parseWork({ prs: [pr({ checks: "failing" })] })!;
+	eq(workStatus([T("a", { state: "waiting" })], failing, C({ state: "waiting" })!).text, "In the cloud, needs you");
+	eq(workStatus(undefined, failing, c).text, "Checks failing", "it works on: the checks matter more");
+	eq(workStatus([T("a")], parseWork({ prs: [pr()] })!, c), { text: "In the cloud, working", tone: "running" });
+});
 check("which terminal is offered: a clear one, or the person chooses", () => {
 	const list = [T("a", { state: "busy", name: "one" }), T("b", { name: "two", project_dir: "/other" }), T("c", { name: "three", project_dir: "/there" })];
 	eq(pickTerminal(list, null), null, "several, nothing to go by");
@@ -136,6 +158,7 @@ check("a switch: done, refused with the reason and a command, cancelled; only th
 	eq([switchWords(busy), switchNeedsCommand(busy)], ["main didn't switch. It is already open in another terminal on this machine (main, process 42). Go to that window.", false]);
 	const unsure = switchAnswered(waiting(), answer("refused", "Could not check whether it is already open in another terminal, so nothing was opened."));
 	eq(switchNeedsCommand(unsure), true, "not knowing is not the same as open elsewhere");
+	eq(switchWords(no, true), "main didn't switch. That session is in another folder.", "in the cloud: the command is already on the page");
 	const c = switchAnswered(waiting(), answer("cancelled", "replaced by a newer request"));
 	eq([switchWords(c), switchNeedsCommand(c)], ["Cancelled. Replaced by a newer request.", false]);
 	const w = waiting();
