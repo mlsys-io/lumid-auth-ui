@@ -41,6 +41,8 @@ export interface PATInfo {
 
 export interface MintPATResponse extends PATInfo {
 	token: string; // cleartext — shown once
+	/** "claude_code" for that preset. */
+	source?: string;
 }
 
 export interface PATAccessLogEntry {
@@ -66,6 +68,20 @@ export async function mintPAT(payload: {
 		payload,
 	);
 	return r.data.data;
+}
+
+// ---- a terminal that typed /lumid:login ----
+
+export interface TerminalSignIn { machine: string; state: 'pending' | 'approved' | 'denied'; started_at: string; expires_in: number }
+
+export async function getTerminalSignIn(code: string): Promise<TerminalSignIn> {
+	const r = await apiClient.get<DataResponse<TerminalSignIn>>(`/api/v1/claude-code/login/${encodeURIComponent(code)}`);
+	return r.data.data;
+}
+
+/** The answer. The token goes to the terminal, never through this page. */
+export async function answerTerminalSignIn(code: string, approve: boolean): Promise<void> {
+	await apiClient.post(`/api/v1/claude-code/login/${encodeURIComponent(code)}`, { approve });
 }
 
 export async function listPATs(): Promise<PATInfo[]> {
@@ -95,7 +111,7 @@ export async function getPATAccessLog(patId: number): Promise<PATAccessLogEntry[
 // actually mint (backend will 403 anyway, but the UI should not offer
 // a choice that's known to fail).
 export interface ScopePreset {
-	id: 'readonly' | 'trading_bot' | 'claude_proxy' | 'full' | 'custom';
+	id: 'claude_code' | 'readonly' | 'trading_bot' | 'claude_proxy' | 'full' | 'custom';
 	label: string;
 	description: string;
 	scopes: Scope[];
@@ -107,6 +123,8 @@ export interface ScopePreset {
 	 * already owns, and it went stale the moment `findata` was added.
 	 */
 	fromServices?: ScopeLevel;
+	/** Made by the server's own recipe of this name: it sets the scopes, the days until it ends, and what the token is for. */
+	recipe?: { name: 'claude_code'; days: number };
 }
 
 /**
@@ -121,6 +139,14 @@ export function presetScopes(p: ScopePreset, g: GrantableScopes | null): Scope[]
 }
 
 export const SCOPE_PRESETS: ScopePreset[] = [
+	{
+		id: 'claude_code',
+		label: 'Claude Code',
+		description: 'The Lumid plugin and tools in Claude Code, and git on xp.io. Lasts 90 days.',
+		scopes: ['mcp', 'xp:git'] as Scope[],
+		requires: {},
+		recipe: { name: 'claude_code', days: 90 },
+	},
 	{
 		id: 'readonly',
 		label: 'Read-only',
@@ -143,7 +169,7 @@ export const SCOPE_PRESETS: ScopePreset[] = [
 		id: 'claude_proxy',
 		label: 'Claude proxy',
 		description:
-			'Route Claude Code through the org account pool at lum.id/claude. Set ANTHROPIC_BASE_URL=https://lum.id/claude and ANTHROPIC_AUTH_TOKEN to this PAT.',
+			'Models only: run Claude on the shared accounts at lum.id/claude. It cannot use the Lumid plugin or tools.',
 		scopes: ['claude:proxy'],
 		requires: {},
 	},

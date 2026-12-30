@@ -117,6 +117,7 @@ const RedeemInvite = lazy(() => import("./pages/auth/redeem-invite"));
 // AppLayout is the single shell now and /dashboard's index route shows
 // the Apps landing.
 const Profile = lazy(() => import("./pages/account/profile"));
+const ConnectClaudeCode = lazy(() => import("./pages/account/connect-claude-code"));
 const Tokens = lazy(() => import("./pages/account/tokens"));
 const ClaudePoolManage = lazy(() => import("./pages/account/claude-pool"));
 const FindataSQL = lazy(() => import("./pages/account/findata-sql"));
@@ -923,6 +924,7 @@ export default function App() {
             <Route path="account/claude-pool"           element={<ClaudePoolManage />} />
             <Route path="account/findata-sql"           element={<FindataSQL />} />
             <Route path="account/connect/google"        element={<ConnectGoogle />} />
+            <Route path="account/connect/claude-code"   element={<ConnectClaudeCode />} />
             {/* /studio/manage = AdminOverview (cluster/users/audit operational hub).
                 Claude Code quota lives at the top-level /code route (admin+).
                 The sidebar's "Management" entry is admin-only, but "manage" is

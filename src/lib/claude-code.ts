@@ -97,6 +97,13 @@ export function machineBlock(pat?: string | null): string {
 	].join("\n");
 }
 
+/** Typed in Claude Code, once per computer. The second one opens nothing by itself: it shows a page on lum.id to approve
+ *  (section 12.6), then sets up the plugin, git and the Lumid tools, so nobody copies a token. */
+export const PLUGIN_INSTALL = "/plugin install lumid --marketplace mlsys-io/lumid-claude-plugin";
+export const PLUGIN_LOGIN = "/lumid:login";
+/** The token page, with "Claude Code" chosen. */
+export const NEW_TOKEN_PATH = "/studio/account/tokens?new=claude_code";
+
 /** The folder `git clone` makes: the repo name, without ".git". */
 export function repoDir(cloneUrl: string): string {
 	const last = cloneUrl.replace(/\/+$/, "").split("/").pop() || "";

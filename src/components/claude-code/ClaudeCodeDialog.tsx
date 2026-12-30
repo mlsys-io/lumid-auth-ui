@@ -4,7 +4,8 @@
 // GET /me/refs/resolve. Selecting an object is moving the user's checkout to that
 // state. The rule it teaches: files go through git, actions go through MCP.
 //
-//   1 Set up this computer (once)   token (the "Claude Code" preset, shown once) + the credential and MCP lines
+//   1 Set up this computer (once)   two commands typed in Claude Code: the plugin, and /lumid:login. The shell lines are
+//                                   under "Without the plugin". Tokens are made and revoked on the token page only.
 //   2 Open this <object>            clone if not cloned yet, move the checkout, open it in Claude Code
 //                                   (idempotent: paste it again in the same folder and it reuses the clone)
 //
@@ -14,16 +15,17 @@
 // Only tokens (ink / gold / brick) are used, so light and dark follow the theme.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, KeyRound, RefreshCw, Trash2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Check, Copy, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
-import { FormDialog, FormFooter, Field, fieldCls } from "@/components/ui/form-dialog";
+import { FormDialog, FormFooter } from "@/components/ui/form-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { me, ME_BASE } from "@/api/me";
-import { listPATs, mintPAT, revokePAT, type PATInfo } from "@/api/identity";
+import { listPATs, type PATInfo } from "@/api/identity";
 import { copyText } from "@/lib/save-text";
 import {
-	buildChatBlocks, chatThread, pushWords, connectedTokens, continueWords, createContinueRunner, groundedApp, expiryState, expiryWords, openTitle, refApp, refWords, tokenNeedingRotation,
+	NEW_TOKEN_PATH, PLUGIN_INSTALL, PLUGIN_LOGIN, buildChatBlocks, chatThread, pushWords, connectedTokens, continueWords, createContinueRunner, groundedApp, expiryState, expiryWords, openTitle, refApp, refWords, tokenNeedingRotation,
 	type ContinueState, type RefResolve,
 } from "@/lib/claude-code";
 import { cn } from "@/lib/utils";
@@ -52,10 +54,6 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 	const L = useAppWords(refApp(claudeRef));
 	const [err, setErr] = useState<string | null>(null);
 	const [tokens, setTokens] = useState<PATInfo[] | null>(null);
-	const [name, setName] = useState("");
-	const [pat, setPat] = useState<string | null>(null); // cleartext, this dialog only
-	const [busy, setBusy] = useState<string | null>(null);
-	const [tokErr, setTokErr] = useState<string | null>(null);
 	const [machineOpen, setMachineOpen] = useState<boolean | null>(null);
 	const [cont, setCont] = useState<ContinueState>({ kind: "skip" });
 	const [attempt, setAttempt] = useState(0);
@@ -99,25 +97,8 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 	const nowSec = Math.floor(Date.now() / 1000);
 	const connected = useMemo(() => connectedTokens(tokens ?? []), [tokens]);
 	const due = useMemo(() => tokenNeedingRotation(tokens ?? [], nowSec), [tokens, nowSec]);
-	// Collapsed once the user already has a token (and none just minted).
+	// Collapsed once the user already has a token.
 	const open = machineOpen ?? (tokens !== null && connected.length === 0);
-
-	const create = async (replace?: PATInfo) => {
-		setBusy(replace ? `rotate-${replace.id}` : "create"); setTokErr(null);
-		try {
-			const t = await mintPAT({ name: name.trim() || (replace ? `${replace.name} (rotated)` : ""), preset: "claude_code" });
-			setPat(t.token); setName(""); setMachineOpen(true);
-			if (replace) { try { await revokePAT(replace.id); } catch { toast.message("The new token is ready. Revoke the old one below."); } }
-			await loadTokens();
-		} catch (e) { setTokErr((e as Error)?.message || "Couldn't create the token."); }
-		finally { setBusy(null); }
-	};
-	const revoke = async (t: PATInfo) => {
-		setBusy(`revoke-${t.id}`); setTokErr(null);
-		try { await revokePAT(t.id); await loadTokens(); toast.success(`Revoked ${t.name}`); }
-		catch (e) { setTokErr((e as Error)?.message || "Couldn't revoke it."); }
-		finally { setBusy(null); }
-	};
 
 	const saved = cont.kind === "saved" ? cont : null;
 	// A turn's session id is saved after the dialog's first look-up (the dialog can open the moment the
@@ -139,13 +120,12 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 		return () => { live = false; window.clearTimeout(timer); };
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [saved?.branch, claudeRef]);
-	const blocks = res && cont.kind !== "saving" ? buildChatBlocks(res, saved, pat) : null;
+	const blocks = res && cont.kind !== "saving" ? buildChatBlocks(res, saved) : null;
 	// After a failed save the commands are only offered on request, and marked as possibly stale.
 	const showBlocks = !!blocks && (cont.kind !== "error" || showStale);
 	const copyAll = async () => {
 		if (!blocks) return;
-		const text = [open ? blocks.machine : null, blocks.open].filter(Boolean).join("\n\n");
-		if (await copyText(text)) toast.success("Copied"); else toast.error("Couldn't copy. Select the text and copy it by hand.");
+		if (await copyText(blocks.open)) toast.success("Copied"); else toast.error("Couldn't copy. Select the text and copy it by hand.");
 	};
 
 	return (
@@ -186,49 +166,31 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 				{cont.kind === "error" && <p className="text-caption font-medium text-ember-700" data-testid="cc-stale">These commands may be out of date: your latest session was not saved to git.</p>}
 				<SwitchTerminal claudeRef={claudeRef} res={res!} openCommand={blocks.open} />
 				<Step n={1} title="Set up this computer (once)"
-					hint={open ? undefined : <>You already have a Claude Code token. <button type="button" className="font-medium text-gold-700 underline-offset-2 hover:underline" onClick={() => setMachineOpen(true)}>Show these commands again</button></>}>
+					hint={open ? undefined : <>This account already has a Claude Code token. <button type="button" className="font-medium text-gold-700 underline-offset-2 hover:underline" onClick={() => setMachineOpen(true)}>Show these commands again</button></>}>
 					{open && <>
 						{due && (
-							<div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-ember-200 bg-ember-50 px-3 py-2 text-caption text-ember-700" data-cc-expiry-warning>
-								<span className="min-w-0 flex-1">Your token “{due.name}” {expiryWords(expiryState(due.expires_at, nowSec))}. Make a new one before it stops working.</span>
-								<Button type="button" size="sm" variant="secondary" disabled={!!busy} onClick={() => create(due)}>
-									<RefreshCw className="h-3.5 w-3.5" />Rotate
-								</Button>
-							</div>
+							<p role="alert" className="rounded-lg border border-ember-200 bg-ember-50 px-3 py-2 text-caption text-ember-700" data-cc-expiry-warning>
+								Your token “{due.name}” {expiryWords(expiryState(due.expires_at, nowSec))}. Type <code className="font-mono">{PLUGIN_LOGIN}</code> to replace it before it stops working.
+							</p>
 						)}
-						<Field label="Token name" optional htmlFor="cc-token-name" hint="Mints a 90-day token that can use the Lumid tools and git on xp.io, nothing else. It is shown once.">
-							<div className="flex flex-wrap items-center gap-2">
-								<input id="cc-token-name" className={cn(fieldCls, "min-w-0 flex-1")} value={name} maxLength={60}
-									onChange={(e) => setName(e.target.value)} placeholder="Claude Code, laptop" />
-								<Button type="button" size="sm" variant="accent" disabled={!!busy} onClick={() => create()} data-guide="tokens.create">
-									<KeyRound className="h-3.5 w-3.5" />{busy === "create" ? "Creating…" : "Create token"}
-								</Button>
+						<p className="text-caption text-ink-700">In Claude Code, type these one after the other:</p>
+						<CodeBlock label="install the plugin" text={PLUGIN_INSTALL} />
+						<CodeBlock label="sign in" text={PLUGIN_LOGIN} />
+						<p className="text-caption text-ink-600">The second shows a link. Open it and press Approve; there is no token to copy.</p>
+						<details className="group" data-cc-other-ways>
+							<summary className="cursor-pointer text-caption font-medium text-gold-700 underline-offset-2 hover:underline">Without the plugin</summary>
+							<div className="mt-2 space-y-2">
+								<p className="text-caption text-ink-600">
+									Make a “Claude Code” token under <Link to={NEW_TOKEN_PATH} onClick={onClose} className="font-medium text-gold-700 underline-offset-2 hover:underline">Personal access tokens</Link>, put it in the first line, and run this in a terminal.
+								</p>
+								<CodeBlock label="set up this computer" text={blocks.machine} />
+								<p className="text-caption text-ink-600">If git has no credential helper yet, the second line sets <code className="font-mono">store</code> for xp.io, which keeps the token in <code className="font-mono">~/.git-credentials</code>.</p>
 							</div>
-						</Field>
-						{tokErr && <p role="alert" className="text-caption text-brick-700">{tokErr}</p>}
-						{pat && <p className="text-caption text-gold-800" data-cc-token-once>Your token is in the first line below. It is shown only now; closing this window forgets it.</p>}
-						<CodeBlock label="set up this computer" text={blocks.machine} />
-						<p className="text-caption text-ink-600">If git has no credential helper yet, the second line sets <code className="font-mono">store</code> for xp.io, which keeps the token in <code className="font-mono">~/.git-credentials</code>.</p>
+						</details>
 						{connected.length > 0 && (
-							<div className="space-y-1.5" data-cc-connected>
-								<div className="eyebrow text-ink-600">Connected tokens</div>
-								<ul className="divide-y divide-ink-100 rounded-lg border border-ink-200 bg-card">
-									{connected.map((t) => {
-										const ex = expiryState(t.expires_at, nowSec);
-										return (
-											<li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-												<div className="min-w-0 flex-1">
-													<div className="truncate text-meta font-medium text-ink-900">{t.name}</div>
-													<div className={cn("text-micro", ex.kind === "soon" || ex.kind === "expired" ? "text-ember-700" : "text-ink-600")}>{expiryWords(ex)}</div>
-												</div>
-												<Button type="button" size="sm" variant="ghost" disabled={!!busy} onClick={() => revoke(t)} aria-label={`Revoke ${t.name}`}>
-													<Trash2 className="h-3.5 w-3.5" />Revoke
-												</Button>
-											</li>
-										);
-									})}
-								</ul>
-							</div>
+							<p className="text-caption text-ink-600" data-cc-connected>
+								You have {connected.length} Claude Code {connected.length === 1 ? "token" : "tokens"}. See or revoke {connected.length === 1 ? "it" : "them"} under <Link to="/studio/account/tokens" onClick={onClose} className="font-medium text-gold-700 underline-offset-2 hover:underline">Personal access tokens</Link>.
+							</p>
 						)}
 					</>}
 				</Step>
