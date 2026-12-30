@@ -200,7 +200,7 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		const at = page.locator('[data-exp-work] [data-work-delivery]');
 		await at.first().waitFor({ timeout: 60000 });
 		const text = await page.locator('[data-exp-work]').first().innerText();
-		for (const w of ['Delivery: waiting for your approval', 'Delivery failed at: canary', 'answered 502', 'Trial run finished, nothing was shipped']) assert(text.includes(w), `${tag} delivery: says "${w}"`);
+		for (const w of ['Delivery: waiting for your approval', 'Delivery failed at: canary', 'answered 502', 'Trial run passed (a trial ships nothing itself)']) assert(text.includes(w), `${tag} delivery: says "${w}"`);
 		assert(await at.first().locator('[data-step]').count() === 8, `${tag} delivery: all eight steps`);
 		assert(await page.evaluate(() => { const e = document.querySelector('[data-exp-work]'); return e.scrollWidth <= e.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1; }), `${tag} delivery: fits the panel`);
 		await page.waitForTimeout(1500);

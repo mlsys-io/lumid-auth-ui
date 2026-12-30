@@ -191,7 +191,7 @@ export function deliveryWords(d: Delivery): { text: string; tone: WorkTone } {
 	switch (d.state) {
 		case "waiting": return d.trial ? { text: "Trial run: waiting at approval", tone: "idle" } : { text: "Delivery: waiting for your approval", tone: "attention" };
 		case "running": { const s = at("running"); return { text: `${what}: ${s ? STEP_DOING[s] : "starting"}`, tone: d.trial ? "idle" : "running" }; }
-		case "done": return d.trial ? { text: "Trial run finished, nothing was shipped", tone: "idle" } : { text: "Delivered", tone: "ok" };
+		case "done": return d.trial ? { text: "Trial run passed (a trial ships nothing itself)", tone: "idle" } : { text: "Delivered", tone: "ok" };
 		case "stopped": return { text: `${what} stopped by a person`, tone: "idle" };
 		case "failed": { const s = at("failed"); return { text: `${what} failed${s ? ` at: ${DELIVERY_STEPS[s].toLowerCase()}` : ""}`, tone: d.trial ? "attention" : "failing" }; }
 	}
