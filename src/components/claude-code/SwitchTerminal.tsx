@@ -13,7 +13,7 @@ import { me, MeApiError, streamTerminals } from "@/api/me";
 import { refreshTerminals, useTerminals } from "@/hooks/useTerminals";
 import { attachCommand, resumeCommand, type RefResolve } from "@/lib/claude-code";
 import {
-	askFailed, lastOf, parseRequestFrame, optionWords, pickTerminal, plainText, switchAnswered, switching, switchNeedsCommand, switchSeen, switchTick, switchWords, terminalName,
+	askFailed, lastOf, openElsewhere, parseRequestFrame, optionWords, pickTerminal, plainText, switchAnswered, switching, switchNeedsCommand, switchSeen, switchTick, switchWords, terminalName,
 	type LastTerminal, type RequestFrame, type SwitchState, type Terminal,
 } from "@/lib/terminals";
 import { cn } from "@/lib/utils";
@@ -24,7 +24,8 @@ function readLast(): LastTerminal | null {
 }
 function keepLast(t: Terminal) { try { localStorage.setItem(LAST, JSON.stringify(lastOf(t))); } catch { /* private mode */ } }
 
-export default function SwitchTerminal({ claudeRef, res, openCommand }: { claudeRef: string; res: RefResolve; openCommand: string }) {
+/** `typed`: the dialog shows a command to type in Claude Code, so no shell command is offered before something fails. */
+export default function SwitchTerminal({ claudeRef, res, openCommand, typed }: { claudeRef: string; res: RefResolve; openCommand: string; typed?: boolean }) {
 	const list = useTerminals();
 	const [picked, setPicked] = useState<string | null>(null);
 	const [last] = useState(readLast);
@@ -81,7 +82,7 @@ export default function SwitchTerminal({ claudeRef, res, openCommand }: { claude
 		}
 	};
 
-	if (!list.length && !resume && sw.kind === "none") return null;
+	if (!list.length && (typed || !resume) && sw.kind === "none") return null;
 	return (
 		<section aria-label="Continue where you are" className="space-y-3" data-testid="cc-switch" data-state={sw.kind}>
 			{here && sw.kind !== "done" && (
@@ -116,7 +117,7 @@ export default function SwitchTerminal({ claudeRef, res, openCommand }: { claude
 					{switchNeedsCommand(sw) && <CodeBlock label="run it yourself" text={byHand} />}
 				</div>
 			)}
-			{(attach || resume) && !switchNeedsCommand(sw) && sw.kind !== "done" && (
+			{(attach || (resume && !typed)) && !switchNeedsCommand(sw) && !openElsewhere(sw) && sw.kind !== "done" && (
 				<div className="space-y-1.5" data-cc-resume>
 					<p className="break-words text-caption text-ink-700">{attach
 						? "If that session runs in the background, open it with:"

@@ -101,6 +101,12 @@ export function machineBlock(pat?: string | null): string {
  *  (section 12.6), then sets up the plugin, git and the Lumid tools, so nobody copies a token. */
 export const PLUGIN_INSTALL = "/plugin install lumid --marketplace mlsys-io/lumid-claude-plugin";
 export const PLUGIN_LOGIN = "/lumid:login";
+/** What to type in Claude Code to open this, with the plugin. Null when the plugin cannot name it: it takes only a
+ *  session's name, and looks for it in its own app ("workspace" unless the person changed that). */
+export function sessionCommand(ref: string): string | null {
+	const m = /^experiment:workspace\/([a-z0-9][a-z0-9_-]{0,62})$/.exec(ref);
+	return m ? `/lumid:sessions ${m[1]}` : null;
+}
 /** The token page, with "Claude Code" chosen. */
 export const NEW_TOKEN_PATH = "/studio/account/tokens?new=claude_code";
 

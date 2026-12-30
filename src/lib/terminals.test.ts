@@ -132,6 +132,10 @@ check("a switch: done, refused with the reason and a command, cancelled; only th
 	eq(switchAnswered(waiting(), answer("done")).kind, "done");
 	const no = switchAnswered(waiting(), answer("refused", "that session is in another folder"));
 	eq([switchWords(no), switchNeedsCommand(no)], ["main didn't switch. That session is in another folder. Run this instead:", true]);
+	const busy = switchAnswered(waiting(), answer("refused", "It is already open in another terminal on this machine (main, process 42). Go to that window."));
+	eq([switchWords(busy), switchNeedsCommand(busy)], ["main didn't switch. It is already open in another terminal on this machine (main, process 42). Go to that window.", false]);
+	const unsure = switchAnswered(waiting(), answer("refused", "Could not check whether it is already open in another terminal, so nothing was opened."));
+	eq(switchNeedsCommand(unsure), true, "not knowing is not the same as open elsewhere");
 	const c = switchAnswered(waiting(), answer("cancelled", "replaced by a newer request"));
 	eq([switchWords(c), switchNeedsCommand(c)], ["Cancelled. Replaced by a newer request.", false]);
 	const w = waiting();
