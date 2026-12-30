@@ -35,7 +35,7 @@ import { runPath, runRowHref } from "@/lib/run-routes";
 import { toCycleId } from "@/lib/cycle-id";
 import { useCollapse } from "@/hooks/useCollapse";
 import { useNowSec, useRunsFeed } from "@/components/activity/hooks";
-import { fmtDuration, fmtTypical, groupActivity, isOverdue, progressOf, type RunningItem } from "@/lib/activity";
+import { fmtDuration, fmtTypical, groupActivity, isOverdue, progressOf, withoutJobs, type RunningItem } from "@/lib/activity";
 import { capacityRows, machinesLine, queueItems, versionLabel, type ComputeCapacity, type QueueRow } from "@/lib/compute";
 import { loopLabel } from "@/lib/workflow-names";
 import { TONES } from "@/lib/tones";
@@ -448,7 +448,7 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 	// Every app's running runs, the current app's first.
 	const running = useMemo(() => {
 		if (!runs || !feed.runs) return [];
-		const all = groupActivity(feed.runs, {}).running;
+		const all = groupActivity(withoutJobs(feed.runs), {}).running; // data jobs come from useActiveJobs
 		if (app && onlyApp) return all.filter((it) => it.run.app === app);
 		return app ? [...all.filter((it) => it.run.app === app), ...all.filter((it) => it.run.app !== app)] : all;
 	}, [runs, feed.runs, app, onlyApp]);
