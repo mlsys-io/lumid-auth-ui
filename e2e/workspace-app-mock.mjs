@@ -240,7 +240,7 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		await cc.waitFor({ timeout: 60000 }); await page.waitForTimeout(1000); await cc.click();
 		await page.locator('[data-cc-switch-to]').waitFor({ timeout: 15000 });
 		const blocks = await page.locator('[data-cc-step] [data-testid="cc-command-block"]').count();
-		if (how === 'done') { assert(blocks > 0, `${tag} switch: today's commands stay`); assert((await page.locator('[data-cc-resume]').innerText()).includes(`'/home/me/it'\\''s here'`), `${tag} switch: the folder is quoted`); await shot(page, 'switch-offer'); }
+		if (how === 'done') { assert(blocks > 0, `${tag} switch: today's commands stay`); assert((await page.locator('[data-cc-typed]').innerText()).includes('/lumid:sessions fix-mcp-memory') && await page.locator('[data-cc-resume]').count() === 0 && !(await page.locator('[data-cc-first-time]').getAttribute('open') !== null), `${tag} switch: a command to type in Claude Code, the shell steps folded`); await shot(page, 'switch-offer'); }
 		const pick = page.getByLabel('Which terminal');
 		assert(await page.locator('[data-cc-switch-to]').isDisabled() && await pick.inputValue() === '', `${tag} switch ${how}: two terminals and nothing to go by: the person chooses`);
 		await pick.selectOption('t-main');
@@ -253,6 +253,7 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		}
 		const end = page.locator(`[data-cc-switch-state="${how === 'gone' || how === 'down' ? 'failed' : how}"]`);
 		await end.waitFor({ timeout: 5000 });
+		if (how === 'refused') assert((await end.innerText()).includes(`'/home/me/it'\\''s here'`), `${tag} switch: the folder is quoted`);
 		if (how !== 'done' && how !== 'cancelled') assert((await end.innerText()).includes(`claude --resume`), `${tag} switch ${how}: says why and gives the command`);
 		assert(await page.locator('[data-cc-step] [data-testid="cc-command-block"]').count() === blocks, `${tag} switch ${how}: today's commands are still there`);
 		await end.scrollIntoViewIfNeeded(); await shot(page, `switch-${how}`);

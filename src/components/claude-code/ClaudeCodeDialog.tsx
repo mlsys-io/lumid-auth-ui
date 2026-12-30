@@ -25,7 +25,7 @@ import { me, ME_BASE } from "@/api/me";
 import { listPATs, type PATInfo } from "@/api/identity";
 import { copyText } from "@/lib/save-text";
 import {
-	NEW_TOKEN_PATH, PLUGIN_INSTALL, PLUGIN_LOGIN, buildChatBlocks, chatThread, pushWords, connectedTokens, continueWords, createContinueRunner, groundedApp, expiryState, expiryWords, openTitle, refApp, refWords, tokenNeedingRotation,
+	NEW_TOKEN_PATH, PLUGIN_INSTALL, PLUGIN_LOGIN, buildChatBlocks, sessionCommand, chatThread, pushWords, connectedTokens, continueWords, createContinueRunner, groundedApp, expiryState, expiryWords, openTitle, refApp, refWords, tokenNeedingRotation,
 	type ContinueState, type RefResolve,
 } from "@/lib/claude-code";
 import { cn } from "@/lib/utils";
@@ -46,6 +46,23 @@ function Step({ n, title, children, hint }: { n: number; title: string; children
 			{hint && <p className="text-caption text-ink-600">{hint}</p>}
 			{children}
 		</section>
+	);
+}
+
+/** With a command to type in Claude Code, that is what shows; the shell steps fold away under it. */
+function Shell({ typed, children }: { typed: string | null; children: React.ReactNode }) {
+	if (!typed) return <>{children}</>;
+	return (
+		<>
+			<div className="space-y-2" data-cc-typed>
+				<p className="text-caption text-ink-700">Or type this in Claude Code:</p>
+				<CodeBlock label="open in Claude Code" text={typed} />
+			</div>
+			<details data-cc-first-time>
+				<summary className="cursor-pointer text-caption font-medium text-gold-700 underline-offset-2 hover:underline">First time, or on another computer</summary>
+				<div className="mt-3 space-y-4">{children}</div>
+			</details>
+		</>
 	);
 }
 
@@ -123,16 +140,17 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 	const blocks = res && cont.kind !== "saving" ? buildChatBlocks(res, saved) : null;
 	// After a failed save the commands are only offered on request, and marked as possibly stale.
 	const showBlocks = !!blocks && (cont.kind !== "error" || showStale);
+	const typed = sessionCommand(claudeRef);
 	const copyAll = async () => {
 		if (!blocks) return;
-		if (await copyText(blocks.open)) toast.success("Copied"); else toast.error("Couldn't copy. Select the text and copy it by hand.");
+		if (await copyText(typed ?? blocks.open)) toast.success("Copied"); else toast.error("Couldn't copy. Select the text and copy it by hand.");
 	};
 
 	return (
 		<FormDialog size="lg" title="Open in Claude Code" label="Open in Claude Code" onClose={onClose}
 			description={<>Move your own terminal to {refWords(claudeRef, L)}. Files go through git; actions ({L.many("run")}, feedback, results) go through the Lumid tools.</>}
 			// One way to close: the ✕ (a footer "Close" beside it was a second, 2026-12-21 fresh-user pass).
-			footer={<FormFooter action="Copy commands" actionIcon={<Copy className="h-3.5 w-3.5" />}
+			footer={<FormFooter action={typed ? "Copy command" : "Copy commands"} actionIcon={<Copy className="h-3.5 w-3.5" />}
 				actionDisabled={!blocks || !showBlocks} onAction={copyAll}
 				note={pushWords(res)} />}>
 			{err && <p role="alert" className="rounded-lg border border-brick-200 bg-brick-50 px-3 py-2 text-caption text-brick-700">{err}</p>}
@@ -164,7 +182,8 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 
 			{showBlocks && <>
 				{cont.kind === "error" && <p className="text-caption font-medium text-ember-700" data-testid="cc-stale">These commands may be out of date: your latest session was not saved to git.</p>}
-				<SwitchTerminal claudeRef={claudeRef} res={res!} openCommand={blocks.open} />
+				<SwitchTerminal claudeRef={claudeRef} res={res!} openCommand={blocks.open} typed={!!typed} />
+				<Shell typed={typed}>
 				<Step n={1} title="Set up this computer (once)"
 					hint={open ? undefined : <>This account already has a Claude Code token. <button type="button" className="font-medium text-gold-700 underline-offset-2 hover:underline" onClick={() => setMachineOpen(true)}>Show these commands again</button></>}>
 					{open && <>
@@ -201,6 +220,7 @@ export default function ClaudeCodeDialog({ claudeRef, onClose }: { claudeRef: st
 						{blocks.notes.map((n) => <li key={n}>{n}</li>)}
 					</ul>
 				</Step>
+				</Shell>
 			</>}
 		</FormDialog>
 	);

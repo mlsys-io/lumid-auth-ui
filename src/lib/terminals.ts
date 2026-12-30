@@ -327,7 +327,7 @@ export function switchWords(s: SwitchState): string {
 			: s.terminal.state === "busy" ? `Waiting for ${name}. It is busy and switches when it finishes this turn.` : `Waiting for ${name}…`;
 		case "late": return `No answer from ${name} yet. It can still switch; or run the command yourself.`;
 		case "done": return `Done. ${Name} is on this now.`;
-		case "refused": return `${Name} didn't switch. ${sentence(s.reason) || "It gave no reason."} Run this instead:`;
+		case "refused": return `${Name} didn't switch. ${sentence(s.reason) || "It gave no reason."}${openElsewhere(s) ? "" : " Run this instead:"}`;
 		case "cancelled": return `Cancelled. ${sentence(s.reason) || `It was cancelled in ${name}.`}`;
 		case "expired": return `No answer from ${name} in 10 minutes, so the request ended. Run this instead:`;
 		case "failed": return `Couldn't ask ${name}. ${sentence(s.reason)}`.trim();
@@ -344,5 +344,8 @@ export function askFailed(status: number | null, message = ""): string {
 		default: return status >= 500 ? "Terminals can't be reached right now; try again in a minute" : "Something went wrong; reload the page and try again";
 	}
 }
+/** The session is running in another window, so no command is offered: resuming it again splits the conversation in two.
+ *  Matched from the start of the plugin's words: "Could not check whether it is already open…" is not this. */
+export const openElsewhere = (s: SwitchState): boolean => s.kind === "refused" && /^it is already open in another terminal/i.test(s.reason.trim());
 /** Which outcomes show the command to run by hand. */
-export const switchNeedsCommand = (s: SwitchState): boolean => s.kind === "late" || s.kind === "refused" || s.kind === "expired" || s.kind === "failed";
+export const switchNeedsCommand = (s: SwitchState): boolean => s.kind === "late" || (s.kind === "refused" && !openElsewhere(s)) || s.kind === "expired" || s.kind === "failed";
