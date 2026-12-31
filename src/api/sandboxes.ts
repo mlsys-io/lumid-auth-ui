@@ -24,17 +24,24 @@
 // reach home's service as the path `/home/api/...`, which 404s. Always build the
 // URL with sbxUrl().
 
+import type { HwServer } from "../lib/sbx-hardware";
 import axios, { AxiosError, type AxiosInstance } from "axios";
 import { getFlowmeshBearer } from "./flowmesh";
 import type { FmSshInfo, FmTask, FmWorker } from "./fm";
+import type { SbxCreateBody, SbxSandbox } from "../lib/legacy-gpu";
 
 const SBX_BASE = "/sbx";
 
 /** The site whose sandboxes every signed-in user may use. */
 export const PUBLIC_SANDBOX_SITE = "home";
 
-/** Sites that run a sandbox-control. `vast` is deliberately absent — see ComputeShell. */
-export const SANDBOX_SITES = ["home", "office", "nus"];
+/** Sites that run a sandbox-control. `vast` is deliberately absent — see ComputeShell.
+ *  `amd` (2026-12-15): the AMD lab's Radeon 8060S boxes, each rented whole, reached through the amd-tunnel. */
+export const SANDBOX_SITES = ["home", "office", "nus", "amd"];
+
+/** Sites with GPU boxes only: sandbox-control keeps CPU sandboxes off the AMD APUs (their RAM is the GPU's), so a CPU
+ *  request there would sit Queued with "didn't match node affinity". The form offers Whole GPU only. */
+export const GPU_ONLY_SANDBOX_SITES = ["amd"];
 
 /**
  * Sites a NON-ADMIN may use.
@@ -47,11 +54,13 @@ export const SANDBOX_SITES = ["home", "office", "nus"];
  * excludes reserved products — so the site gate is no longer carrying a
  * capability grant.
  *
+ * amd joined 2026-12-15 (operator: "any lum.id user"): every box there is one whole AMD APU.
+ *
  * NUS stays admin-only: its GPU quota is deliberately shut (USER_GPU_QUOTA=0),
  * and it has no public SSH entry point, so listing it for a user would offer a
  * site they cannot actually use.
  */
-export const USER_SANDBOX_SITES = ["home", "office"];
+export const USER_SANDBOX_SITES = ["home", "office", "amd"];
 
 /**
  * Request path for a site.
@@ -330,7 +339,12 @@ export interface SandboxList {
 	stores?: SiteStores;
 	/** The rule for dedicated cards; absent on servers older than 2026-11-29. */
 	gpu_evict?: import("../lib/gpu-rental").GpuEvictPolicy;
+	/** CREATE FREEZE (deploy_infra sandbox-control/deprecate): `frozen` = this site makes no new old-style box for this
+	 *  caller (a create answers 410 retired); `use` = where new boxes come from; `end_at` = the end date of old boxes,
+	 *  epoch seconds. Absent on a server without the freeze: the old create form stays. */
+	create?: SiteCreateInfo;
 }
+export interface SiteCreateInfo { frozen: boolean; use?: string | null; end_at?: number | null }
 
 // ---------------------------------------------------------------------------
 // PER-SITE GPU FACTS MUST NOT RIDE ON A SANDBOX ROW.
@@ -749,6 +763,7 @@ export async function listSandboxesForSite(site: string): Promise<Sandbox[]> {
 	if (r.data?.stores && Array.isArray(r.data.stores.paths)) siteStores.set(site, r.data.stores);
 	if (r.data?.gpu_evict && typeof r.data.gpu_evict.enabled === "boolean") siteGpuEvict.set(site, r.data.gpu_evict);
 	if (Array.isArray(r.data?.ended)) siteEnded.set(site, r.data.ended);
+	if (r.data?.create && typeof r.data.create.frozen === "boolean") siteCreate.set(site, r.data.create);
 	return (r.data?.sandboxes ?? []).map((s) => ({ ...s, site, gpus_free: s.gpus_free ?? gpusFree }));
 }
 
@@ -777,6 +792,68 @@ export async function createSandbox(site: string, req: CreateSandboxRequest): Pr
 	return (await sbx.post(sbxUrl(site, "/api/sandboxes"), req)).data;
 }
 
+// ---------------------------------------------------------------------------
+// THE SBX FRONT DOOR (GB10 and AMD 395 rentals, lib/legacy-gpu.ts)
+// ---------------------------------------------------------------------------
+// Identity serves /api/v1/me/sbx/sandboxes on the same origin as every other /me call, with the
+// session cookie (credentials: include). The body is sbx's native JSON, and answers are the sbx
+// sandbox JSON, plain or inside the usual {ret_code, message, data} envelope: both are read.
+
+/** An sbx refusal: the HTTP status and the answer's JSON, for lib/legacy-gpu errorWords(). */
+export class SbxError extends Error {
+	status: number;
+	body: unknown;
+	constructor(status: number, body: unknown) {
+		super(`sbx ${status}`);
+		this.name = "SbxError";
+		this.status = status;
+		this.body = body;
+	}
+}
+
+// Same origin rule as api/me.ts ME_BASE (not imported: me.ts needs vite's env, which the node tests lack).
+const SBX_FRONT_BASE = ((import.meta as any).env?.VITE_ME_API_BASE as string | undefined) || "https://lum.id";
+
+async function sbxFront<T>(method: string, path: string, body?: unknown, what = "sandboxes"): Promise<T> {
+	const r = await fetch(`${SBX_FRONT_BASE}/api/v1/me/sbx/${what}${path}`, {
+		method,
+		headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+		body: body !== undefined ? JSON.stringify(body) : undefined,
+		credentials: "include",
+	});
+	let json: any = {};
+	try { json = await r.json(); } catch { /* empty / non-JSON body */ }
+	const enveloped = json && typeof json === "object" && "ret_code" in json;
+	if (!r.ok || (enveloped && json.ret_code !== 0)) {
+		const detail = enveloped && json.data && typeof json.data === "object" ? { ...json.data, ...json } : json;
+		throw new SbxError(r.ok ? 400 : r.status, detail);
+	}
+	return (enveloped ? json.data ?? {} : json) as T;
+}
+
+/** Make an sbx sandbox: a whole GB10 / AMD 395 machine (lib/legacy-gpu createBodyFor), or a sandbox on the sandbox
+ *  service's own servers (lib/sbx-create sbxCreateBody). */
+export function createSbxSandbox(body: SbxCreateBody | Record<string, unknown>): Promise<SbxSandbox> {
+	return sbxFront<SbxSandbox>("POST", "", body);
+}
+
+/** This account's live sbx sandboxes. */
+export async function listSbxSandboxes(): Promise<SbxSandbox[]> {
+	const r = await sbxFront<{ sandboxes?: SbxSandbox[] }>("GET", "?state=live");
+	return r.sandboxes ?? [];
+}
+
+/** The servers this account's sandboxes may run on now, and what is free on each. */
+export async function listSbxHardware(): Promise<HwServer[]> {
+	const r = await sbxFront<{ servers?: HwServer[] }>("GET", "", undefined, "hardware");
+	return r.servers ?? [];
+}
+
+/** Kill an sbx sandbox by its sbx id. */
+export async function deleteSbxSandbox(id: string): Promise<void> {
+	await sbxFront<unknown>("DELETE", `/${encodeURIComponent(id)}`);
+}
+
 export async function deleteSandbox(site: string, name: string): Promise<void> {
 	await sbx.delete(sbxUrl(site, `/api/sandboxes/${encodeURIComponent(name)}`));
 }
@@ -803,11 +880,16 @@ export async function syncKeys(site: string): Promise<{ user: string; keys_autho
  * sidecar plus a nodePort on the cloud `site-sshfwd` Service; if a port moves
  * there and not here, the UI hands users a command that silently fails.
  */
+/** The one login for every site (SSH front door, 2026-12-16): the key names the person, NAME (or SITE/NAME) the sandbox.
+ *  8443 is open from networks that block the old per-site ports (home 31223, office 31226), which still work as a fallback; NUS has no other port (2222/31222 retired 2026-12-16). */
+const FRONT_DOOR = "ssh -t -p 8443 gw@lum.id 'ctl enter NAME'";
+
 const SITE_SSH: Record<string, string | null> = {
 	// site-sshfwd nodePort 31223 -> socat -> home k3s 31223 -> sandbox-gateway sshd.
-	home: "ssh -p 31223 gw@lum.id",
-	// nus-waypoint's nus-gateway-ssh NodePort 31222 -> ssh -L -> the container-gateway.
-	nus: "ssh -p 31222 gw@lum.id",
+	home: FRONT_DOOR,
+	// NUS is reached only through the front door on :8443 (LB frontend nus-ssh-8443 -> front-door-be). The direct
+	// gateway ports 2222/31222 were retired 2026-12-16; the NUS campus network lets only 22/80/443/993/8080/8443 out anyway.
+	nus: FRONT_DOOR,
 	// CORRECTED 2026-09-13. This was `null`, with a comment claiming office had
 	// "a sandbox-control but no gateway of its own". That has not been true
 	// since office's gateway went in: lumid-sandboxes/sandbox-gateway-ssh is a
@@ -823,7 +905,10 @@ const SITE_SSH: Record<string, string | null> = {
 	// 31226 and not 31223: each socat here shares ONE pod, so two sites cannot
 	// both bind the same listener port. office is 31225/31226 (control/ssh),
 	// clear of home's 31223/31224.
-	office: "ssh -p 31226 gw@lum.id",
+	office: FRONT_DOOR,
+	// The AMD lab (2026-12-15) can't be dialled, so its gateway rides the amd-tunnel: lum.id:31227 (LB frontend
+	// sbxssh-31227) -> cloud NodePort amd-tunnel-ssh -> wss tunnel -> amd-205 NodePort 31227 -> sandbox-gateway.
+	amd: FRONT_DOOR,
 };
 
 export function sshCommandForSite(site?: string): string | null {
@@ -844,7 +929,7 @@ export const SSH_COMMAND = SITE_SSH.home as string;
 // Those are two mechanisms and ONE user-facing concept. Rendering them as two
 // lists would make the user learn our plumbing, so both normalise to this.
 
-export type ShellKind = "sandbox" | "flowmesh-ssh";
+export type ShellKind = "sandbox" | "flowmesh-ssh" | "sbx";
 
 export interface ComputeShell {
 	/** Stable across polls and unique across sites. */
@@ -865,6 +950,10 @@ export interface ComputeShell {
 	detail: string | null;
 	gpu: number | null;
 	node: string | null;
+	/** What it runs on, where the source says so without the GPU fields above (sbx rows, idle machines). */
+	gpuKind?: "cpu" | "gpu";
+	/** The card model of an idle machine ("" / null = not said). */
+	gpuModel?: string | null;
 	/** Public TCP ports, sandbox-only — a FlowMesh SSH task publishes none. */
 	ports?: SandboxPort[] | null;
 	/** Epoch MILLISECONDS of the last sweep that saw this box busy, or could not
@@ -877,6 +966,10 @@ export interface ComputeShell {
 	idleEvictEnabled?: boolean | null;
 	/** Only set for kind "sandbox"; the delete button needs it. */
 	sandbox?: Sandbox;
+	/** Only set for kind "sbx": its sbx id, which Delete kills. */
+	sbxId?: string;
+	/** Only set for kind "sbx": what happens when it sits idle, and whether its home folder outlives it (lib/sbx-create SbxLife). */
+	sbxLife?: { gpu: boolean; pauses: boolean | null; homeKept: boolean | null };
 }
 
 function epochFromSeconds(v?: string | null): number | null {
@@ -1014,6 +1107,8 @@ export function workerToShell(w: FmWorker): ComputeShell {
 			memGb ? `${memGb} GiB` : null,
 		].filter(Boolean).join(" · "),
 		gpu: w.hardware?.gpu?.devices?.length || null,
+		gpuKind: w.hardware?.gpu?.devices?.length ? "gpu" : w.hardware?.cpu ? "cpu" : undefined,
+		gpuModel: gpuName,
 		node: alias,
 	};
 }
@@ -1046,6 +1141,11 @@ export interface EndedBox {
 	expires_at?: string | null;
 	gpu?: string | null;
 	last_state?: { reason?: string; message?: string; hint?: string } | null;
+}
+const siteCreate = new Map<string, SiteCreateInfo>();
+/** The site's create freeze as its last list answer said it; null = not said (the old form stays). */
+export function createForSite(site: string): SiteCreateInfo | null {
+	return siteCreate.get(site) ?? null;
 }
 const siteEnded = new Map<string, EndedBox[]>();
 export function endedForSite(site: string): EndedBox[] {

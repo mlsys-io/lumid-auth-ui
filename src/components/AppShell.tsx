@@ -108,13 +108,13 @@ export default function AppShell() {
 								{user?.username || user?.email?.split('@')[0] || 'there'}
 							</span>
 							{isAdmin && (
-								<span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wide bg-indigo-100 text-indigo-700">
+								<span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-nano font-medium uppercase tracking-wide bg-indigo-100 text-indigo-700">
 									<Shield className="w-3 h-3" />
 									{user?.role === 'super_admin' ? 'super' : 'admin'}
 								</span>
 							)}
 						</div>
-						<p className="text-[11px] text-slate-500 truncate">{user?.email}</p>
+						<p className="text-micro text-slate-500 truncate">{user?.email}</p>
 					</div>
 				</div>
 				<Button

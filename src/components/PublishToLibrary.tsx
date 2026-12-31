@@ -83,7 +83,7 @@ export function PublishToLibrary({
 
 				<div className="px-4 py-3 space-y-4">
 					<div>
-						<div className="text-[11px] uppercase tracking-[0.06em] text-slate-400 font-semibold mb-1.5">
+						<div className="text-micro uppercase tracking-[0.06em] text-slate-400 font-semibold mb-1.5">
 							Skills to publish
 						</div>
 						<div className="space-y-1.5">
@@ -102,7 +102,7 @@ export function PublishToLibrary({
 					</div>
 
 					<div>
-						<div className="text-[11px] uppercase tracking-[0.06em] text-slate-400 font-semibold mb-1.5">
+						<div className="text-micro uppercase tracking-[0.06em] text-slate-400 font-semibold mb-1.5">
 							Share with (allowlist)
 						</div>
 						<div className="flex flex-wrap gap-1.5">
@@ -124,7 +124,7 @@ export function PublishToLibrary({
 								);
 							})}
 						</div>
-						<div className="text-[11px] text-slate-400 mt-1.5">
+						<div className="text-micro text-slate-400 mt-1.5">
 							Stays local for everyone off this list · revoke anytime.
 						</div>
 					</div>

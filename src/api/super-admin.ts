@@ -5,6 +5,7 @@
 
 import apiClient from './client';
 import type { DataResponse } from './types';
+import type { SandboxRunsPage, SandboxStats } from '@/lib/sandbox-runs';
 
 // ---- /admin/auth-stats ----
 
@@ -363,6 +364,17 @@ export interface ClaudeQuotaResp {
 	count: number;
 }
 
+// pub = the redacted read-only view every signed-in user gets (identity me_code_public.go):
+// accounts named "Account N", no email/label/pool/error. Admins keep the full /admin route.
+export interface PublicQuotaAccount {
+	name: string; five_hour_pct: number; seven_day_pct: number;
+	five_hour_reset: string; seven_day_reset: string; severity: string; stale: boolean;
+}
+export async function fetchPublicClaudeQuota(): Promise<{ accounts: PublicQuotaAccount[] }> {
+	const r = await apiClient.get<DataResponse<{ accounts: PublicQuotaAccount[] }>>('/api/v1/me/code/quota');
+	return r.data.data;
+}
+
 export async function fetchClaudeQuota(): Promise<ClaudeQuotaResp> {
 	const r = await apiClient.get<DataResponse<ClaudeQuotaResp>>('/api/v1/admin/claude-quota');
 	return r.data.data;
@@ -513,6 +525,19 @@ export interface OpenRouterBalanceResp {
 	total_credits: number;
 	usage_usd: number;
 	error?: string;
+}
+
+/** What each person has left for sandboxes and GPU machines (admin; the broker's ledger). */
+export async function fetchUserCredits(): Promise<import("../lib/user-credit").UserCredit[]> {
+	const r = await apiClient.get<{ accounts: import("../lib/user-credit").UserCredit[] }>('/api/v1/admin/user-credits');
+	return r.data.accounts ?? [];
+}
+
+/** Add credit to one person. super_admin only. The same `key` twice adds it once (the second answers 409). */
+export async function adminAddUserCredit(email: string, usd: number, note: string, key: string): Promise<{ available_usd: number; held_usd: number }> {
+	const r = await apiClient.post<{ available_usd: number; held_usd: number }>(
+		`/api/v1/admin/user-credits/${encodeURIComponent(email)}/grant`, { amount_usd: usd, note, idempotency_key: key });
+	return r.data;
 }
 
 /** Vast.ai prepaid credit, what is burning and the runway (identity >= v0.5.540). */
@@ -1142,15 +1167,15 @@ export interface SocUsageResp {
 	minutes: number;
 }
 
-export async function fetchSocUsage(minutes = 60): Promise<SocUsageResp> {
-	const r = await apiClient.get<DataResponse<SocUsageResp>>(`/api/v1/admin/soc-keys/usage?minutes=${minutes}`);
+export async function fetchSocUsage(minutes = 60, pub = false): Promise<SocUsageResp> {
+	const r = await apiClient.get<DataResponse<SocUsageResp>>(`/api/v1/${pub ? 'me/code/soc-usage' : 'admin/soc-keys/usage'}?minutes=${minutes}`);
 	return r.data.data;
 }
 
 // Anthropic-pool throughput (claude-proxy per-minute metering), same series/summary
 // shape as fetchSocUsage so the panel renders both with one component.
-export async function fetchModelUsage(source: 'claude' | 'onprem', minutes = 60): Promise<SocUsageResp> {
-	const r = await apiClient.get<DataResponse<SocUsageResp>>(`/api/v1/admin/model-usage?source=${source}&minutes=${minutes}`);
+export async function fetchModelUsage(source: 'claude' | 'onprem', minutes = 60, pub = false): Promise<SocUsageResp> {
+	const r = await apiClient.get<DataResponse<SocUsageResp>>(`/api/v1/${pub ? 'me/code' : 'admin'}/model-usage?source=${source}&minutes=${minutes}`);
 	return r.data.data;
 }
 
@@ -1186,7 +1211,47 @@ export interface TokenTotalsResp {
 	last_30d?: TokenTotalsWindow | null;
 }
 
-export async function fetchTokenTotals(): Promise<TokenTotalsResp> {
-	const r = await apiClient.get<DataResponse<TokenTotalsResp>>('/api/v1/admin/token-totals');
+export async function fetchTokenTotals(pub = false): Promise<TokenTotalsResp> {
+	const r = await apiClient.get<DataResponse<TokenTotalsResp>>(`/api/v1/${pub ? 'me/code' : 'admin'}/token-totals`);
 	return r.data.data;
+}
+
+// ── Sandbox runs: own for a person, everyone's for an admin (identity decides).
+export async function fetchSandboxRuns(cursor = '', limit = 25, query: Record<string, string> = {}): Promise<SandboxRunsPage> {
+	const r = await apiClient.get<DataResponse<SandboxRunsPage>>('/api/v1/me/code/sandbox-runs', { params: { ...query, limit, cursor: cursor || undefined } });
+	return r.data.data;
+}
+
+export async function fetchSandboxStats(): Promise<SandboxStats> {
+	const r = await apiClient.get<DataResponse<SandboxStats>>('/api/v1/me/code/sandbox-stats');
+	return r.data.data;
+}
+
+// ── Direct Anthropic API keys (per-key tokens + status) ────────────────
+// Reported by the operator's claude-call helper; only a position label
+// ("key1", "pat") and token counts reach identity, never the key itself.
+export interface ClaudeApiKeyUsageRow {
+	key: string;
+	in: number;
+	out: number;
+	cache_read: number;
+	cache_write: number;
+	calls: number;
+	status: 'working' | 'no_balance' | 'rate_limited' | 'rejected' | 'error' | string;
+	last: string;
+	model?: string;
+}
+export interface ClaudeApiKeyUsageResp {
+	keys: ClaudeApiKeyUsageRow[];
+	cleared_at: string | null;
+}
+
+export async function fetchClaudeApiKeyUsage(): Promise<ClaudeApiKeyUsageResp> {
+	const r = await apiClient.get<DataResponse<ClaudeApiKeyUsageResp>>('/api/v1/admin/claude-api-usage');
+	return r.data.data;
+}
+
+/** Zeroes the counters. Appends a marker server-side; no usage history is deleted. */
+export async function adminClearClaudeApiKeyUsage(): Promise<void> {
+	await apiClient.post('/api/v1/admin/claude-api-usage/clear');
 }

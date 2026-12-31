@@ -36,7 +36,34 @@ export const DISTANCE = 4060;
 // the upper right (2026-11-30: −0.45 read right to left): an angled look down
 // that fills the box's height as well as its width (operator, 2026-11-30: "the
 // default view … can be an angled look down, to fully leverage the display area").
+/** Room kept at the right of the opening frame for the labels and cards that hang off the outermost dots (round 15:
+ *  "the workflow and experiment cards on the right are clipped, drag to see them"): the dots were framed, their cards not. */
+export function homeLabelRoom(W: number): number {
+	return Math.round(Math.max(0, Math.min(210, W * 0.34)));
+}
+
+/** The camera with its outermost point no further right than `limit` (the map's width less the chat rail and the room a
+ *  label needs): shifted left while the leftmost point keeps `left` px, else zoomed out just enough (never under `minZoom`).
+ *  Round 15 (S2 visual check, 1280×720): framing the dots and THEN moving the app to the left edge pushed the last
+ *  experiment's label off the right edge. */
+export function keepRightRoom(cam: Camera, pts: Vec3[], W: number, H: number, limit: number, left = 24, minZoom = 0.5): Camera {
+	if (!pts.length || !W || !H) return cam;
+	const xs = (c: Camera) => { const q = pts.map((p) => project(p, c, W, H).x); return [Math.min(...q), Math.max(...q)] as const; };
+	const [lo, hi] = xs(cam);
+	if (hi <= limit) return cam;
+	const over = hi - limit;
+	if (over <= lo - left) return { ...cam, focusX: cam.focusX - over };
+	const k = (limit - left) / Math.max(1, hi - lo);
+	const z = Math.max(minZoom, cam.zoom * Math.min(1, k));
+	const zoomed = { ...cam, zoom: z };
+	const [lo2] = xs(zoomed);
+	return { ...zoomed, focusX: zoomed.focusX + (left - lo2) };
+}
+
 export const HOME: Camera = { yaw: 0.45, pitch: -0.85, zoom: 1, focusX: 0, focusY: 0 };
+/** The flat view (the "Tree" option): straight on, looking almost straight down, so columns run left to right, rows
+ *  top to bottom and links are plain elbows. Same layout and cards as HOME, no diagonal. */
+export const HOME_FLAT: Camera = { yaw: 0, pitch: -1.1, zoom: 1, focusX: 0, focusY: 0 };
 
 const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const norm = (a: Vec3): Vec3 => { const l = Math.hypot(a.x, a.y, a.z) || 1; return v(a.x / l, a.y / l, a.z / l); };
@@ -374,7 +401,8 @@ export const ZERO_VEL: CameraVel = { yaw: 0, pitch: 0, zoom: 0, focusX: 0, focus
 
 /** The camera's spring (2026-11-26, "large motion needs spring"): stiffness
  *  (1/s²) and damping ratio. Slightly underdamped — a large move overshoots a
- *  hair and settles, like the node springs — and settles in ~0.8 s. */
+ *  hair and settles, like the node springs — and settles in ~0.8 s. (2026-12-17: k 220 / zeta 0.9 was tried and
+ *  was too fast; the operator asked for this pace back.) */
 export const CAM_SPRING = { k: 60, zeta: 0.82 };
 
 /** The target yaw as the equivalent angle nearest the current one, so a fly
@@ -847,4 +875,13 @@ export function taperedRoute(route: P2[], w0: number, w1: number, perRun = 6): s
  *  trunk, each layer out thinner. */
 export function branchWidth(parentDepth: number): number {
 	return [7, 4.6, 3.2, 2.4][Math.max(0, Math.min(3, parentDepth))];
+}
+
+/** The map's one-line how-to, for the pointer in hand. A touch screen has no right button and no wheel: one finger
+ *  moves the map, two pinch to zoom, and the Tilted / Flat switch tilts it (2026-12-20: a phone was told to
+ *  "right-drag to tilt"). */
+export function mapHintWords(touch: boolean): string {
+	return touch
+		? "Drag to move · pinch to zoom · Tilted or Flat to tilt · tap a dot to open it"
+		: "Drag to move · scroll or pinch to zoom · right-drag to tilt · click a dot to open it";
 }

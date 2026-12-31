@@ -63,7 +63,7 @@ check("many sides: baseline column, deltas, the best side, verdicts vs the basel
 	eq(Number(sh.cells[1].delta!.toFixed(2)), 0.3);
 	eq(Number(sh.cells[1].deltaPct!.toFixed(0)), 30);
 	eq(sh.cells[1].verdict!.ahead, "b");
-	eq(sh.cells[2].verdict!.tone, "attention");
+	eq(sh.cells[2].verdict!.tone, "idle", "the same mean reads as the same, not as noise");
 	eq(c.rows[1].better, "lower");
 	eq(c.rows[1].best, 1, "lower latency is best");
 	eq(c.rows[1].cells[2].stats, null, "C never measured it");
@@ -81,7 +81,7 @@ check("too few runs names the best so far and says it can't be called", () => {
 	eq(c.headline.text, "B has the best Goodput (130 vs 120 for A) — too few runs to tell yet: 1 run each, 3 each needed");
 	eq(c.headline.tone, "idle");
 	const same = compareSides([{ label: "A", values: { m: [1] } }, { label: "B", values: { m: [1] } }], ["m"]);
-	eq(same.headline.text, "m is the same on every side so far — too few runs to tell yet: 1 run each, 3 each needed");
+	eq(same.headline.text, "m is the same on every side (1)");
 });
 check("inside the noise says how many more runs each", () => {
 	const c = compareSides([{ label: "A", values: { s: [10, 12, 9, 11] } }, { label: "B", values: { s: [11, 9, 12, 10.5] } }], [{ name: "s", label: "Score" }]);

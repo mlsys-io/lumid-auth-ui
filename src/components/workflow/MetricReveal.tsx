@@ -12,6 +12,7 @@
 // pops (Novix's paired curves → "×4.2"). Static under reduced motion.
 
 import { cn } from "@/lib/utils";
+import { usualBasisWords } from "@/lib/run-answer";
 
 /** "25 Nov, 0:06" from a run id (20261125T000600Z…); the id itself otherwise. */
 function when(ts: string): string {
@@ -22,13 +23,15 @@ function when(ts: string): string {
 
 const W = 340, H = 92, R = 92, T = 16, B = 18;
 
-export default function MetricReveal({ values, currentTs, usual, delta, better, format }: {
+export default function MetricReveal({ values, currentTs, usual, delta, better, format, sameInputs = false }: {
 	values: Array<{ ts: string; v: number }>;
 	currentTs: string;
 	usual: number;
 	delta: string;
 	better: boolean;
 	format: (v: number) => string;
+	/** The runs it is read against share this run's inputs (lib/run-answer likeRuns): said beside the line. */
+	sameInputs?: boolean;
 }) {
 	if (values.length < 3) return null;
 	const vs = values.map((p) => p.v).concat(usual);
@@ -44,11 +47,12 @@ export default function MetricReveal({ values, currentTs, usual, delta, better, 
 	const ci = values.findIndex((p) => p.ts === currentTs);
 	const tone = better ? "gold" : "brick";
 	const same = /^same/i.test(delta);
+	const basis = usualBasisWords(values.length, sameInputs);
 	return (
-		<figure className="space-y-1" aria-label={`This run against its last ${values.length} runs: ${delta}`}>
+		<figure className="space-y-1" aria-label={`${basis}: ${delta}`}>
 			<figcaption className="flex items-baseline gap-2">
 				<span className={cn("text-caption font-semibold value-pop-late", same ? "text-ink-800" : tone === "gold" ? "text-gold-700" : "text-brick-700")}>{delta}</span>
-				<span className="text-micro text-ink-600">this run against its last {values.length} runs</span>
+				<span className="text-micro text-ink-600" data-usual-basis>{basis}</span>
 			</figcaption>
 			<svg viewBox={`0 0 ${W} ${H}`} className="w-full max-w-[24rem] h-auto overflow-visible" role="img" aria-hidden>
 				{/* y range: the two ends only — enough to read the scale, no grid noise */}

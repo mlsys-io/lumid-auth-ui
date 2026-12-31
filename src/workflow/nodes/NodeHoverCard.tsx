@@ -5,9 +5,9 @@
 // panel's) can't cut it; placed beside the node where there is room, else under it.
 import { createPortal } from "react-dom";
 import type { WfNode } from "@/workflow/model";
-import { nodeHover } from "@/lib/workflow-dag";
+import { nodeHover, placeHoverCard } from "@/lib/workflow-dag";
 
-export interface HoverAt { node: WfNode; rect: DOMRect }
+export interface HoverAt { node: WfNode; rect: DOMRect; /** The canvas the node is in: the card stays inside it. */ bounds?: DOMRect }
 
 const CARD_W = 256;
 const MAX_LINES = 8;
@@ -16,10 +16,9 @@ export function NodeHoverCard({ at }: { at: HoverAt }) {
 	const h = nodeHover(at.node);
 	if (!h || typeof document === "undefined") return null;
 	const { rect } = at, vw = window.innerWidth, vh = window.innerHeight, gap = 8;
-	const side = vw - rect.right >= CARD_W + gap + 8 ? "right" : rect.left >= CARD_W + gap + 8 ? "left" : "below";
-	const left = side === "right" ? rect.right + gap : side === "left" ? rect.left - gap - CARD_W : Math.max(8, Math.min(vw - CARD_W - 8, rect.left));
+	// Kept inside the canvas, so it never lies over the form beside it.
+	const { side, left, low } = placeHoverCard(rect, at.bounds ?? null, { w: vw, h: vh }, { w: CARD_W, gap });
 	// A node in the lower half grows its card upward (its bottom at the node's), so a tall card stays on screen.
-	const low = rect.top + rect.height / 2 > vh / 2;
 	const vert = side === "below"
 		? (low ? { bottom: Math.max(8, vh - rect.top + gap) } : { top: Math.min(vh - 8, rect.bottom + gap) })
 		: (low ? { bottom: Math.max(8, vh - rect.bottom) } : { top: Math.max(8, rect.top) });

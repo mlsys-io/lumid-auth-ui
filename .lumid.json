@@ -1,0 +1,16 @@
+{
+  "skip": [
+    "public/docs/img"
+  ],
+  "check": {
+    "types": {
+      "run": "npm install --legacy-peer-deps --no-audit --no-fund && node scripts/tsc-guard.mjs",
+      "size": "c4m8"
+    },
+    "tests": "npm install --legacy-peer-deps --no-audit --no-fund && npm run test:workflow && npm run check:catalog && npm run check:glossary && npm run check:palette && npm run check:hooks && npm run check:contrast",
+    "build": {
+      "run": "npm install --legacy-peer-deps --no-audit --no-fund && npm run build",
+      "size": "c4m8"
+    }
+  }
+}

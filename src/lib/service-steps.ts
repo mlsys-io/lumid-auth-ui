@@ -17,7 +17,7 @@
 import { measureStepId, type FeedbackStep } from "./app-spec";
 import type { MeasureService } from "./measure-service";
 import { inputLabel } from "./modules";
-import { addNode, ancestors, fixStepRefs as fixGraphRefs, removeNode, type Stage } from "./step-graph";
+import { addNode, ancestors, fixStepRefs as fixGraphRefs, isBranched, removeNode, type Stage } from "./step-graph";
 
 export type { Stage } from "./step-graph";
 export type NamedValue = { name: string; value: string };
@@ -147,6 +147,13 @@ export function suggestedSteps(feedback: FeedbackStep[], stages: Stage[], servic
 	return null;
 }
 
+/** What a new workflow still needs when its measurement runs after steps and none of them is there: "its steps
+ *  (Workload → Hardware → Compose a design)". Null when the measurement declares no steps before it, or some are in. */
+export function stepsStillNeeded(feedback: FeedbackStep[], stages: Stage[], services: MeasureService[]): string | null {
+	const sg = suggestedSteps(feedback, stages, services);
+	return sg && sg.missing.length === sg.steps.length ? `its steps (${sg.steps.map((x) => x.title).join(" → ")})` : null;
+}
+
 /** "Hardware and Compose a design" / "Workload, Hardware and Compose". */
 export function andWords(xs: string[]): string {
 	return xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
@@ -249,14 +256,61 @@ export function fixStepRefs(stages: Stage[]): { stages: Stage[]; dropped: string
 	return fixGraphRefs(stages);
 }
 
-/** Move a step `by` places (−1 up, +1 down); references it would break are dropped. */
-export function moveStage(stages: Stage[], use: string, by: -1 | 1): { stages: Stage[]; dropped: string[] } {
+/** Move a step `by` places (−1 up, +1 down); references it would break are dropped.
+ *  A chain's order is its links (each stage runs after the one listed before it, the rule
+ *  adapters/xpio `stageParents` draws by), so stages the editor carries with explicit `needs`
+ *  are moved only while they form one line, and are re-linked in their new order. Steps that
+ *  branch (or run after the measurement) are refused in words: change what a step runs after. */
+export function moveStage(stages: Stage[], use: string, by: -1 | 1): { stages: Stage[]; dropped: string[]; error?: string } {
 	const i = stages.findIndex((s) => s.use === use);
 	const j = i + by;
 	if (i < 0 || j < 0 || j >= stages.length) return { stages, dropped: [] };
+	if (isBranched(stages)) return { stages, dropped: [], error: "These steps branch, so change what a step runs after instead." };
 	const next = [...stages];
 	[next[i], next[j]] = [next[j], next[i]];
-	return fixStepRefs(next);
+	const linked = stages.some((s) => s.needs) ? next.map((s, k) => ({ ...s, needs: k ? [next[k - 1].use] : [] })) : next;
+	return fixStepRefs(linked);
+}
+
+/** What a move says, at the move (2026-12-20 onboarding pass: Act moved above Hypothesize with no word at all — Act
+ *  reads Observe's `work`, so no reference broke and nothing was dropped, yet Act no longer saw Hypothesize's plan).
+ *  It always names the new order. A reference the move broke (`dropped`, "<stage>.<input>") is said as what that stage
+ *  read and from which step, now its own default. Two steps that read the same thing from an earlier step (a shared
+ *  work folder) may hand each other work through it unseen: that is said too, as an "if". `warn` = something may
+ *  now be missing; Undo puts it back. Null for no move (an edge, or a refusal the caller says itself). */
+export function moveWords(before: Stage[], use: string, by: -1 | 1, r: { dropped: string[]; error?: string },
+	title: (s: Stage) => string = (s) => inputLabel(s.use)): { text: string; detail: string; warn: boolean } | null {
+	const i = before.findIndex((s) => s.use === use);
+	const j = i + by;
+	if (r.error || i < 0 || j < 0 || j >= before.length) return null;
+	const [first, second] = by < 0 ? [before[i], before[j]] : [before[j], before[i]];
+	const byId = new Map(before.map((s) => [s.use, s]));
+	const name = (id: string) => { const s = byId.get(id); return s ? title(s) : inputLabel(id); };
+	const text = `${title(first)} now runs before ${title(second)}.`;
+	const lines: string[] = [];
+	for (const d of r.dropped) {
+		const dot = d.indexOf(".");
+		const st = byId.get(d.slice(0, dot)), k = d.slice(dot + 1);
+		const v = st?.inputs[k];
+		const src = typeof v === "string" ? v.trim().match(STEP_REF)?.[1] : undefined;
+		lines.push(st && src
+			? `${title(st)} read ${k} from ${name(src)}, which now runs after it, so ${k} uses its own default.`
+			: `${d} now uses its own default.`);
+	}
+	if (!lines.length) {
+		const reads = (s: Stage) => new Map(Object.entries(s.inputs).flatMap(([k, v]) => {
+			const m = typeof v === "string" ? v.trim().match(STEP_REF) : null;
+			return m ? [[`${m[1]}.${m[2]}`, { k, from: m[1] }] as const] : [];
+		}));
+		const a = reads(first), b = reads(second);
+		const shared = [...a.keys()].find((x) => b.has(x));
+		if (shared) {
+			const s = a.get(shared)!;
+			lines.push(`Both read ${s.k} from ${name(s.from)}: if ${title(second)} adds to it, ${title(first)} won't see that now.`);
+		}
+	}
+	const warn = lines.length > 0;
+	return { text, detail: [...lines, "Undo puts it back."].join(" "), warn };
 }
 
 /** Remove any step (not only the last); what ran after it runs after its parents,

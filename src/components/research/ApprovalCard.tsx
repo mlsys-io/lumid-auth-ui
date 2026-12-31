@@ -16,6 +16,7 @@ import { loopLabel } from "@/lib/workflow-names";
 import { appTitle } from "@/components/workflow/AppCard";
 import { StrandAvatar } from "@/components/illustrations/StrandAvatar";
 import { cn } from "@/lib/utils";
+import { useAppWords } from "@/hooks/useAppWords";
 import { measuredBy } from "@/lib/measure";
 
 const NOT_NOW = (app: string) => `research_not_now_v1:${app}`;
@@ -50,6 +51,7 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 	/** Only the header row (something else has the reader's attention). */
 	folded?: boolean; onUnfold?: () => void;
 }) {
+	const L = useAppWords(app);
 	const [busy, setBusy] = useState(false);
 	const [full, setFull] = useState(false);
 	// Edit before Go ahead (round 9 "control"): which versions to run and how
@@ -57,6 +59,8 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 	const [editing, setEditing] = useState(false);
 	const [keep, setKeep] = useState<string[] | null>(null);
 	const [need, setNeed] = useState<number | null>(null);
+	/** The app's own word for a suggestion, when it has one. */
+	const idea = L.has("suggested") ? L.one("suggested") : null;
 	const p = list[index];
 	useEffect(() => { setEditing(false); setKeep(null); setNeed(null); }, [p?.id]);
 	if (!p) return null;
@@ -81,7 +85,7 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 				success_criteria: p.success_criteria, min_samples: perVersion, arms,
 			});
 			// Go ahead adds the experiment; it runs nothing (a separate press does).
-			toast.success(`Added ‘${humanId(p.id)}’ to ${loopLabel("", loop)}. Run its versions when you're ready.`);
+			toast.success(`Added ‘${humanId(p.id)}’ to ${loopLabel("", loop)}. Run its ${L.many("version")} when you're ready.`);
 			onDone(p.id);
 		} catch (e) {
 			toast.error(`Couldn't add it: ${e instanceof MeApiError ? e.message : String(e)}`, {
@@ -104,8 +108,8 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 				// Folded: one row — what it is, which one, and the way back.
 				<div className="flex items-center gap-2 px-3 py-2">
 					<Sparkles className="h-3.5 w-3.5 flex-shrink-0 text-gold-600" aria-hidden />
-					<span className="eyebrow flex-shrink-0 text-gold-700">Suggested</span>
-					<button type="button" onClick={onUnfold} title="Show this suggestion"
+					<span className="eyebrow flex-shrink-0 text-gold-700">{idea ? L.One("suggested") : "Suggested"}</span>
+					<button type="button" onClick={onUnfold} title={`Show this ${idea ?? "suggestion"}`}
 						className="min-w-0 truncate text-left text-meta font-medium text-ink-900 hover:underline">{humanId(p.id)}</button>
 					{list.length > 1 && <span className="flex-shrink-0 font-mono text-micro tabular-nums text-ink-600">{index + 1}/{list.length}</span>}
 					<button type="button" onClick={onUnfold} className="ml-auto flex-shrink-0 text-micro text-ink-600 hover:text-ink-900">Show</button>
@@ -114,16 +118,16 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 			<div className="flex items-center gap-2 border-b border-ink-100 px-4 py-2.5">
 				{showApp ? <StrandAvatar slug={app} size={18} /> : <Sparkles className="w-3.5 h-3.5 text-gold-600" aria-hidden />}
 				<span className="eyebrow text-gold-700">{showApp ? `${appTitle(app)} suggests` : "For your approval"}</span>
-				<span className="eyebrow text-ink-600">· suggested</span>
+				<span className="eyebrow text-ink-600">· {idea ?? "suggested"}</span>
 				{showApp && (
 					<Link to={`/studio/apps/${encodeURIComponent(app)}?suggestion=${encodeURIComponent(p.id)}`}
 						className="ml-auto text-micro text-ink-600 hover:text-ink-900 hover:underline">See it on the map</Link>
 				)}
 				{list.length > 1 && (
 					<span className={cn("inline-flex items-center gap-1.5 font-mono text-micro text-ink-600 tabular-nums", !showApp && "ml-auto")}>
-						<button type="button" aria-label="Previous suggestion" disabled={index === 0} onClick={() => onIndex(index - 1)} className="p-0.5 rounded hover:bg-ink-100 disabled:opacity-30"><ChevronLeft className="w-3.5 h-3.5" /></button>
+						<button type="button" aria-label={`Previous ${idea ?? "suggestion"}`} disabled={index === 0} onClick={() => onIndex(index - 1)} className="p-0.5 rounded hover:bg-ink-100 disabled:opacity-30"><ChevronLeft className="w-3.5 h-3.5" /></button>
 						{index + 1} / {list.length}
-						<button type="button" aria-label="Next suggestion" disabled={index >= list.length - 1} onClick={() => onIndex(index + 1)} className="p-0.5 rounded hover:bg-ink-100 disabled:opacity-30"><ChevronRight className="w-3.5 h-3.5" /></button>
+						<button type="button" aria-label={`Next ${idea ?? "suggestion"}`} disabled={index >= list.length - 1} onClick={() => onIndex(index + 1)} className="p-0.5 rounded hover:bg-ink-100 disabled:opacity-30"><ChevronRight className="w-3.5 h-3.5" /></button>
 					</span>
 				)}
 			</div>
@@ -144,7 +148,7 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 					)}
 					<div className="flex flex-wrap items-baseline gap-x-1">
 						<dt className="inline font-semibold text-plum-700">Cost: </dt>
-						<dd className="inline text-ink-800">{ideaCostWords(estRuns, allArms.length, loop ? loopLabel("", loop) : "")}{edited ? " (edited)" : ""}</dd>
+						<dd className="inline text-ink-800">{ideaCostWords(estRuns, allArms.length, loop ? loopLabel("", loop) : "", L)}{edited ? " (edited)" : ""}</dd>
 						{(allArms.length > 0 || p.min_samples) && (
 							<button type="button" onClick={() => setEditing((v) => !v)} aria-expanded={editing}
 								className="ml-auto text-micro text-ink-700 underline decoration-dotted hover:text-ink-900">{editing ? "Done editing" : "Edit what it runs"}</button>
@@ -154,7 +158,7 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 						<div className="space-y-2 rounded-lg border border-ink-200 bg-muted/30 px-2.5 py-2 text-caption">
 							{allArms.length > 0 && (
 								<fieldset className="space-y-1">
-									<legend className="text-micro font-medium text-ink-700">Versions to run</legend>
+									<legend className="text-micro font-medium text-ink-700">{L.Many("version")} to run</legend>
 									{allArms.map((a) => {
 										const on = keep ? keep.includes(a.id) : true;
 										return (
@@ -165,11 +169,11 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 											</label>
 										);
 									})}
-									{tooFew && <p className="text-micro text-ember-700">Keep at least two versions, or there is nothing to compare.</p>}
+									{tooFew && <p className="text-micro text-ember-700">Keep at least two {L.many("version")}, or there is nothing to compare.</p>}
 								</fieldset>
 							)}
 							<label className="flex items-center gap-2">
-								<span className="text-micro font-medium text-ink-700">Results needed per version</span>
+								<span className="text-micro font-medium text-ink-700">Results needed per {L.one("version")}</span>
 								<input type="number" min={1} max={500} value={perVersion ?? ""} placeholder="as suggested"
 									onChange={(e) => { const n = Math.round(Number(e.target.value)); setNeed(Number.isFinite(n) && n > 0 ? Math.min(500, n) : null); }}
 									className="h-7 w-20 rounded-md border border-ink-200 bg-card px-2 text-caption tabular-nums text-ink-900" />
@@ -186,7 +190,7 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 						</div>
 					)}
 				</dl>
-				{missing && <div className="text-micro text-ember-700">This suggestion doesn&apos;t say {missing} — ask in chat to set it up.</div>}
+				{missing && <div className="text-micro text-ember-700">This {idea ?? "suggestion"} doesn&apos;t say {missing} — ask in chat to set it up.</div>}
 			</div>
 			{/* Three answers across the foot: put it off (snooze), think it through
 			    (the chat looks at the evidence with you), or start it. */}

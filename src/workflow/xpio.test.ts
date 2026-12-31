@@ -8,7 +8,8 @@
 // exercised here for real.
 
 import { WorkflowDoc } from "./doc";
-import { parseXpio, locateLoop, XPIO_CAPABILITIES } from "./adapters/xpio";
+import { parseXpio, locateLoop, XPIO_CAPABILITIES, projectXpio, chainStagesOf, stageLabel } from "./adapters/xpio";
+import type { LoopDefinition, MeCycleDetail } from "@/api/me";
 import { applyXpioEdit } from "./adapters/xpio.edit";
 import { XPIO_REGISTRY } from "./registry/xpio";
 import { detectFormat } from "./detect";
@@ -262,6 +263,88 @@ check("every xpio node kind resolves to a schema", () => {
 check("the step schema warns that an id is what history refers to", () => {
 	const idField = XPIO_REGISTRY["xpio.step"].sections[0].fields.find((f) => f.path[0] === "id")!;
 	ok(/history|step_id|orphan/i.test(idField.hint ?? ""), "renaming a step orphans its past cycles; say so");
+});
+
+
+// --- chain stages (onboarding v0.2, contract C6) ----------------------------
+
+const CHAIN: LoopDefinition = {
+	name: "solve_case",
+	schedule: "@trigger",
+	engine: {
+		type: "chain",
+		stages: [
+			{ loop: "observe" }, { loop: "hypothesize" }, { loop: "act", python: "act" },
+			{ loop: "grade_case", module: "grade_case", inputs: { answer: "{{ steps.act.answer }}" } },
+		],
+	},
+};
+const cycleOf = (stages: Array<Record<string, unknown>>): MeCycleDetail =>
+	({ app: "onboarding", loop: "solve_case", ts: "20261219T100000Z", summary: { stages }, steps: [] }) as MeCycleDetail;
+const stageNodes = (g: ReturnType<typeof projectXpio>) => g.nodes.filter((n) => n.id.startsWith("stage:"));
+
+check("chain: one node per stage, in order, edges from the trigger down the line", () => {
+	const g = projectXpio(CHAIN);
+	eq(stageNodes(g).map((n) => n.id), ["stage:observe", "stage:hypothesize", "stage:act", "stage:grade_case"]);
+	eq(g.edges.map((e) => `${e.source}>${e.target}`), ["trigger>stage:observe", "stage:observe>stage:hypothesize", "stage:hypothesize>stage:act", "stage:act>stage:grade_case"]);
+	ok(!g.nodes.some((n) => n.id === "engine"), "no opaque engine box for a chain");
+	eq(g.meta.pattern, "chain");
+});
+
+check("chain: a module stage is a measurement, grouped under Analyze", () => {
+	const g = projectXpio(CHAIN);
+	const m = g.nodes.find((n) => n.id === "stage:grade_case")!;
+	eq(m.badges?.map((b) => b.kind), ["measurement"]);
+	eq(m.group, "analyze");
+	eq(m.subtitle, "measured by grade_case");
+	ok(!g.nodes.find((n) => n.id === "stage:act")!.badges, "an ordinary stage has no badge");
+	eq(g.nodes.find((n) => n.id === "stage:observe")!.group, "observe", "stage ids that are stage words keep their band");
+});
+
+check("chain: labels are the stage title when known, else the id", () => {
+	eq(stageLabel({ loop: "act" }), "act");
+	eq(stageLabel({ loop: "act", title: "Act: answer the case" }), "Act: answer the case");
+	eq(stageLabel({ loop: "act" }, { act: "Answer" }), "Answer", "a title the caller knows wins");
+	eq(stageLabel({ loop: "solve_case__steps" }), "Own steps");
+	const g = projectXpio(CHAIN, { stageTitles: { observe: "Read the case" } });
+	eq(g.nodes.find((n) => n.id === "stage:observe")!.label, "Read the case");
+});
+
+check("chain: per-stage status from the latest run's summary.stages", () => {
+	const g = projectXpio(CHAIN, { cycle: cycleOf([
+		{ loop: "observe", status: "done" },
+		{ loop: "hypothesize", status: "done", metrics: { ideas: 3 } },
+		{ loop: "act", status: "failed", error: "HTTP Error 503: Service Unavailable" },
+		{ loop: "grade_case", status: "skipped", reason: "act failed" },
+	]) });
+	eq(stageNodes(g).map((n) => n.status), ["succeeded", "succeeded", "failed", "skipped"]);
+	eq(g.nodes.find((n) => n.id === "stage:hypothesize")!.run?.summary, "ideas 3");
+	ok(/503/.test(g.nodes.find((n) => n.id === "stage:act")!.run?.error ?? ""), "the failure is worded");
+});
+
+check("chain: a live run lights the first stage it hasn't reported", () => {
+	const g = projectXpio(CHAIN, { running: true, cycle: cycleOf([{ loop: "observe", status: "done" }]) });
+	eq(stageNodes(g).map((n) => n.status), ["succeeded", "running", "pending", "pending"]);
+	const g2 = projectXpio(CHAIN, { running: true, cycle: cycleOf([{ loop: "observe", status: "running" }]) });
+	eq(stageNodes(g2).map((n) => n.status), ["running", "pending", "pending", "pending"], "one running stage, not two");
+});
+
+check("chain: needs draws branches; a root hangs off the trigger; unknown names are dropped", () => {
+	const def: LoopDefinition = { name: "w", engine: { type: "chain", stages: [
+		{ loop: "a" }, { loop: "b", needs: [] }, { loop: "c", needs: ["a", "b", "ghost"] },
+	] } };
+	const g = projectXpio(def);
+	eq(g.edges.map((e) => `${e.source}>${e.target}`), ["trigger>stage:a", "trigger>stage:b", "stage:a>stage:c", "stage:b>stage:c"]);
+});
+
+check("chain: without engine.stages (an identity before C4) the old engine box stays", () => {
+	const old: LoopDefinition = { name: "w", engine: { type: "chain" } };
+	eq(chainStagesOf(old), null);
+	const g = projectXpio(old);
+	ok(g.nodes.some((n) => n.id === "engine"), "engine box");
+	eq(g.meta.pattern, "B");
+	eq(chainStagesOf({ engine: { type: "chain", stages: [{ module: "x" }, null as never] } }), null, "stages without ids are not drawn");
+	ok(!stageNodes(projectXpio({ name: "w", steps: [{ id: "s" }], engine: { type: "chain", stages: [{ loop: "x" }] } })).length, "Pattern A steps win");
 });
 
 export function run(): number {

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Bot, Copy, KeyRound } from "lucide-react";
-import { AMD_ACCESS, AMD_FLEET_BASE, FLEET_API, FLEET_SITES, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls, type FleetSite } from "../../lib/fleet-api";
+import { AMD_ACCESS, AMD_FLEET_BASE, FLEET_API, SBX_DOCKER_STACKS, SBX_MOUNTS_INTRO, SBX_MOUNT_TABLE, SBX_QUICKSTART, FLEET_SITES, GUIDE_API_HREF, agentGuide, curlFor, fleetBase, specUrls, type FleetSite } from "../../lib/fleet-api";
 
 const METHOD_TONE: Record<string, string> = {
 	GET: "bg-lagoon-50 text-lagoon-700", POST: "bg-gold-50 text-gold-700",
@@ -52,6 +52,52 @@ export default function ApiTab() {
 				</div>
 			</section>
 
+			<section className="rounded-lg border border-lagoon-200 bg-card p-4" data-testid="api-sbx-quickstart">
+				<h3 className="text-title font-medium text-ink-900">Sandbox service: create one with the E2B SDK</h3>
+				<p className="mt-1 max-w-3xl text-caption text-ink-700">{SBX_QUICKSTART.intro}</p>
+				<div className="mt-2 flex min-w-0 items-start gap-2">
+					<pre className="min-w-0 flex-1 overflow-x-auto rounded bg-ink-50 px-2 py-1.5 font-mono text-caption text-ink-800">{SBX_QUICKSTART.code}</pre>
+					<button type="button" onClick={() => void copy(SBX_QUICKSTART.code)} aria-label="copy E2B quickstart"
+						className="mt-1 shrink-0 rounded p-1 text-ink-600 hover:bg-ink-100 hover:text-ink-900">
+						<Copy className="h-3.5 w-3.5" aria-hidden />
+					</button>
+				</div>
+				<h4 className="mt-3 text-body font-medium text-ink-900">Folders in a sandbox</h4>
+				<p className="mt-1 max-w-3xl text-caption text-ink-700">{SBX_MOUNTS_INTRO.replaceAll("`", "")}</p>
+				<div className="mt-2 overflow-x-auto" data-testid="api-sbx-mounts">
+					<table className="w-full max-w-3xl text-left text-caption text-ink-800">
+						<thead className="text-ink-600"><tr><th className="py-1 pr-4 font-medium">Names in mounts</th><th className="py-1 pr-4 font-medium">Path</th><th className="py-1 font-medium">Access</th></tr></thead>
+						<tbody>
+							{SBX_MOUNT_TABLE.map((m) => (
+								<tr key={m.path} className="border-t border-ink-100 align-top">
+									<td className="py-1 pr-4 font-mono">{m.volumes.join(" + ")}</td>
+									<td className="py-1 pr-4 font-mono">{m.path}</td>
+									<td className="py-1">{m.access}</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
+			</section>
+
+			{/* Docker inside a sandbox, and stacks (2026-12-26). Words and code in lib/fleet-api SBX_DOCKER_STACKS. */}
+			<section className="rounded-lg border border-lagoon-200 bg-card p-4" data-testid="api-sbx-docker-stacks">
+				{[SBX_DOCKER_STACKS.docker, SBX_DOCKER_STACKS.beside, SBX_DOCKER_STACKS.gpuDocker, SBX_DOCKER_STACKS.stacks].map((b, i) => (
+					<div key={b.title} className={i === 0 ? "" : "mt-5"}>
+						<h3 className="text-title font-medium text-ink-900">{b.title}</h3>
+						<p className="mt-1 max-w-3xl text-caption text-ink-700">{b.body}</p>
+						<div className="mt-2 flex min-w-0 items-start gap-2">
+							<pre className="min-w-0 flex-1 overflow-x-auto rounded bg-ink-50 px-2 py-1.5 font-mono text-caption text-ink-800">{b.code}</pre>
+							<button type="button" onClick={() => void copy(b.code)} aria-label={`copy ${b.title}`}
+								className="mt-1 shrink-0 rounded p-1 text-ink-600 hover:bg-ink-100 hover:text-ink-900">
+								<Copy className="h-3.5 w-3.5" aria-hidden />
+							</button>
+						</div>
+					</div>
+				))}
+				<p className="mt-4 max-w-3xl text-caption text-ink-700">{SBX_DOCKER_STACKS.lifetime}</p>
+			</section>
+
 			<section className="rounded-lg border border-plum-200 bg-card p-4" data-testid="agent-guide">
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<div className="flex items-center gap-2">
@@ -71,10 +117,7 @@ export default function ApiTab() {
 				<pre className="mt-3 max-h-96 min-w-0 overflow-auto whitespace-pre rounded bg-ink-50 px-3 py-2 font-mono text-caption text-ink-800">{agentGuide(site)}</pre>
 			</section>
 
-			{/* AMD boxes: a different KIND of site — no sandbox-control, so the site
-			    pills and the endpoint list above do not describe them at all. Kept in
-			    its own section rather than added to FLEET_SITES, which would have
-			    generated /sbx/amd/api and a gw@lum.id port for a site with neither. */}
+			{/* AMD boxes: rented whole on the Sandboxes page; not one of the site pills above (lib/fleet-api AMD_ACCESS). */}
 			<section className="rounded-lg border border-ember-200 bg-card p-4" data-testid="api-amd">
 				<h3 className="text-title font-medium text-ink-900">AMD SHC2-395 boxes — how to access them</h3>
 				<p className="mt-1 max-w-3xl text-caption text-ink-700">{AMD_ACCESS.intro}</p>

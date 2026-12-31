@@ -115,7 +115,7 @@ export default function NewExperiment(
 			onCreated?.();
 			window.setTimeout(() => { setDone(null); setOpen(false); }, 2500);
 		} catch (e: any) {
-			setErr(e?.message || "could not define the study");
+			setErr(e?.message || "could not define the experiment");
 		} finally {
 			setBusy(false);
 		}

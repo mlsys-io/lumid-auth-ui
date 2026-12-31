@@ -165,7 +165,8 @@ const CATALOG_TTL = 60_000;
 export default function MarketplaceBrowse() {
 	const navigate = useNavigate();
 	const [tab, setTab] = useState<Tab>("apps");
-	const [query, setQuery] = useState("");
+	// ?q= opens it searched (the guide's Show me on "Install this app" lands on that app's card alone).
+	const [query, setQuery] = useState(() => { try { return new URLSearchParams(window.location.search).get("q") ?? ""; } catch { return ""; } });
 	const [sort, setSort] = useState<SortKey>("updated");
 	const [activeTag, setActiveTag] = useState<string | null>(null);
 	const [statuses, setStatuses] = useState<Record<string, InstallStatus>>({});
@@ -272,12 +273,22 @@ export default function MarketplaceBrowse() {
 	// A signed-in visitor on /explore is not anonymous (2026-11-28 sweep, #13):
 	// they install and open like anywhere else.
 	const isPublic = !user && typeof window !== "undefined" && window.location.pathname.startsWith("/explore");
-	const requireLogin = () => navigate(`/auth/login?return_to=${encodeURIComponent(window.location.pathname)}`);
-	const guardedAction = (a: PendingAction) => { if (isPublic) { requireLogin(); return; } setAction(a); };
+	// Sign in, then come back to the SAME app with its Details open (?app=owner/name); it is never installed unasked.
+	const requireLogin = (slug?: string) => navigate(`/auth/login?return_to=${encodeURIComponent(window.location.pathname + (slug ? `?app=${encodeURIComponent(slug)}` : ""))}`);
+	const guardedAction = (a: PendingAction) => { if (isPublic) { requireLogin(a.slug); return; } setAction(a); };
+	const wanted = useRef<string | null>((() => { try { return new URLSearchParams(window.location.search).get("app"); } catch { return null; } })());
+	useEffect(() => {
+		if (!wanted.current || detail) return;
+		const lists: Array<[Tab, RepoCard[] | null]> = [["apps", apps], ["workflows", workflows], ["agents", agents], ["datasets", datasets]];
+		for (const [t, rows] of lists) {
+			const hit = rows?.find((r) => `${r.owner_sub}/${r.name}` === wanted.current);
+			if (hit) { wanted.current = null; setTab(t); setDetail(hit); return; }
+		}
+	}, [apps, workflows, agents, datasets, detail]);
 
 	const install = async (label: string, name: string, ownerSub?: string, sidebarConfig?: { show: boolean; label: string; section: string }, as?: string, services?: ServiceOverrides) => {
-		if (isPublic) { requireLogin(); return; }
 		const slug = ownerSub ? `${ownerSub}/${name}` : name;
+		if (isPublic) { requireLogin(slug); return; }
 		setStatuses((m) => ({ ...m, [name]: { state: "installing" } }));
 		try {
 			const opts = {
@@ -410,6 +421,8 @@ export default function MarketplaceBrowse() {
 				</div>
 			)}
 
+			{(tab === "apps" || tab === "workflows") && activeCount > 0 && <p className="text-caption text-ink-600">{INSTALL_NOTE}</p>}
+
 			{/* Body */}
 			{(tab === "apps" || tab === "workflows" || tab === "agents" || tab === "datasets") && (
 				<RepoGrid
@@ -444,7 +457,7 @@ export default function MarketplaceBrowse() {
 					installed={installedNames.has(detail.name)}
 					isPublic={isPublic}
 					onInstall={(cfg, services) => install(detail.display_name || detail.name, detail.name, detail.owner_sub, cfg, undefined, services)}
-					onAction={(a) => { if (isPublic) { requireLogin(); return; } setAction(a); setDetail(null); }}
+					onAction={(a) => { if (isPublic) { requireLogin(a.slug); return; } setAction(a); setDetail(null); }}
 					onOpen={openInstalled}
 					onClose={() => setDetail(null)}
 				/>
@@ -479,6 +492,7 @@ function SortDropdown({ value, onChange }: { value: SortKey; onChange: (v: SortK
 	return (
 		<div className="relative">
 			<select
+				aria-label="Sort by"
 				value={value}
 				onChange={(e) => onChange(e.target.value as SortKey)}
 				className="appearance-none pl-3 pr-7 py-1.5 text-sm rounded-lg border border-ink-200 bg-card text-ink-700 focus:outline-none focus:ring-2 focus:ring-gold-400/20 focus:border-gold-400 cursor-pointer"
@@ -568,11 +582,10 @@ function RepoGrid({
 
 // Per-kind helper copy under the card body — says what the primary action
 // actually DOES, since it differs per kind.
+const INSTALL_NOTE = "Adding one puts it in Your Apps and runs nothing yet. Details says what it runs and spends.";
 const KIND_HELPER: Record<KindAction, string> = {
-	// Install stages the app and runs nothing (only `run:` schedules fire, and
-	// most workflows are manual). What it uses and spends is in Details, read
-	// from its spec — the card has no spec to say it from.
-	"install":   "Installs into Your Apps · Details says what it runs and spends",
+	// Said once above the grid (INSTALL_NOTE), not on every card.
+	"install":   "",
 	"add-skill": "Plugs into an app you own — pick which one",
 	"subscribe": "Syncs its knowledge into yours — re-sync anytime",
 	"view":      "", // per-kind line chosen below
@@ -669,7 +682,10 @@ function RepoCardView({
 			)}
 
 			{/* Full-width primary CTA — verb depends on the kind */}
-			<div className="mt-3">
+			{/* data-guide-app / -slug: a guide's "Install this app" rings ITS card's button, never another app's (lib/guide anchorQueries).
+			    Installed already, the ring lands on "Added · Open" (the place the install shows): a re-take's "Show me" said
+			    "That control isn't on this page yet" over the very card (2026-12-21 fresh-user pass, shot 07). */}
+			<div className="mt-3" data-guide={act === "install" ? "app.install" : undefined} data-guide-app={repo.name} data-guide-slug={slug}>
 				{act === "install" && (
 					<StateAwareCTA
 						state={ctaState}
@@ -1194,13 +1210,13 @@ function AppDetailDrawer({
 				{/* Action footer — the verb depends on the kind */}
 				<div className="p-4 border-t border-ink-100 bg-card">
 					{act === "install" && (isInstalled ? (
-						<button onClick={() => { onOpen(app.name); onClose(); }} className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-gold-50 text-gold-700 border border-gold-200 hover:bg-gold-100 text-sm font-medium transition-all">
+						<button onClick={() => { onOpen(app.name); onClose(); }} data-guide="app.install" data-guide-app={app.name} data-guide-slug={slug} className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-gold-50 text-gold-700 border border-gold-200 hover:bg-gold-100 text-sm font-medium transition-all">
 							<Check className="w-4 h-4" /> Open {title} <ArrowRight className="w-4 h-4" />
 						</button>
 					) : (
 						<>
 							{svcProblem && <p className="mb-2 text-caption text-brick-700" role="alert" data-install-problem>{svcProblem}</p>}
-							<button onClick={doInstall} disabled={isInstalling} className={`w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${isInstalling ? "bg-ink-100 text-ink-600 cursor-not-allowed" : "bg-ink-900 text-white hover:bg-ink-700 active:scale-[0.98]"}`}>
+							<button onClick={doInstall} disabled={isInstalling} data-guide="app.install" data-guide-app={app.name} data-guide-slug={slug} className={`w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${isInstalling ? "bg-ink-100 text-ink-600 cursor-not-allowed" : "bg-ink-900 text-white hover:bg-ink-700 active:scale-[0.98]"}`}>
 								{isInstalling ? <><Loader2 className="w-4 h-4 animate-spin" /> Installing…</> : <><Plus className="w-4 h-4" /> Install {title}</>}
 							</button>
 							<div className="mt-2 space-y-0.5 text-center text-micro text-ink-600" data-install-words>

@@ -69,6 +69,13 @@ import { httpUser } from '../runmesh/utils/axios';
 // running, failing). Fills the gap left by removing the redundant
 // "Ask anything" search input.
 import TopStatusStrip from './TopStatusStrip';
+import { GuideResumeButton, useActiveGuide } from '@/components/guide/useGuide';
+import { setGuideDock, useGuideBarShown } from '@/lib/rail-top';
+// The guide (lazy: only someone with a guide started pays for it). It is mounted here, once, so it survives moving
+// between pages; it draws at the top of the page's chat rail, or as a small bar where there is none (GuideHost).
+const GuideHost = lazy(() => import('@/components/guide/GuideHost'));
+// A save on someone else's app that stayed on this install: says so once, offers Make my own copy.
+const LocalEditNotice = lazy(() => import('@/components/claude-code/LocalEditNotice'));
 
 interface NavItem {
 	to: string;
@@ -656,6 +663,9 @@ export function StudioShell() {
 	// Your Apps: four rows, the rest in a menu; the open app always has a row.
 	const sidebarApps = splitSidebarApps(appNav.flatMap((s) => s.items), openAppOf(location.pathname));
 	const shellActivity = useShellActivity();
+	const guideOpen = !!useActiveGuide()?.open;
+	// The guide's folded bar floats bottom right on a page with no chat rail: leave room under the page's last line.
+	const guideBar = useGuideBarShown();
 	// Hosted /dashboard pages, app surfaces, and management need full width
 	// (admin tables, dataset explorers); core Studio pages stay narrow.
 	// Main page = the chat home (centered chat, height-locked). The app pages
@@ -780,6 +790,16 @@ export function StudioShell() {
 		document.addEventListener('mousedown', onClick);
 		return () => document.removeEventListener('mousedown', onClick);
 	}, []);
+	useEffect(() => {
+		if (!menuOpen) return;
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key !== 'Escape') return;
+			setMenuOpen(false);
+			menuRef.current?.querySelector('button')?.focus();
+		};
+		document.addEventListener('keydown', onKey);
+		return () => document.removeEventListener('keydown', onKey);
+	}, [menuOpen]);
 
 	const onLogout = async () => {
 		try { await logout(); } catch { /* cookie cleared server-side */ }
@@ -1021,6 +1041,7 @@ export function StudioShell() {
 							menuOpen ? 'bg-ink-100/80' : 'hover:bg-ink-100/60',
 						].join(' ')}
 						title="Account menu"
+						aria-expanded={menuOpen}
 					>
 						<div className="w-7 h-7 rounded-full bg-ink-900 text-ink-50 flex items-center justify-center text-caption font-semibold flex-shrink-0 ring-2 ring-sidebar">
 							{(user?.email?.[0] || '?').toUpperCase()}
@@ -1161,6 +1182,7 @@ export function StudioShell() {
 						</button>
 					)}
 					<TopStatusStrip />
+					<GuideResumeButton />
 				</header>
 
 				{/* Workspace. /studio = the chat as the main surface (claude.ai
@@ -1173,13 +1195,19 @@ export function StudioShell() {
 						? 'flex flex-col min-h-0 px-6 pb-4'  // centered chat home (unchanged main page)
 						: fullBleed
 							? 'flex flex-col min-h-0'        // full-bleed; the panels own padding
-							: cn('px-6 py-6', !wideMain && 'max-w-5xl'),
+							: cn('px-6 py-6', !wideMain && 'max-w-5xl', guideBar && 'pb-20'),
 				)}>
 					<ErrorBoundary resetKey={location.pathname}>
 						<Outlet />
 					</ErrorBoundary>
 				</main>
 			</div>
+
+			{/* The guide (components/guide/GuideHost): at the top of the chat rail. On a desktop page with no rail, its
+			    unfolded column docks here, beside the page, so it never covers it (lib/rail-top setGuideDock). */}
+			<div ref={setGuideDock} className="contents" data-guide-dock />
+			{guideOpen && <Suspense fallback={null}><GuideHost /></Suspense>}
+			<Suspense fallback={null}><LocalEditNotice /></Suspense>
 
 			{/* Artifact panel was a left-rail drawer here, but it
 			    moved into the chat header right group on 2026-05-29

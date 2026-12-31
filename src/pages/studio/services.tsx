@@ -72,7 +72,7 @@ export default function ServicesPage() {
 	return (
 		<div className="space-y-8 pb-10" data-page="services">
 			{/* A tab of Research Fleet (2026-12-10): the page's header is Research Fleet's, so no title of its own. */}
-			<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+			<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1" data-guide="services.page">
 				<p className="min-w-0 flex-1 text-meta text-ink-700">Shared services your apps measure with. Each has a limited supply: your quota first, then first come, first served.</p>
 				{mineSummary(mine) && <span className="text-meta font-medium text-ink-800" data-mine-summary>{mineSummary(mine)}</span>}
 			</div>

@@ -10,7 +10,9 @@ export function sideStats(values: number[]): SideStats | null {
 	if (!v.length) return null;
 	const n = v.length;
 	const mean = v.reduce((a, x) => a + x, 0) / n;
-	const sd = n > 1 ? Math.sqrt(v.reduce((a, x) => a + (x - mean) ** 2, 0) / (n - 1)) : 0;
+	let sd = n > 1 ? Math.sqrt(v.reduce((a, x) => a + (x - mean) ** 2, 0) / (n - 1)) : 0;
+	// Identical values leave float dust ("22.4 ± 4.35e-15"): that is no spread (round 15).
+	if (sd <= 1e-9 * Math.max(1, Math.abs(mean))) sd = 0;
 	return { n, mean, sd, min: Math.min(...v), max: Math.max(...v), latest: v[v.length - 1] };
 }
 
@@ -48,13 +50,21 @@ export function noiseTie(a: SideStats | null, b: SideStats | null, nearRel = 0.0
  * other side's spread to call it. Ahead = the gap is more than twice its
  * standard error (≈95%).
  */
+/** Two numbers that are the same for a reader: equal to float dust, or within 0.5% of each other
+ *  ("16.58 vs 16.58 ms" must never give a worse and a best). */
+export function isTiny(a: number, b: number, rel = 0.005): boolean {
+	const size = Math.max(Math.abs(a), Math.abs(b));
+	return Math.abs(a - b) <= Math.max(1e-9 * Math.max(1, size), rel * size);
+}
+
 export function compareVerdict(metric: string, a: SideStats | null, b: SideStats | null, better: "higher" | "lower", names: { a: string; b: string }, minN = 3): Verdict {
 	if (!a && !b) return { tone: "idle", text: `Neither has a ${metric} result yet` };
 	if (!a || !b) return { tone: "idle", text: `${!a ? names.a : names.b} has no ${metric} result yet` };
 	if (a.n < minN || b.n < minN) return { tone: "idle", text: `Too few runs to tell yet (${a.n} vs ${b.n}; ${minN} each needed)` };
 	const gap = b.mean - a.mean;
 	const se = Math.sqrt((a.sd ** 2) / a.n + (b.sd ** 2) / b.n);
-	if (gap === 0 || (se > 0 && Math.abs(gap) <= 2 * se)) {
+	if (isTiny(a.mean, b.mean)) return { tone: "idle", text: `The same on ${metric} (${a.n} vs ${b.n} runs)` };
+	if (se > 0 && Math.abs(gap) <= 2 * se) {
 		return { tone: "attention", text: `Can't tell apart yet — the gap (${fmt(Math.abs(gap))}) is within the noise (${a.n} vs ${b.n} runs)` };
 	}
 	const bWins = better === "higher" ? gap > 0 : gap < 0;
@@ -94,13 +104,25 @@ export type Better = "higher" | "lower";
 export function metricBetter(name: string, higherIsBetter?: boolean | null): Better {
 	if (higherIsBetter === true) return "higher";
 	if (higherIsBetter === false) return "lower";
-	return /(loss|error|regress|drawdown|latency|cost|fail|ttft|tpot|e2e|makespan|(^|_)ms(_|$)|vram|peak_gib|duration|wait)/i.test(name) ? "lower" : "higher";
+	return LOWER_IS_BETTER.test(name) ? "lower" : "higher";
+}
+
+// Energy, power, CPU/GPU time and the critical path are costs: low is good
+// (R15 bug 4: they read "higher is better" and the hungriest GPU was "best").
+const LOWER_IS_BETTER = /(loss|error|regress|drawdown|latency|cost|fail|ttft|tpot|e2e|makespan|(^|_)ms(_|$)|vram|peak_gib|duration|wait|energy|power|joule|watt|(^|_)(cpu|gpu)_(s|sec|seconds)$|critical_path|(^|_)j_per_)/i;
+
+/** A memory reading of exactly 0 is "not measured" (a GPU that does not report
+ *  VRAM peak writes 0), never the best possible value. */
+export function isUnmeasuredZero(name: string, v: number): boolean {
+	return v === 0 && /(vram|peak_gib|peak_mib|_gib$|_mib$)/i.test(name);
 }
 
 export interface SideInput {
 	label: string;
 	/** Every value per metric, oldest first (one per run). */
 	values: Record<string, number[]>;
+	/** The same inputs always give the same number (the simulator): more runs would say nothing new, so one is enough. */
+	deterministic?: boolean;
 	/** Aggregates when the per-run values are not available (an experiment's
 	 *  served means). Used only for metrics with no `values`. */
 	stats?: Record<string, SideStats | null>;
@@ -119,8 +141,9 @@ export interface MetricRow { metric: string; label: string; better: Better; cell
 export interface SidesComparison { baseline: number; rows: MetricRow[]; headline: Verdict }
 
 function statsFor(s: SideInput, m: string): SideStats | null {
-	const v = s.values[m];
+	const v = s.values[m]?.filter((x) => !isUnmeasuredZero(m, x));
 	if (v && v.length) return sideStats(v);
+	if (s.values[m]?.length) return null;
 	return s.stats?.[m] ?? null;
 }
 
@@ -130,7 +153,7 @@ export function compareSides(
 	baselineIdx = 0,
 	opts: { minN?: number; fmt?: (metric: string, v: number) => string } = {},
 ): SidesComparison {
-	const minN = opts.minN ?? 3;
+	const minN = opts.minN ?? (sides.length > 0 && sides.every((s) => s.deterministic) ? 1 : 3);
 	const base = Math.max(0, Math.min(sides.length - 1, baselineIdx));
 	const specs: MetricSpec[] = metrics.map((m) => (typeof m === "string" ? { name: m } : m));
 	const rows: MetricRow[] = specs.map((spec) => {
@@ -183,6 +206,9 @@ export function compareHeadline(
 	if (!base && !others.length) return { tone: "idle", text: `No ${row.label} results to compare yet` };
 	if (!base) return { tone: "idle", text: `${labels[baseline]} has no ${row.label} result yet — pin another side as the baseline` };
 	if (!others.length) return { tone: "idle", text: `Only ${labels[baseline]} has a ${row.label} result yet` };
+
+	// Every side reads the same to a reader: say so, never a best or a call for more runs (round 15).
+	if (others.every(({ c }) => isTiny(c.stats!.mean, base.mean))) return { tone: "idle", text: `${row.label} is the same on every side (${f(base.mean)})` };
 
 	// Too few runs anywhere: name the best so far, and say it can't be called.
 	const fewest = Math.min(base.n, ...others.map(({ c }) => c.stats!.n));

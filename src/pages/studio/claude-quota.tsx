@@ -8,12 +8,15 @@
 // The page auto-refreshes every 2 minutes. Stale/errored accounts show
 // the last known snapshot with a warning badge.
 
+import { olderRunningWords, runningParts } from "../../lib/sbx-usage";
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { modelSlots } from "../../lib/model-colors";
 import { vastCreditLine, type VastBalance } from "../../lib/vast-credit";
-import { SANDBOX_SITES, listAllSandboxesForSite } from "../../api/sandboxes";
-import GpusTab, { type AdminBoxes } from "../../admin/fm/gpus-tab";
+import GpusTab, { useSbxUsage } from "../../admin/fm/gpus-tab";
 import { plainCause } from "../../lib/activity";
+import { AddCreditDialog, CreditChip, useUserCredits, type UserCredits } from "./user-credit";
 import { useAuth } from '../../hooks/useAuth';
+import SandboxRunsSection from './sandbox-runs';
 import { StandaloneFrame } from '@/components/studio/StandaloneFrame';
 import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
@@ -37,8 +40,9 @@ import {
 	adminRemoveClaudePoolMember,
 	adminSetClaudePoolPrimary,
 	adminSetClaudePoolManager,
-	fetchClaudeFieldBoxes,
 	fetchOpenRouterBalance,
+	fetchPublicClaudeQuota,
+	type PublicQuotaAccount,
 	fetchVastBalance,
 	fetchSocKeys,
 	adminAddSocKey,
@@ -52,7 +56,6 @@ import {
 	type SocRelayExit,
 	type SocUsageResp,
 	type SocErrorReason,
-	type ClaudeFieldBoxResp,
 	type ClaudeQuotaAccount,
 	type ClaudeUserUsageResp,
 	type ClaudeUserUsage,
@@ -60,13 +63,14 @@ import {
 	type ClaudePool,
 	type ClaudePoolMember,
 } from '@/api/super-admin';
-import { ink, gold, brick, lagoon, plum, chart } from "@/styles/palette";
+import { ink, chart } from "@/styles/palette";
 import { pauseState, pauseLabel, pauseExplain, pauseConfirmText } from '@/lib/claude-pause';
 
 const USER_USAGE_REFRESH_MS = 2 * 60 * 1000; // 2 min auto-refresh for per-user section
 
 // Known field boxes with a claude-field-relay tunnel already wired
-// (deploy_infra: wg-relay-{denmark,chicago,nyc,nightly-dk,sjo}/). All five are
+// (deploy_infra: wg-relay-{denmark,chicago,nyc,nightly-dk,sjo}/, plus `home` and `office`, relays on the
+// on-prem k3s reached via site-mesh — claude-field-relay-{home,office}/). All seven are
 // live in LUMID_CLAUDE_FIELD_RELAYS on claude-proxy AND lumid-identity, so a
 // label picked here routes that account's traffic — Messages API and OAuth
 // refresh — out through that box's own IP.
@@ -88,7 +92,7 @@ const USER_USAGE_REFRESH_MS = 2 * 60 * 1000; // 2 min auto-refresh for per-user 
 // EGRESS NETWORK; Pool decides WHO MAY DRAW on it. An account has exactly
 // one of each, and the two are independent — a pool can freely mix labelled
 // and unlabelled accounts.
-const KNOWN_FIELD_BOXES = ['denmark', 'chicago', 'nyc', 'nightly-dk', 'sjo', 'central'];
+const KNOWN_FIELD_BOXES = ['denmark', 'chicago', 'nyc', 'nightly-dk', 'sjo', 'tsrelay', 'home', 'office', 'central'];
 
 function fmtTime(iso: string): string {
 	if (!iso || iso.startsWith('0001')) return '—';
@@ -402,7 +406,7 @@ function AccountRow({
 				<span className="text-nano text-ink-600 w-4">5h</span>
 				<MiniBar pct={acc.five_hour_pct ?? 0} severity={acc.severity} window="short" />
 				<span className={`text-nano font-mono w-8 text-right ${severityText(acc.five_hour_pct ?? 0, acc.severity, 'short')}`}>{Math.round(acc.five_hour_pct ?? 0)}%</span>
-				<span className={`text-nano w-12 ${severityText(acc.five_hour_pct ?? 0, acc.severity, 'short')}`}>↺{fmtTime(acc.five_hour_reset)}</span>
+				<span className={`text-nano w-16 whitespace-nowrap ${severityText(acc.five_hour_pct ?? 0, acc.severity, 'short')}`}>↺{fmtTime(acc.five_hour_reset)}</span>
 			</div>
 
 			{/* 7d bar */}
@@ -410,7 +414,7 @@ function AccountRow({
 				<span className="text-nano text-ink-600 w-4">7d</span>
 				<MiniBar pct={acc.seven_day_pct ?? 0} severity={acc.severity} window="week" />
 				<span className={`text-nano font-mono w-8 text-right ${severityText(acc.seven_day_pct ?? 0, acc.severity, 'week')}`}>{Math.round(acc.seven_day_pct ?? 0)}%</span>
-				<span className={`text-nano w-14 ${severityText(acc.seven_day_pct ?? 0, acc.severity, 'week')}`}>↺{fmtTime(acc.seven_day_reset)}</span>
+				<span className={`text-nano w-16 whitespace-nowrap ${severityText(acc.seven_day_pct ?? 0, acc.severity, 'week')}`}>↺{fmtTime(acc.seven_day_reset)}</span>
 			</div>
 
 			{/* error / stale / re-add */}
@@ -501,24 +505,6 @@ function AccountRow({
 			)}
 		</div>
 	);
-}
-
-// fmtBytes renders a byte count at human scale. Raw byte counts are unreadable
-// at a glance and the interesting range here spans six orders of magnitude
-// (a single turn is ~KB, a busy box does GB/day), so the unit has to float.
-// Binary units (1024) to match how the wire figures are actually measured.
-function fmtBytes(n: number): string {
-	if (!n || n < 0) return '0 B';
-	const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-	let v = n;
-	let i = 0;
-	while (v >= 1024 && i < units.length - 1) {
-		v /= 1024;
-		i++;
-	}
-	// Sub-10 values keep a decimal so 1.4 GB doesn't collapse to "1 GB";
-	// above that the decimal is noise.
-	return `${v < 10 && i > 0 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
 }
 
 function fmtCount(n: number): string {
@@ -666,20 +652,25 @@ function ErrCount({ errors, reasons }: { errors: number; reasons?: SocErrorReaso
 // ThroughputSource — one serving path (Claude pool, SoC gateway, on-prem GPUs) in one shape:
 // a per-model table for the last 5 complete minutes (live requests, aggregate output tok/s,
 // per-stream decode tok/s, TTFT) beside the hour of output tok/s per minute, stacked by model.
-const SOC_MODEL_COLORS = chart.slice(0, 4);
+// ThroughputPanel feeds it either one source or several at once (Claude pool + SoC gateway);
+// with more than one, rows and the stacked chart are combined and a Source column names each.
+const THROUGHPUT_KEY_PREFIX = '__src__:';
+const modelKey = (srcId: string, model: string) => `${THROUGHPUT_KEY_PREFIX}${srcId}:${model}`;
 
-function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string }) {
-	const live = usage.live || null;
-	const keyed = !!live && Array.isArray(live.busy_keys);
+type ThroughputEntry = { id: string; name: string; long: string; usage: SocUsageResp };
+
+function ThroughputSource({ sources }: { sources: ThroughputEntry[] }) {
+	const multi = sources.length > 1;
+	const liveOf = (srcId: string, m: string) =>
+		(sources.find((s) => s.id === srcId)?.usage.live?.streams?.[m] ?? 0) as number;
 	// Generating is a 5-min average (tok/s ÷ tok/s/stream) while Live is a snapshot, so after a
 	// drop in load the average can exceed Live, and a stream that is generating is by definition
 	// live. Never show more generating than live.
-	const genNow = (r: { model: string; agg_out_tps: number; stream_tps: number }) => {
+	const genNow = (r: { model: string; agg_out_tps: number; stream_tps: number }, srcId: string) => {
 		const est = r.agg_out_tps / r.stream_tps;
-		const l = (live?.streams?.[r.model] ?? 0) as number;
-		return live ? Math.min(est, l) : est;
+		const l = liveOf(srcId, r.model);
+		return sources.find((s) => s.id === srcId)?.usage.live ? Math.min(est, l) : est;
 	};
-	const liveOf = (m: string) => (live?.streams?.[m] ?? 0) as number;
 	// NORMALISE THE ARRAYS BEFORE ANY .map. Go serialises a nil slice as JSON
 	// `null`, not `[]`, and the server builds these from a query that returns no
 	// rows whenever the window is empty — which is exactly what a quiet pool, or
@@ -692,34 +683,56 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 	// The SocUsageResp type says `series: SocUsagePoint[]`, which is what let
 	// this ship; the wire truth is nullable. Normalise here rather than trusting
 	// the type, so this panel degrades to "idle" instead of taking the page down.
-	const series = usage.series ?? [];
-	const summary = usage.summary ?? [];
-	// One row per model seen in the 5-min summary or streaming right now.
-	const rows = [
-		...summary,
-		...Object.keys(live?.streams || {})
-			.filter((m) => liveOf(m) > 0 && !summary.some((s) => s.model === m))
-			.map((m) => ({ model: m, requests: 0, errors: 0, in_tokens: 0, out_tokens: 0, agg_out_tps: 0, stream_tps: 0, avg_ttft_ms: 0, window_minutes: 5 })),
-	];
+	const rows = sources.flatMap(({ id, name, usage }) => {
+		const live = usage.live || null;
+		const liveOfModel = (m: string) => (live?.streams?.[m] ?? 0) as number;
+		const summary = usage.summary ?? [];
+		// One row per model seen in the 5-min summary or streaming right now.
+		return [
+			...summary.map((r) => ({ ...r, srcId: id, srcName: name })),
+			...Object.keys(live?.streams || {})
+				.filter((m) => liveOfModel(m) > 0 && !summary.some((s) => s.model === m))
+				.map((m) => ({ model: m, requests: 0, errors: 0, in_tokens: 0, out_tokens: 0, agg_out_tps: 0, stream_tps: 0, avg_ttft_ms: 0, window_minutes: 5, srcId: id, srcName: name })),
+		];
+	});
 	// Idle = nothing live and (almost) no output in the window: collapsed to a count.
-	const isIdle = (r: { model: string; agg_out_tps: number }) => liveOf(r.model) === 0 && r.agg_out_tps < 0.5;
+	const isIdle = (r: { srcId: string; model: string; agg_out_tps: number }) => liveOf(r.srcId, r.model) === 0 && r.agg_out_tps < 0.5;
 	const active = rows.filter((r) => !isIdle(r)).sort((x, y) => y.agg_out_tps - x.agg_out_tps);
-	const idle = rows.filter(isIdle).map((r) => r.model);
+	const idle = rows.filter(isIdle).map((r) => (multi ? `${r.model} (${r.srcName})` : r.model));
 
-	const models = Array.from(new Set([...series.map((p) => p.model), ...rows.map((c) => c.model)])).sort();
-	const color = (m: string) => SOC_MODEL_COLORS[Math.max(0, models.indexOf(m)) % SOC_MODEL_COLORS.length];
+	// Chart series are per (source, model) so two sources that share a model name don't collide.
+	const keys = Array.from(new Set([
+		...sources.flatMap(({ id, usage }) => (usage.series ?? []).map((p) => modelKey(id, p.model))),
+		...rows.map((c) => modelKey(c.srcId, c.model)),
+	])).sort();
+	const srcName = new Map(sources.map((s) => [s.id, s.name]));
+	const modelOf = (k: string) => k.slice(k.indexOf(':', THROUGHPUT_KEY_PREFIX.length) + 1);
+	const keyLabel = (k: string) => {
+		const i = k.indexOf(':', THROUGHPUT_KEY_PREFIX.length);
+		const srcId = k.slice(THROUGHPUT_KEY_PREFIX.length, i);
+		const model = k.slice(i + 1);
+		return multi ? `${model} · ${srcName.get(srcId) ?? srcId}` : model;
+	};
+	// Colour by MODEL NAME from a registry that never reassigns (lib/model-colors.ts), not by position in `keys`:
+	// the old index rule moved every later model whenever one appeared or went idle, and differed per source.
+	const slotOf = modelSlots(keys.map(modelOf), chart.length);
+	const color = (k: string) => chart[slotOf[modelOf(k)] ?? 0];
 	const byMinute = new Map<number, Map<string, number>>();
-	for (const p of series) {
-		const t = new Date(p.minute).getTime();
-		const row = byMinute.get(t) || new Map<string, number>();
-		row.set(p.model, (row.get(p.model) || 0) + p.out_tokens / 60);
-		byMinute.set(t, row);
+	for (const { id, usage } of sources) {
+		for (const p of usage.series ?? []) {
+			const t = new Date(p.minute).getTime();
+			const row = byMinute.get(t) || new Map<string, number>();
+			const k = modelKey(id, p.model);
+			row.set(k, (row.get(k) || 0) + p.out_tokens / 60);
+			byMinute.set(t, row);
+		}
 	}
 	// Longer windows are grouped so the chart stays ~60 bars; each bar is the AVERAGE
 	// output tok/s over its bucket (so the y-axis means the same thing at every window).
-	const bucketMin = Math.max(1, Math.round(usage.minutes / 60));
+	const minutes = Math.max(1, ...sources.map((s) => s.usage.minutes));
+	const bucketMin = Math.max(1, Math.round(minutes / 60));
 	const end = Math.floor(Date.now() / 60000) * 60000;
-	const nBins = Math.ceil(usage.minutes / bucketMin);
+	const nBins = Math.ceil(minutes / bucketMin);
 	const stacks = Array.from({ length: nBins }, (_, i) => {
 		const start = end - (nBins - i) * bucketMin * 60000 + 60000;
 		const vals = new Map<string, number>();
@@ -733,27 +746,42 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 	const peak = Math.max(0, ...stacks.map((s) => Array.from(s.vals.values()).reduce((a, b) => a + b, 0)));
 	const max = niceCeil(Math.max(1, peak));
 	const W = 600, H = 70, bw = W / stacks.length;
-	const windowLabel = usage.minutes >= 1440 ? `${usage.minutes / 1440}d` : usage.minutes >= 60 ? `${usage.minutes / 60}h` : `${usage.minutes}m`;
-	const totalLive = Object.values(live?.streams || {}).reduce((a: number, b) => a + (b as number), 0);
+	const windowLabel = minutes >= 1440 ? `${minutes / 1440}d` : minutes >= 60 ? `${minutes / 60}h` : `${minutes}m`;
+	const totalLive = sources.reduce(
+		(a, { usage }) => a + Object.values(usage.live?.streams || {}).reduce((x: number, y: number) => x + (y as number), 0),
+		0,
+	);
 
 	return (
-		<div className="space-y-1">
+		<div className="space-y-1" data-testid="throughput-block">
 			<div className="flex flex-wrap items-baseline gap-x-2 text-micro">
-				<span className="font-medium text-ink-700">{title}</span>
-				{live && (
-					<span className="tabular-nums text-ink-600">
-						<span className={totalLive > 0 ? 'text-gold-700' : ''}>● {totalLive} live</span>
-						{keyed && (
-							<>
-								{' '}on {live.busy_keys.length} key{live.busy_keys.length === 1 ? '' : 's'}
-								{live.per_key_max ? ` (max ${live.per_key_max}/key)` : ''} ·{' '}
-								<span className={live.waiting > 0 ? 'text-ember-700 font-medium' : ''}>{live.waiting} waiting</span>
-							</>
-						)}
-						{live.source === 'local' && <span className="text-ember-700"> · Redis down: one replica only</span>}
-						{Array.isArray(live.exits) && live.exits.length > 0 && <SocExitsStrip exits={live.exits} />}
-					</span>
-				)}
+				<span className="font-medium text-ink-700">{multi ? sources.map((s) => s.name).join(' + ') : sources[0].long}</span>
+				<span className="tabular-nums text-ink-600">
+					{sources.some((s) => s.usage.live) && (
+						<span className={`mr-2 ${totalLive > 0 ? 'text-gold-700' : ''}`}>● {totalLive} live</span>
+					)}
+					{sources.map(({ id, name, usage }) => {
+						const live = usage.live || null;
+						if (!live) return null;
+						const keyed = Array.isArray(live.busy_keys);
+						const exits = Array.isArray(live.exits) && live.exits.length > 0 ? live.exits : null;
+						if (!keyed && !exits && live.source !== 'local') return null;
+						return (
+							<span key={id} className="mr-2">
+								{multi && <span className="text-ink-600">{name}: </span>}
+								{keyed && (
+									<>
+										on {live.busy_keys.length} key{live.busy_keys.length === 1 ? '' : 's'}
+										{live.per_key_max ? ` (max ${live.per_key_max}/key)` : ''} ·{' '}
+										<span className={live.waiting > 0 ? 'text-ember-700 font-medium' : ''}>{live.waiting} waiting</span>
+									</>
+								)}
+								{live.source === 'local' && <span className="text-ember-700"> · Redis down: one replica only</span>}
+								{exits && <SocExitsStrip exits={exits} />}
+							</span>
+						);
+					})}
+				</span>
 			</div>
 			<div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
 				<div className="overflow-x-auto rounded border border-ink-200">
@@ -761,6 +789,7 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 						<thead className="bg-ink-50 text-ink-600">
 							<tr>
 								<th className="px-2 py-1 text-left font-medium">Model</th>
+								{multi && <th className="px-2 py-1 text-left font-medium">Source</th>}
 								<th className="px-2 py-1 text-right font-medium" title="Requests in flight right now, including those still waiting for their first token (prefill or the provider's queue)">Live</th>
 								<th className="px-2 py-1 text-right font-medium" title="Streams producing tokens: last-5-min average (tok/s ÷ tok/s/stream), never more than Live. Live minus this is roughly how many are waiting for a first token.">Generating</th>
 								<th className="px-2 py-1 text-right font-medium" title="Output tokens in the last 5 min ÷ 300 s (an average, not right now)">out tok/s</th>
@@ -770,29 +799,34 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 							</tr>
 						</thead>
 						<tbody>
-							{active.map((r) => (
-								<tr key={r.model} className="border-t border-ink-100">
-									<td className="px-2 py-1">
-										<span className="mr-1.5 inline-block h-2 w-2 rounded-sm align-middle" style={{ background: color(r.model) }} />
-										<span className="text-ink-700">{r.model}</span>
-										{r.errors > 0 && <ErrCount errors={r.errors} reasons={(r as { error_reasons?: SocErrorReason[] }).error_reasons} />}
-									</td>
-									<td className={`px-2 py-1 text-right ${liveOf(r.model) > 0 ? 'text-gold-700' : 'text-ink-600'}`}>{liveOf(r.model)}</td>
-									<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? `≈${genNow(r).toFixed(genNow(r) < 10 ? 1 : 0)}` : '—'}</td>
-									<td className="px-2 py-1 text-right font-medium text-ink-900">{r.agg_out_tps.toFixed(1)}</td>
-									<td className="px-2 py-1 text-right text-ink-700">{r.in_tokens > 0 ? fmtTps(inTps(r)) : '—'}</td>
-									<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? r.stream_tps.toFixed(1) : '—'}</td>
-									<td className="px-2 py-1 text-right text-ink-600">{r.avg_ttft_ms > 0 ? `${(r.avg_ttft_ms / 1000).toFixed(2)}s` : '—'}</td>
-								</tr>
-							))}
+							{active.map((r) => {
+								const k = modelKey(r.srcId, r.model);
+								const liveN = liveOf(r.srcId, r.model);
+								return (
+									<tr key={k} className="border-t border-ink-100">
+										<td className="px-2 py-1">
+											<span className="mr-1.5 inline-block h-2 w-2 rounded-sm align-middle" style={{ background: color(k) }} />
+											<span className="text-ink-700">{r.model}</span>
+											{r.errors > 0 && <ErrCount errors={r.errors} reasons={(r as { error_reasons?: SocErrorReason[] }).error_reasons} />}
+										</td>
+										{multi && <td className="px-2 py-1 text-ink-600">{r.srcName}</td>}
+										<td className={`px-2 py-1 text-right ${liveN > 0 ? 'text-gold-700' : 'text-ink-600'}`}>{liveN}</td>
+										<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? `≈${genNow(r, r.srcId).toFixed(genNow(r, r.srcId) < 10 ? 1 : 0)}` : '—'}</td>
+										<td className="px-2 py-1 text-right font-medium text-ink-900">{r.agg_out_tps.toFixed(1)}</td>
+										<td className="px-2 py-1 text-right text-ink-700">{r.in_tokens > 0 ? fmtTps(inTps(r)) : '—'}</td>
+										<td className="px-2 py-1 text-right text-ink-700">{r.stream_tps > 0 ? r.stream_tps.toFixed(1) : '—'}</td>
+										<td className="px-2 py-1 text-right text-ink-600">{r.avg_ttft_ms > 0 ? `${(r.avg_ttft_ms / 1000).toFixed(2)}s` : '—'}</td>
+									</tr>
+								);
+							})}
 							{active.length === 0 && (
 								<tr className="border-t border-ink-100">
-									<td className="px-2 py-1 text-ink-600" colSpan={7}>Idle in the last 5 min.</td>
+									<td className="px-2 py-1 text-ink-600" colSpan={multi ? 8 : 7}>Idle in the last 5 min.</td>
 								</tr>
 							)}
 							{idle.length > 0 && (
 								<tr className="border-t border-ink-100">
-									<td className="px-2 py-1 text-nano text-ink-600" colSpan={7} title={idle.join(', ')}>
+									<td className="px-2 py-1 text-nano text-ink-600" colSpan={multi ? 8 : 7} title={idle.join(', ')}>
 										+{idle.length} idle: {idle.join(', ')}
 									</td>
 								</tr>
@@ -803,10 +837,10 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 				<div className="flex min-w-0 flex-col rounded border border-ink-200 px-2.5 py-1.5">
 					<div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-nano text-ink-600">
 						<span className="font-medium text-ink-600">output tok/s per minute</span>
-						{models.map((m) => (
+						{keys.map((m) => (
 							<span key={m} className="inline-flex items-center gap-1">
 								<span className="inline-block h-2 w-2 rounded-sm" style={{ background: color(m) }} />
-								{m}
+								{keyLabel(m)}
 							</span>
 						))}
 						<span className="ml-auto tabular-nums">
@@ -826,7 +860,7 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 						preserveAspectRatio="none"
 						className="block w-full flex-1"
 						role="img"
-						aria-label={`${title}: output tokens per second, last ${windowLabel}`}
+						aria-label={`${sources.map((s) => s.name).join(' + ')}: output tokens per second, last ${windowLabel}`}
 					>
 						<line x1={0} y1={0.5} x2={W} y2={0.5} stroke={ink["100"]} strokeWidth={1} vectorEffect="non-scaling-stroke" />
 						<line x1={0} y1={H / 2} x2={W} y2={H / 2} stroke={ink["100"]} strokeWidth={1} vectorEffect="non-scaling-stroke" />
@@ -835,8 +869,8 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 							let y = H;
 							return (
 								<g key={i}>
-									<title>{`${new Date(s.t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}  ` + Array.from(s.vals.entries()).map(([m, v]) => `${m} ${v.toFixed(1)} tok/s`).join(' · ')}</title>
-									{models.map((m) => {
+									<title>{`${new Date(s.t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}  ` + Array.from(s.vals.entries()).map(([m, v]) => `${keyLabel(m)} ${v.toFixed(1)} tok/s`).join(' · ')}</title>
+									{keys.map((m) => {
 										const v = s.vals.get(m) || 0;
 										if (v <= 0) return null;
 										const h = Math.max(1, (v / max) * (H - 2));
@@ -850,7 +884,7 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 					</div>
 					<div className="flex justify-between pl-9 text-nano tabular-nums text-ink-600">
 						<span>−{windowLabel}</span>
-						<span>−{usage.minutes >= 120 ? `${Math.round(usage.minutes / 120)}h` : `${Math.round(usage.minutes / 2)}m`}</span>
+						<span>−{minutes >= 120 ? `${Math.round(minutes / 120)}h` : `${Math.round(minutes / 2)}m`}</span>
 						<span>now</span>
 					</div>
 				</div>
@@ -860,8 +894,8 @@ function ThroughputSource({ usage, title }: { usage: SocUsageResp; title: string
 }
 
 // ThroughputPanel — what every serving path is doing right now, in one place:
-// the Anthropic account pool, the NUS SoC gateway (lumid-llm tier 0 for
-// deepseek/qwen), and the on-prem GPU backends. Self-contained (own fetches and
+// the Anthropic account pool and the NUS SoC gateway (lumid-llm tier 0 for
+// deepseek/qwen). Self-contained (own fetches and
 // poll) so a slow source can't blank the page; each source hides on its own failure.
 const THROUGHPUT_WINDOWS = [
 	[60, '1h'],
@@ -869,7 +903,7 @@ const THROUGHPUT_WINDOWS = [
 	[1440, '24h'],
 ] as const;
 
-function ThroughputPanel() {
+function ThroughputPanel({ pub = false }: { pub?: boolean }) {
 	const [minutes, setMinutes] = useState<number>(() => {
 		try {
 			const v = Number(localStorage.getItem('code.throughputMinutes'));
@@ -888,37 +922,27 @@ function ThroughputPanel() {
 	};
 	const [claude, setClaude] = useState<SocUsageResp | null>(null);
 	const [soc, setSoc] = useState<SocUsageResp | null>(null);
-	const [onprem, setOnprem] = useState<SocUsageResp | null>(null);
 	const load = useCallback(() => {
-		fetchModelUsage('claude', minutes).then(setClaude).catch(() => setClaude(null));
-		fetchSocUsage(minutes).then(setSoc).catch(() => setSoc(null));
-		fetchModelUsage('onprem', minutes)
-			.then((u) => {
-				// gmk-vl is hidden by operator request (2026-11-07), like the old on-prem panel.
-				const keep = (m: string) => m !== 'gmk-vl';
-				const streams = Object.fromEntries(Object.entries(u.live?.streams || {}).filter(([m]) => keep(m)));
-				setOnprem({
-					...u,
-					// Same nil-slice-as-null trap as ThroughputSource. Without the
-					// guard a null here rejects this handler and the on-prem panel
-					// silently blanks (the network request itself succeeded).
-					series: (u.series ?? []).filter((p) => keep(p.model)),
-					summary: (u.summary ?? []).filter((p) => keep(p.model)),
-					live: u.live ? ({ ...u.live, streams } as any) : null,
-				});
-			})
-			.catch(() => setOnprem(null));
-	}, [minutes]);
+		fetchModelUsage('claude', minutes, pub).then(setClaude).catch(() => setClaude(null));
+		// pub = redacted: no per-key ids, exits or error reasons (identity /me/code/soc-usage).
+		fetchSocUsage(minutes, pub).then(setSoc).catch(() => setSoc(null));
+	}, [minutes, pub]);
 	useEffect(() => {
 		load();
 		const t = setInterval(load, 30000);
 		return () => clearInterval(t);
 	}, [load]);
-	// All sources together, last 5 min — the figure people quote as "our tokens per
-	// second". Output alone is ~1% of what is served; show input beside it.
-	const allSummary = [claude, soc, onprem].flatMap((u) => u?.summary ?? []);
+	// Sources on this instance together, last 5 min. Output alone is ~1% of what is served; show input beside it.
+	const allSummary = [claude, soc].flatMap((u) => u?.summary ?? []);
 	const outNow = allSummary.reduce((a, r) => a + r.agg_out_tps, 0);
 	const inNow = allSummary.reduce((a, r) => a + inTps(r), 0);
+	// Overview draws Claude pool + SoC gateway as ONE table and ONE stacked chart (they share the
+	// same model list, so two side-by-side blocks repeated the same axes twice); the Source column
+	// and legend keep the two apart.
+	const entries: ThroughputEntry[] = [
+		claude && { id: 'claude', name: 'Claude pool', long: 'Claude pool (Anthropic accounts)', usage: claude },
+		soc && { id: 'soc', name: 'SoC gateway', long: 'SoC gateway (lumid-llm tier 0)', usage: soc },
+	].filter((e): e is ThroughputEntry => !!e);
 	return (
 		<section className="space-y-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
@@ -932,7 +956,7 @@ function ThroughputPanel() {
 							className="ml-2 text-micro font-normal tabular-nums text-ink-700"
 							title="All sources, average over the last 5 min. Input counts every prompt token, cache re-reads included, which is why it dwarfs output and why the all-time total grows far faster than output tok/s suggests."
 						>
-							· all sources: {fmtTps(outNow)} out + {fmtTps(inNow)} in tok/s
+							· Claude + SoC: {fmtTps(outNow)} out + {fmtTps(inNow)} in tok/s
 						</span>
 					)}
 				</h2>
@@ -949,9 +973,7 @@ function ThroughputPanel() {
 					))}
 				</div>
 			</div>
-			{claude && <ThroughputSource usage={claude} title="Claude pool (Anthropic accounts)" />}
-			{soc && <ThroughputSource usage={soc} title="SoC gateway (lumid-llm tier 0)" />}
-			{onprem && <ThroughputSource usage={onprem} title="On-prem GPUs (lumid-llm backends)" />}
+			{entries.length > 0 && <ThroughputSource sources={entries} />}
 		</section>
 	);
 }
@@ -1130,208 +1152,6 @@ function SocKeysPanel() {
 					</table>
 				</div>
 			)}
-		</section>
-	);
-}
-
-// FieldBoxPanel — per-field-box traffic + relay health.
-//
-// The via_relay column is the operational point, not the bytes: a labelled box
-// showing "direct" turns means its account egressed from the CLUSTER, not the
-// box, and the whole reason the field boxes exist is silently not happening.
-// Nothing else in the product surfaces that.
-function FieldBoxPanel() {
-	const [data, setData] = useState<ClaudeFieldBoxResp | null>(null);
-	// 1h by default: this panel is read to answer "what is happening now" —
-	// is a box carrying traffic, is anything bypassing its relay. A 24h window
-	// buries a routing regression that started ten minutes ago under a day of
-	// healthy history. Wider windows stay one click away.
-	const [hours, setHours] = useState(1);
-	const [err, setErr] = useState('');
-
-	useEffect(() => {
-		let alive = true;
-		fetchClaudeFieldBoxes(hours)
-			.then((d) => { if (alive) { setData(d); setErr(''); } })
-			.catch((e) => { if (alive) setErr(String(e)); });
-		return () => { alive = false; };
-	}, [hours]);
-
-	if (err) return <div className="text-micro text-brick-600">Field-box traffic unavailable: {err}</div>;
-	if (!data) return <div className="text-micro text-ink-600">Loading field-box traffic…</div>;
-
-	const degraded = data.totals.degraded_turns;
-
-	return (
-		<section className="space-y-2">
-			<div className="flex items-center justify-between">
-				<h2 className="text-sm font-medium text-ink-800">
-					Field-box traffic
-					<span className="ml-2 text-micro font-normal text-ink-600">
-						{fmtCount(data.totals.homed_users)} users placed ·{' '}
-						{fmtCount(data.totals.active_users)} active ·{' '}
-						{fmtBytes(data.totals.request_bytes + data.totals.response_bytes)} over {data.window_hours}h
-					</span>
-				</h2>
-				<select
-					value={hours}
-					onChange={(e) => setHours(Number(e.target.value))}
-					className="rounded border border-ink-300 px-1.5 py-0.5 text-micro"
-				>
-					<option value={1}>1h</option>
-					<option value={24}>24h</option>
-					<option value={168}>7d</option>
-				</select>
-			</div>
-
-			{degraded > 0 && (
-				<div className="rounded border border-ember-300 bg-ember-50 px-2.5 py-1.5 text-micro text-ember-900">
-					<span className="font-medium">{fmtCount(degraded)} turns bypassed their field box.</span>{' '}
-					Those requests left from the cluster IP, not the box the account is labelled for —
-					check <code>LUMID_CLAUDE_FIELD_RELAYS</code> and the relay containers. (Accounts on
-					<span className="font-mono"> central</span> egress from the cluster by design and are not counted here.)
-				</div>
-			)}
-
-			<div className="rounded border border-ink-200 overflow-x-auto">
-				<table className="w-full min-w-[640px] text-micro">
-					<thead className="bg-ink-50 text-ink-600">
-						<tr>
-							<th className="text-left  font-medium px-2.5 py-1">Box</th>
-							{/* Users before the byte columns on purpose: rebalancing is
-							    decided on people first, load second. Rendered
-							    "homed/active" — placement, then who actually showed up. */}
-							<th className="text-right font-medium px-2.5 py-1" title="Homed / active users">
-								Users
-							</th>
-							<th className="text-right font-medium px-2.5 py-1">In</th>
-							<th className="text-right font-medium px-2.5 py-1">Out</th>
-							<th className="text-right font-medium px-2.5 py-1">Turns</th>
-							{/* NOT the quota number, and deliberately not called "Tokens".
-							    This column is raw input+output from claude_session_turns,
-							    which (a) is only written for users who have session
-							    recording ON, (b) has no cache columns at all, so cached
-							    prompt tokens land inside "input", and (c) applies no model
-							    weighting. The per-user table and the caps use
-							    ClaudeWeightedTokensSQL over usage_events instead — the same
-							    expression the proxy's admission gate uses. Over one 7-day
-							    window the two read 1.55B vs 94.7M on "input" alone, so
-							    presenting both as "Tokens" invited exactly the comparison
-							    that cannot hold. */}
-							<th
-								className="text-right font-medium px-2.5 py-1"
-								title={
-									'Raw input+output from RECORDED turns only — not a quota figure.\n' +
-									'• Only counts users with session recording enabled\n' +
-									'• Excludes cache read/write tokens (usually the bulk of the draw)\n' +
-									'• No model weighting\n' +
-									'For quota, read the per-user table below.'
-								}
-							>
-								Recorded tok
-							</th>
-							<th className="text-left  font-medium px-2.5 py-1">Routing</th>
-						</tr>
-					</thead>
-					<tbody>
-						{data.boxes.length === 0 && (
-							<tr><td colSpan={7} className="px-2.5 py-2 text-ink-600">No recorded turns in this window.</td></tr>
-						)}
-						{data.boxes.map((b) => {
-							const labelled = b.field_box !== '';
-							const idle = b.turns === 0;
-								const isCentral = b.field_box === 'central';
-								const bad = labelled && !isCentral && b.not_via_relay > 0;
-							return (
-								<tr
-										key={b.field_box || '(direct)'}
-										className={`border-t border-ink-100 ${idle ? 'opacity-60' : ''}`}
-									>
-									<td className="px-2.5 py-1 font-medium text-ink-800">
-										{b.field_box || <span className="text-ink-600">(direct)</span>}
-										{b.fingerprint && (
-											<span
-												className="ml-1.5 rounded bg-ink-100 px-1 py-0.5 font-mono text-nano font-normal text-ink-600 cursor-default"
-												title={
-													`${b.fingerprint.user_agent}\n` +
-													`${b.fingerprint.os}/${b.fingerprint.arch} · ${b.fingerprint.runtime}\n` +
-													(b.fingerprint.override
-														? 'explicit override — does not rotate'
-														: b.fingerprint.rotates_at
-															? `rotates ${new Date(b.fingerprint.rotates_at).toLocaleDateString()}`
-															: '')
-												}
-											>
-												{b.fingerprint.package_version}
-											</span>
-										)}
-									</td>
-									<td
-										className={`px-2.5 py-1 text-right font-mono ${b.homed_users > 0 ? 'text-ink-800' : 'text-ink-600'}`}
-										title={
-											`${b.homed_users} user(s) homed on this box's account (current placement) · ` +
-											`${b.active_users} distinct user(s) actually routed through it in this window`
-										}
-									>
-										{fmtCount(b.homed_users)}
-										<span className="ml-1 font-normal text-ink-600">/{fmtCount(b.active_users)}</span>
-									</td>
-									<td className="px-2.5 py-1 text-right font-mono text-ink-600">{fmtBytes(b.request_bytes)}</td>
-									<td className="px-2.5 py-1 text-right font-mono text-ink-600">{fmtBytes(b.response_bytes)}</td>
-									<td className="px-2.5 py-1 text-right font-mono text-ink-600">{fmtCount(b.turns)}</td>
-									<td
-										className="px-2.5 py-1 text-right font-mono text-ink-600"
-										title={
-											'Recorded turns only, raw input+output, no cache, no model weighting — ' +
-											'not comparable to the per-user token figures below.'
-										}
-									>
-										{fmtCount(b.input_tokens + b.output_tokens)}
-									</td>
-									<td className="px-2.5 py-1">
-										{idle ? (
-											// A configured box with no turns in this window. Must NOT
-											// render "all relayed" — that would be a health claim about
-											// traffic that never happened.
-											<span className="text-ink-600">no traffic</span>
-										) : !labelled ? (
-											<span className="text-ink-600">direct by design</span>
-										) : isCentral ? (
-											// central is cluster-direct by design — via_relay is always
-											// false, so "direct" is the honest neutral rendering, not a
-											// degradation flag.
-											<span className="text-ink-600">direct</span>
-										) : bad ? (
-											<span className="text-ember-600">
-												{fmtCount(b.via_relay)} relayed · {fmtCount(b.not_via_relay)} direct
-											</span>
-										) : (
-											<span className="text-gold-700">all relayed</span>
-										)}
-									</td>
-								</tr>
-							);
-						})}
-					</tbody>
-				</table>
-			</div>
-			<details className="text-nano text-ink-600">
-				<summary className="cursor-pointer select-none hover:text-ink-600">What these columns mean</summary>
-				<p className="mt-1">
-				Users read <span className="font-mono">homed/active</span>: homed is who is assigned to the
-				box's account right now (the balancing number, not windowed); active is who actually routed
-				through it in the window. Active overlaps between boxes because leases rotate, and misses
-				users who opted out of transcript recording — read it as a floor.
-				Sizes are true wire bytes, unaffected by the transcript cap.
-				{' '}<span className="font-mono">Recorded tok</span> is raw input+output from those same
-				recorded turns — it excludes cache tokens and applies no model weighting, so it is a
-				traffic-shape indicator and <strong>not</strong> a quota figure. Quota is the weighted
-				per-user number below, computed with the same expression the proxy's admission gate uses.
-				{data.signal_since
-					? ` Routing verified for turns since ${new Date(data.signal_since).toLocaleString()}.`
-					: ' Routing verification has no data yet.'}
-				</p>
-			</details>
 		</section>
 	);
 }
@@ -2253,6 +2073,8 @@ function UserUsageSection({
 	onReset,
 	isSuper,
 	pools,
+	credits,
+	onAddCredit,
 }: {
 	usage: ClaudeUserUsageResp;
 	countdown: number;
@@ -2265,6 +2087,9 @@ function UserUsageSection({
 	// For the pool filter — client-side only, this table's row count doesn't
 	// warrant a server round-trip per filter change.
 	pools: ClaudePool[];
+	// Prepaid sandbox / GPU credit, shown on each person's row; adding is super_admin only.
+	credits: UserCredits;
+	onAddCredit: (email: string) => void;
 }) {
 	const [poolFilter, setPoolFilter] = useState('');
 	if (!usage.users.length) return null;
@@ -2487,6 +2312,7 @@ function UserUsageSection({
 								</div>}
 								{(u.opus_seven_day_limit ?? 0) > 0 && <OpusCapChip u={u} shortWin={shortWin} />}
 								{usesPool && <ResetWindowButtons isSuper={isSuper} email={u.email} shortLabel={shortWin} onDone={onReset} />}
+								<CreditChip email={u.email} credits={credits} onAdd={isSuper ? () => onAddCredit(u.email) : undefined} />
 								<span className="shrink-0 text-nano text-ink-600">{fmtTs(u.last_ts)}</span>
 							</div>
 							{/* SECOND LINE — usage detail.
@@ -2807,12 +2633,12 @@ function fmtDay(iso: string): string {
 // TokenTotalsBar: every token served so far, all models and all sources, at the
 // top of the page (both tabs). Its own poll; renders nothing until the endpoint
 // answers, so an older identity just leaves it out.
-function TokenTotalsBar() {
+function TokenTotalsBar({ pub = false }: { pub?: boolean }) {
 	const [data, setData] = useState<TokenTotalsResp | null>(null);
 
 	useEffect(() => {
 		let alive = true;
-		const load = () => fetchTokenTotals()
+		const load = () => fetchTokenTotals(pub)
 			.then((d) => { if (alive) setData(d); })
 			.catch(() => { /* degrade silently */ });
 		load();
@@ -2824,70 +2650,84 @@ function TokenTotalsBar() {
 	const t = data.total;
 	const win = data.last_30d ?? null;
 	const wt = win?.total ?? null;
+	// The per-source split and the "what counts" caveats live in a hover tooltip, not on the page.
 	const sources = (data.sources ?? []).filter((s) => s.tokens > 0);
 	const hasOnprem = sources.some((s) => s.source === 'onprem');
-	const winSources = (win?.sources ?? []).filter((s) => s.tokens > 0);
+	const detail = [
+		sources.map((s) => `${TOKEN_SOURCE_WORDS[s.source] ?? s.source} ${s.source === 'onprem' ? '≈' : ''}${fmtBig(s.tokens)} (${t.tokens > 0 ? Math.round((s.tokens / t.tokens) * 100) : 0}%)`).join(' · '),
+		`Input is every prompt token, cache re-reads included${t.tokens > 0 ? ` (${Math.round((t.in_tokens / t.tokens) * 100)}% of the total)` : ''}; the Throughput tok/s below is output only.${hasOnprem ? ' Our GPUs count output only, estimated from throughput.' : ''}`,
+	].filter(Boolean).join('\n');
 
 	return (
-		<div className="mt-3 mb-1 rounded-lg border border-border bg-card px-4 py-3" data-testid="token-totals">
+		<div className="h-full rounded-lg border border-border bg-card px-4 py-3" data-testid="token-totals" title={detail}>
 			<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
 				<span className="eyebrow text-ink-600">Tokens served, all time</span>
 				<span className="font-display text-h2 tabular-nums text-ink-900" title={`${t.tokens.toLocaleString()} tokens`}>
 					{fmtBig(t.tokens)}
 				</span>
-				<span className="text-meta tabular-nums text-ink-700">
-					{fmtBig(t.in_tokens)} in · {fmtBig(t.out_tokens)} out · {fmtBig(t.requests)} requests
-				</span>
 				{data.since && (
 					<span className="ml-auto text-caption text-ink-600">since {fmtDay(data.since)}</span>
 				)}
 			</div>
+			<div className="mt-0.5 text-meta tabular-nums text-ink-700">
+				{fmtBig(t.in_tokens)} in · {fmtBig(t.out_tokens)} out · {fmtBig(t.requests)} requests
+			</div>
 			{wt && (
-				<div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1" data-testid="token-totals-30d">
-					<span className="eyebrow text-ink-600">Last 30 days</span>
-					<span className="font-display text-h3 tabular-nums text-ink-900" title={`${wt.tokens.toLocaleString()} tokens`}>
-						{fmtBig(wt.tokens)}
-					</span>
-					<span className="text-meta tabular-nums text-ink-700">
-						{fmtBig(wt.in_tokens)} in · {fmtBig(wt.out_tokens)} out · {fmtBig(wt.requests)} requests
-					</span>
-					{t.tokens > 0 && (
-						<span className="text-caption tabular-nums text-ink-600">
-							{Math.round((wt.tokens / t.tokens) * 100)}% of all time
+				<div className="mt-2" data-testid="token-totals-30d">
+					<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+						<span className="eyebrow text-ink-600">Last 30 days</span>
+						<span className="font-display text-h3 tabular-nums text-ink-900" title={`${wt.tokens.toLocaleString()} tokens`}>
+							{fmtBig(wt.tokens)}
 						</span>
-					)}
-				</div>
-			)}
-			{sources.length > 0 && (
-				<div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-caption">
-					{sources.map((s) => {
-						const top = (s.models ?? []).slice(0, 3).map((m) => `${m.model} ${fmtBig(m.tokens)}`).join(' · ');
-						return (
-							<span key={s.source} className="tabular-nums text-ink-700" title={top || undefined}>
-								<span className="font-medium text-ink-900">{TOKEN_SOURCE_WORDS[s.source] ?? s.source}</span>{' '}
-								{s.source === 'onprem' ? '≈' : ''}{fmtBig(s.tokens)}
-								<span className="text-ink-600"> ({t.tokens > 0 ? Math.round((s.tokens / t.tokens) * 100) : 0}%)</span>
+						{t.tokens > 0 && (
+							<span className="text-caption tabular-nums text-ink-600">
+								{Math.round((wt.tokens / t.tokens) * 100)}% of all time
 							</span>
-						);
-					})}
+						)}
+					</div>
+					<div className="mt-0.5 text-meta tabular-nums text-ink-700" data-testid="token-totals-30d-detail">
+						{fmtBig(wt.in_tokens)} in · {fmtBig(wt.out_tokens)} out · {fmtBig(wt.requests)} requests
+					</div>
 				</div>
 			)}
-			{winSources.length > 0 && (
-				<div className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-caption">
-					{winSources.map((s) => (
-						<span key={s.source} className="tabular-nums text-ink-700">
-							<span className="font-medium text-ink-900">{TOKEN_SOURCE_WORDS[s.source] ?? s.source}</span>{' '}
-							{s.source === 'onprem' ? '≈' : ''}{fmtBig(s.tokens)}
-							<span className="text-ink-600"> ({wt && wt.tokens > 0 ? Math.round((s.tokens / wt.tokens) * 100) : 0}%)</span>
-						</span>
-					))}
+		</div>
+	);
+}
+
+// SandboxSummaryBar: the sandbox fleet at a glance, beside the token totals: what is running and how much of the cap is
+// in use, CPU then GPU. (Running now / servers / vCPU / GB / slices are in the Sandbox servers section below, once.) Same roster read as the Sandboxes page; renders nothing until it answers.
+function SandboxSummaryBar() {
+	// Running now = the same count as the Sandbox servers section and Who has what: the same shared reads (the admin
+	// list included -- the bar is admin-only) through the same selector (lib/sbx-usage sbxUsage).
+	const { roster: res, usage } = useSbxUsage({ admin: true });
+	const running = usage.running;
+	if (res?.status !== 'ok' || !res.roster.nodes.length) return null;
+	const ss = res.roster.sessions;
+	return (
+		<div className="h-full rounded-lg border border-border bg-card px-4 py-3" data-testid="sandbox-summary">
+			{/* Four lines, like the token card beside it (operator, 2026-12-23): running now and its breakdown, then one line each
+			    for all time and the last 30 days with CPU / GPU on the same line. */}
+			{running && (
+				<div data-testid="sandbox-summary-running" data-count={running.total}>
+					<div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+						<span className="eyebrow text-ink-600">sbx sandboxes running now</span>
+						<span className="font-display text-h2 tabular-nums text-ink-900">{running.total}</span>
+					</div>
+					<div className="mt-0.5 text-meta tabular-nums text-ink-700">{[runningParts(running), olderRunningWords(usage)].filter(Boolean).join(' ')}</div>
 				</div>
 			)}
-			<p className="mt-1 text-nano text-ink-600">
-				Input is every prompt token, cache re-reads included
-				{t.tokens > 0 ? ` (${Math.round((t.in_tokens / t.tokens) * 100)}% of the total)` : ''}; the Throughput tok/s below is output only.
-				{hasOnprem && ' Our GPUs count output only, estimated from throughput.'}
-			</p>
+			<div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1" data-testid="sandbox-summary-all">
+				<span className="eyebrow text-ink-600">Sessions, all time</span>
+				<span className="font-display text-h3 tabular-nums text-ink-900" title={ss ? `${ss.total.toLocaleString()} sessions` : undefined}>{ss ? fmtBig(ss.total) : '—'}</span>
+				{ss && <span className="text-meta tabular-nums text-ink-700">{fmtBig(ss.total - ss.gpuTotal)} CPU · {fmtBig(ss.gpuTotal)} GPU</span>}
+			</div>
+			{ss && (
+				<div className="mt-0.5 flex flex-wrap items-baseline gap-x-4 gap-y-1" data-testid="sandbox-summary-30d">
+					<span className="eyebrow text-ink-600">Last 30 days</span>
+					<span className="font-display text-h3 tabular-nums text-ink-900" title={`${ss.last30d.toLocaleString()} sessions`}>{fmtBig(ss.last30d)}</span>
+					<span className="text-meta tabular-nums text-ink-700">{fmtBig(ss.last30d - ss.gpuLast30d)} CPU · {fmtBig(ss.gpuLast30d)} GPU</span>
+				</div>
+			)}
 		</div>
 	);
 }
@@ -2975,35 +2815,22 @@ function VastBalancePanel() {
 // lum.id/code", then "who has what move to the other tab"). The same table the Sandboxes page shows an admin, fed
 // the admin box list (GET /api/admin/sandboxes per site); a site that refuses says so in the table header.
 function WhoHasWhatPanel() {
-	const [admin, setAdmin] = useState<AdminBoxes | null>(null);
-	useEffect(() => {
-		let alive = true;
-		const load = async () => {
-			const per = await Promise.all(SANDBOX_SITES.map(async (site) => {
-				try { return { site, items: await listAllSandboxesForSite(site), error: null }; }
-				catch (e: any) {
-					return { site, items: [], error: plainCause(e?.response?.status ? `HTTP ${e.response.status}` : e?.message) };
-				}
-			}));
-			if (alive) setAdmin({ items: per.flatMap((p) => p.items), sites: per.map((p) => ({ site: p.site, ok: !p.error, error: p.error })) });
-		};
-		load();
-		const t = setInterval(load, 120_000);
-		return () => { alive = false; clearInterval(t); };
-	}, []);
-	if (!admin) return <div className="text-micro text-ink-600 flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading sandboxes…</div>;
-	return <GpusTab admin={admin} show="rentals" compact />;
+	// The admin list is the shared read (admin/fm/sbx-data), so this table and the Overview tab's bar and grid count from
+	// the same answer.
+	return <GpusTab admin show="rentals" compact />;
 }
 
 export default function StudioClaudeQuota() {
-	const [tab, setTab] = useState<'overview' | 'users'>(() => {
+	useEffect(() => { document.title = 'Tokens and sandboxes · Lumid'; }, []);
+	const [tab, setTab] = useState<'overview' | 'users' | 'sandboxes'>(() => {
 		try {
-			return localStorage.getItem('code.tab') === 'users' ? 'users' : 'overview';
+			const saved = localStorage.getItem('code.tab');
+			return saved === 'users' || saved === 'sandboxes' ? saved : 'overview';
 		} catch {
 			return 'overview';
 		}
 	});
-	const pickTab = (t: 'overview' | 'users') => {
+	const pickTab = (t: 'overview' | 'users' | 'sandboxes') => {
 		setTab(t);
 		try {
 			localStorage.setItem('code.tab', t);
@@ -3015,6 +2842,11 @@ export default function StudioClaudeQuota() {
 	// RequireSuperAdmin. Gate the reset controls on the stricter of the two.
 	const { user } = useAuth();
 	const isSuper = user?.role === 'super_admin';
+	// /code is open to every signed-in user; a normal user gets the redacted read-only
+	// view (identity /me/code/*): no balances, API keys, account names or Users / Keys tab.
+	const isAdmin = user?.role === 'admin' || isSuper;
+	const shownTab = !isAdmin && tab === 'users' ? 'overview' : tab;
+	const [publicAccounts, setPublicAccounts] = useState<PublicQuotaAccount[] | null>(null);
 	const [accounts, setAccounts] = useState<ClaudeQuotaAccount[] | null>(null);
 	const [userUsage, setUserUsage] = useState<ClaudeUserUsageResp | null>(null);
 	const [pools, setPools] = useState<ClaudePool[]>([]);
@@ -3030,14 +2862,19 @@ export default function StudioClaudeQuota() {
 	// the query hit the server's 10 s DB timeout). Keep the last table and SAY what happened.
 	const [userUsageErr, setUserUsageErr] = useState<string | null>(null);
 	const loadUserUsage = useCallback((fresh = false) => {
+		if (!isAdmin) return;
 		fetchClaudeUserUsage(fresh)
 			.then((d) => { setUserUsage(d); setUserUsageErr(null); })
 			.catch((e: any) => setUserUsageErr(plainCause(e?.response?.status ? `HTTP ${e.response.status}` : e?.message)));
-	}, []);
+	}, [isAdmin]);
+
+	const credits = useUserCredits(isAdmin && tab === 'users');
+	const [addCreditTo, setAddCreditTo] = useState<string | null>(null);
 
 	const loadPools = useCallback(() => {
+		if (!isAdmin) return;
 		fetchClaudePools().then(setPools).catch(() => {});
-	}, []);
+	}, [isAdmin]);
 
 	// Deliberately does NOT call loadPools() — most callers (pause/resume,
 	// delete) never touch pool membership or an account's pool_id, so
@@ -3046,6 +2883,13 @@ export default function StudioClaudeQuota() {
 	// account, pool move) call loadPools() explicitly alongside this.
 	const load = useCallback((silent = false) => {
 		if (!silent) setLoading(true);
+		if (!isAdmin) {
+			fetchPublicClaudeQuota()
+				.then((d) => { setPublicAccounts(d.accounts ?? []); setError(null); setLastFetch(new Date()); })
+				.catch((e) => setError(String(e?.message || e)))
+				.finally(() => setLoading(false));
+			return;
+		}
 		fetchClaudeQuota()
 			.then((d) => {
 				setAccounts(d.accounts ?? []);
@@ -3055,7 +2899,7 @@ export default function StudioClaudeQuota() {
 			.catch((e) => setError(String(e?.message || e)))
 			.finally(() => setLoading(false));
 		loadUserUsage();
-	}, [loadUserUsage]);
+	}, [loadUserUsage, isAdmin]);
 
 	// Auto-refresh user usage every 2 min with a live countdown.
 	useEffect(() => {
@@ -3075,6 +2919,9 @@ export default function StudioClaudeQuota() {
 	return (
 		<StandaloneFrame>
 		<div className="space-y-4">
+			{addCreditTo !== null && isSuper && (
+				<AddCreditDialog email={addCreditTo} credits={credits} onClose={() => setAddCreditTo(null)} />
+			)}
 			{showAdd && (
 				<AddAccountModal
 					onClose={() => { setShowAdd(false); setReAddEmail(undefined); }}
@@ -3098,8 +2945,8 @@ export default function StudioClaudeQuota() {
 			)}
 			<PageHeader
 				className="pb-0"
-				title="Token dashboard"
-				subtitle="Claude pool quota, model throughput, credit and GPUs — live."
+				title="Lumid Resource Dashboard"
+				subtitle={isAdmin ? 'Claude pool quota, model throughput, credit, sandboxes and GPUs — live.' : 'Claude pool quota and model throughput — live.'}
 				actions={
 					<>
 						{lastFetch && (
@@ -3111,28 +2958,33 @@ export default function StudioClaudeQuota() {
 							<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
 							Refresh
 						</Button>
-						<Button variant="accent" size="sm" onClick={() => { setReAddEmail(undefined); setShowAdd(true); }}>
-							<UserPlus className="w-3.5 h-3.5" />
-							Add account
-						</Button>
+						{isAdmin && (
+							<Button variant="accent" size="sm" onClick={() => { setReAddEmail(undefined); setShowAdd(true); }}>
+								<UserPlus className="w-3.5 h-3.5" />
+								Add account
+							</Button>
+						)}
 					</>
 				}
 			/>
 
-			<TokenTotalsBar />
+			<div className="mt-3 mb-1 grid grid-cols-1 gap-3 lg:grid-cols-2 lg:[&>*:only-child]:col-span-2">
+				<TokenTotalsBar pub={!isAdmin} />
+				{isAdmin && <SandboxSummaryBar />}
+			</div>
 
 			{/* Two tabs: what the serving paths are doing (Overview) vs who/what is
 			    in the pool (Users / Keys). The choice is remembered per browser.
 			    Lumen: the same underline tabs PageHeader draws for routed views. */}
 			<div className="-mt-1 mb-2 flex gap-6 border-b border-border" role="tablist">
-				{([['overview', 'Overview'], ['users', 'Users / Keys']] as const).map(([id, label]) => (
+				{([['overview', 'Overview'], ...(isAdmin ? [['users', 'Users / Keys'] as const] : []), ['sandboxes', 'Sandbox runs']] as const).map(([id, label]) => (
 					<button
 						key={id}
 						role="tab"
-						aria-selected={tab === id}
+						aria-selected={shownTab === id}
 						onClick={() => pickTab(id)}
 						className={`relative -mb-px border-b-2 pb-2.5 pt-3 text-body font-medium transition-colors duration-180 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 ${
-							tab === id ? 'border-gold-500 text-ink-900' : 'border-transparent text-ink-600 hover:border-ink-300 hover:text-ink-900'
+							shownTab === id ? 'border-gold-500 text-ink-900' : 'border-transparent text-ink-600 hover:border-ink-300 hover:text-ink-900'
 						}`}
 					>
 						{label}
@@ -3146,13 +2998,56 @@ export default function StudioClaudeQuota() {
 				</div>
 			) : null}
 
-			{tab === 'overview' && (
+			{tab === 'sandboxes' && <SandboxRunsSection />}
+
+			{/* A remembered "users" tab from an admin session still shows a normal user their overview. */}
+			{!isAdmin && tab !== 'sandboxes' && (
 				<>
-					{/* One-glance status: the two metered balances side by side -- OpenRouter (pay per use) and Vast (prepaid GPUs). */}
-					<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-						<OpenRouterBalancePanel />
-						<VastBalancePanel />
-					</div>
+					<section className="space-y-2">
+						<h2 className="text-sm font-medium text-ink-800">
+							Claude pool accounts
+							{publicAccounts && (
+								<span className="ml-2 text-micro font-normal text-ink-600">
+									{publicAccounts.length} account{publicAccounts.length === 1 ? '' : 's'}
+								</span>
+							)}
+						</h2>
+						{publicAccounts === null && !error ? (
+							<div className="text-sm text-ink-600 italic flex items-center gap-2">
+								<Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…
+							</div>
+						) : (
+							<div className="rounded-lg border border-ink-200 bg-card divide-y divide-ink-100">
+								{(publicAccounts ?? []).map((a) => (
+									<div key={a.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2.5 py-1.5 min-w-0">
+										<SeverityDot severity={a.severity} />
+										<span className="w-44 shrink-0 truncate text-xs font-medium text-ink-800">{a.name}</span>
+										<div className="flex items-center gap-1.5 shrink-0">
+											<span className="text-nano text-ink-600 w-4">5h</span>
+											<MiniBar pct={a.five_hour_pct ?? 0} severity={a.severity} window="short" />
+											<span className={`text-nano font-mono w-8 text-right ${severityText(a.five_hour_pct ?? 0, a.severity, 'short')}`}>{Math.round(a.five_hour_pct ?? 0)}%</span>
+											<span className={`text-nano w-16 whitespace-nowrap ${severityText(a.five_hour_pct ?? 0, a.severity, 'short')}`}>↺{fmtTime(a.five_hour_reset)}</span>
+										</div>
+										<div className="flex items-center gap-1.5 shrink-0">
+											<span className="text-nano text-ink-600 w-4">7d</span>
+											<MiniBar pct={a.seven_day_pct ?? 0} severity={a.severity} window="week" />
+											<span className={`text-nano font-mono w-8 text-right ${severityText(a.seven_day_pct ?? 0, a.severity, 'week')}`}>{Math.round(a.seven_day_pct ?? 0)}%</span>
+											<span className={`text-nano w-16 whitespace-nowrap ${severityText(a.seven_day_pct ?? 0, a.severity, 'week')}`}>↺{fmtTime(a.seven_day_reset)}</span>
+										</div>
+										{a.stale && <span className="text-nano text-ink-600">stale</span>}
+									</div>
+								))}
+							</div>
+						)}
+					</section>
+					<ThroughputPanel pub />
+					{/* Machines only: how every site's GPUs are split and what is free. No renters (that half is admin). */}
+					<GpusTab show="machines" compact />
+				</>
+			)}
+
+			{isAdmin && tab === 'overview' && (
+				<>
 					<section className="space-y-2">
 						<h2 className="text-sm font-medium text-ink-800">
 							Claude pool accounts
@@ -3198,13 +3093,19 @@ export default function StudioClaudeQuota() {
 					</section>
 					<ThroughputPanel />
 					{/* Every GPU machine at every site and how its cards are split; who holds them is on Users / Keys.
-					    Last on the page: it is the longest table, and the quota above is what this page is for. */}
-					<GpusTab show="machines" compact />
+					    Last on the page: it is the longest table, and the quota above is what this page is for. Reads the admin list
+					    like the bar above and Who has what on Users / Keys, so all three count the same sandboxes. */}
+					<GpusTab admin show="machines" compact />
 				</>
 			)}
 
-			{tab === 'users' && (
+			{isAdmin && tab === 'users' && (
 				<>
+					{/* Moved here from Overview (operator 2026-12-22, "move openrouter and vast cards to user keys tab"): the two metered balances side by side -- OpenRouter (pay per use) and Vast (prepaid GPUs). */}
+					<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+						<OpenRouterBalancePanel />
+						<VastBalancePanel />
+					</div>
 
 					{/* Pooled NUS SoC LLM gateway keys (management; throughput is on Overview). */}
 					<SocKeysPanel />
@@ -3224,10 +3125,7 @@ export default function StudioClaudeQuota() {
 							<button type="button" className="underline" onClick={() => loadUserUsage()}>retry now</button>.
 						</p>
 					)}
-					{userUsage && <UserUsageSection usage={userUsage} countdown={countdown} onReset={() => loadUserUsage(true)} isSuper={isSuper} pools={pools} />}
-
-					{/* Per-field-box traffic + relay health (which box each user's account egresses through). */}
-					<FieldBoxPanel />
+					{userUsage && <UserUsageSection usage={userUsage} countdown={countdown} onReset={() => loadUserUsage(true)} isSuper={isSuper} pools={pools} credits={credits} onAddCredit={setAddCreditTo} />}
 
 					{/* Every sandbox renter at every site (operator 2026-11-30: "who has what move to the other tab"). */}
 					<WhoHasWhatPanel />

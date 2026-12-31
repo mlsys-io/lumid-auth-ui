@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import type { MeRunRow } from "@/api/me";
-import { normalizeRun, groupActivity, plainCause, fmtDuration, fmtTypical, progressOf, isOverdue, loopOfRun, workflowStatusLine, nextFireSec, dirIdToSec, fmtAgo, fmtSince, failingSentence, didntRun, runCountWords, plural, runListGroups, runGroupDetail, runGroupLabel, isRemovedApp, removedAppsToggleLabel, onlyRemovedAppsWords, REMOVED_APP } from "./activity";
+import { normalizeRun, withoutJobs, groupActivity, plainCause, fmtDuration, fmtTypical, progressOf, isOverdue, loopOfRun, workflowStatusLine, nextFireSec, dirIdToSec, fmtAgo, fmtSince, failingSentence, didntRun, runCountWords, plural, runListGroups, runGroupDetail, runGroupLabel, isRemovedApp, removedAppsToggleLabel, onlyRemovedAppsWords, REMOVED_APP, windowSince, WINDOW_SHARE_MS, appStoppedWords } from "./activity";
 
 type Check = { name: string; run: () => void };
 const checks: Check[] = [];
@@ -19,6 +19,18 @@ const mk = (app: string, loop: string, state: MeRunRow["state"], extra: Partial<
 };
 
 // ── plainCause: the real reasons seen on lum.id (2026-11-24) ──
+check("runs feeds mounted together read one window (no duplicate /me/runs per page load)", () => {
+	const t0 = 1_797_000_000_000;
+	const a = windowSince(7, t0);
+	eq(a, new Date(t0 - 7 * 86_400_000).toISOString(), "a 7-day window");
+	eq(windowSince(7, t0 + 3), a, "a second feed 3 ms later: the same address");
+	eq(windowSince(7, t0 + WINDOW_SHARE_MS - 1), a, "still together");
+	eq(windowSince(1, t0 + 5) === a, false, "another window is its own");
+	const later = windowSince(7, t0 + 60_000);
+	eq(later, new Date(t0 + 60_000 - 7 * 86_400_000).toISOString(), "a read a minute later moves the window on");
+	eq(windowSince(7, t0 + 60_001), later);
+});
+
 check("HTTP 500 with a JSON body", () =>
 	eq(plainCause('HTTP 500: {"detail":"internal server error","request_id":"22c5bdde-4d3a"}'), "Server error (HTTP 500)"));
 check("context + HTTP Error 503", () =>
@@ -32,6 +44,13 @@ check("a run stopped by hand is cancelled", () => {
 	eq(normalizeRun({ state: "failed", reason: "HTTP 500" }).state, "failed");
 });
 check("timeout", () => eq(plainCause("TimeoutError: The read operation timed out"), "Timed out"));
+check("a setting named timeout_s is not a timeout", () => {
+	const why = "Stage 4 (analyze) failed: module grade_case: limits.memory is not a command service limit (timeout_s; it runs with the scheduler's own CPU and memory, never a GPU)";
+	eq(plainCause(why, 400).includes("Timed out"), false, plainCause(why, 400));
+	eq(plainCause(why, 400).startsWith("At Analyze: "), true, plainCause(why, 400));
+	eq(plainCause("exec timed out after 300 s"), "Timed out");
+	eq(plainCause("3 timeouts in a row"), "Timed out");
+});
 check("python dict outcome, plurals", () =>
 	eq(plainCause("{'ok': False, 'outcome': '3 case(s), 12 question(s), 1 failure(s)', 'cases': ['Case_001']}"), "3 cases, 12 questions, 1 failure"));
 check("every arm failed", () =>
@@ -86,6 +105,11 @@ check("every run failed → covers the window", () => {
 check("recovered workflow is not failing", () => {
 	const a = groupActivity([mk("qr", "h", "failed"), mk("qr", "h", "succeeded")]);
 	eq(a.failing.length, 0);
+});
+check("data jobs left out for a surface that lists them itself", () => {
+	const rows = [mk("qr", "bt", "running"), { ...mk("", "", "running"), kind: "job" as const, run_id: "job:1", workflow_slug: "job:x" }];
+	eq(groupActivity(rows).running.length, 2);
+	eq(groupActivity(withoutJobs(rows)).running.map((r) => r.run.app).join(), "qr");
 });
 check("running run listed with its workflow's typical duration", () => {
 	const rows = [mk("qr", "bt", "succeeded", { duration_s: 40 }), mk("qr", "bt", "succeeded", { duration_s: 60 }), mk("qr", "bt", "running", { duration_s: undefined })];
@@ -216,6 +240,21 @@ check("runs of a removed app are labelled and hidden until asked for", () => {
 	eq(runListGroups(rows, { installed: null }).groups.length, 4);
 	eq([REMOVED_APP, removedAppsToggleLabel(12), onlyRemovedAppsWords(1), onlyRemovedAppsWords(3)],
 		["removed app", "Show runs of removed apps (12)", "The one run here is from an app you removed.", "All 3 runs here are from apps you removed."]);
+});
+
+// 2026-12-20 onboarding pass: a failed Observe said only "At Observe: Timed out" (the generic class of the words
+// "deadline exceeded"), though the app had written why and what to do.
+check("the app's own Stopped words win over the generic class", () => {
+	const raw = 'Stage 1 (observe) failed: Stopped: FinData did not answer: Post "http://findata-primary:8088/retrieve": context deadline exceeded. Try again in a few minutes.';
+	eq(plainCause(raw), "At Observe: FinData did not answer: context deadline exceeded. Try again in a few minutes.");
+	eq(plainCause(raw, 400), "At Observe: FinData did not answer: context deadline exceeded. Try again in a few minutes.");
+	eq(appStoppedWords("exit=124\nStopped: the command ran past 600 s. Nothing it printed came back."), "The command ran past 600 s. Nothing it printed came back.");
+	eq(appStoppedWords("Stopped:   "), null);
+	eq(appStoppedWords("context deadline exceeded"), null);
+	// Without the app's words, the class stays.
+	eq(plainCause("Stage 1 (observe) failed: context deadline exceeded"), "At Observe: Timed out");
+	// "stopped" inside a sentence is not the app's Stopped line.
+	eq(plainCause("worker stopped: timed out"), "Timed out");
 });
 
 export function run(): number {

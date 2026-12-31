@@ -35,6 +35,11 @@ export function gridLabel(pairs: Array<[string, string]>): string {
 	return pairs.map(([k, v], i) => `${i ? inSentenceName(k) : k} ${v}`).join(SEP);
 }
 
+/** Only what changed: "8 · llm-0.6b" (the setting names live on the experiment, not on every version). */
+export function gridValues(pairs: Array<[string, string]>): string {
+	return pairs.map(([, v]) => v).join(SEP);
+}
+
 /** What the grid tries, in one line: "4 · 8 · 16 max concurrency × llm-0.6b · llm-1.7b model". */
 export function gridAsksWords(a: { title: string; values: string[] }, b: { title: string; values: string[] }): string {
 	return `${a.values.join(SEP)} ${inSentenceName(a.title)} × ${b.values.join(SEP)} ${inSentenceName(b.title)}`;

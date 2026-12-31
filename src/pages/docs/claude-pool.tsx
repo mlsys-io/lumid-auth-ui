@@ -12,6 +12,7 @@ import 'github-markdown-css/github-markdown-light.css';
 // service (deploy_infra k8s-lift/claude-proxy).
 
 export default function ClaudePoolDoc() {
+	useEffect(() => { document.title = 'Claude guide · Lumid'; }, []);
 	const [markdown, setMarkdown] = useState<string>('');
 	const [error, setError] = useState<string>('');
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import 'github-markdown-css/github-markdown-light.css';
 
 // /docs/xpio-autoresearch — public, no auth required.
@@ -31,6 +32,7 @@ import 'github-markdown-css/github-markdown-light.css';
 // xp_ui frontend has a footer link pointing at this route.
 
 export default function XpioAutoresearchDoc() {
+	useEffect(() => { document.title = 'App format guide · Lumid'; }, []);
 	const [markdown, setMarkdown] = useState<string>('');
 	const [error, setError] = useState<string>('');
 
@@ -81,7 +83,7 @@ export default function XpioAutoresearchDoc() {
 				</a>
 			</div>
 			<article className="markdown-body" style={{ background: 'transparent' }}>
-				<ReactMarkdown>{markdown}</ReactMarkdown>
+				<ReactMarkdown remarkPlugins={[remarkGfm]}>{markdown}</ReactMarkdown>
 			</article>
 		</div>
 	);

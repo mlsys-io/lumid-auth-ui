@@ -177,7 +177,7 @@ function SidebarItem({
 			<Icon className="w-4 h-4 shrink-0" />
 			<span className="truncate flex-1">{label}</span>
 			{badge != null && badge > 0 && (
-				<span className="ml-auto min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-indigo-600 text-white text-[10px] font-semibold px-1">
+				<span className="ml-auto min-w-[18px] h-[18px] flex items-center justify-center rounded-full bg-indigo-600 text-white text-nano font-semibold px-1">
 					{badge > 99 ? '99+' : badge}
 				</span>
 			)}
@@ -244,7 +244,7 @@ function CommunityFooter() {
 
 function SectionLabel({ label }: { label: string }) {
 	return (
-		<div className="mt-4 mb-1 px-2.5 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide">
+		<div className="mt-4 mb-1 px-2.5 flex items-center gap-1 text-nano font-semibold uppercase tracking-wide">
 			<span className="text-slate-500">{label}</span>
 			<div className="flex-1 h-px ml-1.5 bg-slate-200" />
 		</div>
@@ -504,7 +504,7 @@ export default function AppLayout() {
 
 				{isAdmin && (
 					<>
-						<div className="mt-4 mb-1 px-2.5 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide">
+						<div className="mt-4 mb-1 px-2.5 flex items-center gap-1 text-nano font-semibold uppercase tracking-wide">
 							<Shield className="w-3 h-3 text-indigo-600" />
 							<span className="text-indigo-700">Administration</span>
 							<div className="flex-1 h-px ml-1.5 bg-indigo-200/70" />
@@ -569,17 +569,17 @@ export default function AppLayout() {
 								{user?.username || user?.email?.split('@')[0] || 'there'}
 							</span>
 							{isAdmin ? (
-								<span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wide bg-indigo-100 text-indigo-700">
+								<span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-nano font-medium uppercase tracking-wide bg-indigo-100 text-indigo-700">
 									<Shield className="w-3 h-3" />
 									admin
 								</span>
 							) : (
-								<span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wide bg-slate-100 text-slate-600">
+								<span className="inline-flex items-center px-2 py-0.5 rounded-full text-nano font-medium uppercase tracking-wide bg-slate-100 text-slate-600">
 									user
 								</span>
 							)}
 						</div>
-						<p className="text-[11px] text-slate-500 truncate">{user?.email}</p>
+						<p className="text-micro text-slate-500 truncate">{user?.email}</p>
 					</div>
 				</div>
 				<Button

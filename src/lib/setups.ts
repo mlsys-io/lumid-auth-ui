@@ -12,18 +12,26 @@ import type { FeedbackStep } from "./app-spec";
 import type { MeasureService } from "./measure-service";
 import { inputLabel } from "./modules";
 import { humanMetric } from "./run-answer";
+import { knobRule, type ValueRule } from "./form-checks";
 import { gridDescription, inSentenceName } from "./setup-grid";
 
 export interface SetupChoice {
 	key: string;
 	title: string;
 	about?: string;
+	/** What the picker shows when two settings share a title ("GPU" from the service and "GPU" from a step): the
+	 *  title plus where it comes from. Absent when the title is already unique; descriptions keep `title`. */
+	label?: string;
+	/** Where the setting comes from: the service or step that declares it, else "workflow input". */
+	source?: string;
 	/** The input a version sets. */
 	input: string;
 	/** A key inside that (object) input, when the knob lives there. */
 	path?: string;
 	/** Suggested values, as text. */
 	values: string[];
+	/** What the knob declares about its values (range, whole number, only-the-listed). */
+	rule?: ValueRule;
 	/** The measurement's own value of the object input, kept under the knob. */
 	base?: Record<string, unknown>;
 }
@@ -48,16 +56,24 @@ export function setupChoices(feedback: FeedbackStep[], services: MeasureService[
 			const key = k.in ? `${k.in}.${k.name}` : k.name;
 			if (out.some((c) => c.key === key)) continue;
 			const base = k.in && isObj(f.inputs?.[k.in]) ? { ...(f.inputs![k.in] as Record<string, unknown>) } : k.in ? {} : undefined;
-			out.push({ key, title: k.title, ...(k.about ? { about: k.about } : {}), input: k.in ?? k.name, ...(k.in ? { path: k.name } : {}),
-				values: k.values.map(String), ...(base ? { base } : {}) });
+			out.push({ key, title: k.title, source: s?.title ?? mod, ...(k.about ? { about: k.about } : {}), input: k.in ?? k.name, ...(k.in ? { path: k.name } : {}),
+				values: k.values.map(String), ...(knobRule(k) ? { rule: knobRule(k) } : {}), ...(base ? { base } : {}) });
 			covered.add(k.in ?? k.name);
 		}
 	}
 	for (const name of inputs) {
 		if (covered.has(name) || out.some((c) => c.key === name)) continue;
-		out.push({ key: name, title: inputLabel(name), input: name, values: [] });
+		out.push({ key: name, title: inputLabel(name), source: "workflow input", input: name, values: [] });
 	}
-	return out;
+	return withLabels(out);
+}
+
+/** Give two settings with the same title a `label` that says where each comes from — "GPU (Run a design on a real GPU)"
+ *  and "GPU (Compose a design)" — so a picker never lists the same words twice. Unique titles get no label. */
+export function withLabels(choices: SetupChoice[]): SetupChoice[] {
+	const n = new Map<string, number>();
+	for (const c of choices) n.set(c.title, (n.get(c.title) ?? 0) + 1);
+	return choices.map((c) => ((n.get(c.title) ?? 0) > 1 && c.source ? { ...c, label: `${c.title} (${c.source})` } : c));
 }
 
 /** A value as typed into the form, as the service should get it. */
@@ -123,4 +139,61 @@ export function setupGridArms(a: SetupChoice, aValues: string[], b: SetupChoice,
  *  metric, else the first it declares. */
 export function defaultJudgedOn(goalMetric: string | undefined, feedback: FeedbackStep[]): string {
 	return goalMetric?.trim() || feedback.flatMap((f) => f.metrics.map((m) => m.name)).find((n) => n.trim()) || "";
+}
+
+// ── the experiment's name (round 15) ─────────────────────────────────────
+// The tester saw "Simulate serving max concurrency deploym" (cut mid-word) and a name ending "…gfys" (a random
+// suffix that happened to read as an insult). The id IS the name on screen (`humanId`) unless the server keeps a
+// title, so: cut at a word, no random letters, a number only when the name is taken, and the reader may type one.
+
+/** Cut at a word (underscore) boundary at most `max` long; a single long word is cut hard. */
+export function cutAtWord(s: string, max: number): string {
+	if (s.length <= max) return s;
+	const cut = s.slice(0, max);
+	const at = cut.lastIndexOf("_");
+	return at >= Math.floor(max / 2) ? cut.slice(0, at) : cut;
+}
+
+/** The experiment's id from what the reader typed, else from the workflow and what it varies; `taken` are the ids that exist. */
+export function experimentId(o: { name?: string; workflow: string; settings: string[]; taken?: Iterable<string> }, max = 44): string {
+	const typed = slug(o.name ?? "");
+	const base = cutAtWord(typed || slug(`${o.workflow}_${o.settings.join("_")}`), max - 3).replace(/_+$/g, "") || "experiment";
+	const taken = new Set(o.taken ?? []);
+	if (!taken.has(base)) return base;
+	for (let k = 2; k < 1000; k++) if (!taken.has(`${base}_${k}`)) return `${base}_${k}`;
+	return `${base}_${taken.size + 1}`;
+}
+
+/** The name as the page will show it, so the form can say it before saving: "Simulate serving design max concurrency". */
+export function experimentNameWords(id: string): string {
+	const t = id.replace(/_/g, " ").trim();
+	return t ? t.charAt(0).toUpperCase() + t.slice(1) : "";
+}
+
+// ── Add versions speaks like New experiment (round 15) ───────────────────
+
+/** The choice New experiment offers for a setting field of Add versions: ["overrides", "serving.max_concurrency"] → "Max concurrency". */
+export function choiceForPath(path: readonly string[], choices: readonly SetupChoice[]): SetupChoice | undefined {
+	const dotted = path.join(".");
+	return choices.find((c) => c.key === dotted || dotted === (c.path ? `${c.input}.${c.path}` : c.input));
+}
+
+/** Settings a service declares that a version may also set: its knobs (not the workflow's own inputs, which the form
+ *  already lists), minus those `have` already covers. `path` is where the value sits in a version: the knob's `in`
+ *  object holds it under its (dotted) name. */
+export function serviceKnobAdditions(choices: readonly SetupChoice[], have: Iterable<string>): Array<{ key: string; path: string[]; choice: SetupChoice }> {
+	const taken = new Set(have);
+	const out: Array<{ key: string; path: string[]; choice: SetupChoice }> = [];
+	for (const c of choices) {
+		if (!c.source || c.source === "workflow input" || taken.has(c.key) || out.some((o) => o.key === c.key)) continue;
+		out.push({ key: c.key, path: c.path ? [c.input, c.path] : [c.input], choice: c });
+	}
+	return out;
+}
+
+/** An example name for a new version that matches the experiment's own setting ("Max concurrency 64"), never another app's. */
+export function versionNameExample(choices: readonly SetupChoice[]): string {
+	const c = choices.find((x) => x.values.length > 0);
+	if (!c) return "A short name for this version";
+	return `e.g. ${c.title} ${c.values[c.values.length - 1]}`;
 }

@@ -107,7 +107,7 @@ export function ParallelCoordsPlot({ rows, height = 380 }: Props) {
 					{dims.map((d, i) => (
 						<g key={d.label} transform={`translate(${i * xStep},0)`}>
 							<line x1={0} y1={0} x2={0} y2={innerH} stroke="rgb(203 213 225)" />
-							<text x={0} y={-8} textAnchor="middle" className="text-[11px] fill-slate-600 font-medium">
+							<text x={0} y={-8} textAnchor="middle" className="text-micro fill-slate-600 font-medium">
 								{d.label}
 							</text>
 							{d.kind === "categorical"
@@ -117,7 +117,7 @@ export function ParallelCoordsPlot({ rows, height = 380 }: Props) {
 									return (
 										<g key={c} transform={`translate(0,${y})`}>
 											<line x1={-3} y1={0} x2={3} y2={0} stroke="rgb(148 163 184)" />
-											<text x={-6} y={3} textAnchor="end" className="text-[9px] fill-slate-500">
+											<text x={-6} y={3} textAnchor="end" className="text-nano fill-slate-500">
 												{c}
 											</text>
 										</g>
@@ -129,7 +129,7 @@ export function ParallelCoordsPlot({ rows, height = 380 }: Props) {
 									return (
 										<g key={t} transform={`translate(0,${y})`}>
 											<line x1={-3} y1={0} x2={3} y2={0} stroke="rgb(148 163 184)" />
-											<text x={-6} y={3} textAnchor="end" className="text-[9px] fill-slate-500">
+											<text x={-6} y={3} textAnchor="end" className="text-nano fill-slate-500">
 												{d.format ? d.format(v) : v.toFixed(1)}
 											</text>
 										</g>
@@ -169,12 +169,12 @@ export function ParallelCoordsPlot({ rows, height = 380 }: Props) {
 					{versions.map((v, i) => (
 						<g key={v} transform={`translate(${i * 100},0)`}>
 							<rect width={10} height={3} fill={VERSION_PALETTE[Math.min(i, VERSION_PALETTE.length - 1)]} />
-							<text x={14} y={5} className="text-[10px] fill-slate-600">v{v}</text>
+							<text x={14} y={5} className="text-nano fill-slate-600">v{v}</text>
 						</g>
 					))}
 				</g>
 			</svg>
-			<div className="mt-2 text-[10px] text-slate-500 leading-relaxed">
+			<div className="mt-2 text-nano text-slate-500 leading-relaxed">
 				Each line = one evaluation. Score: higher is better. Latency &amp; cost: lower is better.
 			</div>
 		</div>

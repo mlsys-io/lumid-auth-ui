@@ -40,7 +40,7 @@ check("a chain's stages that share a metric", () => {
 });
 
 check("what the run used", () => {
-	eq(runUsage(detail({ usage: { gpu_s: 414, gpu_type: "RTX 5080", cost_usd: 0.03, metered: "measured" } }))!.words, "6.9 GPU-min on RTX 5080 · $0.03 notional");
+	eq(runUsage(detail({ usage: { gpu_s: 414, gpu_type: "RTX 5080", cost_usd: 0.03, metered: "measured" } }))!.words, "6.9 GPU-min on RTX 5080 · $0.03 (not charged)");
 	eq(runUsage(detail({}, { usage: { metered: "reused", saved_cpu_s: 6 } }))!.words, "Free — reused (saved 6 CPU-s)");
 	eq(runUsage(detail({ metrics: { score: 1 } })), null);
 });

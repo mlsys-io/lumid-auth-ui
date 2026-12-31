@@ -67,9 +67,9 @@ export default function LearningTimeline({ agents }: { agents: string[] }) {
 			{/* Succinct: total + a breakdown by kind, not a wall of entries. */}
 			<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
 				<span className="text-[13px] font-semibold text-slate-800 tabular-nums">{data.total}</span>
-				<span className="text-[11px] text-slate-400">learnings ·</span>
+				<span className="text-micro text-slate-400">learnings ·</span>
 				{data.kinds.map(([k, n]) => (
-					<span key={k} className={`text-[10px] rounded-full px-1.5 py-px border ${KIND_CLS[k] || "bg-slate-50 text-slate-600 border-slate-200"}`}>
+					<span key={k} className={`text-nano rounded-full px-1.5 py-px border ${KIND_CLS[k] || "bg-slate-50 text-slate-600 border-slate-200"}`}>
 						{k.replace(/_/g, " ")} <span className="tabular-nums font-semibold">{n}</span>
 					</span>
 				))}
@@ -77,14 +77,14 @@ export default function LearningTimeline({ agents }: { agents: string[] }) {
 			{/* The few freshest, one line each. */}
 			<ul className="space-y-1">
 				{data.recent.map((m, i) => (
-					<li key={m.id || i} className="flex items-start gap-1.5 text-[11px]">
+					<li key={m.id || i} className="flex items-start gap-1.5 text-micro">
 						<span className={`mt-1 w-1.5 h-1.5 rounded-full flex-shrink-0 ${(m.kind || "").match(/correction|anti/) ? "bg-gold-400" : "bg-gold-400"}`} />
 						<span className="text-slate-600 truncate" title={m.content}>{m.content}</span>
-						<span className="text-[10px] text-slate-300 ml-auto flex-shrink-0">{rel(m.created_at)}</span>
+						<span className="text-nano text-slate-300 ml-auto flex-shrink-0">{rel(m.created_at)}</span>
 					</li>
 				))}
 			</ul>
-			<Link to="/studio/knowledge" className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-gold-700 transition-colors">
+			<Link to="/studio/knowledge" className="inline-flex items-center gap-1 text-micro text-slate-500 hover:text-gold-700 transition-colors">
 				<Brain className="w-3 h-3" /> Explore all <ArrowRight className="w-3 h-3" />
 			</Link>
 		</div>

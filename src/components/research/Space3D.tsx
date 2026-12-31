@@ -29,13 +29,14 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import type { MapEdge, MapNode } from "@/lib/research-map";
 import {
-	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, branchWidth, branchRoute3D, elbowRoute3D, midpointAlong, planRoutes, polylinePath, roundCorners, taperedRoute, TREE_X, HOME, PITCH_LIMIT, depthCue, dustField, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
-	type Camera, BOB_UNITS, SWAY_UNITS, BoxGrid, declutterLabels, placeFallbacks, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem, type LabelMemory, type LabelMetrics,
+	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, branchWidth, branchRoute3D, elbowRoute3D, midpointAlong, planRoutes, polylinePath, roundCorners, taperedRoute, TREE_X, TREE_Z, HOME, HOME_FLAT, PITCH_LIMIT, depthCue, dustField, homeLabelRoom, keepRightRoom, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
+	mapHintWords, type Camera, BOB_UNITS, SWAY_UNITS, BoxGrid, declutterLabels, placeFallbacks, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem, type LabelMemory, type LabelMetrics,
 } from "@/lib/space3d";
-import { ancestorsOf, childrenOf, defaultCollapsed, TREE_COL } from "@/lib/research-tree";
+import { ancestorsOf, childrenOf, defaultCollapsed, TREE_COL, rowHeight } from "@/lib/research-tree";
 import { cn } from "@/lib/utils";
 import { RUN_LEAF_PATH, runDotCloud, type DotPlace } from "@/lib/run-dots";
 import { MouseHelp } from "@/components/research/MapHelp";
+import type { AppWords } from "@/lib/app-labels";
 
 
 export interface Space3DProps {
@@ -50,6 +51,8 @@ export interface Space3DProps {
 	selected: string | null;
 	/** `shift`: the click held ⇧ (the graph's "compare with" gesture). */
 	onSelect: (id: string | null, shift?: boolean) => void;
+	/** The pointer has settled on a node (before any click): warm what its panel will ask for. */
+	onWarm?: (id: string) => void;
 	/** A node drawn as selected on behalf of something inside it (a family,
 	 *  while one of its versions is open): clicking it opens it rather than
 	 *  clearing the selection. */
@@ -76,7 +79,13 @@ export interface Space3DProps {
 	hoverCard?: (n: MapNode) => boolean;
 	/** A help control beside the mouse one (the research map's "what's on the
 	 *  graph" key). */
+	/** Flat, left-to-right view (the Tree option); remount (key) to switch. */
+	flat?: boolean;
 	legend?: ReactNode;
+	/** The app's own words, for the map's help (lib/app-labels). */
+	words?: AppWords;
+	/** A control that sits first in the corner controls (the map's Tilted | Flat chip). */
+	extraControls?: ReactNode;
 }
 
 const HINT_KEY = "space3d_hint_seen_v1";
@@ -140,13 +149,58 @@ function setS(el: HTMLElement | SVGElement, prop: "opacity" | "transform" | "zIn
 	if (m[k] !== v) { m[k] = v; el.style[prop] = v; }
 }
 
+// `?mapperf=1` shows a small frame meter bottom-left: how often the map draws, what our own draw costs, and the gaps
+// between frames. Draw ms small but gaps long = the browser's compositing / GPU, not this code. Off unless asked for.
+let perfBox: HTMLDivElement | null = null;
+// The address is rewritten after load (selection, redirects), so `?mapperf=1` is remembered in this browser
+// (localStorage "map-perf"); `?mapperf=0` clears it.
+function mapPerfOn(): boolean {
+	try {
+		if (typeof location === "undefined") return false;
+		const m = /[?&]mapperf=([01])/.exec(location.search);
+		if (m) { if (m[1] === "1") localStorage.setItem("map-perf", "1"); else localStorage.removeItem("map-perf"); return m[1] === "1"; }
+		return localStorage.getItem("map-perf") === "1";
+	} catch { return false; }
+}
+let mapPerfCache = false, mapPerfAt = -1e9;
+function mapPerf(t: number): boolean {
+	if (t - mapPerfAt > 1000) { mapPerfAt = t; mapPerfCache = mapPerfOn(); if (!mapPerfCache && perfBox) { perfBox.remove(); perfBox = null; } }
+	return mapPerfCache;
+}
+const perfRing: Array<{ t: number; gap: number; draw: number }> = [];
+let perfLast = 0, perfShown = 0, perfFrozen = false;
+function perfSample(t: number, drawMs: number) {
+	perfRing.push({ t, gap: perfLast ? t - perfLast : 0, draw: drawMs });
+	perfLast = t;
+	// Ten seconds kept: the last second gives the live line, all ten the peak line (one reading catches a stutter).
+	while (perfRing.length && t - perfRing[0].t > 10000) perfRing.shift();
+	if (t - perfShown < 500) return;
+	perfShown = t;
+	if (!perfBox) {
+		perfBox = document.createElement("div");
+		perfBox.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:99999;padding:6px 8px;border-radius:6px;background:rgba(20,20,20,.88);color:white;font:11px/1.4 ui-monospace,monospace;cursor:pointer;user-select:text;white-space:pre";
+		perfBox.title = "Click to freeze the numbers (so you can select and copy them); click again to resume";
+		perfBox.addEventListener("click", () => { perfFrozen = !perfFrozen; if (perfBox) perfBox.style.outline = perfFrozen ? "2px solid gold" : ""; });
+		document.body.appendChild(perfBox);
+	}
+	if (perfFrozen) return;
+	const last = perfRing.filter((r) => t - r.t <= 1000);
+	const gaps = last.map((r) => r.gap).filter((g) => g > 0).sort((a, b) => a - b);
+	const draws = last.map((r) => r.draw).sort((a, b) => a - b);
+	const q = (a: number[], f: number) => (a.length ? a[Math.min(a.length - 1, Math.floor(a.length * f))] : 0);
+	const peakGap = Math.max(0, ...perfRing.map((r) => r.gap)), peakDraw = Math.max(0, ...perfRing.map((r) => r.draw));
+	perfBox.textContent = `map ${last.length} fps · draw p50 ${q(draws, 0.5).toFixed(1)} max ${q(draws, 1).toFixed(1)} ms\ngap p50 ${q(gaps, 0.5).toFixed(0)} max ${q(gaps, 1).toFixed(0)} ms\nlast 10 s: gap max ${peakGap.toFixed(0)} ms · draw max ${peakDraw.toFixed(1)} ms\ndpr ${window.devicePixelRatio} · ${window.innerWidth}x${window.innerHeight} · click = freeze`;
+}
+
 // Sink and float: the period range (the bob's height is BOB_UNITS, in lib/space3d —
 // labels reserve the band a dot drifts through).
+const CANVAS_MAX_PIXELS = 2.5e6;
 const BOB_MS = 5200, BOB_SPREAD_MS = 1800;
 // A mouse left still this long over empty space counts as idle (the space turns).
 const POINTER_REST_MS = 3000;
 
-export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard, legend }: Space3DProps) {
+export default function Space3D({ nodes, edges, renderCard, renderDot, describe, selected, onSelect, onWarm, reselect, lit, grow, order, height, evidence, insetBottom = 0, insetRight = 0, edgeClass, hoverCard, legend, words, extraControls, flat = false }: Space3DProps) {
+	const HOME_CAM = flat ? HOME_FLAT : HOME;
 	const insetRef = useRef(insetBottom);
 	insetRef.current = insetBottom;
 	const rightRef = useRef(insetRight);
@@ -344,14 +398,21 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		// frame's own vertical centring — only move the app to the left.
 		// …but never open with the app itself off the top or bottom.
 		const dy = Math.abs(cam.yaw) < 0.1 ? H * 0.52 - at.y : at.y < 90 ? 90 - at.y : at.y > H * 0.7 ? H * 0.7 - at.y : 0;
-		return { ...cam, focusX: cam.focusX + (wantX - at.x), focusY: cam.focusY + dy };
+		const moved = { ...cam, focusX: cam.focusX + (wantX - at.x), focusY: cam.focusY + dy };
+		// Moving the app to the left edge moved every card with it: keep the last one's label inside the box.
+		return keepRightRoom(moved, hullPts, W, H, W - rightRef.current - homeLabelRoom(W));
 	};
 	// Where the space opens (and "back to the start" returns): the app and its
 	// workflows at reading size — not the whole tree (operator, 2026-11-29).
 	const hullPts = useMemo(() => {
 		const ids = new Set(nodes.filter((n) => n.depth <= 2).map((n) => n.id));
 		const pts = [...ids].map((id) => finalPos.get(id)).filter(Boolean) as NonNullable<ReturnType<typeof finalPos.get>>[];
-		return pts.length ? pts : [...finalPos.values()];
+		const all = pts.length ? pts : [...finalPos.values()];
+		// The dots are framed, their cards hang below them: leave room under the lowest row (a workflow's card is
+		// three lines) or the last card opens cut off with blank space beneath (round 2, "Override check").
+		if (!all.length) return all;
+		const low = all.reduce((a, b) => (b.z > a.z ? b : a));
+		return [...all, { ...low, z: low.z + rowHeight("workflow") * TREE_Z * 0.6 }];
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [finalPos]);
 	const stageEl = useRef<HTMLCanvasElement>(null);
@@ -393,7 +454,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			return;
 		}
 		window.clearTimeout(hoverLeaveTimer.current);
-		if (hoveredRef.current !== id) { hoverLockUntil.current = now + 300; setHovered(id); }
+		if (hoveredRef.current !== id) { hoverLockUntil.current = now + 300; setHovered(id); onWarm?.(id); }
 	};
 	const leaveNode = (id: string) => {
 		if (hoverPending.current === id) hoverPending.current = null;
@@ -411,7 +472,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	// Mutable scene state, read by the frame loop.
 	const s = useRef({
 		W: 0, H: 0,
-		cam: { ...HOME } as Camera,
+		cam: { ...HOME_CAM } as Camera,
 		// Large camera moves (fly-to, fly back, Show everything, zoom buttons,
 		// arrow keys) settle on a SPRING toward camTarget (2026-11-26, "large
 		// motion needs spring"); direct manipulation clears it and moves 1:1.
@@ -423,7 +484,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		zoomGoal: null as null | { zoom: number; x: number; y: number },
 		// The camera the node springs were last placed for (see draw()).
 		springCam: null as null | Camera,
-		lastInput: 0, hover: false, lastPointerMove: 0, rampT: 0, lastT: 0, dt: 16,
+		lastInput: 0, hover: false, lastPointerMove: 0, rampT: 0, lastT: 0, lastDrawAt: 0, lastDeclutterAt: 0, leafFade: 1, dt: 16,
 		// Parked: the reader zoomed in or moved the space to look at something, so
 		// it holds still (no idle turning) until Show everything or a zoom back out
 		// to the overview (2026-11-26: "when zoom can show more, not rotate").
@@ -458,7 +519,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			// shrinking the window left the space at the old zoom, off-centre and
 			// at the wrong ratio (user, 2026-11-25). Instant — no fly on resize.
 			if (s.current.W) {
-				s.current.cam = aim.current(s.current.framed ? s.current.cam : HOME, s.current.W, s.current.H);
+				s.current.cam = aim.current(s.current.framed ? s.current.cam : HOME_CAM, s.current.W, s.current.H);
 				s.current.camTarget = null; s.current.camVel = { ...ZERO_VEL };
 				s.current.parked = false; // a re-frame is a fresh view
 				s.current.framed = true;
@@ -472,7 +533,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	// Where the camera should be for what is selected (or the whole space) at
 	// size W×H — used by the fly-to and by every resize. Rebuilt each render, so
 	// it always sees the current selection.
-	const aim = useRef<(cam: Camera, W: number, H: number) => Camera>(() => HOME);
+	const aim = useRef<(cam: Camera, W: number, H: number) => Camera>(() => HOME_CAM);
 	aim.current = (cam, W, H) => {
 		// Beside the panel the camera follows the END of the path — the picked
 		// node and what hangs off it; the app may sit off the left edge, its edge
@@ -490,7 +551,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			// Beside the panel: room for the labels right of the outermost dots.
 			? frameCamera(pts, facing, W, H, boxAbove({ top: 56, bottom: 0.9, margin: side ? 70 : 110 }, H, insetRef.current, side ? rightRef.current + 110 : 0))
 			: (() => {
-				const home = openOnApp(frameCamera(hullPts, { ...cam }, W, H, boxAbove(HOME_BOX, H, insetRef.current, rightRef.current)), W, H);
+				const home = openOnApp(frameCamera(hullPts, { ...cam }, W, H, boxAbove(HOME_BOX, H, insetRef.current, rightRef.current + homeLabelRoom(W))), W, H);
 				s.current.homeZoom = home.zoom; // the overview's zoom: zooming back to it un-parks
 				return home;
 			})();
@@ -518,7 +579,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		st.lastInput = performance.now();
 		kick.current();
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [litKey, pos, reduced, selected, insetRight, height, hullPts]);
+	}, [litKey, pos, reduced, selected, insetRight, insetBottom, height, hullPts]);
 
 	// The frame loop.
 	useEffect(() => {
@@ -542,6 +603,13 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		dotLabels.current.clear();
 		const frame = (t: number) => {
 			st.raf = 0;
+			// Only the ambient drift is moving (nothing touched for 1.2 s, no pointer over the map, no zoom or growth in
+			// flight): a 5 s bob looks the same at 20 fps, and the frame (~900 attribute writes and the label pass) costs
+			// half as much. The frame work competes with React's on every node click (2026-12-17, My Serving Lab: 1.1 s of
+			// a 5 s window at 4x CPU).
+			if (t - st.lastDrawAt < 44 && t - st.lastInput > 1200 && !st.hover && !st.drag && !st.pinch && !st.zoomGoal && !st.camTarget && !st.rampT
+				&& !(grow && !reduced && t - st.bornAt < 2600) && !document.hidden) { st.raf = requestAnimationFrame(frame); return; }
+			st.lastDrawAt = t;
 			const dt = Math.min(50, t - (st.lastT || t));
 			st.lastT = t;
 			st.dt = dt || 16;
@@ -580,7 +648,10 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			if (st.rampT > 0) { st.cam = { ...st.cam, yaw: st.cam.yaw + AUTO_ROTATE_RAD_PER_MS * dt * easeInOutCubic(st.rampT) }; moving = true; }
 			if (wantTurn && st.rampT < 1) moving = true;
 			const growing = grow && !reduced && t - st.bornAt < 2600;
+			const perfOnNow = mapPerf(t);
+			const d0 = perfOnNow ? performance.now() : 0;
 			draw(t);
+			if (perfOnNow) perfSample(t, performance.now() - d0);
 			// The drift keeps the loop alive whenever motion is allowed.
 			if ((moving || growing || wantTurn || !reduced) && !document.hidden) st.raf = requestAnimationFrame(frame);
 		};
@@ -596,7 +667,10 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			const g = cv?.getContext("2d");
 			if (!cv || !g) return;
 			const C = stageColors(colorProbe.current);
-			const dpr = Math.min(2, window.devicePixelRatio || 1);
+			// The floor is soft light and faint lines: past ~2.5 megapixels of backing store a retina window's canvas costs
+			// more to hand to the compositor each frame (~29 ms at 6 MP, software raster) than the extra sharpness is worth
+			// (2026-12-17, operator: "camera transition is lagging"). Never below 1 device pixel per CSS pixel.
+			const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1, Math.sqrt(CANVAS_MAX_PIXELS / Math.max(1, W * H))));
 			const pw = Math.round(W * dpr), ph = Math.round(H * dpr);
 			if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
 			g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -707,6 +781,15 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			const { W, H, cam } = st;
 			const ui = uiScale(W, H);
 			if (!W) return;
+			// While the camera moves (a glide, a zoom, a drag, a pinch) the frame does less (2026-12-17, operator: "any
+			// simplification during motion?" → "1, 2, 3"): what is off screen is not written, a link's flowing light waits,
+			// and the run leaves fade out and back in once it settles. Everything is drawn in full the frame it stops.
+			const motion = !!(st.camTarget || st.zoomGoal || st.drag || st.pinch);
+			{
+				const want = motion ? 0 : 1, diff = want - st.leafFade;
+				st.leafFade = Math.abs(diff) < 0.01 ? want : st.leafFade + diff * Math.min(1, st.dt / (motion ? 110 : 260));
+			}
+			const offScreen = (x: number, y: number, mx: number, my: number) => x < -mx || x > W + mx || y < -my || y > H + my;
 			const proj = new Map<string, ReturnType<typeof project>>();
 			const world = new Map<string, { x: number; y: number; z: number }>();
 			for (const [id, p] of pos) {
@@ -809,6 +892,8 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const el = cardEls.current.get(n.id);
 				const p = proj.get(n.id);
 				if (!el || !p) continue;
+				// Off screen by more than a panel's reach: nothing to see, so nothing is written until it comes back.
+				if (motion && offScreen(p.x, p.y, 420, 320)) continue;
 				const cue = depthCue(p.scale, cam.zoom);
 				const dim = !!lit && !lit.has(n.id);
 				const born = fadeByOrder && grow && !reduced ? Math.max(0, Math.min(1, (t - st.bornAt - (order?.get(n.id) ?? 0) * 70) / 380)) : 1;
@@ -844,11 +929,19 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				setS(el, "filter", "none");
 				setS(el, "visibility", p.visible && out > 0.01 ? "visible" : "hidden");
 			}
-			declutter(proj, t);
+			// Labels are placed from each node's REST point (the bob is taken back out), so while only the ambient drift
+			// moves them the placement can't change: redo it every ~130 ms, and every frame in the 1.2 s after any input,
+			// selection or data change (2026-12-17: ~25% of the frame at idle).
+			// Moving (a glide, a drag, hover): at most every 30 ms, so every other frame at 60 fps and every frame when frames
+			// are slow already; resting: every ~130 ms.
+			const busy = t - st.lastInput < 1200 || st.hover || st.drag || st.pinch || st.zoomGoal || st.camTarget;
+			if (t - st.lastDeclutterAt > (busy ? 30 : 130)) { st.lastDeclutterAt = t; declutter(proj, t); }
 			for (const e of edges) {
 				const ln = edgeEls.current.get(e.id);
 				const a = proj.get(e.source), b = proj.get(e.target);
 				if (!ln || !a || !b) continue;
+				// Both ends off the same side of the window: the link can't cross it.
+				if (motion && ((a.x < -120 && b.x < -120) || (a.x > W + 120 && b.x > W + 120) || (a.y < -120 && b.y < -120) || (a.y > H + 120 && b.y > H + 120))) continue;
 				// A tree branch at right angles, flat on the table (2026-12-07, operator:
 				// "90 degree angles" → "need some perspective" → "just do flat"): each run
 				// follows the table's columns or rows at the parent's height, projected,
@@ -903,7 +996,8 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				setS(ln, "opacity", String(((lit ? (onPath ? 1 : 0.3) : 0.55 + 0.4 * cue.near) * born * out).toFixed(3)));
 				const sm = streamEls.current.get(e.id);
 				// The flow runs down the branch's centre (on the selected path too).
-				if (sm) { setA(sm, "d", d); setS(sm, "opacity", String(((lit ? (onPath ? 0.95 : 0.12) : 0.55 + 0.4 * cue.near) * born * out).toFixed(3))); sm.style.strokeWidth = ((1.4 + 0.7 * cue.near) * ui).toFixed(2); }
+				if (sm && motion && !onPath) setS(sm, "opacity", "0");
+				else if (sm) { setA(sm, "d", d); setS(sm, "opacity", String(((lit ? (onPath ? 0.95 : 0.12) : 0.55 + 0.4 * cue.near) * born * out).toFixed(3))); sm.style.strokeWidth = ((1.4 + 0.7 * cue.near) * ui).toFixed(2); }
 				if (e.dashed) ln.style.strokeWidth = ((onPath ? 2 : 1.1 + 0.6 * cue.near) * ui).toFixed(2);
 				const halo = haloEls.current.get(e.id);
 				if (halo) { setA(halo, "d", d); setS(halo, "opacity", String((0.55 * born).toFixed(3))); }
@@ -911,7 +1005,9 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				// The route's midpoint (by length) carries the label.
 				if (lb) { setA(lb, "x", mx.toFixed(1)); setA(lb, "y", (my - 6).toFixed(1)); }
 			}
-			particles.forEach((pt, i) => {
+			// The run leaves (about 180 transform writes a frame) fade out while the camera moves and back in when it settles;
+			// fully faded, they are not touched at all.
+			if (!(motion && st.leafFade === 0)) particles.forEach((pt, i) => {
 				const c = particleEls.current[i];
 				const w = world.get(pt.node);
 				if (!c || !w) return;
@@ -937,7 +1033,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 					const s = base * (pt.live ? 1 + 0.3 * (0.5 + 0.5 * Math.sin(t / 380 + cl.phase)) : 1);
 					const a = (cl.tilt + (reduced ? 0 : cl.sway * Math.sin(t / (cl.period * 0.6) + cl.phase))) * 180 / Math.PI;
 					setA(c, "transform", `translate(${q.x.toFixed(1)} ${q.y.toFixed(1)}) rotate(${a.toFixed(1)}) scale(${s.toFixed(2)})`);
-					setS(c, "opacity", String((q.visible ? (dimP ? 0.06 : 0.35 + 0.55 * cue.near) * bornP : 0).toFixed(3)));
+					setS(c, "opacity", String((q.visible ? (dimP ? 0.06 : 0.35 + 0.55 * cue.near) * bornP * st.leafFade : 0).toFixed(3)));
 					return;
 				}
 				setA(c, "cx", q.x.toFixed(1)); setA(c, "cy", q.y.toFixed(1));
@@ -1021,7 +1117,11 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 					items.set(n.id, it);
 				}
 				it.order = nodeIndex.get(n.id) ?? 0;
-				it.rank = labelRank(n.kind, n.depth, { selected: n.id === selected, onPath: !!lit?.has(n.id) });
+				// The selected workflow's "Add a workflow" leaf counts as on its path: it is the next thing to press
+				// there, and the guide rings it (graph.add_workflow). Off the lit path its name was hidden, and the ring
+				// circled an empty space (2026-12-20).
+				const addHere = n.kind === "add" && !!selected && n.parent === selected;
+				it.rank = labelRank(n.kind, n.depth, { selected: n.id === selected, onPath: !!lit?.has(n.id) || addHere });
 				it.fixed = false; it.now = false; it.off = false; it.lab = null;
 				if (el.dataset.full !== undefined) {
 					// A card opened by HOVER sits on top (z) over an opaque face and
@@ -1047,7 +1147,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				// drop their label (depth of field) unless their experiment is in play.
 				const inPlay = lit?.has(n.id) || (n.parent && selected === n.parent);
 				const quiet = n.kind === "version" && !inPlay && depthCue(pb.scale, cam0.zoom).near < 0.35;
-				const off = !!lit && !lit.has(n.id);
+				const off = !!lit && !lit.has(n.id) && !addHere;
 				// Always RIGHT of the dot — a label never changes side (moving to the
 				// other side when blocked read as constant flipping).
 				labelBox(it.box, x, y, lab.m, size, driftEnvelope(pb.scale, cam0.pitch, !!o, env));
@@ -1175,7 +1275,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	};
 	const reset = () => {
 		const st = s.current;
-		const to = openOnApp(frameCamera(hullPts, HOME, st.W, st.H, boxAbove(HOME_BOX, st.H, insetRef.current, rightRef.current)), st.W, st.H);
+		const to = openOnApp(frameCamera(hullPts, HOME_CAM, st.W, st.H, boxAbove(HOME_BOX, st.H, insetRef.current, rightRef.current + homeLabelRoom(st.W))), st.W, st.H);
 		st.homeZoom = to.zoom;
 		st.parked = false;
 		if (reduced) st.cam = to; else springTo(to);
@@ -1183,6 +1283,19 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		onSelect(null);
 		kick.current();
 	};
+	// A node that appears while the detail panel is open (a version just made, a suggestion) must not land under the
+	// panel: pan just far enough left to keep it inside the visible box. Only for nodes new since the last render, so
+	// a camera the user placed is never fought.
+	const seenIds = useRef<Set<string> | null>(null);
+	useEffect(() => {
+		const prev = seenIds.current;
+		seenIds.current = new Set(nodes.map((n) => n.id));
+		const st = s.current;
+		if (!prev || !st.framed || !st.W || rightRef.current <= 0) return;
+		const fresh = nodes.filter((n) => !prev.has(n.id)).map((n) => pos.get(n.id)).filter(Boolean) as NonNullable<ReturnType<typeof pos.get>>[];
+		if (fresh.length) stepTo((c) => keepRightRoom(c, fresh, st.W, st.H, st.W - rightRef.current - homeLabelRoom(st.W)));
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [nodes, pos]);
 	// Drag turns the space; shift-drag, the right or middle button, or two
 	// fingers move it (two fingers also pinch to zoom).
 	const startPinch = () => {
@@ -1282,7 +1395,24 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	};
 
 	// The reserved corners change with the hint and the "Paused" chip.
-	useLayoutEffect(() => { measureReserved(); kick.current(); }, [hint, parkedUi]);
+	// The how-to line sits left of the corner controls, or under them when they leave it too little room (2026-12-20,
+	// 390 px phone: the controls row with "Tilted / Flat" is ~280 px wide and the line ran under it — it reserved a
+	// fixed 160 px). Measured, so extra controls and their labels move it too.
+	const [hintPlace, setHintPlace] = useState<{ right: number } | { top: number }>({ right: 160 });
+	useLayoutEffect(() => {
+		const ctl = controlsEl.current, box = ctl?.parentElement;
+		if (!hint || !ctl || !box || typeof ResizeObserver === "undefined") return;
+		const place = () => {
+			const right = ctl.offsetWidth + 16;
+			const next = box.clientWidth - right - 8 >= 200 ? { right } : { top: ctl.offsetTop + ctl.offsetHeight + 6 };
+			setHintPlace((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
+		};
+		place();
+		const ro = new ResizeObserver(place);
+		ro.observe(ctl); ro.observe(box);
+		return () => ro.disconnect();
+	}, [hint]);
+	useLayoutEffect(() => { measureReserved(); kick.current(); }, [hint, parkedUi, hintPlace]);
 
 	// Re-render cards when selection changes (their content shows it).
 	useEffect(() => { force((x) => x + 1); }, [selected]);
@@ -1303,7 +1433,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 			onPointerEnter={() => { s.current.hover = true; s.current.lastPointerMove = performance.now(); }}
 			onPointerLeave={() => { s.current.hover = false; s.current.lastInput = performance.now(); kick.current(); }}
 			onClick={(e) => { if (e.target === e.currentTarget && !suppressClick.current) onSelect(null); }}
-			className={`space3d relative overflow-hidden rounded-xl border border-ink-200 select-none touch-none ${panning ? "cursor-move" : "cursor-grab active:cursor-grabbing"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50`}
+			className={`space3d relative overflow-hidden rounded-xl border border-ink-200 select-none touch-none ${panning ? "cursor-move" : "cursor-default active:cursor-move"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50`}
 			style={{ height }}
 		>
 			<canvas ref={stageEl} className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden />
@@ -1329,7 +1459,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 							)}
 							<path
 								ref={(el) => { if (el) edgeEls.current.set(e.id, el); else edgeEls.current.delete(e.id); }}
-								className={cn(leaf ? "stroke-ink-300 space3d-edge-dashed opacity-60" : onPath ? "stroke-plum-600 space3d-edge-flow" : e.dashed ? "stroke-ink-400 space3d-edge-dashed" : (edgeClass?.(e) ?? "stroke-plum-300"))}
+								className={cn(leaf ? "stroke-ink-300 space3d-edge-dashed opacity-60" : onPath ? "stroke-plum-600 space3d-edge-flow" : e.dashed ? "stroke-ink-500 space3d-edge-dashed" : (edgeClass?.(e) ?? "stroke-plum-400"))}
 								fill="none"
 								strokeWidth={onPath ? 1.75 : 1}
 								strokeLinecap="round"
@@ -1420,21 +1550,28 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				);
 			})}
 			<div ref={controlsEl} className="absolute right-2 top-2 flex items-center gap-1 z-[6000]" onPointerDown={(e) => e.stopPropagation()}>
+				{extraControls}
 				<CtlButton label="Zoom in" onClick={() => zoomStep(1.2)}><Plus className="w-3.5 h-3.5" /></CtlButton>
 				<CtlButton label="Zoom out" onClick={() => zoomStep(1 / 1.2)}><Minus className="w-3.5 h-3.5" /></CtlButton>
 				<CtlButton label="Back to the start" onClick={reset}><RotateCcw className="w-3.5 h-3.5" /></CtlButton>
 				{legend}
-				<MouseHelp />
+				<MouseHelp words={words} />
 			</div>
 			{/* How to use it — until the first time you do. */}
 			{/* On a card-coloured backing, and no label sits under it (reserved). */}
 			{hint && (
-				<div ref={hintEl} className="absolute left-2 right-40 top-2 z-[6000] w-fit rounded-md bg-card/90 px-1.5 py-0.5 text-nano text-ink-600 pointer-events-none transition-opacity">
-					Drag to move · scroll or pinch to zoom · right-drag to tilt · click a dot to open it
+				<div ref={hintEl} style={"right" in hintPlace ? { right: hintPlace.right, top: 8 } : { right: 8, top: hintPlace.top }} data-map-hint
+					className="absolute left-2 z-[6000] w-fit rounded-md bg-card/90 px-1.5 py-0.5 text-nano text-ink-600 pointer-events-none transition-opacity">
+					{mapHintWords(coarsePointer())}
 				</div>
 			)}
 		</div>
 	);
+}
+
+/** A touch screen (no hover, a finger for a pointer): the hint says touch gestures there. */
+function coarsePointer(): boolean {
+	try { return window.matchMedia("(pointer: coarse)").matches || window.matchMedia("(hover: none)").matches; } catch { return false; }
 }
 
 function CtlButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {

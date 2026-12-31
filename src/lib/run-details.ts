@@ -11,6 +11,8 @@
 //     writes ~100 numbers: power, energy, VRAM and KV peaks, latencies, the engine it ran),
 //     the run's memory peak and limit, its LLM cost by model.
 
+import { dollarWords, notionalPart } from "./spend";
+
 export interface RunMeasurement {
 	key: string;
 	instrument?: string;
@@ -100,12 +102,30 @@ const secs = (iso?: string | null): number | null => {
 };
 
 /** "a3f4…/mlsys-research.simulate" → "Simulate"; a title wins. */
-export function measurementName(m: Pick<RunMeasurement, "title" | "instrument" | "service">): string {
+export function measurementName(m: Pick<RunMeasurement, "title" | "instrument" | "service">, titles?: ReadonlyMap<string, string>): string {
 	if (m.title) return m.title;
+	// A command service of the app itself has no catalog row, so identity sends no title; the app's own listing
+	// (GET /me/measure/instruments?app=) has it: onboarding.grade_case → "Consulting case grader".
+	for (const k of [m.instrument, m.service]) {
+		if (!k) continue;
+		const t = titles?.get(k) ?? titles?.get(k.split("/").pop() ?? "");
+		if (t) return t;
+	}
 	const raw = (m.instrument || m.service || "").split("/").pop() || "";
 	const tail = raw.includes(".") ? raw.slice(raw.lastIndexOf(".") + 1) : raw;
 	const words = tail.replace(/[-_]+/g, " ").trim();
 	return words ? words[0].toUpperCase() + words.slice(1) : "A measurement";
+}
+
+/** A measurement's version in words: "0.2.35", "v1.4". A command service is versioned `<app>@<app version>`
+ *  ("onboarding@0.2.35" read "vonboarding@0.2.35"); the app is the service's own, so only its number is said.
+ *  Content hashes are not a version worth showing. */
+export function measurementVersionWords(v?: string | null): string {
+	if (!v) return "";
+	const at = v.lastIndexOf("@");
+	const n = (at > 0 ? v.slice(at + 1) : v).trim();
+	if (!n || /^(sha256:|[0-9a-f]{16,})/i.test(n)) return "";
+	return /^\d/.test(n) ? `v${n}` : n;
 }
 
 export type MeasurementState = "waiting" | "running" | "done" | "failed" | "cancelled";
@@ -141,6 +161,35 @@ export function servedWords(outcome?: string): string {
 		case "fresh": case "submitted": return "measured for this run";
 		default: return "";
 	}
+}
+
+/** The part of a measurement's dollars that is device time at the platform's rates (notional: nothing is billed). */
+export function measurementNotionalUsd(m: Pick<RunMeasurement, "cost_usd" | "gpu_s" | "cpu_s" | "gpu_type">): number {
+	return notionalPart({ cost_usd: m.cost_usd ?? 0, gpu_s: m.gpu_s ?? 0, cpu_s: m.cpu_s ?? 0, gpu_type: m.gpu_type });
+}
+
+/** One measurement's cost cell, and whether it was charged (round 15: "$0.02 notional" gave no way to tell):
+ *  "free" with "nothing charged" for a reused or zero-cost one; "$0.0200" with "not charged" when all of it is device
+ *  time at platform rates; "of it not charged" when part is; "charged (model calls)" only for a measurement that spent
+ *  model tokens and has money beyond its device time; no note when the data does not say. */
+export function measurementCostWords(m: Pick<RunMeasurement, "cost_usd" | "gpu_s" | "cpu_s" | "gpu_type" | "tokens_in" | "tokens_out" | "outcome" | "reused">): { text: string; note: string } {
+	if (measurementReused(m)) return { text: "free", note: "reused, nothing charged" };
+	const cost = m.cost_usd ?? null;
+	if (cost == null) return { text: "\u2014", note: "" };
+	if (!(cost > 0)) return { text: "free", note: "nothing charged" };
+	const notional = measurementNotionalUsd(m);
+	const billed = cost - notional;
+	const text = `$${cost.toFixed(4)}`;
+	if (billed < 0.005) return { text, note: "not charged" };
+	if (notional >= 0.005) return { text, note: `$${notional.toFixed(2)} of it not charged` };
+	return { text, note: (m.tokens_in || m.tokens_out) ? "charged (model calls)" : "" };
+}
+
+/** The run's services total in one line: "$0.04 (not charged)" / "$1.52 ($0.03 of it notional)" (spend.dollarWords). */
+export function measurementsCostWords(ms: RunMeasurement[]): string {
+	const fresh = ms.filter((m) => !measurementReused(m));
+	const cost = fresh.reduce((a, m) => a + (m.cost_usd || 0), 0);
+	return cost > 0 ? dollarWords(cost, fresh.reduce((a, m) => a + measurementNotionalUsd(m), 0)) : "";
 }
 
 export interface UsageTotals { gpu_s: number; cpu_s: number; cost_usd: number; tokens: number; measured: number; cached: number }
@@ -361,10 +410,32 @@ export const PRESS_STARTING_S = 30 * 60;
 
 export function resolveRun(
 	ts: string,
-	cycles: Array<{ ts: string; in_flight?: boolean; running?: boolean; queued?: boolean }> | null,
+	allCycles: Array<{ ts: string; in_flight?: boolean; running?: boolean; queued?: boolean; branch_label?: string | null; intent_id?: string }> | null,
 	nowSec: number,
+	/** The version the address is about. A batch of runs is pressed in one second, so a time alone names all of
+	 *  them (12 cards opened whichever run was listed first); with a version, only that version's runs are
+	 *  candidates, and until one is listed the press is "starting", never another version's run. */
+	version?: string | null,
+	/** What lum.id said about THIS press: the run request's id (Run's answer, `?intent=`) and, once the runner has
+	 *  named it, the run's own id (/me/runs/measurements `run_id` → its ts). Followed before any guess by time:
+	 *  the press time is the browser's or identity's clock, and the runner names the run seconds later
+	 *  (053019Z pressed, 053022Z made; the page read 053019Z and said "Couldn't read this run's steps"). */
+	follow?: { intent?: string | null; runTs?: string | null },
 ): RunResolution {
-	if (cycles === null) return { kind: "reading" };
+	if (allCycles === null) return { kind: "reading" };
+	if (follow?.runTs) {
+		const own = allCycles.find((c) => c.ts === follow.runTs);
+		if (own) return own.in_flight || own.queued ? { kind: "live", ts: own.ts } : { kind: "run", ts: own.ts };
+	}
+	if (follow?.intent) {
+		const own = allCycles.find((c) => (c as { intent_id?: string }).intent_id === follow.intent);
+		if (own) return own.in_flight || own.queued || own.running ? { kind: "live", ts: own.ts } : { kind: "run", ts: own.ts };
+	}
+	const cycles = version ? allCycles.filter((c) => c.branch_label === version) : allCycles;
+	if (version && !cycles.length) {
+		const p0 = cycleSeconds(ts);
+		return p0 != null && nowSec - p0 >= 0 && nowSec - p0 < PRESS_STARTING_S ? { kind: "starting" } : { kind: "lookup", ts };
+	}
 	const exact = cycles.find((c) => c.ts === ts);
 	if (exact) return exact.in_flight || exact.queued ? { kind: "live", ts } : { kind: "run", ts };
 	const p = cycleSeconds(ts);
@@ -387,6 +458,13 @@ export function resolveRun(
 	if (running) return { kind: "run", ts: running };
 	if (nowSec - p >= 0 && nowSec - p < PRESS_STARTING_S) return { kind: "starting" };
 	return { kind: "lookup", ts };
+}
+
+/** The run's folder name (its ts) from a full run id: "scheduled:onboarding:solve_case:20261220T053022Z" →
+ *  "20261220T053022Z". Null for anything else (an intent uuid, a command's "cmd:<key>"). */
+export function runIdTs(runId: string | null | undefined): string | null {
+	const m = /^scheduled:[^:]+:[^:]*:(\d{8}T\d{6}Z(?:-\d+)?)$/.exec((runId || "").trim());
+	return m ? m[1] : null;
 }
 
 // ── live step progress (LumidOS run_progress.py → identity → /me/runs/measurements `steps`) ─────────
@@ -421,8 +499,29 @@ export interface StepProgress {
 
 const fmtN = (v: number) => (Number.isInteger(v) ? String(v) : String(+v.toFixed(2)));
 
+/** The GPU an open measurement of this run is placed on, as a person says it ("RTX 5080", "2× H200"); "" when none is. */
+export function liveGpuOf(items: RunMeasurement[] | null | undefined): string {
+	const placed = [...(items || []).filter((m) => !m.settled_at)].reverse().find((m) => m.placement?.gpu);
+	const p = placed?.placement;
+	return p?.gpu ? `${(p.gpus ?? 0) > 1 ? `${p.gpus}× ` : ""}${p.gpu}` : "";
+}
+
+/** LumidOS words a request "Asked <owner-id>/<app>.<service> to measure" (round 15: the owner's uuid showed on the
+ *  panel). Said as what is happening: "Measuring on RTX 5080" when the GPU is known, else "Measuring with <service>"
+ *  (its name from the reference's last part, "gpu_run" → "gpu run"); never an owner id, a uuid or a dotted id. Any
+ *  other text is left alone. */
+export function measuringWords(text: string, gpu = ""): string {
+	const m = /^Asked\s+(\S+)\s+to measure$/i.exec(text.trim());
+	if (!m) return text;
+	if (gpu) return `Measuring on ${gpu}`;
+	const tail = m[1].slice(m[1].lastIndexOf("/") + 1);
+	const raw = tail.slice(tail.lastIndexOf(".") + 1);
+	const name = raw.replace(/[_-]+/g, " ").trim();
+	return name && !/^[0-9a-f-]{8,}$/i.test(raw) ? `Measuring with ${name}` : "Measuring";
+}
+
 /** A step's progress in words — "12 of 40 inputs · about 5 min left", "Step 2 of 5 · propose", "#2 in line for Fleet GPU". */
-export function stepProgressWords(p: StepProgress | null | undefined): string {
+export function stepProgressWords(p: StepProgress | null | undefined, opts: { gpu?: string } = {}): string {
 	if (!p) return "";
 	const d = typeof p.done === "number" && Number.isFinite(p.done) ? p.done : null;
 	const t = typeof p.total === "number" && Number.isFinite(p.total) && p.total > 0 ? p.total : null;
@@ -431,7 +530,7 @@ export function stepProgressWords(p: StepProgress | null | undefined): string {
 	if (unit === "steps" && d != null && t != null) count = `Step ${Math.min(Math.floor(d) + 1, Math.floor(t))} of ${Math.floor(t)}`;
 	else if (d != null && t != null) count = `${fmtN(d)} of ${fmtN(t)}${unit ? ` ${unit}` : ""}`;
 	else if (d != null) count = `${fmtN(d)}${unit ? ` ${unit}` : ""}`;
-	const text = typeof p.text === "string" ? p.text.trim() : "";
+	const text = typeof p.text === "string" ? measuringWords(p.text.trim(), opts.gpu) : "";
 	return [count, text].filter(Boolean).join(" · ");
 }
 
@@ -461,19 +560,38 @@ export function liveStepSeconds(s: LiveStep, now = Date.now() / 1000): number | 
 	return null;
 }
 
-/** One line for where the run is: "Step 3 of 6 · gpu, running · 12 of 40 inputs" / "5 of 6 steps done" / "" without steps. */
-export function liveStepsLine(steps: LiveStep[] | null | undefined): string {
+/** A wait in words for a live line: "45 s", "7 min 30 s", "1 h 5 min". */
+export function liveWaitWords(sec: number): string {
+	const s = Math.max(0, Math.round(sec));
+	if (s < 60) return `${s} s`;
+	if (s < 3600) { const m = Math.floor(s / 60), r = s % 60; return r && m < 10 ? `${m} min ${r} s` : `${m} min`; }
+	const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+	return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+/** One line for where the run is: "Step 3 of 6 · gpu, running · 12 of 40 inputs" / "5 of 6 steps done" / "" without steps.
+ *  With `now`, the running step says how long it has run, and a progress line older than a minute says when it was
+ *  said: "Step 3 of 4 · act, running 7 min 30 s · asking lum.id for a GPU sandbox (said 7 min ago)" (2026-12-20,
+ *  onboarding pass #7: the same words sat for 7.5 min with no time, so nobody could tell a wait from a hang). */
+export function liveStepsLine(steps: LiveStep[] | null | undefined, opts: { finished?: boolean; gpu?: string; now?: number } = {}): string {
 	if (!steps?.length) return "";
 	const n = steps.length;
 	const i = steps.findIndex((s) => s.status === "running");
 	if (i >= 0) {
-		const how = stepProgressWords(steps[i].progress);
-		return `Step ${i + 1} of ${n} · ${steps[i].id}, running${how ? ` · ${how}` : ""}`;
+		const st = steps[i];
+		const how = stepProgressWords(st.progress, { gpu: opts.gpu });
+		const ran = opts.now != null ? liveStepSeconds(st, opts.now) : null;
+		const age = opts.now != null ? stepProgressAge(st.progress, opts.now) : null;
+		const said = how && age != null && age >= 60 ? ` (said ${liveWaitWords(age)} ago)` : "";
+		return `Step ${i + 1} of ${n} · ${st.id}, running${ran != null ? ` ${liveWaitWords(ran)}` : ""}${how ? ` · ${how}${said}` : ""}`;
 	}
 	const failed = steps.find((s) => s.status === "failed");
 	if (failed) return `${failed.id} failed`;
 	const done = steps.filter((s) => s.status === "done" || s.status === "reused" || s.status === "filtered").length;
-	return done === n ? `All ${n} steps done` : `${done} of ${n} steps done`;
+	// Every step reports done while the run is still in flight (a GPU job it submitted runs on): not "All 4 steps
+	// done" (R15 bug 6). Only a finished run says that.
+	if (done === n) return opts.finished ? `All ${n} steps done` : `All ${n} steps reported done — the run is still finishing`;
+	return `${done} of ${n} steps done`;
 }
 
 /** The steps as the run page reads them: unknown statuses dropped, at most 60. */

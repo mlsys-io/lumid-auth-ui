@@ -43,3 +43,22 @@ export function useExperimentRows(app: string, id: string): MeExperimentRow[] | 
 	useStudioRefetch(["experiments", "runs"], () => { load(); });
 	return rows;
 }
+
+/** Warm an experiment before it is opened (the pointer rests on its node): its rows are read and kept, and the app's
+ *  queue, which its answer table asks for on mount, is read and held a few seconds. Nothing is drawn by this. */
+export function warmExperiment(app: string, id: string): void {
+	readRows(app, id).catch(() => {});
+	void queueSoon(app);
+}
+
+const queueKept = new Map<string, { at: number; p: ReturnType<typeof me.appQueue> }>();
+/** The app's queue, the last read if it is under `maxAgeMs` old (default 6 s), else a fresh one. A refetch after a
+ *  studio event passes 0: a run just pressed must show at once. */
+export function queueSoon(app: string, maxAgeMs = 6000): ReturnType<typeof me.appQueue> {
+	const hit = queueKept.get(app);
+	if (hit && Date.now() - hit.at < maxAgeMs) return hit.p;
+	const p = me.appQueue(app);
+	queueKept.set(app, { at: Date.now(), p });
+	p.catch(() => { if (queueKept.get(app)?.p === p) queueKept.delete(app); });
+	return p;
+}

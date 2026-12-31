@@ -332,7 +332,7 @@ check("a measure reply in words: waiting, running, reused, failed, not run", () 
 	ok(/Waiting for a free slot: 4 of your/.test((tryPhase({ status: "waiting", reason: "4 of your measurements are already running (limit 4)", retry_after: 30 }, 1) as { words: string }).words), "reason said");
 	eq((tryPhase({ status: "running", key: "k", retry_after: 5 }, 14, 120) as { words: string }).words, "Running… 14 s so far (it stops after 2 min).");
 	const done = tryPhase({ status: "succeeded", key: "k", result: { value: { p50: 3 }, reused: false, usage: { cpu_s: 6, cost_usd: 0.00003, metered: "measured" } } }, 20) as Extract<TryPhase, { phase: "done" }>;
-	eq([done.reused, done.usage, done.tookWords], [false, "6 CPU-s · <$0.01 notional", "Took 20 s."]);
+	eq([done.reused, done.usage, done.tookWords], [false, "6 CPU-s · <$0.01 (not charged)", "Took 20 s."]);
 	const reused = tryPhase({ status: "succeeded", result: { value: {}, reused: true, usage: { cpu_s: 0, saved_cpu_s: 6, metered: "reused" } } }, 0.3) as Extract<TryPhase, { phase: "done" }>;
 	eq([reused.usage, reused.tookWords], ["Free — reused (saved 6 CPU-s)", "Answered in 1 s from an identical earlier run."]);
 	eq(tryPhase({ status: "failed", error: "the module did not finish within its limit of 60 s" }, 70), { phase: "failed", words: "the module did not finish within its limit of 60 s" });

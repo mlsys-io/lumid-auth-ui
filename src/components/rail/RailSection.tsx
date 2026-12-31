@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 
 /** The id of the rail's Summary slot; the app page portals its summary tiles into it. */
 export const RAIL_SUMMARY_ID = "rail-summary-slot";
+/** The id of the slot above Running where the app page portals its one "Goal · Best" line (2026-12-16). */
+export const RAIL_GOAL_ID = "rail-goal-slot";
 
 /** The heading of one section in the rail's top stack (Running, This week, a pinned metric): its name and counts,
  *  on one line. The stack has no tabs (2026-12-12). */

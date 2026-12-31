@@ -37,7 +37,10 @@ export interface DagParts {
 	services?: Array<{ use: string; title: string; said?: string; status?: WfNode["status"]; needs?: string[];
 		role?: "service" | "op" | "python" | "graph" | "workflow"; badge?: string;
 		/** Hover only: what the step is, in its service's or op's words. */
-		about?: string }>;
+		about?: string;
+		/** A `{module: …}` step the workflow's feedback names: it is the run's measurement, not part of the work.
+		 *  The service it runs; the card wears a "measurement" badge. */
+		measurement?: string }>;
 	/** A drawn step graph (lumilake/flowmesh projection): its op nodes and edges are drawn as they are. */
 	drawn?: WorkflowGraph | null;
 	/** A Python step, or any other steps shown as one node. */
@@ -55,6 +58,21 @@ export interface DagParts {
 // node without ports showed as a box with no lines (2026-12-08). Data and
 // Inputs only feed; the dashed placeholders say what goes there.
 const IN = [{ id: "in", kind: "data" as const }], OUT = [{ id: "out", kind: "data" as const }];
+/**
+ * What a step's card is called, and the line under it. A measurement step named for its stage of the loop
+ * (onboarding's `analyze`, which runs `grade_case`) keeps that stage's name, so the four boxes read
+ * Observe → Hypothesize → Act → Analyze; the service's own name moves to the line under it. A step named
+ * after its service (MLSys's `simulate`) keeps the service's title.
+ */
+export function stepCardTitle(stepId: string, moduleId: string | undefined, serviceTitle: string, said?: string): { title: string; said?: string } {
+	const bare = (moduleId ?? "").split(/[/.]/).pop() ?? "";
+	if (!moduleId || !stepId || stepId === bare || stepId === moduleId) return { title: serviceTitle, ...(said ? { said } : {}) };
+	const words = stepId.replace(/[_-]+/g, " ").trim();
+	const title = words.charAt(0).toUpperCase() + words.slice(1);
+	if (!title || title.toLowerCase() === serviceTitle.toLowerCase()) return { title: serviceTitle, ...(said ? { said } : {}) };
+	return { title, said: [serviceTitle, said].filter(Boolean).join(" · ") };
+}
+
 const node = (id: string, role: Extract<WfNode["kind"], { family: "lumid" }>["role"], label: string, subtitle?: string, extra: Partial<WfNode> = {}): WfNode => ({
 	id, kind: { family: "lumid", role }, label, ...(subtitle ? { subtitle } : {}),
 	params: role === "add" || id === DAG_MEASURE_NEW ? { placeholder: true } : {}, path: [],
@@ -160,7 +178,8 @@ export function workflowDag(p: DagParts, direction: "LR" | "TB" = "LR"): Workflo
 				...(s.badge ? [["Settings", s.badge] as [string, string]] : []),
 				["Runs after", runsAfter.length ? runsAfter.join(", ") : "its inputs"],
 			] };
-			nodes.push(node(id, s.role ?? "service", s.title, line || undefined, { ...(s.status ? { status: s.status } : {}), params: { hover } }));
+			nodes.push(node(id, s.role ?? "service", s.title, line || undefined, { ...(s.status ? { status: s.status } : {}), params: { hover },
+				...(s.measurement ? { badges: [{ kind: "measurement" as const, label: "measurement", title: `a separate measurement (${s.measurement}) scores the work` }] } : {}) }));
 			for (const from of parents(s, i)) { edges.push(edge(dagServiceId(from), id)); if (!after.has(s.use)) used.add(from); }
 			for (const m of all(s, i).filter((x) => measured.has(x))) late.push(edge(dagMeasureId(m), id));
 		});
@@ -219,4 +238,21 @@ export function dagPick(id: string | null): DagPick | null {
 	if (id.startsWith("lumid:measure:")) return { k: "measure", step: id.slice("lumid:measure:".length) };
 	if (id.startsWith("lumid:service:")) return { k: "service", use: id.slice("lumid:service:".length) };
 	return { k: "op", id };
+}
+
+
+/** Where a node's hover card goes, kept INSIDE the canvas (`bounds`) so it never covers the form beside it
+ *  (R15 UI/UX 10: editing a workflow, the card laid over the right-hand form). Beside the node where the canvas
+ *  has room, else under it, clamped to the canvas. Rects are viewport coordinates. */
+export function placeHoverCard(
+	node: { left: number; right: number; top: number; bottom: number },
+	bounds: { left: number; right: number } | null,
+	view: { w: number; h: number },
+	card: { w: number; gap?: number },
+): { side: "right" | "left" | "below"; left: number; low: boolean } {
+	const gap = card.gap ?? 8;
+	const lo = Math.max(8, bounds?.left ?? 0), hi = Math.min(view.w - 8, bounds?.right ?? view.w);
+	const side = hi - node.right >= card.w + gap ? "right" : node.left - lo >= card.w + gap ? "left" : "below";
+	const left = side === "right" ? node.right + gap : side === "left" ? node.left - gap - card.w : Math.max(lo, Math.min(hi - card.w, node.left));
+	return { side, left, low: (node.top + node.bottom) / 2 > view.h / 2 };
 }

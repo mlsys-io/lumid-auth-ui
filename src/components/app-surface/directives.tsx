@@ -2468,7 +2468,7 @@ function LumidWorkflow({ body }: { body: Body }) {
   }, [app, loop, wantLatest]);
   if (!app || !loop) return <ErrLine msg="lumid:workflow needs a `loop:` (and an app context)" />;
   if (!def || !Canvas) return <Loading />;
-  return <Canvas definition={def} cycle={cycle} mode="showcase" />;
+  return <Canvas definition={def} cycle={cycle} mode="showcase" app={app} />;
 }
 
 // lumid:ask — prompt chips that route into the Studio chat rail with

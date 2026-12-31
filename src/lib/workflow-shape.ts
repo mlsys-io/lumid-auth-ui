@@ -85,6 +85,49 @@ export function emptyStepGraph(text: string): boolean {
 	return ["ops", "tasks", "nodes", "steps"].every((k) => r[k] == null || (Array.isArray(r[k]) && (r[k] as unknown[]).length === 0));
 }
 
+// Keys only a step-graph file has (LumidOS sdk/apps/layout.py _GRAPH_KEYS, plus `tasks`).
+const GRAPH_KEYS = ["nodes", "graphs", "apiVersion", "stages", "edges", "ops", "tasks"];
+
+/** The one edit of a layout-v2 workflow the merged spec can't express, in words: a step graph drawn
+ *  for the whole workflow, whose file would be workflows/<id>.yaml, the workflow's own file. */
+export const OWN_FILE_WORDS = "This workflow's own file holds the workflow itself, not a step graph, so add its steps one at a time here, or change it in Claude Code or git.";
+
+/**
+ * True when `workflows/<id>.yaml` holds the WORKFLOW itself (a layout-v2 app: its title, run and
+ * steps), not a step graph. Edit used to read that path as the workflow's step graph when the
+ * workflow named none, and Save would then write a graph over the workflow's own file (2026-12-20).
+ * Mirrors LumidOS sdk/apps/layout.is_workflow_doc: `steps` as a mapping or a `run`, and no graph keys
+ * (a step graph's `steps` is a list).
+ */
+export function isWorkflowFile(text: string): boolean {
+	let o: unknown;
+	try { o = parseYaml(text); } catch { return false; }
+	if (!o || typeof o !== "object" || Array.isArray(o)) return false;
+	const r = o as Record<string, unknown>;
+	if (GRAPH_KEYS.some((k) => k in r)) return false;
+	const steps = r.steps;
+	return (steps != null && typeof steps === "object" && !Array.isArray(steps)) || typeof r.run === "string";
+}
+
+/**
+ * Edit of a layout-v2 workflow (its `workflows/<id>.yaml` is the workflow, isWorkflowFile): its steps are
+ * saved inside the merged spec, like its title and inputs, and the scheduler writes them back into that file
+ * (LumidOS #289 layout_split). Null when the save can go; else why not, in words (OWN_FILE_WORDS):
+ *   - `kind: "dag"`: a step graph drawn for the whole workflow, which would have to be workflows/<id>.yaml;
+ *   - any file sent beside the spec that is a workflow's own file (`workflows/<w>.yaml` for a workflow w of
+ *     the app): it would overwrite that workflow, and the scheduler refuses a file the spec changes too.
+ * A chain's stages, a Python step's code (commands/) and a new step graph node's own file all go through.
+ */
+export function ownFileRefusal(p: { wfId: string; kind: WorkflowShape["kind"]; files: Array<{ path: string }>; workflowIds: string[] }): string | null {
+	if (p.kind === "dag") return OWN_FILE_WORDS;
+	const own = new Set([p.wfId, ...p.workflowIds]);
+	const hit = p.files.some((f) => {
+		const m = f.path.trim().replace(/^\.?\/+/, "").match(/^workflows\/([^/]+)\.ya?ml$/);
+		return !!m && own.has(m[1]);
+	});
+	return hit ? OWN_FILE_WORDS : null;
+}
+
 /** The file a workflow's steps live in, or null (a chain or skills list lives in the spec). */
 export function stepsFile(shape: Pick<WorkflowShape, "kind" | "python" | "dag">): string | null {
 	if (shape.kind === "python" && shape.python.trim()) return `commands/${shape.python.trim()}.py`;
@@ -152,20 +195,27 @@ function setOrDelete(m: YAMLMap, key: string, value: unknown, d: Document.Parsed
 	m.set(key, d.createNode(value));
 }
 
-/**
- * Write the form back onto the one workflow entry. Only the keys the form owns
- * change: steps (its one kind), data, inputs, compute.site, compute.memory, run.
- * Legacy `loops:` entries keep their own engine block, so this refuses them
- * rather than half-write a mixed shape.
- */
-export function setWorkflowShape(text: string, wfId: string, shape: WorkflowShape): string {
-	const d = specDocument(text);
-	const w = findWorkflow(d, wfId);
-	if (!w) throw new Error(`No workflow "${wfId}" in this app's spec`);
-	if (w.has("engine") || (!w.has("id") && w.has("name"))) throw new Error(`"${wfId}" is written in the older format; change it in Manage → Spec.`);
-	const before = JSON.stringify(d.toJS());
+// One value with its keys sorted, for "is this the same node": a node keeps its YAML whatever its key order.
+const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x)
+	? Object.fromEntries(Object.keys(x as Obj).sort().map((k) => [k, (x as Obj)[k]])) : x));
 
-	// steps: only the declared kind's key changes; others it may carry are kept.
+/** A chain's nodes (`steps.workflows`): a node that is unchanged keeps its YAML (its key order, flow style
+ *  and comments), wherever it moved to, so a reorder moves lines and an edit rewrites only that node. */
+function setChain(sm: YAMLMap, nodes: unknown[], d: Document.Parsed) {
+	const cur = sm.get("workflows", true);
+	if (!isSeq(cur) || !nodes.length) { setOrDelete(sm, "workflows", nodes, d); return; }
+	const seq = cur as YAMLSeq;
+	const pool = [...seq.items];
+	const js = (x: unknown) => (isScalar(x) ? x.value : (x as { toJSON?: () => unknown })?.toJSON?.());
+	const items = nodes.map((n) => {
+		const k = pool.findIndex((x) => canon(js(x)) === canon(n));
+		return k >= 0 ? pool.splice(k, 1)[0] : d.createNode(n);
+	});
+	if (items.length === seq.items.length && items.every((x, i) => x === seq.items[i])) return;
+	seq.items = items;
+}
+
+function setSteps(w: YAMLMap, shape: WorkflowShape, d: Document.Parsed) {
 	let steps: unknown = w.get("steps", true);
 	if (!isMap(steps)) { w.set("steps", d.createNode({})); steps = w.get("steps", true); }
 	const sm = steps as YAMLMap;
@@ -183,7 +233,7 @@ export function setWorkflowShape(text: string, wfId: string, shape: WorkflowShap
 		// `steps: {dag: x}` was one line; a list of stages reads as a block.
 		if (shape.stages.some((st) => stageKind(st) !== "workflow" || Object.keys(st.inputs).length || st.needs)) sm.flow = false;
 	}
-	if (shape.kind === "chain") setOrDelete(sm, "workflows", toSpecNodes(shape.stages, measureStepId), d);
+	if (shape.kind === "chain") setChain(sm, toSpecNodes(shape.stages, measureStepId), d);
 	if (shape.kind === "module") {
 		// The service itself is chosen when the workflow is made; here only what it is called with.
 		const mi: Record<string, unknown> = {};
@@ -196,6 +246,24 @@ export function setWorkflowShape(text: string, wfId: string, shape: WorkflowShap
 		}
 		setOrDelete(sm, "inputs", mi, d);
 	}
+}
+
+/**
+ * Write the form back onto the one workflow entry. Only the keys the form owns
+ * change: steps (its one kind), data, inputs, compute.site, compute.memory, run.
+ * Legacy `loops:` entries keep their own engine block, so this refuses them
+ * rather than half-write a mixed shape.
+ */
+export function setWorkflowShape(text: string, wfId: string, shape: WorkflowShape, opts: { steps?: boolean } = {}): string {
+	const d = specDocument(text);
+	const w = findWorkflow(d, wfId);
+	if (!w) throw new Error(`No workflow "${wfId}" in this app's spec`);
+	if (w.has("engine") || (!w.has("id") && w.has("name"))) throw new Error(`"${wfId}" is written in the older format; change it in Manage → Spec.`);
+	const before = JSON.stringify(d.toJS());
+
+	// steps: only the declared kind's key changes; others it may carry are kept.
+	// `steps: false` leaves them alone entirely (a layout-v2 workflow's own file, OWN_FILE_WORDS).
+	if (opts.steps !== false) setSteps(w, shape, d);
 
 	setOrDelete(w, "data", shape.data.map((x) => x.trim()).filter(Boolean), d);
 

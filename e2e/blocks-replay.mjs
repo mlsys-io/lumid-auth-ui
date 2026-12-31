@@ -354,5 +354,24 @@ test('nesting depth is bounded (no stack blow-up)', () => {
 	assert.ok(measure(m.blocks) <= 6, 'nesting bounded, got depth '+measure(m.blocks));
 });
 
+test('a turn that failed before any text shows the reason', () => {
+	const m = B.failTurn(fresh(), 'error 503');
+	assert.deepEqual(B.blocksOf(m).map((b) => [b.kind, b.level, b.text]), [['notice', 'error', 'error 503']]);
+	assert.equal(m.content, 'error 503');
+});
+
+test('a turn that failed part-way keeps its text and shows the reason', () => {
+	const m = B.failTurn(B.appendText(fresh(), 'Half an answer'), 'lost');
+	assert.deepEqual(B.blocksOf(m).map((b) => b.text), ['Half an answer', 'lost']);
+	assert.equal(m.content, 'Half an answer');
+});
+
+test('Stop is visible with and without text before it', () => {
+	assert.equal(B.blocksOf(B.markStopped(fresh()))[0].text, '_— stopped —_');
+	const m = B.markStopped(B.appendText(fresh(), 'Half'));
+	assert.equal(B.blocksOf(m)[0].text, 'Half\n\n_— stopped —_');
+	assert.equal(m.content, B.blocksOf(m)[0].text);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

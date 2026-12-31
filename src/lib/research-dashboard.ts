@@ -3,9 +3,10 @@
 // here, tested, never inline (round 9, 2026-11-27: "simple but informative,
 // control and inspiring" — show progress, not inventory).
 
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 import { rowVersionFailure } from "@/lib/version-failure";
 import type { MeExperiment, MeRunRow, MeWorkflowRow } from "@/api/me";
-import { experimentStatus, humanId, versionLabel, type Tone, experimentLabel} from "@/lib/research-map";
+import { bestOf, experimentStatus, humanId, versionLabel, type Tone, experimentLabel} from "@/lib/research-map";
 import { fmtMetricValue, humanMetric, isCountKey, isFlagKey } from "@/lib/run-answer";
 
 const WEEK_S = 7 * 86400;
@@ -84,8 +85,9 @@ export interface BestResult {
 /** An experiment's leader and its number — only where a ranking is honest
  *  (results exist, the versions were measured alike). */
 export function bestResult(e: MeExperiment): BestResult | null {
-	if (!e.best_variant || !e.n_results || e.comparable === false || e.state_stale) return null;
-	const v = e.variants?.[e.best_variant];
+	const best = bestOf(e);
+	if (!best || !e.n_results || e.comparable === false || e.state_stale) return null;
+	const v = e.variants?.[best];
 	const metric = e.metric?.name || e.metric_name || "";
 	if (!v || !metric || !Number.isFinite(v.mean)) return null;
 	// A top number a gate stopped is not a lead: it says where it stopped and
@@ -97,7 +99,7 @@ export function bestResult(e: MeExperiment): BestResult | null {
 	const yn = isYesNoMetric(metric, means) ? yesNoWords(metric, v.mean) : null;
 	return {
 		// The version's own title, as the panel names it (versionLabel, one label everywhere).
-		select: `exp:${e.id}`, experiment: experimentLabel(e), version: e.best_variant, leader: versionLabel(e, e.best_variant), metric: humanMetric(metric).label,
+		select: `exp:${e.id}`, experiment: experimentLabel(e), version: best, leader: versionLabel(e, best), metric: humanMetric(metric).label,
 		value: v.mean, valueText: yn ? yn.tile : metricText(metric, v.mean), standing, n: e.n_results,
 		...(yn ? { yesNo: yn.sentence } : {}),
 		higherIsBetter: e.higher_is_better ?? e.metric?.higher_is_better ?? true, updatedAt: e.updated_at,
@@ -142,6 +144,11 @@ export function failingWorkflows(rows: Map<string, MeWorkflowRow>, label: (id: s
 		});
 }
 
+/** "3 ideas to try", or "3 findings" in an app with its own word for them. */
+export function ideasWords(k: number, L: AppWords = NORMAL_WORDS): string {
+	return L.has("suggested") ? L.n(k, "suggested") : `${L.n(k, "suggested")} to try`;
+}
+
 export interface Headline { text: string; tone: Tone; select?: string }
 
 /** One sentence on what matters most right now, in this order: a new best
@@ -154,9 +161,9 @@ export function researchHeadline(input: {
 	firstIdea?: string;
 	/** experiment id → the leader last seen by this viewer (to say "new"). */
 	seen?: Record<string, string>; now?: number;
-}): Headline | null {
+}, L: AppWords = NORMAL_WORDS): Headline | null {
 	const now = input.now ?? Date.now() / 1000;
-	const ideas = input.ideas ? `${input.ideas} idea${input.ideas === 1 ? "" : "s"} to try` : "";
+	const ideas = input.ideas ? ideasWords(input.ideas, L) : "";
 	const tail = (s: string) => (ideas && s ? `${s} · ${ideas}` : s || ideas);
 	const fresh = bestResults(input.exps).find((b) => {
 		const at = b.updatedAt ? Date.parse(b.updatedAt) / 1000 : NaN;
@@ -171,7 +178,7 @@ export function researchHeadline(input: {
 	}
 	if (ideas) return { tone: "attention", select: input.firstIdea, text: `${ideas[0].toUpperCase()}${ideas.slice(1)} — open one to decide` };
 	for (const e of input.exps) {
-		const st = experimentStatus(e);
+		const st = experimentStatus(e, L);
 		if (st.text.startsWith("Collecting results")) return { tone: "running", select: `exp:${e.id}`, text: `${experimentLabel(e)}: ${st.text[0].toLowerCase()}${st.text.slice(1)}` };
 	}
 	return null;
@@ -265,6 +272,16 @@ export interface GoalStanding {
 	reached: boolean | null;
 }
 
+/** Why a goal has no standing, in words: "no goodput yet" only when nothing has run; when versions HAVE results but none
+ *  carries the goal's metric (or they are all over a limit), "none of its results report goodput" — never the raw key
+ *  ("goodput_tok_s"), and never "yet" over finished runs (round 15: "no goodput_tok_s yet" beside 136 results). */
+export function goalMissingWords(goal: { metric?: string } | null | undefined, exps: MeExperiment[]): string {
+	if (!goal?.metric) return "";
+	const label = humanMetric(goal.metric).label.toLowerCase();
+	const ran = exps.some((e) => Object.values(e.variants ?? {}).some((agg) => !!agg && !!agg.n));
+	return ran ? `none of its results report ${label}` : `no ${label} yet`;
+}
+
 export function goalStanding(goal: { metric?: string; better?: "higher" | "lower"; target?: number } | null | undefined, exps: MeExperiment[]): GoalStanding | null {
 	if (!goal?.metric) return null;
 	let best: { v: number; e: MeExperiment; vid: string } | null = null;
@@ -273,10 +290,16 @@ export function goalStanding(goal: { metric?: string; better?: "higher" | "lower
 		const m = e.metric?.name || e.metric_name;
 		if (m !== goal.metric) continue;
 		const higher = goal.better ? goal.better === "higher" : (e.metric?.higher_is_better ?? e.higher_is_better ?? true);
+		// A version over the goal's limits is tried but never the best (the evidence's ranking, `e.ranked.over`, says which);
+		// among equal numbers the experiment's own ranked pick (its tie-break) stands, as on the panel.
+		const over = new Set(e.ranked?.over ?? []);
+		const pick = bestOf(e);
 		for (const [vid, agg] of Object.entries(e.variants ?? {})) {
 			if (!agg || !agg.n || !Number.isFinite(agg.mean)) continue;
 			tried++;
-			if (!best || (higher ? agg.mean > best.v : agg.mean < best.v)) best = { v: agg.mean, e, vid };
+			if (over.has(vid)) continue;
+			const better = !best || (higher ? agg.mean > best.v : agg.mean < best.v) || (agg.mean === best.v && vid === pick);
+			if (better) best = { v: agg.mean, e, vid };
 		}
 	}
 	if (!best) return null;
@@ -350,4 +373,23 @@ export function workflowTagLines(
 		if (b) out.best = `Best ${bestResultValue(b)} · ${b.leader}`;
 	}
 	return out;
+}
+
+
+/** The ONE line at the top of the chat rail (2026-12-16, operator, tester item 4: "Goal · Best" visible without
+ *  closing the rail; "do B"): the first workflow (in the app's order) that has a goal, else the first with a best, said
+ *  as its node tag says it ("Goal: TTFT p99 ≤ 700 ms · Best 669.7 ms · max concurrency 16"). `others` lists the rest,
+ *  one line each, for the tooltip. null when no workflow has a goal or a best, so the row is not drawn. */
+export function railGoalBest(
+	workflows: ReadonlyArray<{ id: string; title?: string; goal?: Parameters<typeof workflowTagLines>[0] }>,
+	exps: MeExperiment[],
+): { select: string; text: string; reached: boolean; others: string[] } | null {
+	const rows = workflows.map((w) => {
+		const t = workflowTagLines(w.goal, exps.filter((e) => (e.loops ?? []).includes(w.id)));
+		return { w, t, text: [t.goal, t.best].filter(Boolean).join(" · ") };
+	}).filter((r) => r.text);
+	if (!rows.length) return null;
+	const first = rows.find((r) => r.t.goal) ?? rows[0];
+	const others = rows.filter((r) => r !== first).map((r) => `${r.w.title || r.w.id}: ${r.text}`);
+	return { select: `wf:${first.w.id}`, text: first.text, reached: !!first.t.reached, others };
 }

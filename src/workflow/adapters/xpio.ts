@@ -22,8 +22,9 @@
 
 import { parse as parseYaml } from "yaml";
 import { LOOP_STAGES, type LoopStageKey } from "@/components/workflow/LoopOrbit";
-import type { LoopDefinition, MeCycleDetail, MeCycleStep } from "@/api/me";
+import type { LoopChainStage, LoopDefinition, MeCycleDetail, MeCycleStep } from "@/api/me";
 import { describeSchedule } from "@/lib/schedule";
+import { stageRowWords } from "@/lib/run-graph";
 import {
 	emptyGraph,
 	type WfBadge, type WfCapabilities, type WfEdge, type WfNode,
@@ -103,6 +104,51 @@ export interface ProjectXpioOpts {
 	 * `loops[1].steps[0]` would silently rewrite a different loop.
 	 */
 	pathPrefix?: (string | number)[];
+	/** Chain stages: a title per stage id (e.g. the used workflow's display name). Wins over the id. */
+	stageTitles?: Record<string, string>;
+}
+
+/** A chain workflow's stages, or null when the definition carries none (an identity that predates C4, or
+ *  any engine that is not a chain). Entries without an id are dropped: nothing could name them. */
+export function chainStagesOf(def: LoopDefinition): LoopChainStage[] | null {
+	const raw = def.engine?.stages;
+	if (!Array.isArray(raw)) return null;
+	const list = raw.filter((st): st is LoopChainStage => !!st && typeof st === "object" && typeof st.loop === "string" && st.loop.trim() !== "");
+	return list.length ? list : null;
+}
+
+/** The hidden helper that holds a measured workflow's own steps (LumidOS spec_v2.own_steps_loop). */
+const OWN_STEPS = /__steps$/;
+
+/** What a stage is called on its node: a title when one is known, else its id. */
+export function stageLabel(st: LoopChainStage, titles?: Record<string, string>): string {
+	const id = String(st.loop ?? "").trim();
+	const t = titles?.[id] || (typeof st.title === "string" && st.title.trim()) || (typeof st.display_name === "string" && st.display_name.trim()) || "";
+	if (t) return t;
+	if (OWN_STEPS.test(id)) return "Own steps";
+	return id;
+}
+
+/** The one line under a stage's title: what kind of node it is. */
+function stageSubtitle(st: LoopChainStage): string {
+	if (typeof st.module === "string" && st.module) return `measured by ${st.module}`;
+	if (typeof st.python === "string" && st.python) return `python: ${st.python}`;
+	if (typeof st.dag === "string" && st.dag) return `graph: ${st.dag}`;
+	if (st.op != null) {
+		const op = typeof st.op === "object" ? (st.op as Record<string, unknown>).op : st.op;
+		return op ? `op: ${String(op)}` : "op";
+	}
+	return "workflow";
+}
+
+/** Each stage's parents, by id: its `needs` when written (`[]` = starts right away), else the stage listed
+ *  before it — the same rule as LumidOS spec_v2.stage_parents. Names that are not stages are dropped. */
+function stageParents(stages: LoopChainStage[]): string[][] {
+	const ids = new Set(stages.map((st) => String(st.loop)));
+	return stages.map((st, i) => {
+		if (Array.isArray(st.needs)) return st.needs.map(String).filter((n) => ids.has(n) && n !== st.loop);
+		return i === 0 ? [] : [String(stages[i - 1].loop)];
+	});
 }
 
 /**
@@ -153,8 +199,63 @@ export function projectXpio(def: LoopDefinition, opts: ProjectXpioOpts = {}): Wo
 
 	const steps = def.steps || [];
 	const patternA = steps.length > 0;
+	const chain = patternA ? null : chainStagesOf(def);
 
-	if (patternA) {
+	if (chain) {
+		// A chain (engine.type: chain): one node per stage, in the order written, edges by `needs`
+		// (else the stage before; the first, and any root, hangs off the trigger). Per-stage status
+		// comes from the latest cycle's summary.stages[] rows.
+		g.layout = bands ? "column-bands" : "column";
+		const rows = new Map<string, Record<string, unknown>>();
+		const rawRows = (cycle?.summary as { stages?: unknown } | undefined)?.stages;
+		for (const r of Array.isArray(rawRows) ? rawRows : []) {
+			if (r && typeof r === "object") {
+				const id = String((r as Record<string, unknown>).loop ?? (r as Record<string, unknown>).step ?? "").trim();
+				if (id) rows.set(id, r as Record<string, unknown>);
+			}
+		}
+		const parents = stageParents(chain);
+		let runningMarked = false;
+		chain.forEach((st, i) => {
+			const id = String(st.loop).trim();
+			const measure = typeof st.module === "string" && st.module.trim() !== "";
+			const stage: LoopStageKey | "other" = measure ? "analyze" : stageOf(id, i, chain.length);
+			const row = rows.get(id);
+			let status: WfStatus;
+			let run: WfNode["run"];
+			if (row) {
+				const w = stageRowWords(row);
+				status = w.status;
+				if (status === "running") runningMarked = true;
+				const dur = typeof row.duration_s === "number" ? row.duration_s : undefined;
+				run = status === "failed" ? { error: w.said || "failed", duration_s: dur } : { summary: w.said || undefined, duration_s: dur };
+			} else if (running && !runningMarked) {
+				// A live run that has not reported this stage yet: the first such stage is the one running.
+				status = "running";
+				runningMarked = true;
+			} else {
+				status = "pending";
+			}
+			const badges: WfBadge[] = [];
+			if (measure) badges.push({ kind: "measurement", label: "measurement", title: `a separate measurement (${st.module}) scores the work` });
+			nodes.push({
+				id: `stage:${id}`,
+				kind: { family: "xpio-step", stage },
+				label: stageLabel(st, opts.stageTitles),
+				subtitle: stageSubtitle(st),
+				params: { ...st },
+				path: at("engine", "stages", i),
+				inputs: [{ id: "in", kind: "control" }],
+				outputs: [{ id: "out", kind: "control" }],
+				group: stage,
+				status,
+				run,
+				badges: badges.length ? badges : undefined,
+			});
+			const from = parents[i].length ? parents[i].map((p) => `stage:${p}`) : ["trigger"];
+			from.forEach((src, k) => edges.push({ id: `e:c${i}${k ? `.${k}` : ""}`, source: src, target: `stage:${id}`, rel: "data" }));
+		});
+	} else if (patternA) {
 		g.layout = bands ? "column-bands" : "column";
 		steps.forEach((st, i) => {
 			const id = stepKey(st, i);
@@ -248,7 +349,7 @@ export function projectXpio(def: LoopDefinition, opts: ProjectXpioOpts = {}): Wo
 			group: "learn",
 			status: "succeeded",
 		});
-		const last = patternA ? `step:${stepKey(steps[steps.length - 1], steps.length - 1)}` : "engine";
+		const last = patternA ? `step:${stepKey(steps[steps.length - 1], steps.length - 1)}` : chain ? `stage:${String(chain[chain.length - 1].loop).trim()}` : "engine";
 		edges.push({ id: "e:knowledge", source: last, target: "knowledge", rel: "data" });
 	}
 
@@ -260,7 +361,7 @@ export function projectXpio(def: LoopDefinition, opts: ProjectXpioOpts = {}): Wo
 		description: def.description,
 		goal: def.goal,
 		datasets: def.datasets,
-		pattern: patternA ? "A" : "B",
+		pattern: patternA ? "A" : chain ? "chain" : "B",
 	};
 	return g;
 }

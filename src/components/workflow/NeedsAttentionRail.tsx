@@ -59,15 +59,15 @@ export default function NeedsAttentionRail({ loops }: { loops: LoopHealth[] }) {
 					>
 						{appTitle(l.app)} · {loopLabel(undefined, l.loop)}
 					</Link>
-					<span className="text-[11px] text-rose-800 truncate flex-1 min-w-0" title={t.explanation}>{t.label}</span>
+					<span className="text-micro text-rose-800 truncate flex-1 min-w-0" title={t.explanation}>{t.label}</span>
 					{t.cta && (t.cta.to ? (
-						<Link to={t.cta.to} className="px-2 py-0.5 text-[10.5px] font-medium rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition-colors flex-shrink-0">
+						<Link to={t.cta.to} className="px-2 py-0.5 text-nano font-medium rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition-colors flex-shrink-0">
 							{t.cta.label}
 						</Link>
 					) : (
 						<button
 							onClick={() => t.cta?.ask && ask(t.cta.ask, { app: l.app, loop: l.loop })}
-							className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition-colors flex-shrink-0"
+							className="inline-flex items-center gap-1 px-2 py-0.5 text-nano font-medium rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition-colors flex-shrink-0"
 						>
 							<MessagesSquare className="w-3 h-3" />{t.cta.label}
 						</button>
@@ -90,7 +90,7 @@ export default function NeedsAttentionRail({ loops }: { loops: LoopHealth[] }) {
 					>
 						{appTitle(app)}
 					</Link>
-					<span className="text-[11px] text-rose-800 truncate flex-1 min-w-0" title={names.join(", ")}>
+					<span className="text-micro text-rose-800 truncate flex-1 min-w-0" title={names.join(", ")}>
 						{ls.length === 1 ? `${shown} failing` : `${ls.length} workflows failing — ${shown}`}
 					</span>
 					<button
@@ -100,7 +100,7 @@ export default function NeedsAttentionRail({ loops }: { loops: LoopHealth[] }) {
 								: `In ${app}, ${ls.length} workflows are failing (${names.join(", ")}). They likely share a root cause — diagnose and tell me how to fix it.`,
 							{ app, loop: ls[0].loop },
 						)}
-						className="inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition-colors flex-shrink-0"
+						className="inline-flex items-center gap-1 px-2 py-0.5 text-nano font-medium rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition-colors flex-shrink-0"
 					>
 						<MessagesSquare className="w-3 h-3" />Diagnose
 					</button>
@@ -128,7 +128,7 @@ export default function NeedsAttentionRail({ loops }: { loops: LoopHealth[] }) {
 				{rows.slice(0, MAX_ROWS).map((r) => r.node)}
 			</ul>
 			{overflow > 0 && (
-				<p className="block text-[10.5px] text-rose-700 pl-5">+{overflow} more</p>
+				<p className="block text-nano text-rose-700 pl-5">+{overflow} more</p>
 			)}
 		</section>
 	);

@@ -94,7 +94,7 @@ export default function GoalTrend({ app, loop, runs }: { app: string; loop: stri
 
 	return (
 		<div className="rounded-xl border border-slate-200 bg-white">
-			<div className="px-2.5 py-1.5 text-[10px] uppercase tracking-wide text-slate-400 font-semibold border-b border-slate-100 flex items-center gap-1.5">
+			<div className="px-2.5 py-1.5 text-nano uppercase tracking-wide text-slate-400 font-semibold border-b border-slate-100 flex items-center gap-1.5">
 				<Target className="w-3 h-3" /> Goal trend · last {ordered.length} runs
 			</div>
 			<ul className="divide-y divide-slate-100">
@@ -109,10 +109,10 @@ export default function GoalTrend({ app, loop, runs }: { app: string; loop: stri
 					const deltaTxt = flat ? "steady" : `${delta > 0 ? "+" : ""}${fmtMetric(s.label, delta)}`;
 					return (
 						<li key={s.label} className="flex items-center gap-2 px-2.5 py-1.5">
-							<span className="text-[11px] text-slate-400 truncate flex-1 min-w-0" title={s.label}>{s.label.replace(/_/g, " ")}</span>
+							<span className="text-micro text-slate-400 truncate flex-1 min-w-0" title={s.label}>{s.label.replace(/_/g, " ")}</span>
 							<Sparkline values={s.values} color={col} />
 							<span className="text-[12px] font-semibold text-slate-800 tabular-nums w-12 text-right">{fmtMetric(s.label, last)}</span>
-							<span className="inline-flex items-center justify-end gap-0.5 text-[10px] w-[54px]" style={{ color: col }}>
+							<span className="inline-flex items-center justify-end gap-0.5 text-nano w-[54px]" style={{ color: col }}>
 								<Icon className="w-3 h-3 flex-shrink-0" />{deltaTxt}
 							</span>
 						</li>

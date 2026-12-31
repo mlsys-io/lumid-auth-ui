@@ -31,6 +31,9 @@
 //     an idea is offered and roughly what it costs; This week's budget can't
 //     say less was used than the week's own rows show.
 
+import { useAppWords } from "@/hooks/useAppWords";
+import type { AppWords } from "@/lib/app-labels";
+import { limitProblem } from "@/lib/form-checks";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, CircleDot, Lightbulb, Pencil, Sparkles, Target } from "lucide-react";
@@ -39,7 +42,7 @@ import type { Proposal } from "@/lib/research-map";
 import { humanId } from "@/lib/research-map";
 import { agoWords } from "@/lib/progress-dots";
 import { runRowHref } from "@/lib/run-routes";
-import { bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, goalStanding, goalTermsWords, phoneSummary, researchHeadline, weekSummary, weekDotShade, type BestResult } from "@/lib/research-dashboard";
+import { bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, goalMissingWords, goalStanding, goalTermsWords, phoneSummary, researchHeadline, ideasWords, weekSummary, weekDotShade, type BestResult } from "@/lib/research-dashboard";
 import { useRunsFeed } from "@/components/activity/hooks";
 import { groupActivity } from "@/lib/activity";
 import { cn } from "@/lib/utils";
@@ -84,6 +87,7 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 	onSelect: (id: string) => void;
 }) {
 	const graph = useAppGraph(app);
+	const L = useAppWords(app);
 	const spec = graph.graph?.spec ?? null;
 	const editable = !!graph.graph?.editable;
 	// The tiles as saved in the app (or the default set).
@@ -108,7 +112,7 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 		for (const b of best) now[b.select.slice(4)] = b.leader;
 		try { localStorage.setItem(seenKey(app), JSON.stringify(now)); } catch { /* private mode */ }
 	}, [app, best, exps.length]);
-	const headline = researchHeadline({ exps, ideas: pending.length, firstIdea: pending[0] ? `sug:${pending[0].id}` : undefined, seen });
+	const headline = researchHeadline({ exps, ideas: pending.length, firstIdea: pending[0] ? `sug:${pending[0].id}` : undefined, seen }, L);
 
 	const usage = useAppUsage(app);
 	const instruments = useMemo(() => specServices(spec), [spec]);
@@ -131,10 +135,10 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 				const k = tileKey(t);
 				// Goals live on workflows (2026-11-30); an older app-level goal still shows until then.
 				if (t.tile === "goal") return spec?.workflows.some((w) => w.goal)
-					? <WorkflowGoalsTile key={k} workflows={spec.workflows} exps={exps} onSelect={onSelect} compact={inRail} />
+					? <WorkflowGoalsTile key={k} words={L} workflows={spec.workflows} exps={exps} onSelect={onSelect} compact={inRail} />
 					: <GoalTile key={k} app={app} goal={spec?.goal ?? null} exps={exps} editable={editable} onSelect={onSelect} />;
 				if (t.tile === "best") return <BestTile key={k} app={app} best={best} spec={spec} onSelect={onSelect} compact={inRail} />;
-				if (t.tile === "needs") return <NeedsTile key={k} pending={pending} failing={failing} onSelect={onSelect} />;
+				if (t.tile === "needs") return <NeedsTile key={k} words={L} pending={pending} failing={failing} onSelect={onSelect} />;
 				if (t.tile === "week") return <WeekTile key={k} app={app} exps={exps} rows={rows} usage={usage} instruments={instruments} />;
 				if (t.tile === "data") return <Tile key={k} id="data"><DataCard app={app} editable={editable} frame="tile" /></Tile>;
 				if (t.tile !== "metric") return null;
@@ -182,10 +186,10 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 									{/* Both counts open a run (2026-12-13, operator: "This week · 135 runs · 8 failed should be clickable"):
 									    the newest run, the newest failed run — as the dots and the cards above the map do. */}
 									<span className="text-ink-600">· {wk.lastRun
-										? <Link to={runRowHref(wk.lastRun)} title="Open the newest run" className="hover:text-ink-900 hover:underline" data-rail-week-runs>{wk.runs} run{wk.runs === 1 ? "" : "s"}</Link>
-										: <>{wk.runs} run{wk.runs === 1 ? "" : "s"}</>}</span>
+										? <Link to={runRowHref(wk.lastRun)} title={`Open the newest ${L.one("run")}`} className="hover:text-ink-900 hover:underline" data-rail-week-runs>{L.n(wk.runs, "run")}</Link>
+										: <>{L.n(wk.runs, "run")}</>}</span>
 									{wk.failed > 0 && <span className="text-brick-700"> · {wk.lastFailed
-										? <Link to={runRowHref(wk.lastFailed)} title="Open the newest failed run" className="hover:underline" data-rail-week-failed>{wk.failed} failed</Link>
+										? <Link to={runRowHref(wk.lastFailed)} title={`Open the newest failed ${L.one("run")}`} className="hover:underline" data-rail-week-failed>{wk.failed} failed</Link>
 										: <>{wk.failed} failed</>}</span>}
 								</span>
 							)}
@@ -194,7 +198,7 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 						<TileBare.Provider value={true}>
 							{merged && t.tile === "week" && needsN > 0 && (
 								<div className="mb-2 border-b border-ink-100 pb-2" data-rail-needs>
-									<NeedsTile pending={pending} failing={failing} onSelect={onSelect} />
+									<NeedsTile words={L} pending={pending} failing={failing} onSelect={onSelect} />
 								</div>
 							)}
 							{tileOf(t)}
@@ -268,6 +272,7 @@ function BestLine({ values, higherIsBetter }: { values: number[]; higherIsBetter
 function BestTile({ app, best, spec, onSelect, title, pinned, compact }: { app: string; best: BestResult[]; spec: AppSpec | null; onSelect: (id: string) => void; title?: string; pinned?: boolean;
 	/** In the chat rail (2026-12-11, operator: "best results and goals should compress"): one line per experiment, no chart. */
 	compact?: boolean }) {
+	const L = useAppWords(app);
 	const top = best[0];
 	const [series, setSeries] = useState<number[] | null>(null);
 	// The leader's number per step, named: "75.3 J per request on the RTX 5080 · 86.5 simulated".
@@ -304,7 +309,7 @@ function BestTile({ app, best, spec, onSelect, title, pinned, compact }: { app: 
 		const shown = pinned ? best.slice(0, 1) : best.slice(0, 4);
 		return (
 			<Tile id={pinned ? "metric" : "best"} title={title}>
-				{!top ? <p className="text-micro text-ink-600">No leader yet — an experiment needs results from two versions.</p> : (
+				{!top ? <p className="text-micro text-ink-600">No leader yet — {L.a("experiment")} needs results from two {L.many("version")}.</p> : (
 					<ul className="-mx-1.5" data-best-compact>
 						{shown.map((b, i) => (
 							<li key={b.select}>
@@ -328,7 +333,7 @@ function BestTile({ app, best, spec, onSelect, title, pinned, compact }: { app: 
 	return (
 		<Tile id={pinned ? "metric" : "best"} title={title}>
 			{!top ? (
-				<p className="text-caption text-ink-600">No leader yet — an experiment needs results from at least two versions.</p>
+				<p className="text-caption text-ink-600">No leader yet — {L.a("experiment")} needs results from at least two {L.many("version")}.</p>
 			) : (
 				<button type="button" onClick={() => onSelect(top.select)} className="block w-full text-left">
 					<div className="truncate text-caption text-ink-700">{top.experiment}</div>
@@ -366,7 +371,7 @@ function BestTile({ app, best, spec, onSelect, title, pinned, compact }: { app: 
 	);
 }
 
-function NeedsTile({ pending, failing, onSelect }: { pending: Proposal[]; failing: Array<{ label: string; select: string; cause?: string }>; onSelect: (id: string) => void }) {
+function NeedsTile({ words: L, pending, failing, onSelect }: { words: AppWords; pending: Proposal[]; failing: Array<{ label: string; select: string; cause?: string }>; onSelect: (id: string) => void }) {
 	const row = "flex w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-caption hover:bg-ink-50";
 	return (
 		<Tile id="needs">
@@ -378,11 +383,11 @@ function NeedsTile({ pending, failing, onSelect }: { pending: Proposal[]; failin
 						<button type="button" onClick={() => onSelect(`sug:${pending[0].id}`)} className={cn(row, "items-start")} title={pending[0].hypothesis}>
 							<Lightbulb className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ember-600" aria-hidden />
 							<span className="min-w-0">
-								<span className="block truncate"><span className="font-medium text-ink-900">{pending.length} idea{pending.length === 1 ? "" : "s"} to try</span><span className="text-ink-600"> — {humanId(pending[0].id)}</span></span>
+								<span className="block truncate"><span className="font-medium text-ink-900">{ideasWords(pending.length, L)}</span><span className="text-ink-600"> — {humanId(pending[0].id)}</span></span>
 								{/* Why it's offered and roughly what it costs, before you open it. */}
 								{(pending[0].hypothesis || pending[0].est_runs) && (
 									<span className="block truncate text-micro text-ink-600">
-										{[pending[0].hypothesis, pending[0].est_runs ? `about ${pending[0].est_runs} run${pending[0].est_runs === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}
+										{[pending[0].hypothesis, pending[0].est_runs ? `about ${L.n(pending[0].est_runs, "run")}` : ""].filter(Boolean).join(" · ")}
 									</span>
 								)}
 							</span>
@@ -433,6 +438,7 @@ function WeekTile({ app, exps, rows, usage, instruments }: { app: string; exps: 
 	// What the week's step rows used (each row carries its own metered usage),
 	// then the budget line where the app declares one. The old cents field only
 	// knew LLM spend and said "No spend recorded" over rows that carried cost.
+	const L = useAppWords(app);
 	const weekRows = useWeekRows(app, exps);
 	const weekUse = weekRows ? weekSpend(weekRows) : null;
 	const week = weekUse ? weekSpendWords(weekUse) : null;
@@ -451,17 +457,17 @@ function WeekTile({ app, exps, rows, usage, instruments }: { app: string; exps: 
 		<Tile id="week">
 			<div className="block w-full space-y-1 text-left">
 				{!countsOnTab && <div className="flex items-baseline gap-1.5 text-caption">
-					<span className="font-semibold text-ink-900">{runs === null ? "…" : `${w.runs} run${w.runs === 1 ? "" : "s"}`}</span>
+					<span className="font-semibold text-ink-900">{runs === null ? "…" : L.n(w.runs, "run")}</span>
 					{w.running > 0 && <span className="text-lagoon-700"><CircleDot className="mr-0.5 inline h-3 w-3 -translate-y-px" aria-hidden />{w.running} running</span>}
 					{w.failed > 0 && (w.lastFailed
-						? <Link to={runRowHref(w.lastFailed)} title="Open the newest failed run" className="text-brick-700 hover:underline" data-week-failed>{w.failed} failed</Link>
+						? <Link to={runRowHref(w.lastFailed)} title={`Open the newest failed ${L.one("run")}`} className="text-brick-700 hover:underline" data-week-failed>{w.failed} failed</Link>
 						: <span className="text-brick-700">{w.failed} failed</span>)}
 				</div>}
 				{w.dots.length > 0 && (
 					// A dot is a run; each opens its run page (2026-12-11, operator: "'this week' nodes are not clickable").
 					// Spread over the tile's width, one column per run of the last 20 (2026-12-13, operator: '"this week"
 					// takes only half of the width' — fixed 10 px squares filled ~280 px of the rail).
-					<div className="grid min-w-0 grid-cols-[repeat(20,minmax(0,1fr))] items-center gap-1" aria-label={`The last ${w.dots.length} runs`}>
+					<div className="grid min-w-0 grid-cols-[repeat(20,minmax(0,1fr))] items-center gap-1" aria-label={`The last ${w.dots.length} ${L.many("run")}`}>
 						{w.dots.map((d) => {
 							const words = `${RUN_DOT_WORDS[d.state]} · ${rows.get(d.loop)?.title || humanId(d.loop)} · ${agoWords(d.at)}`;
 							const step = weekDotShade(d.id);
@@ -490,7 +496,7 @@ function WeekTile({ app, exps, rows, usage, instruments }: { app: string; exps: 
  *  goal it is one quiet line; editing opens in place, and the chat is only
  *  offered (pre-filled, you press send). */
 /** Each workflow's goal and how close it is (goals live on workflows since 2026-11-30). */
-function WorkflowGoalsTile({ workflows, exps, onSelect, compact }: { workflows: SpecWorkflow[]; exps: MeExperiment[]; onSelect: (id: string) => void;
+function WorkflowGoalsTile({ words: L, workflows, exps, onSelect, compact }: { words: AppWords; workflows: SpecWorkflow[]; exps: MeExperiment[]; onSelect: (id: string) => void;
 	/** In the chat rail: one line per goal, its workflow on the right, the standing in the tooltip. */
 	compact?: boolean }) {
 	const withGoal = workflows.filter((w) => w.goal);
@@ -499,7 +505,8 @@ function WorkflowGoalsTile({ workflows, exps, onSelect, compact }: { workflows: 
 			<ul className="-mx-1.5" data-goals-compact>
 				{withGoal.slice(0, 4).map((w) => {
 					const st = goalStanding(w.goal, exps.filter((e) => (e.loops ?? []).includes(w.id)));
-					const standing = st ? `${st.valueText} ${st.reached ? "· target reached" : "best so far"}` : w.goal!.metric ? `no ${w.goal!.metric} yet` : "";
+					const wExps = exps.filter((e) => (e.loops ?? []).includes(w.id));
+					const standing = st ? `${st.valueText} ${st.reached ? "· target reached" : "best so far"}` : goalMissingWords(w.goal, wExps);
 					return (
 						<li key={w.id}>
 							<button type="button" onClick={() => onSelect(`wf:${w.id}`)} title={`${w.goal!.statement} — ${w.title || w.id}${standing ? ` · ${standing}` : ""}`}
@@ -511,7 +518,7 @@ function WorkflowGoalsTile({ workflows, exps, onSelect, compact }: { workflows: 
 						</li>
 					);
 				})}
-				{withGoal.length > 4 && <li className="px-1.5 pt-0.5 text-micro text-ink-600">+{withGoal.length - 4} more — open a workflow to see its goal</li>}
+				{withGoal.length > 4 && <li className="px-1.5 pt-0.5 text-micro text-ink-600">+{withGoal.length - 4} more — open {L.a("workflow")} to see its goal</li>}
 			</ul>
 		</Tile>
 	);
@@ -527,7 +534,7 @@ function WorkflowGoalsTile({ workflows, exps, onSelect, compact }: { workflows: 
 									<Target className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ember-700" aria-hidden />
 									<span className="min-w-0">
 										<span className="block text-caption font-medium leading-snug text-ink-900">{w.goal!.statement}</span>
-										<span className="block truncate text-micro text-ink-600">{w.title || w.id}{st ? ` · ${st.valueText} ${st.reached ? "· target reached" : "best so far"}` : w.goal!.metric ? ` · no ${w.goal!.metric} yet` : ""}</span>
+										<span className="block truncate text-micro text-ink-600">{w.title || w.id}{st ? ` · ${st.valueText} ${st.reached ? "· target reached" : "best so far"}` : w.goal!.metric ? ` · ${goalMissingWords(w.goal, exps.filter((e) => (e.loops ?? []).includes(w.id)))}` : ""}</span>
 									</span>
 								</span>
 							</button>
@@ -535,7 +542,7 @@ function WorkflowGoalsTile({ workflows, exps, onSelect, compact }: { workflows: 
 					);
 				})}
 			</ul>
-			{withGoal.length > 3 && <p className="mt-1 text-micro text-ink-600">+{withGoal.length - 3} more — open a workflow to see its goal</p>}
+			{withGoal.length > 3 && <p className="mt-1 text-micro text-ink-600">+{withGoal.length - 3} more — open {L.a("workflow")} to see its goal</p>}
 		</Tile>
 	);
 }
@@ -551,6 +558,7 @@ export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, bare, 
 	addClass?: string;
 }) {
 	const graph = useAppGraph(app);
+	const L = useAppWords(app);
 	const [editing, setEditing] = useState(false);
 	// What was just saved, shown until the spec (applied a few seconds later by
 	// the scheduler) catches up — so saving never flickers back to the old goal.
@@ -608,7 +616,7 @@ export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, bare, 
 									{standing.reached === true ? "target reached" : standing.reached === false ? "best so far" : "best so far"}
 								</span>
 							</div>
-							<div className="truncate text-micro text-ink-600">{standing.from} · {standing.tried} version{standing.tried === 1 ? "" : "s"} measured</div>
+							<div className="truncate text-micro text-ink-600">{standing.from} · {L.n(standing.tried, "version")} measured</div>
 							{standing.progress != null && (
 								<div className="mt-1 h-1.5 overflow-hidden rounded-full bg-ink-100" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(standing.progress * 100)} aria-label="Toward the target">
 									<div className={cn("h-full rounded-full transition-[width] duration-500", standing.reached ? "bg-gold-600" : "bg-plum-500")} style={{ width: `${Math.round(standing.progress * 100)}%` }} />
@@ -616,7 +624,7 @@ export function GoalTile({ app, goal: goalProp, exps, editable, onSelect, bare, 
 							)}
 						</button>
 					) : (
-						<p className="text-micro text-ink-600">No result on this metric yet — it appears here after the first run that measures it.</p>
+						<p className="text-micro text-ink-600">No result on this metric yet — it appears here after the first {L.one("run")} that measures it.</p>
 					)}
 				</>
 			) : editable ? (
@@ -645,6 +653,7 @@ function GoalDialog({ goal, metrics, onSave, onClose, onAskChat }: { goal: AppGo
 	const run = async (g: AppGoal | null) => { setBusy(true); try { await onSave(g); } finally { setBusy(false); } };
 	const submit = () => {
 		if (!statement.trim() || busy) return;
+		if (limitProblem(limMetric, limValue)) return;
 		const g: AppGoal = { statement: statement.trim() };
 		if (metric.trim()) { g.metric = metric.trim(); g.better = better; }
 		if (target.trim() && Number.isFinite(Number(target))) g.target = Number(target);
@@ -656,7 +665,7 @@ function GoalDialog({ goal, metrics, onSave, onClose, onAskChat }: { goal: AppGo
 	return (
 		<FormDialog title={goal ? "Your goal" : "Add a goal"} busy={busy} onClose={onClose} onSubmit={submit}
 			description="What is this app trying to find out? Say it in a sentence. Make it measurable and every result says how close it gets — or leave that to the chat."
-			footer={<FormFooter busy={busy} onCancel={onClose} submit action="Save goal" busyAction="Saving…" actionDisabled={!statement.trim()}
+			footer={<FormFooter busy={busy} onCancel={onClose} submit action="Save goal" busyAction="Saving…" actionDisabled={!statement.trim() || !!limitProblem(limMetric, limValue)}
 				left={goal && <Button type="button" variant="ghost" size="sm" className="text-brick-700 hover:bg-brick-50" disabled={busy} onClick={() => void run(null)}>Remove goal</Button>} />}>
 			<datalist id={listId}>{metrics.map((m) => <option key={m} value={m} />)}</datalist>
 			<Field label="What are you trying to find out?" htmlFor={`${listId}-s`}>
@@ -681,8 +690,9 @@ function GoalDialog({ goal, metrics, onSave, onClose, onAskChat }: { goal: AppGo
 					<select value={limOp} onChange={(e) => setLimOp(e.target.value as GoalLimit["op"])} className={cn(fieldCls, "w-auto")} aria-label="Limit">
 						<option value="<=">≤</option><option value=">=">≥</option><option value="<">&lt;</option><option value=">">&gt;</option>
 					</select>
-					<input value={limValue} onChange={(e) => setLimValue(e.target.value)} inputMode="decimal" placeholder="value" className={cn(fieldCls, "w-24")} aria-label="Limit value" />
+					<input value={limValue} onChange={(e) => setLimValue(e.target.value)} inputMode="decimal" placeholder="value" className={cn(fieldCls, "w-24")} aria-label="Limit value" aria-invalid={!!limitProblem(limMetric, limValue)} />
 				</div>
+				{limitProblem(limMetric, limValue) && limValue.trim() && <p className="mt-1 text-caption text-brick-700" role="alert">{limitProblem(limMetric, limValue)}</p>}
 			</Field>
 			<AskChatLink onClick={onAskChat}>{goal ? "or ask the chat to make it measurable" : "or ask the chat to help — it asks what you're after and proposes a goal for you to approve"}</AskChatLink>
 		</FormDialog>

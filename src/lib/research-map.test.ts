@@ -5,7 +5,7 @@ import { rowVersionFailure, feedVersionFailure } from "./version-failure";
 import { workflowTone } from "./tones";
 import { failingWorkflows } from "./research-dashboard";
 import { appPages, pageHref } from "./app-pages";
-import { workflowPress, experimentSettings, versionLabel, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, versionsToPress, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId, runsOfExperiment } from "./research-map";
+import { workflowPress, experimentSettings, versionLabel, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, versionsToPress, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId, runsOfExperiment, workflowCount, workflowCountWords } from "./research-map";
 import { childrenOf, layoutTree } from "./research-tree";
 import { TAXONOMY, TAXONOMY_EXAMPLE } from "./research-taxonomy";
 import { RETIRED_TERMS } from "./glossary";
@@ -67,11 +67,30 @@ check("an experiment's runs: its own, and unnamed runs of its versions", () => {
 	];
 	eq(runsOfExperiment(runs, e).map((r) => r.ts), ["1", "3"], "named here, or unnamed and one of its versions");
 });
+check("a version name two experiments share does not claim an unnamed run", () => {
+	const mk = (id: string, arms: string[]) => ({ id, arms: arms.map((a) => ({ id: a })), dispatch: { loop: "gpu" } }) as unknown as MeExperiment;
+	const old = mk("old", ["c8", "c16"]), fresh = mk("fresh", ["c8", "c64"]);
+	const runs = [
+		{ ts: "1", branch_label: "c8", args: {} },
+		{ ts: "2", branch_label: "c64", args: {} },
+		{ ts: "3", branch_label: "c8", args: { study: "fresh" } },
+	];
+	eq(runsOfExperiment(runs, fresh, [old, fresh]).map((r) => r.ts), ["2", "3"], "c8 is shared: only the run that names it, plus its own c64");
+	eq(runsOfExperiment(runs, fresh).map((r) => r.ts), ["1", "2", "3"], "no siblings: as before");
+});
 
 check("a failed experiments read is said, never counted as 0", () => {
 	const wf = [{ id: "screen" }] as unknown as Parameters<typeof mapSummary>[2];
 	eq(mapSummary([], [], wf, true), "1 workflow · experiments didn't load");
 	eq(mapSummary([], [], wf), "1 workflow");
+});
+check("the root dot and the status line count workflows the same way (a copy is a workflow)", () => {
+	const wfs = [{ id: "check_setup" }, { id: "solve_case" }, { id: "tweet_signal" }, { id: "speed_up_polar" }, { id: "reaction_mechanism" },
+		{ id: "my_case", parent: "solve_case" }, { id: "grade", helper: true }] as unknown as NonNullable<Parameters<typeof mapSummary>[2]>;
+	eq(workflowCount(wfs), 6);
+	eq(workflowCountWords(wfs), "6 workflows");
+	eq(mapSummary([], [], wfs).startsWith(workflowCountWords(wfs)), true, "header and root agree");
+	eq(workflowCountWords([{ helper: false }]), "1 workflow");
 });
 check("an idea with no versions says its cost is not yet a promise", () => {
 	eq(ideaCostWords(40, 0, "Backtest"), "about 40 runs of Backtest, once it has versions — it names none yet");
@@ -79,7 +98,7 @@ check("an idea with no versions says its cost is not yet a promise", () => {
 	eq(ideaCostWords(undefined, 0), "not estimated — it names no versions yet");
 	eq(ideaCostWords(undefined, 2), "not estimated");
 });
-check("ids read as words", () => { eq(humanId("kol_alpha"), "KOL alpha"); eq(humanId("musk_llm_scored"), "Musk LLM scored"); });
+check("ids read as words", () => { eq(humanId("gpu_gpu_serving"), "GPU serving", "a doubled word is said once"); eq(humanId("kol_alpha"), "KOL alpha"); eq(humanId("musk_llm_scored"), "Musk LLM scored"); });
 check("ids keep their decimals", () => {
 	eq(humanId("llm_1_7b").includes("1.7B"), true);
 	eq(humanId("util_0_95").includes("0.95"), true);
@@ -112,7 +131,7 @@ check("status: never ran / starved / unfed", () => {
 check("versions: tags and lines", () => {
 	const v = versionsOf(kol);
 	eq(v.map((x) => x.label), ["Current version", "Musk v1", "Musk LLM scored"]);
-	eq(v[0].tag, "current"); eq(v[1].tag, "trying");
+	eq(v[0].tag, "current"); eq(v[1].tag, "done");
 	eq(v[0].line, "357 results · avg 121,610.6 ticks");
 	eq(v[1].description, "keyword lean");
 	const w = versionsOf(won);
@@ -121,7 +140,11 @@ check("versions: tags and lines", () => {
 });
 check("a version New experiment set up reads as its setting, not its id (2026-12-07)", () => {
 	const gpu = { ...fresh, arms: [{ id: "profile_protocol_v1_21", description: "GPU = protocol-v1.21" }, { id: "plain", description: "a longer sentence about what this version changes, not a setting" }] } as MeExperiment;
-	eq(versionsOf(gpu).map((x) => x.label), ["GPU = protocol-v1.21", "Plain"]);
+	eq(versionsOf(gpu).map((x) => x.label), ["protocol-v1.21 \u00b7 GPU", "Plain"]);
+	// versions of one experiment differ in their first words, so a cut cell still tells them apart (R16 Tao UI/UX 5)
+	const shares = { ...fresh, arms: ["0.5", "0.7", "0.8", "0.9"].map((v) => ({ id: `g_${v}`, description: `GPU memory share = ${v}` })) } as MeExperiment;
+	eq(versionsOf(shares).map((x) => x.label), ["0.5 \u00b7 GPU memory share", "0.7 \u00b7 GPU memory share", "0.8 \u00b7 GPU memory share", "0.9 \u00b7 GPU memory share"]);
+	eq(new Set(versionsOf(shares).map((x) => x.label.slice(0, 8))).size, 4, "the first 8 characters differ");
 });
 check("a big grid's versions are read once per experiment, and stay right (2026-12-14, phone list froze)", () => {
 	const arms = Array.from({ length: 600 }, (_, i) => ({ id: `g${i}`, description: `Max concurrency = ${i} \u00b7 Model = llm-0.6b`, ...(i === 7 ? { title: "Seven" } : {}) }));
@@ -130,7 +153,7 @@ check("a big grid's versions are read once per experiment, and stay right (2026-
 	const a = versionsOf(big);
 	eq(a.length, 600);
 	eq(a[7].label, "Seven");
-	eq(a[8].label, "Max concurrency 8 \u00b7 model llm-0.6b");
+	eq(a[8].label, "8 \u00b7 llm-0.6b");
 	eq(versionsOf(big) === a, true, "the same list for the same experiment");
 	if (Date.now() - t0 > 2000) throw new Error(`versionsOf took ${Date.now() - t0} ms for 600 versions`);
 	// A new object (a refetch) is read afresh; asking with tried runs is never served from the cache.
@@ -238,7 +261,7 @@ check("an experiment's settings, said on its one node", () => {
 		variants: { max_concurrency_16: { n: 3, mean: 22.4 }, max_concurrency_8: { n: 3, mean: 12 } }, best_variant: "max_concurrency_16", comparable: true } as unknown as MeExperiment;
 	const s = experimentSettings(mc);
 	eq(s.setting, "Max concurrency");
-	eq(s.values.map((v) => [v.text, v.tag]), [["8", "trying"], ["16", "leading"], ["32", "not run yet"]]);
+	eq(s.values.map((v) => [v.text, v.tag]), [["8", "done"], ["16", "leading"], ["32", "not run yet"]]);
 	// Versions that don't share one setting keep their own labels.
 	eq(experimentSettings({ id: "x", kind: "arms", arms: [{ id: "a" }, { id: "b_two" }] } as unknown as MeExperiment), { setting: null, values: [
 		{ id: "a", text: "A", tag: "not run yet" }, { id: "b_two", text: "B two", tag: "not run yet" }] });
@@ -249,7 +272,7 @@ check("a grid of two settings (2026-12-14): the node says both, each version its
 	const s = experimentSettings(g);
 	eq([s.setting, s.grid], ["Max concurrency × model", true]);
 	eq(s.values.map((v) => [v.text, v.tag]), [["4 × llm-0.6b", "not run yet"], ["4 × llm-1.7b", "not run yet"], ["8 × llm-0.6b", "leading"], ["8 × llm-1.7b", "not run yet"]]);
-	eq(versionLabel(g, "c8_llm-1.7b"), "Max concurrency 8 · model llm-1.7b");
+	eq(versionLabel(g, "c8_llm-1.7b"), "8 · llm-1.7b");
 });
 check("summary line counts only versions that actually ran", () => {
 	eq(mapSummary([kol, won], props), "2 experiments · 5 versions tried · 1 suggested");
@@ -331,6 +354,39 @@ check("batchProgress reads a queued batch back in words", () => {
 	eq(batchProgress([{ req_id: "a:0", state: "done" }], ["a"], ["x"]).text, "All 1 run finished — results added.");
 });
 
+check("batchProgress: cancelled is not failed, failed is not finished, and a state never goes back", () => {
+	const c = batchProgress([{ req_id: "a:0", state: "done" }, { req_id: "b:0", state: "cancelled" }], ["a", "b"], ["x", "y"]);
+	eq([c.done, c.failed, c.cancelled, c.finished], [1, 0, 1, true]);
+	eq(c.text, "1 finished, 1 cancelled.");
+	eq(c.runs.map((r) => r.state), ["done", "cancelled"]);
+	eq(batchProgress([{ req_id: "a:0", state: "canceled" }], ["a"], ["x"]).text, "The run was cancelled.");
+	// A run that finished but carries an error is a failure, not "All 2 runs finished".
+	const f = batchProgress([{ req_id: "a:0", state: "done" }, { req_id: "b:0", state: "done", last_error: "no GPU" }], ["a", "b"], ["x", "y"]);
+	eq(f.text, "1 finished, 1 failed: no GPU");
+	eq(batchProgress([{ req_id: "a:0", state: "done" }, { req_id: "b:0", state: "failed" }, { req_id: "c:0", state: "cancelled" }], ["a", "b", "c"], ["x", "y", "z"]).text, "1 finished, 1 failed, 1 cancelled.");
+	// A row dropping out of the queue between polls must not move a finished run back to waiting.
+	const first = batchProgress([{ req_id: "a:0", state: "done" }, { req_id: "b:0", state: "running" }], ["a", "b", "c"], ["x", "y", "z"]);
+	const prev = first.runs.map((r) => r.state);
+	const next = batchProgress([{ req_id: "b:0", state: "done" }], ["a", "b", "c"], ["x", "y", "z"], undefined, prev);
+	eq(next.runs.map((r) => r.state), ["done", "done", "waiting"]);
+	eq(next.done, 2);
+});
+
+check("batchProgress: a second press never matches the first press's finished rows", () => {
+	const old = [
+		{ req_id: "eq_1", state: "done", experiment_id: "e", branch_label: "a", submitted_at: 1000 },
+		{ req_id: "eq_2", state: "done", experiment_id: "e", branch_label: "b", submitted_at: 1001 },
+	];
+	// Pressed again 20 s after they finished: the old window (120 s) matched them and said "All 2 runs finished".
+	const by = { experiment: "e", versions: ["a", "b"], sentAt: 1020, before: old.map((r) => r.req_id) };
+	const p = batchProgress(old, ["u1", "u2"], ["a", "b"], by);
+	eq([p.finished, p.runs.map((r) => r.state)], [false, ["waiting", "waiting"]]);
+	// Without the snapshot the tighter window alone still refuses rows from before the press.
+	eq(batchProgress(old, ["u1", "u2"], ["a", "b"], { ...by, before: undefined }).finished, false);
+	const now = [...old, { req_id: "eq_3", state: "running", experiment_id: "e", branch_label: "a", submitted_at: 1021 }];
+	eq(batchProgress(now, ["u1", "u2"], ["a", "b"], by).runs.map((r) => r.state), ["running", "waiting"]);
+});
+
 check("shortStatus keeps the first clause", () => {
 	const e = { id: "kol_alpha", n_results: 10, comparable: false, instruments: 18 } as unknown as MeExperiment;
 	eq(shortStatus(e).text, "Can't compare yet");
@@ -368,8 +424,8 @@ check("gated chains: the next move is said in words", () => {
 	eq(workflowPress([]).versions, false);
 	{
 		const w = workflowPress([{ id: "strategy_search" }, { id: "long_history", title: "Long history" }]);
-		eq([w.versions, w.label, w.found], [true, "Run versions", "Results land in its experiments (Strategy search, Long history): a run counts only as one of their versions."]);
-		eq(workflowPress([{ id: "a" }]).label, "Run versions");
+		eq([w.versions, w.label, w.found], [true, "Run", "Results land in its experiments (Strategy search, Long history): a run counts only as one of their versions."]);
+		eq(workflowPress([{ id: "a" }]).label, "Run");
 	}
 	eq(nextStepWords(ran, ["simulate"]), "Next: run the 1 untried version — the cheap steps first.");
 	eq(nextStepWords(ran, ["simulate"], ["a", "b"]), "Next: 1 version ran but recorded no goodput — open it to see why before running it again.");

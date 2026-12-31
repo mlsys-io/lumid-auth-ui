@@ -19,10 +19,10 @@
 // "Describe it" card and says, before saving, exactly what will be created.
 
 import { historyKeys, useEditHistory } from "@/lib/use-edit-history";
-import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { clearFormMemo, formMemoKey, readFormMemo, writeFormMemo } from "@/lib/form-memo";
 import { InputValueField, OverridesField } from "@/components/research/InputValueField";
-import { ArrowLeft, Check, Code2, Gauge, GitBranch, Loader2, MessagesSquare, Plus, Redo2, Shuffle, Sparkles, Trash2, Undo2, Workflow as WorkflowIcon } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Check, Code2, Gauge, GitBranch, Loader2, MessagesSquare, Plus, Redo2, Shuffle, Sparkles, Trash2, Undo2, Workflow as WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { me } from "@/api/me";
@@ -43,7 +43,7 @@ import { DRAFT_APPLY_EVENT, WORKFLOW_DRAFT_EVENT, classifyDraftPiece, markDraftO
 import { AskChatLink, Field, FormFooter, FormTabs, fieldCls } from "@/components/ui/form-dialog";
 import { ComputePicker } from "@/components/compute/ComputePicker";
 import { addWorkflows, measureStepId, nodeIdFrom, setFeedback, setWorkflowGoal, type AppGoal, type AppSpec, type FeedbackStep, type GoalLimit, type SpecWorkflow } from "@/lib/app-spec";
-import { readShape, setWorkflowShape, setWorkflowTitle, stepsFile } from "@/lib/workflow-shape";
+import { OWN_FILE_WORDS, isWorkflowFile, ownFileRefusal, readShape, setWorkflowShape, setWorkflowTitle, stepsFile } from "@/lib/workflow-shape";
 import { plainCause } from "@/lib/activity";
 import { innerKnobs, inputChoices, inputOrigin, reportsChips, serviceRefWords, type MeasureService } from "@/lib/measure-service";
 import { ServiceChooser } from "@/components/research/ServiceChooser";
@@ -54,15 +54,18 @@ import { parseLumilake } from "@/workflow/adapters/lumilake";
 import type { WfInput } from "@/lib/workflow-inputs";
 import type { Stage } from "@/lib/service-steps";
 const WorkflowDagCanvas = lazy(() => import("@/components/research/WorkflowDagCanvas"));
-import { addServiceSteps, andWords, dropArg, removeStage, renameArg, serviceOf, suggestedSteps, wireOf, wireValue, type StepPlace } from "@/lib/service-steps";
-import { readParentsIfEmpty, addNode, afterMeasure, ancestors, askIsEmpty, asRunSummary, changeKind, connect, descendants, disconnect, freeFileName, freeId, graphProblems, parentsOf, refsIn, renameNode, setNeeds, settingsWords, stageKind, withNeeds, stepReadsWords } from "@/lib/step-graph";
+import { addServiceSteps, andWords, dropArg, moveStage, moveWords, removeStage, renameArg, serviceOf, stepsStillNeeded, suggestedSteps, wireOf, wireValue, type StepPlace } from "@/lib/service-steps";
+import { readParentsIfEmpty, addNode, afterMeasure, ancestors, askIsEmpty, asRunSummary, changeKind, connect, descendants, disconnect, freeFileName, freeId, graphProblems, isBranched, parentsOf, refsIn, renameNode, setNeeds, settingsWords, stageKind, withNeeds, stepReadsWords } from "@/lib/step-graph";
 import { AskFields, KIND_WORDS, kindIcon, NodeWires, OpFields, opLabel, RunsAfter, StepTypePicker, WhenItRuns, type StepChoice, type Upstream } from "@/components/research/StepNodePanel";
+import { limitProblem } from "@/lib/form-checks";
 import { LUMILAKE_REGISTRY, seedParams } from "@/workflow/registry/lumilake";
 import { inputLabel } from "@/lib/modules";
+import { isLongText } from "@/lib/version-form";
 import type { WfEdit } from "@/workflow/model";
 import {
 	BLANK_CODE, BLANK_DAG, EMPTY_STEPS_WORDS, buildVariants, dagIsEmpty, codePath, createdToast, createsSentence, dagPath, describePrompt, draftChatPrompt, draftSnapshotText, syncDataSteps, type DataStepSource, idProblem, inputRowsFrom,
 	inputValue, measurementFor, newWorkflowName, saveErrorWords, suggestId, type ChangeKind, type InputRow, type Placement, type VariantRow,
+	rowAfterEdit,
 } from "@/lib/variant-form";
 
 // The DAG editor (canvas + inspector) is heavy; load it only when "Edit the steps" opens.
@@ -114,7 +117,7 @@ function parentStepsHint(parent: SpecWorkflow | null | undefined): string {
 
 export function VariantSheet(props: VariantSheetProps) {
 	const { parent } = props;
-	const label = parent ? "New version" : "New workflow";
+	const label = parent ? "New workflow from this one" : "New workflow";
 	const [busy, setBusy] = useState(false);
 	return (
 		<Dialog open onOpenChange={(o) => { if (!o && !busy) props.onClose(); }}>
@@ -169,29 +172,42 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		: { id: suggestId(parent?.id ?? "", taken), title: "", inputs: inputRowsFrom(parent?.inputs ?? {}) }]);
 	// Opened from a folder's "+" leaf: it goes in that folder unless changed.
 	const presetNode = !parent && initialNode && spec.nodes.some((n) => n.id === initialNode) ? initialNode : undefined;
-	const [placementMode, setPlacementMode] = useState<Placement["mode"]>(parent ? "new" : presetNode ? "into" : "under");
-	const [nodeTitle, setNodeTitle] = useState(parent ? `Versions of ${wfName(parent)}` : "");
+	// A copy goes directly under the workflow it is made from unless a folder is asked for (2026-12-20: the default was
+	// a new folder named "Made from …", a third name beside the Id and Title that learners didn't understand).
+	const [placementMode, setPlacementMode] = useState<Placement["mode"]>(presetNode ? "into" : "under");
+	const [nodeTitle, setNodeTitle] = useState(parent ? `Made from ${wfName(parent)}` : "");
 	const [intoNode, setIntoNode] = useState(presetNode ?? spec.nodes[0]?.id ?? "");
 
 	const [busy, setBusyState] = useState(false);
 	const setBusy = (b: boolean) => { setBusyState(b); onBusy?.(b); };
 	const [error, setError] = useState<string | null>(null);
-	// A new workflow's id follows its title until the id is edited by hand.
-	const autoId = (title: string) => (title.trim() ? nodeIdFrom(title, taken).slice(0, 48) : suggestId("", taken));
+	// A new workflow's id follows its title until the id is edited by hand — a copy's too (it starts as
+	// "<parent>_variant", and typing the Title "My case" makes it my_case; 2026-12-20, it never followed).
+	const autoId = (title: string) => (title.trim() ? nodeIdFrom(title, taken).slice(0, 48) : suggestId(parent?.id ?? "", taken));
 	const newName = newWorkflowName(rows[0]?.id ?? "", rows[0]?.title ?? "");
 
 	// The edited workflow's file version, sent back as base_sha so a concurrent change isn't overwritten.
 	const fileSha = useRef("");
+	// Edit of a layout-v2 workflow: the path read as its step graph is the workflow's OWN file
+	// (workflows/<id>.yaml), so it has no separate step graph. Its steps (a chain's stages) are edited
+	// here and saved in the merged spec, which the scheduler writes back into that file; nothing is
+	// ever written over it directly (lib/workflow-shape ownFileRefusal).
+	const [ownFile, setOwnFile] = useState(false);
 	// Load the parent's definition the first time its card opens.
 	useEffect(() => {
 		if (change === "steps" && dag.state === "idle") {
 			// Only fills an empty form: a chat draft applied in the same mount must win (functional updates).
 			if (edit) {
 				// Edit: the workflow's own steps file; one that isn't there yet starts blank and Save creates it.
-				const path = stepsFile(readShape(edit)) ?? `workflows/${edit.id}.yaml`;
+				const named = stepsFile(readShape(edit));
+				const path = named ?? `workflows/${edit.id}.yaml`;
 				setDag({ state: "loading" });
 				me.appFile(app, path)
-					.then((r) => { fileSha.current = r.sha; setDag({ state: "ok", text: r.content }); setDagText(r.content); setStepsVersion((v) => v + 1); })
+					.then((r) => {
+						if (!named && isWorkflowFile(r.content)) {
+							setOwnFile(true); setDag({ state: "ok", text: BLANK_DAG }); setDagText(BLANK_DAG); setStepsVersion((v) => v + 1); return;
+						}
+						fileSha.current = r.sha; setDag({ state: "ok", text: r.content }); setDagText(r.content); setStepsVersion((v) => v + 1); })
 					.catch((e) => {
 						if ((e as { status?: number }).status === 404) { setDag({ state: "ok", text: BLANK_DAG }); setDagText(BLANK_DAG); setStepsVersion((v) => v + 1); return; }
 						setDag({ state: "error", why: `Couldn't read ${path}: ${plainCause((e as Error)?.message)}` });
@@ -234,7 +250,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		for (const [i, r] of rows.entries()) {
 			if (edit) break;
 			const why = idProblem(r.id.trim(), taken, rows.slice(0, i).map((x) => x.id.trim()));
-			if (why) return `${r.id || `Version ${i + 1}`}: ${why}`;
+			if (why) return `${r.id || `Workflow ${i + 1}`}: ${why}`;
 		}
 		if (placementMode === "new" && !nodeTitle.trim()) return "Give the new node a name.";
 		if (placementMode === "into" && !intoNode) return "Pick a node to put it in.";
@@ -284,6 +300,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			setError((e as Error).message);
 			return;
 		}
+		{ const lp = parent ? null : limitProblem(goalLimit.metric, goalLimit.value); if (lp) { setError(lp); return; } }
 		setBusy(true);
 		try {
 			// The goal goes on the workflow itself; a variant keeps its parent's.
@@ -318,8 +335,10 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			// An empty step graph is never saved as the steps (2026-12-06): with a
 			// measurement the workflow has no steps; without one, say what's missing.
 			const empty = change !== "code" && dagIsEmpty(dagText);
-			if (empty && !measured && !stages.length) { setError(`${EMPTY_STEPS_WORDS}.`); return; }
 			const kind = stages.length && change !== "code" && empty ? "chain" as const : change === "code" ? "python" as const : empty ? "none" as const : "dag" as const;
+			// A layout-v2 workflow whose steps the editor doesn't draw (a service, a skills list): they stay as written.
+			const keepSteps = ownFile && kind === "none" && before.kind !== "chain";
+			if (!keepSteps && empty && !measured && !stages.length) { setError(`${EMPTY_STEPS_WORDS}.`); return; }
 			const shape = {
 				...before, kind, stages: kind === "chain" ? finalNodes(edit.id).stages : before.stages,
 				dag: kind === "dag" ? before.dag || edit.id : before.dag,
@@ -331,10 +350,14 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			const stepsText = change === "code" ? codeText : dagText;
 			const path = empty || kind === "chain" ? null : stepsFile(shape);
 			const files = [...(path && (change === "code" ? stepsText : stepsMeaning(stepsText)) !== base[0] ? [{ path, content: stepsText, base_sha: fileSha.current }] : []), ...nodeFileWrites()];
+			// A layout-v2 workflow: only what the merged spec can say (never a file over a workflow's own).
+			const refused = ownFile ? ownFileRefusal({ wfId: edit.id, kind, files, workflowIds: spec.workflows.map((w) => w.id) }) : null;
+			if (refused) { setError(refused); return; }
 			if ((kind === "python" || files.some((f) => f.path.startsWith("commands/"))) && files.length && !isAdmin) {
 				setError("Only admins can change Python code, because it runs on the machines as written. Ask in the chat to have it changed.");
 				return;
 			}
+			{ const lp = limitProblem(goalLimit.metric, goalLimit.value); if (lp) { setError(lp); return; } }
 			const lim = goalLimit.metric && goalLimit.value.trim() && Number.isFinite(Number(goalLimit.value)) ? [{ metric: goalLimit.metric, op: goalLimit.op, value: Number(goalLimit.value) }] : undefined;
 			const gm = allMetrics.find((m) => m.name === goalMetric);
 			const goal: AppGoal | null = goalText.trim() ? { ...(edit.goal ?? {}), statement: goalText.trim(), ...(gm ? { metric: gm.name, better: gm.better } : {}), ...(lim ? { limits: lim } : {}) } : null;
@@ -342,7 +365,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			const fbChanged = JSON.stringify(feedback) !== JSON.stringify(base[3]);
 			const title = (rows[0]?.title ?? "").trim();
 			await save((t) => {
-				let x = setWorkflowShape(t, edit.id, shape);
+				let x = setWorkflowShape(t, edit.id, shape, { steps: !keepSteps });
 				if (goalChanged) x = setWorkflowGoal(x, edit.id, goal);
 				if (fbChanged) x = setFeedback(x, edit.id, feedback);
 				if (title !== (edit.title ?? "")) x = setWorkflowTitle(x, edit.id, title);
@@ -361,8 +384,10 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const cards: Array<{ key: ChangeKind; title: string; hint: string; icon: typeof GitBranch; off?: string }> = [
 		...(parent ? [{ key: "describe" as const, title: "Describe it", hint: "Say what should change; the chat drafts it for you to approve.", icon: MessagesSquare }] : []),
 		{ key: "steps", title: parent ? "Edit the steps" : "Draw the steps", hint: parentStepsHint(parent), icon: WorkflowIcon },
-		{ key: "code", title: parent ? "Edit the code" : "Write the code", hint: parent?.steps.python ? "Change the Python step. The version gets its own copy." : "Write a Python step.", icon: Code2, off: isAdmin ? undefined : "Admins only" },
-		...(parent ? [{ key: "same" as const, title: "Same steps, other inputs", hint: "Keep the steps; change inputs, data or compute below.", icon: Shuffle }] : []),
+		// Only admins write code here: everyone else is not shown a choice they can't take (2026-12-21 fresh-user pass:
+		// "Edit the code — Admins only" in a student's copy form). The code is theirs in Claude Code.
+		...(isAdmin ? [{ key: "code" as const, title: parent ? "Edit the code" : "Write the code", hint: parent?.steps.python ? "Change the Python step. The version gets its own copy." : "Write a Python step.", icon: Code2 }] : []),
+		...(parent ? [{ key: "same" as const, title: "Same steps, other inputs", hint: "Keep the steps; set its inputs on the Inputs tab, and its data or compute if you like.", icon: Shuffle }] : []),
 	];
 
 	// The form's parts as tabs (2026-11-30, operator: "the workflow spec page needs
@@ -378,7 +403,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const measureFrom = useMemo(() => ({ app, appName: appName || spec.title || app, save: (e: (t: string) => string) => save(e) }), [app, appName, spec.title, save]);
 	// A service measures each run (feedback[].module): the steps may be left empty — the measurement is the run.
 	const measured = feedback.some((f) => f.module);
-	const services = useMeasureServices(app, measured);
+	// A copy's Inputs offer the values a service declares for them (a knob's `values`): read the services for a copy
+	// too, and for any workflow whose steps call one.
+	const services = useMeasureServices(app, measured || !!parent || !!(edit && readShape(edit).stages.some((st) => st.module)));
 	// Steps tab with a measurement and no steps: the workflow drawn as Inputs →
 	// measurement; "Draw steps" opens the canvas (2026-12-08, operator: "Force
 	// everything into a workflow, even with only measurement").
@@ -389,6 +416,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// The steps as ONE graph (lib/step-graph, 2026-12-09): every node of steps.workflows —
 	// services, ops, Python, step graphs, other workflows — with its links written out.
 	const [stages, setStages] = useState<Stage[]>(() => (edit ? withNeeds(readShape(edit).stages) : []));
+	// What the last move may have cost (moveWords), under the Steps list while the steps are as that move left them
+	// (Undo or any other edit takes it away).
+	const [moveNote, setMoveNote] = useState<{ text: string; of: Stage[] } | null>(null);
 	const [sel, setSel] = useState<string | null>(null);
 	const [stepsOpen, setStepsOpen] = useState(false);
 	// The type picker in the side panel: for a new step (where it goes) or to change one's type.
@@ -457,18 +487,25 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const tabName = { k: "name" as const, title: rows.length > 1 ? "Names" : "Name", status: rows[0]?.title.trim() || rows[0]?.id || "—", done: seen.has("name") && tab !== "name" };
 	// New: the plan (goal, data), then the build (steps, compute), then its name. A variant starts from what changes.
 	const tabs: Array<{ k: Tab; title: string; status: string; done: boolean }> = parent
-		? [tabHow, tabData, tabCompute, tabFeedback, tabName]
+		? [tabHow, tabInputs, tabData, tabCompute, tabFeedback, tabName]
 		: [tabFeedback, tabData, tabHow, tabInputs, tabCompute, tabName];
 	const at = tabs.findIndex((t) => t.k === tab);
 	// Create stays grey until a NEW workflow is settled (2026-11-30, operator: "the
 	// 'create workflow' should be gray before everything is settled"): its goal, at
 	// least one step, and a name — said in words in the footer.
+	// A measurement that needs steps before it (Workload, Hardware, Compose a design) has nothing to measure without
+	// them: say so before Create, not as a failed first run (R19 Tao F5). One that declares none stays allowed alone.
+	const needSteps = (() => {
+		if (change !== "steps" || !measured) return null;
+		return stepsStillNeeded(feedback, stages, services);
+	})();
 	const unsettled: string | null = parent || change === "describe" ? null : (() => {
 		const todo = [
-			!edit && !goalText.trim() && "the goal (Goal tab)",
-			stepCount === 0 && !stages.length && !(measured && change === "steps") && (change === "code" ? "the code (Steps tab)" : dagMode ? "a step, or a measurement (the Measure each run node)" : "at least one step (Steps tab), or a measurement by a service (Goal tab)"),
+			needSteps,
+			!edit && !goalText.trim() && "a goal",
+			stepCount === 0 && !stages.length && !(measured && change === "steps") && (change === "code" ? "the code" : dagMode ? "a step or a measurement" : "at least one step or measurement"),
 		].filter(Boolean) as string[];
-		return todo.length ? `Still to settle: ${todo.join(" and ")}.` : null;
+		return todo.length ? `Still needed: ${todo.join(", and ")}.` : null;
 	})();
 	// Edit: Save stays grey until something differs from the saved workflow.
 	// The steps compare by meaning, not text: the canvas re-writes the YAML as it mounts.
@@ -592,7 +629,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const [dataAdded, setDataAdded] = useState<string[]>([]);
 	const dataRowsCache = useRef(new Map<string, Record<string, unknown>[]>());
 	useEffect(() => {
-		if (parent || change !== "steps" || dag.state !== "ok") return;
+		if (parent || ownFile || change !== "steps" || dag.state !== "ok") return; // ownFile: it has no step graph to add a data step to
 		let live = true;
 		(async () => {
 			const picked: DataStepSource[] = [];
@@ -715,8 +752,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 										<select value={goalLimit.op} onChange={(e) => setGoalLimit({ ...goalLimit, op: e.target.value as GoalLimit["op"] })} className={cn(fieldCls, "w-auto shrink-0")} aria-label="Limit">
 											<option value="<=">≤</option><option value=">=">≥</option><option value="<">&lt;</option><option value=">">&gt;</option>
 										</select>
-										<input value={goalLimit.value} onChange={(e) => setGoalLimit({ ...goalLimit, value: e.target.value })} inputMode="decimal" placeholder="value" className={cn(fieldCls, "w-24 shrink-0")} aria-label="Limit value" />
+										<input value={goalLimit.value} onChange={(e) => setGoalLimit({ ...goalLimit, value: e.target.value })} inputMode="decimal" placeholder="value" className={cn(fieldCls, "w-24 shrink-0")} aria-label="Limit value" aria-invalid={!!limitProblem(goalLimit.metric, goalLimit.value)} />
 									</div>
+									{limitProblem(goalLimit.metric, goalLimit.value) && goalLimit.value.trim() && <p className="mt-1 text-caption text-brick-700" role="alert">{limitProblem(goalLimit.metric, goalLimit.value)}</p>}
 								</Field>
 							</div>
 	);
@@ -810,6 +848,24 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 						<WorkflowDataPicker app={app} entries={spec.dataEntries} value={data} onChange={setData} />
 					</section>
 				)}
+				{tab === "inputs" && parent && (() => {
+					// A copy's inputs: what each of its runs starts from (per version when there are several).
+					// The services its own steps call declare the lists; a workflow of plain code steps falls back to the app's.
+					const fromSteps = [...readShape(parent).stages.map((st) => serviceOf(st.module, services)), ...parent.feedback.map((f) => serviceOf(f.module, services))].filter((x): x is MeasureService => !!x);
+					const choicesFrom = fromSteps.length ? fromSteps : services;
+					return (
+						<section aria-label="Inputs" className="space-y-4" data-copy-inputs>
+							<p className="text-caption text-ink-600">What every run of it starts from. They begin as {wfName(parent)}&apos;s; change a value to make this workflow try something else{rows.length > 1 ? ". Each version has its own" : ""}. An input with a fixed list of values is a list to pick from.</p>
+							{rows.map((r, i) => (
+								<div key={i} className="space-y-2">
+									{rows.length > 1 && <h3 className="text-meta font-medium text-ink-800">{r.title.trim() || r.id || `Version ${i + 1}`}</h3>}
+									<InputRowsEditor rows={r.inputs} own={parent.inputs ?? {}} services={choicesFrom}
+										onChange={(inputs) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, inputs } : x)))} />
+								</div>
+							))}
+						</section>
+					);
+				})()}
 				{tab === "inputs" && !parent && measured && (
 					<MeasureInputsEditor feedback={feedback} services={services} onChange={setFeedbackForm} />
 				)}
@@ -836,7 +892,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 						<Field label="What should this workflow find out?" htmlFor="wf-goal"
 							hint={goalFromApp ? "Filled in from the app's goal — this workflow had none of its own. Save keeps it here." : edit ? "This workflow's goal — every result will say how close it gets." : "This workflow's goal — every result will say how close it gets. Needed before Create."}>
 							<textarea id="wf-goal" rows={2} value={goalText} onChange={(e) => setGoalText(e.target.value)} maxLength={300} className={cn(fieldCls, "resize-y")}
-								placeholder="e.g. Tell me each morning whether I need an umbrella in Singapore" />
+								placeholder="e.g. The most goodput with TTFT p99 under 700 ms" />
 						</Field>
 						{!dagMode && <Field label="How is a run judged?" optional
 							hint={<>The numbers its steps report, by name — a step that returns <span className="font-mono">{"{\"rain_prob\": 0.7}"}</span> reports <span className="font-mono">rain_prob</span> — and which way is better. Or <span className="font-medium text-ink-800">Measure with a service</span>: a service (like the MLSys simulator) measures each run after its steps and reports its own numbers. Not sure yet? Leave it; the chat can propose them with the steps.</>}>
@@ -871,13 +927,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 										count={rows.length}
 										problem={idProblem(r.id.trim(), taken, rows.slice(0, i).map((x) => x.id.trim()))}
 										parentInputs={parent?.inputs ?? {}}
-										withInputs={!!parent}
-										onChange={(next) => setRows(rows.map((x, j) => {
-											if (j !== i) return x;
-											// With no parent, the id follows the title until it is edited by hand.
-											if (!parent && next.title !== x.title && x.id === autoId(x.title)) return { ...next, id: autoId(next.title) };
-											return next;
-										}))}
+										services={services}
+										withInputs={false}
+										onChange={(next) => setRows(rows.map((x, j) => (j !== i ? x : rowAfterEdit(x, next, autoId, true))))}
 										onRemove={() => setRows(rows.filter((_, j) => j !== i))}
 									/>
 								))}
@@ -897,24 +949,26 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 
 							<fieldset className="space-y-2">
 								<legend className="mb-1.5 text-meta font-medium text-ink-800">Where it goes on the map</legend>
-								{parent && (
-									<Choice name="placement" checked={placementMode === "new"} onPick={() => setPlacementMode("new")}>
-										<span className="flex-1 flex flex-wrap items-center gap-2">
-											A new node named
-											<input
-												value={nodeTitle}
-												onChange={(e) => setNodeTitle(e.target.value)}
-												onFocus={() => setPlacementMode("new")}
-												aria-label="New node name"
-												className={cn(field, "w-auto flex-1 min-w-40 py-1")}
-											/>
-											<span className="text-ink-600">under {wfName(parent)}</span>
-										</span>
-									</Choice>
-								)}
 								<Choice name="placement" checked={placementMode === "under"} onPick={() => setPlacementMode("under")}>
 									{parent ? <>Directly under {wfName(parent)}</> : <>At the top, beside the app's other workflows</>}
 								</Choice>
+								{parent && (
+									<Choice name="placement" checked={placementMode === "new"} onPick={() => setPlacementMode("new")}>
+										<span className="flex-1 space-y-1">
+											<span className="flex flex-wrap items-center gap-2">
+												In a new folder named
+												<input
+													value={nodeTitle}
+													onChange={(e) => setNodeTitle(e.target.value)}
+													onFocus={() => setPlacementMode("new")}
+													aria-label="New folder name"
+													className={cn(field, "w-auto flex-1 min-w-40 py-1")}
+												/>
+											</span>
+											<span className="block text-caption text-ink-600">A folder only groups workflows on the map, under {wfName(parent)}. It is not a third name for this workflow, and it runs nothing.</span>
+										</span>
+									</Choice>
+								)}
 								{spec.nodes.length > 0 && (
 									<Choice name="placement" checked={placementMode === "into"} onPick={() => setPlacementMode("into")}>
 										<span className="flex-1 flex flex-wrap items-center gap-2">
@@ -1083,7 +1137,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	};
 	const panelHead = (title: string, words?: ReactNode) => (
 		<div className="space-y-1 border-b border-ink-100 pb-3">
-			<button type="button" onClick={() => { setSel(null); setPicking(null); }} className="-ml-0.5 inline-flex items-center gap-1 text-micro text-ink-600 hover:text-ink-900"><ArrowLeft className="h-3 w-3" />Workflow settings</button>
+			<button type="button" onClick={() => { setSel(null); setPicking(null); }} className="-ml-0.5 inline-flex items-center gap-1 text-micro text-ink-600 hover:text-ink-900"><ArrowLeft className="h-3 w-3" />All steps</button>
 			<h3 className="text-title font-medium text-ink-900">{title}</h3>
 			{words && <p className="text-caption leading-relaxed text-ink-600">{words}</p>}
 		</div>
@@ -1098,7 +1152,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	const selfId = edit?.id ?? rows[0]?.id ?? "";
 	const stepPicker = (
 		<StepTypePicker services={services} near={near} suggestion={suggestedCard} isAdmin={isAdmin}
-			workflows={spec.workflows.filter((w) => w.id !== selfId && !w.helper && !stages.some((x) => x.use === w.id)).map((w) => ({ id: w.id, title: wfName(w) }))}
+			workflows={spec.workflows.filter((w) => w.id !== selfId && !stages.some((x) => x.use === w.id)
+				// A layout-v2 chain may take a helper workflow as a stage; never a chain (a stage is a plain workflow).
+				&& (ownFile ? !w.steps.workflows?.length : !w.helper)).map((w) => ({ id: w.id, title: wfName(w), ...(w.helper ? { helper: true } : {}) }))}
 			onPick={pickStep} onChat={picking?.mode === "change" ? undefined : buildFromPlan}
 			summary={picking?.mode !== "change" && measureSteps.length ? measureSteps[0].title : undefined}
 			current={(() => {
@@ -1111,6 +1167,22 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 	// The canvas's own edits (edit mode): drag a link, delete a link or a step, + on a link or a step.
 	const stepOf = (nodeId: string) => (nodeId.startsWith("lumid:service:") ? nodeId.slice("lumid:service:".length) : null);
 	const onCanvasEdit = (e: WfEdit) => {
+		if (e.t === "reorder") {
+			// The model's reorder edit (one place up or down): a chain's order is its links.
+			const a = stepOf(e.id), i = stages.findIndex((x) => x.use === a);
+			if (a && i >= 0 && e.index !== i) {
+				const by = e.index < i ? -1 : 1;
+				const r = moveStage(stages, a, by);
+				if (r.error) { toast.error(r.error); return; }
+				// Said at the move (lib/service-steps moveWords): the new order, and what the moved step may no longer
+				// see. Moving Act above Hypothesize broke no reference, so it used to say nothing (2026-12-20).
+				const w = moveWords(stages, a, by, r, stepTitle);
+				setStages(r.stages);
+				setMoveNote(w && w.warn ? { text: `${w.text} ${w.detail}`, of: r.stages } : null);
+				if (w) (w.warn ? toast.warning : toast.message)(w.text, { description: w.detail });
+			}
+			return;
+		}
 		if (e.t === "connect") {
 			const a = stepOf(e.source), b = stepOf(e.target);
 			if (a && b) { const r = connect(stages, a, b); if (r.error) toast.error(r.error); else setStages(r.stages); return; }
@@ -1182,8 +1254,50 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		return { ...x, inputs };
 	}));
 	const stepAct = (r: { stages: Stage[]; dropped: string[] }, what: string) => { setStages(r.stages); said(what, r.dropped); };
+	// A chain's stages move up and down (a plain line only; one that branches says what to do instead). Any chain the
+	// editor draws, not only a layout-v2 one: #720 offered it only when the workflow's own file had been read
+	// (ownFile), so a file not read yet, or a single-file app, had no way to reorder at all.
+	const canMove = stages.length > 1 && !isBranched(stages);
+	const moveStep = (use: string, by: -1 | 1) => {
+		const i = stages.findIndex((x) => x.use === use);
+		if (i >= 0) onCanvasEdit({ t: "reorder", id: dagServiceId(use), index: i + by });
+	};
+	// The Steps (the guide's workflow.steps): in order, each opening its panel, with Run earlier / Run later beside
+	// it. 2026-12-20, fresh-learner pass: the pencil opened on Goal / Compute / Name with no Steps anywhere, and the
+	// only reorder controls sat at the foot of a step's panel, under the fold — "no Steps tab, no Run earlier/later".
+	const stepsList = stages.length > 0 && (
+		<section className="space-y-2" aria-label="Steps" data-steps-list data-guide="workflow.steps" data-guide-workflow={edit?.id ?? rows[0]?.id}>
+			<h3 className="eyebrow">Steps</h3>
+			<p className="text-caption leading-relaxed text-ink-600">
+				{isBranched(stages)
+					? "Each step runs once the steps it follows are done. Click one to see what it reads and change it."
+					: "They run top to bottom; each reads what the steps above it made. Click one to see what it reads; Run earlier / Run later moves it, and Undo puts it back."}
+			</p>
+			<ol className="divide-y divide-ink-100 rounded-lg border border-ink-200">
+				{stages.map((st, i) => (
+					<li key={st.use} className="flex items-center gap-1.5 px-2 py-1" data-steps-row={st.use}>
+						<span className="w-4 shrink-0 text-right font-mono text-micro tabular-nums text-ink-600">{i + 1}</span>
+						<button type="button" onClick={() => { setPicking(null); setSel(dagServiceId(st.use)); }} className="min-w-0 flex-1 truncate rounded px-1 py-0.5 text-left text-caption text-ink-900 hover:bg-ink-50" title={`Open ${stepTitle(st)}`}>
+							{stepTitle(st)}
+						</button>
+						{canMove && (
+							<span className="flex shrink-0 items-center" role="group" aria-label={`${stepTitle(st)}: its place in the order`}>
+								<button type="button" onClick={() => moveStep(st.use, -1)} disabled={i <= 0} aria-label={`Run ${stepTitle(st)} earlier`} title="Run earlier" data-move-step="up" data-move-of={st.use}
+									className="rounded p-1 text-ink-600 hover:bg-ink-50 hover:text-ink-900 disabled:pointer-events-none disabled:text-ink-300"><ArrowUp className="h-3.5 w-3.5" /></button>
+								<button type="button" onClick={() => moveStep(st.use, 1)} disabled={i >= stages.length - 1} aria-label={`Run ${stepTitle(st)} later`} title="Run later" data-move-step="down" data-move-of={st.use}
+									className="rounded p-1 text-ink-600 hover:bg-ink-50 hover:text-ink-900 disabled:pointer-events-none disabled:text-ink-300"><ArrowDown className="h-3.5 w-3.5" /></button>
+							</span>
+						)}
+					</li>
+				))}
+			</ol>
+			{moveNote && moveNote.of === stages && <p role="status" className="rounded-lg border border-ember-200 bg-ember-50 px-3 py-2 text-caption leading-relaxed text-ember-800" data-move-note>{moveNote.text}</p>}
+		</section>
+	);
 
 	const sidePanel = (() => {
+		// A layout-v2 workflow has no step graph of its own to open: its file is the workflow (OWN_FILE_WORDS).
+		if (ownFile && !picking && picked && (picked.k === "own" || picked.k === "op") && change !== "code") return <p className="rounded-lg border border-ink-200 bg-ink-50 px-3 py-2 text-caption text-ink-700" role="note" data-own-file data-dag-panel="own-file">{OWN_FILE_WORDS}</p>;
 		if (picking) {
 			const ch = picking.mode === "change" ? stages.find((x) => x.use === picking.id) : undefined;
 			const at = picking.mode === "add" ? picking.at : undefined;
@@ -1199,8 +1313,9 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 		}
 		if (!picked) return (
 			<div className="space-y-5" data-dag-panel="workflow">
-				<p className="text-caption leading-relaxed text-ink-600">The workflow&apos;s goal, where it runs and its name. Click a node in the diagram to set it.</p>
-				<section className="space-y-3"><h3 className="eyebrow">Goal</h3>{tabBody("feedback")}</section>
+				<p className="text-caption leading-relaxed text-ink-600">{stages.length ? "Its steps, goal, where it runs and its name. Click a box in the diagram to change that step." : "The workflow's goal, where it runs and its name. Click a node in the diagram to set it."}</p>
+				{stepsList}
+				<section className={cn("space-y-3", stepsList && "border-t border-ink-100 pt-4")}><h3 className="eyebrow">Goal</h3>{tabBody("feedback")}</section>
 				<section className="space-y-3 border-t border-ink-100 pt-4"><h3 className="eyebrow">Compute</h3>{tabBody("compute")}</section>
 				<section className="space-y-3 border-t border-ink-100 pt-4"><h3 className="eyebrow">Name</h3>{tabBody("name")}</section>
 			</div>
@@ -1261,6 +1376,14 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				off: Object.values(m.inputs ?? {}).some((v) => refsIn(v).some(([src]) => src.startsWith("steps.") && down.has(src.slice(6)))) ? `${m.title} reads it, so it runs before the measurement.` : undefined }));
 			const argNames = inRows.map((r) => r.key.trim()).filter(Boolean);
 			const Icon = kindIcon(st);
+			const stepAt = stages.findIndex((x) => x.use === st.use);
+			const order = canMove && (
+				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-ink-200 bg-ink-50 px-2.5 py-1.5" role="group" aria-label="Its place in the order" data-guide="workflow.steps" data-guide-workflow={edit?.id ?? rows[0]?.id} data-step-order>
+					<span className="text-caption text-ink-700">Step {stepAt + 1} of {stages.length}</span>
+					<button type="button" onClick={() => moveStep(st.use, -1)} disabled={stepAt <= 0} className={cn(sideLink, "disabled:pointer-events-none disabled:text-ink-400")} data-move-step="up"><ArrowUp className="h-3.5 w-3.5" />Run earlier</button>
+					<button type="button" onClick={() => moveStep(st.use, 1)} disabled={stepAt >= stages.length - 1} className={cn(sideLink, "disabled:pointer-events-none disabled:text-ink-400")} data-move-step="down"><ArrowDown className="h-3.5 w-3.5" />Run later</button>
+				</div>
+			);
 			const file = nodeFilePath(st);
 			const about = kind === "service" ? svc?.about || (svc ? `A service from ${svc.by}.` : undefined)
 				: kind === "op" ? opSummary(st)
@@ -1270,6 +1393,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 			return (
 				<div className="space-y-4" data-dag-panel="service" data-step-kind={kind}>
 					{panelHead(stepTitle(st), about)}
+					{order}
 					<div className="flex items-center justify-between gap-2">
 						<span className="inline-flex min-w-0 items-center gap-1.5 text-micro text-ink-700"><Icon className="h-3.5 w-3.5 shrink-0 text-gold-700" /><span className="truncate">{KIND_WORDS[kind]}{kind === "op" ? ` · ${opLabel(String(st.op?.op ?? ""))}` : ""}</span></span>
 						<button type="button" onClick={() => setPicking({ mode: "change", id: st.use })} className={sideLink} data-change-type>Change type</button>
@@ -1496,7 +1620,7 @@ export function VariantSheetBody({ app, parent, spec, save, onClose, onCreated, 
 				next={!describing && !dagMode && at < tabs.length - 1 && (
 					<Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => pick(tabs[at + 1].k)}>Next: {tabs[at + 1].title}</Button>
 				)}
-				action={describing ? "Send to the chat" : edit ? "Save changes" : parent ? (rows.length > 1 ? `Create ${rows.length} versions` : "Create version") : "Create workflow"}
+				action={describing ? "Send to the chat" : edit ? "Save changes" : parent ? (rows.length > 1 ? `Create ${rows.length} workflows` : "Create workflow") : "Create workflow"}
 				actionIcon={describing ? <MessagesSquare className="h-3.5 w-3.5" /> : edit ? <Check className="h-3.5 w-3.5" /> : <GitBranch className="h-3.5 w-3.5" />}
 				actionDisabled={!describing && !!blockedAll}
 				onAction={describing ? askChat : edit ? saveEdit : create}
@@ -1646,7 +1770,7 @@ export function FeedbackEditor({ value, onChange, measure, services, narrow }: {
 				</div>
 			))}
 			{choosing && measure ? (
-				<ServiceChooser app={measure.app} appName={measure.appName} save={measure.save} onPick={addMeasurement} onCancel={() => setChoosing(false)} narrow={narrow} />
+				<ServiceChooser app={measure.app} appName={measure.appName} save={measure.save} used={value.map((f) => f.module ?? "")} onPick={addMeasurement} onCancel={() => setChoosing(false)} narrow={narrow} />
 			) : narrow && value.length === 0 ? (
 				// Nothing yet, in the side panel: the two ways, as two clear choices.
 				<div className="grid gap-2" data-measure-choices>
@@ -1797,8 +1921,10 @@ function MeasureInputs({ inputs, onChange }: { inputs: Record<string, unknown>; 
 	);
 }
 
-function VariantRowEditor({ index, row, count, problem, parentInputs, withInputs = true, onChange, onRemove }: {
+function VariantRowEditor({ index, row, count, problem, parentInputs, services, withInputs = true, onChange, onRemove }: {
 	index: number; row: VariantRow; count: number; problem: string | null; parentInputs: Record<string, unknown>;
+	/** The services that measure it: their declared knobs and values make the Inputs dropdowns (H5). */
+	services?: MeasureService[];
 	/** A version's own inputs. A NEW workflow sets its inputs on the Inputs tab, so its Name tab is just id + title (2026-12-08). */
 	withInputs?: boolean;
 	onChange: (r: VariantRow) => void; onRemove: () => void;
@@ -1828,6 +1954,7 @@ function VariantRowEditor({ index, row, count, problem, parentInputs, withInputs
 				<InputRowsEditor
 					rows={row.inputs}
 					own={parentInputs}
+					services={services}
 					onChange={(inputs) => onChange({ ...row, inputs })}
 					extra={count > 1 && (
 						<button type="button" onClick={onRemove} className="ml-auto inline-flex items-center gap-1 text-caption text-ink-600 hover:text-brick-700">
@@ -1841,20 +1968,28 @@ function VariantRowEditor({ index, row, count, problem, parentInputs, withInputs
 }
 
 /** key = value rows. `own`: the inputs these start from (removing one falls back to it). */
-export function InputRowsEditor({ rows, own, onChange, extra }: {
+export function InputRowsEditor({ rows, own, onChange, extra, services }: {
 	rows: InputRow[]; own: Record<string, unknown>; onChange: (rows: InputRow[]) => void; extra?: ReactNode;
+	/** When given, a row whose name a service declares gets that service's own dropdowns (one select per knob, or one
+	 *  select of the declared values) — the same fields the Inputs tab shows — instead of a text box for JSON. */
+	services?: MeasureService[];
 }) {
+	const known = (services ?? []).flatMap((x) => x.inputs.map((i) => i.name));
+	const listId = useId();
 	const setInput = (k: number, patch: Partial<InputRow>) => onChange(rows.map((x, j) => (j === k ? { ...x, ...patch } : x)));
 	return (
 		<>
 			{rows.length === 0 && <p className="text-caption text-ink-600">No inputs.</p>}
+			{known.length > 0 && <datalist id={listId}>{[...new Set(known)].map((n) => <option key={n} value={n} />)}</datalist>}
 			<div className="space-y-1.5">
 				{rows.map((inp, k) => {
 					const inherited = inp.key.trim() in own;
 					return (
 						<div key={k} className="flex items-center gap-2">
-							<input value={inp.key} onChange={(e) => setInput(k, { key: e.target.value })} placeholder="name" aria-label="Input name" className={cn(field, "py-1 w-32 sm:w-40 font-mono")} />
-							<input value={inp.value} onChange={(e) => setInput(k, { value: e.target.value })} placeholder="value" aria-label={`Value of ${inp.key || "this input"}`} className={cn(field, "py-1 flex-1 min-w-0 font-mono")} />
+							<input value={inp.key} onChange={(e) => setInput(k, { key: e.target.value })} placeholder="name" aria-label="Input name" list={known.length ? listId : undefined} className={cn(field, "py-1 w-32 sm:w-40 font-mono")} />
+							<div className="min-w-0 flex-1">
+								{inputValueField(inp, k, services, (value) => setInput(k, { value }), `${listId}-v${k}`)}
+							</div>
 							<button type="button" onClick={() => onChange(rows.filter((_, j) => j !== k))} aria-label={`Remove ${inp.key || "this input"}`} title={inherited ? "Leave it out: the steps use their own default" : undefined} className="p-1.5 text-ink-600 hover:text-brick-700 rounded">
 								<Trash2 className="w-3.5 h-3.5" />
 							</button>
@@ -1870,6 +2005,26 @@ export function InputRowsEditor({ rows, own, onChange, extra }: {
 			</div>
 		</>
 	);
+}
+
+/** One row's value cell: the services' dropdowns for an input they declare (an object input's knobs, or a list of
+ *  values), else a plain box. */
+function inputValueField(inp: InputRow, k: number, services: MeasureService[] | undefined, set: (v: string) => void, id: string) {
+	const name = inp.key.trim();
+	const cls = cn(field, "py-1 font-mono");
+	if (services?.length && name) {
+		const inner = innerKnobs(name, services);
+		if (inner.length) return <OverridesField id={id} value={inp.value || "{}"} onChange={set} knobs={inner} className={cls} />;
+		const choices = inputChoices(name, services);
+		if (choices.length) return <InputValueField id={id} value={inp.value} onChange={set} choices={choices} unset="not set — the steps use their own default" className={cls} />;
+	}
+	// A paragraph (a style, a prompt, anything long or on lines of its own) gets a box that wraps, not one line
+	// (2026-12-21 fresh-user pass: the copy form's Style was a single line). lib/version-form isLongText decides.
+	if (isLongText(name, "text", inp.value)) {
+		return <textarea id={id} value={inp.value} onChange={(e) => set(e.target.value)} placeholder="value" rows={3} data-input-long
+			aria-label={`Value of ${inp.key || "this input"}`} className={cn(field, "w-full resize-y py-1 leading-snug")} />;
+	}
+	return <input id={id} value={inp.value} onChange={(e) => set(e.target.value)} placeholder="value" aria-label={`Value of ${inp.key || "this input"}`} className={cn(cls, "w-full")} />;
 }
 
 /** The measurement's own inputs, set on the Inputs tab: what each is (the

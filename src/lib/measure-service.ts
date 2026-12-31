@@ -16,7 +16,9 @@ import { inputGuess, inputLabel, isMeasurable, stepModuleRef, type ModuleListIte
 
 export interface ServiceInput { name: string; label: string; words: string; start: unknown }
 export interface ServiceMetric { name: string; better: "higher" | "lower"; about?: string }
-export interface ServiceKnob { name: string; title: string; in?: string; values: Array<string | number | boolean>; about?: string }
+export interface ServiceKnob { name: string; title: string; in?: string; values: Array<string | number | boolean>; about?: string;
+	/** Declared limits (`min`/`max`/`integer`/`strict` in the module's knobs), checked before anything is submitted. */
+	min?: number; max?: number; integer?: boolean; strict?: boolean }
 
 /** One service, ready to show as a card. */
 export interface MeasureService {
@@ -58,6 +60,8 @@ export function measureServices(app: string, listing?: ModuleListItem[] | null):
 			knobs: (it.knobs ?? []).filter((k) => k && typeof k.name === "string" && k.name.trim()).map((k) => ({
 				name: k.name.trim(), title: k.title?.trim() || inputLabel(k.name), ...(k.in?.trim() ? { in: k.in.trim() } : {}),
 				values: Array.isArray(k.values) ? k.values.filter((v) => ["string", "number", "boolean"].includes(typeof v)) : [], ...(k.about ? { about: k.about } : {}),
+				...(Number.isFinite(k.min) ? { min: k.min } : {}), ...(Number.isFinite(k.max) ? { max: k.max } : {}),
+				...(typeof k.integer === "boolean" ? { integer: k.integer } : {}), ...(k.strict === true ? { strict: true } : {}),
 			})),
 			stepsBefore: (it.steps_before ?? []).filter((x) => typeof x === "string" && /^[a-z][a-z0-9_-]*$/.test(x)).map((x) => `${it.name.slice(0, it.name.lastIndexOf("."))}.${x}`),
 			reuse: it.share === "global" ? "Results are shared with everyone who asks the same question" : "Results are kept for you",

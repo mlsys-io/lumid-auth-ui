@@ -13,6 +13,7 @@
 //   3. How is each workflow doing? → apps[].workflows[]
 
 import { skipKind } from "@/lib/run-skip";
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 import type { MeRunRow, SparkRun } from "@/api/me";
 import { parseScheduledRunId } from "@/lib/run-routes";
 import { isVirtualScope } from "@/lib/chat-scopes";
@@ -196,6 +197,12 @@ export function normalizeRun<T extends { state: string; reason?: string | null }
 		? { ...r, state: "canceled" } : r;
 }
 
+/** The feed without its data jobs (kind "job"), for a surface that reads those
+ *  from lum.id/data itself: listing both would draw one running job twice. */
+export function withoutJobs<T extends { kind?: string }>(rows: T[]): T[] {
+	return rows.filter((r) => r.kind !== "job");
+}
+
 /** Group /me/runs rows into the Activity view. `app` narrows to one app. */
 export function groupActivity(rows: MeRunRow[], opts: { app?: string } = {}): Activity {
 	const byWf = new Map<string, { app: string; loop: string; rows: MeRunRow[] }>();
@@ -348,7 +355,10 @@ function withPrefix(prefix: string, body: string): string {
 	return prefix + body[0].toLowerCase() + body.slice(1);
 }
 
-function clip(s: string, n = 90): string {
+// How long a plain cause may run before it is cut with an ellipsis. 90 reads in a table cell; a run's own
+// answer passes more, because the key part (the limit, the value) is often at the END (R15 UI/UX 10).
+let clipLimit = 90;
+function clip(s: string, n = clipLimit): string {
 	if (s.length <= n) return s;
 	const cut = s.slice(0, n);
 	const sp = cut.lastIndexOf(" ");
@@ -360,9 +370,28 @@ function plurals(s: string): string {
 	return s.replace(/(\d+)\s+(\w+)\(s\)/g, (_m, n: string, w: string) => `${n} ${w}${n === "1" ? "" : "s"}`);
 }
 
+/** The app's own "Stopped: <why>" sentence in a raw reason, tidied for reading, or null when there is none. A
+ *  request line a Go client glues in (`Post "http://findata-primary:8088/retrieve": `) is an address, not a reason,
+ *  so it is taken out; the rest, its advice included ("Try again in a few minutes."), is the app's and is kept. */
+export function appStoppedWords(reason: string): string | null {
+	const m = /(?:^|\n)\s*Stopped:\s*([\s\S]+)$/.exec(reason);
+	if (!m) return null;
+	const t = m[1].trim()
+		.replace(/\b(?:GET|POST|PUT|PATCH|DELETE|HEAD|Get|Post|Put|Patch|Delete|Head)\s+"https?:\/\/[^"]*":\s*/g, "")
+		.replace(/\s+/g, " ")
+		.trim();
+	return t ? sentence(t) : null;
+}
+
 /** A run's failure reason in plain words. The raw text stays available to the
  *  caller (tooltip / disclosure); this is the one line a person reads. */
-export function plainCause(reason?: string | null): string {
+export function plainCause(reason?: string | null, maxLen = 90): string {
+	const prev = clipLimit;
+	clipLimit = maxLen;
+	try { return plainCauseInner(reason); } finally { clipLimit = prev; }
+}
+
+function plainCauseInner(reason?: string | null): string {
 	let s = String(reason ?? "").trim();
 	if (!s) return "No reason recorded";
 
@@ -376,7 +405,7 @@ export function plainCause(reason?: string | null): string {
 	const stage = s.match(/^Stage \d+ \(([^)]+)\) failed:?\s*([\s\S]*)$/i);
 	if (stage) {
 		const step = sentence(stage[1].replace(/[_-]+/g, " "));
-		return stage[2].trim() ? clip(`At ${step}: ${plainCause(stage[2])}`) : `At ${step}`;
+		return stage[2].trim() ? clip(`At ${step}: ${plainCauseInner(stage[2])}`) : `At ${step}`;
 	}
 
 	// "sandbox:None failed: no error text" — a step that failed and said nothing.
@@ -390,6 +419,12 @@ export function plainCause(reason?: string | null): string {
 	let prefix = "";
 	const every = s.match(/^every arm failed:\s*(.*)$/i);
 	if (every) { prefix = "Every version failed: "; s = every[1].replace(/^\{\s*['"][^'"]+['"]\s*:\s*['"]?/, ""); }
+
+	// "Stopped: <why>" is the app's own sentence for why it stopped (onboarding's `_stage.Stopped`, attempt.py's
+	// "exit=124\nStopped: …"): say it, not the generic class its words happen to contain. 2026-12-20 onboarding pass:
+	// "Stopped: FinData did not answer: … context deadline exceeded. Try again in a few minutes." read "Timed out".
+	const stopped = appStoppedWords(s);
+	if (stopped) return clip(withPrefix(prefix, stopped));
 
 	// "commands/x.py exited with status 2: <usage>; x: error: <msg> — <hint>"
 	// (argparse and friends): the part after "error:" is the reason.
@@ -409,7 +444,9 @@ export function plainCause(reason?: string | null): string {
 		return clip(withPrefix(prefix, ctx ? `${sentence(ctx)}: ${words}` : sentence(words)));
 	}
 
-	if (/(?<![-\w])(timed? ?out|TimeoutError|deadline exceeded)/i.test(s)) return prefix + "Timed out";
+	// `timed? ?out` must not run on into "_": a setting named timeout_s is not a timeout (12-19: a grader's
+	// "limits.memory is not a command service limit (timeout_s; …)" read "Timed out").
+	if (/(?<![-\w])(timed? ?out(?!_)|TimeoutError|deadline exceeded)/i.test(s)) return prefix + "Timed out";
 
 
 	// A bare snake_case outcome ("backend_unavailable").
@@ -493,24 +530,25 @@ export interface WorkflowStatusLine {
 export function workflowStatusLine(
 	cycles: Array<{ ts: string; ok?: boolean; running?: boolean; duration_s?: number }>,
 	now = Date.now() / 1000,
+	L: AppWords = NORMAL_WORDS,
 ): WorkflowStatusLine {
 	const done = cycles.filter((c) => !c.running && c.ok !== undefined);
-	if (done.length === 0) return { tone: "none", text: cycles.length ? "First run in progress" : "Hasn't run yet" };
+	if (done.length === 0) return { tone: "none", text: cycles.length ? `First ${L.one("run")} in progress` : "Hasn't run yet" };
 	const last = done[0];
 	const lastSec = dirIdToSec(last.ts);
 	if (last.ok) {
 		const dur = fmtDuration(last.duration_s);
-		return { tone: "ok", text: `Latest run succeeded${lastSec ? ` ${fmtAgo(lastSec, now)}` : ""}${dur ? ` · took ${dur}` : ""}` };
+		return { tone: "ok", text: `Latest ${L.one("run")} succeeded${lastSec ? ` ${fmtAgo(lastSec, now)}` : ""}${dur ? ` · took ${dur}` : ""}` };
 	}
 	let n = 0;
 	while (n < done.length && done[n].ok === false) n++;
 	const oldest = dirIdToSec(done[n - 1].ts);
 	const since = oldest ? fmtSince(oldest, now * 1000) : "";
-	if (n === 1) return { tone: "failing", text: `Latest run failed${lastSec ? ` ${fmtAgo(lastSec, now)}` : ""}`, runId: last.ts };
+	if (n === 1) return { tone: "failing", text: `Latest ${L.one("run")} failed${lastSec ? ` ${fmtAgo(lastSec, now)}` : ""}`, runId: last.ts };
 	// The streak reaches the end of what was LOADED (the page asks for the
 	// newest 50): its true start is unknown, so no "since" date — Activity
 	// (which reads further back) would otherwise disagree with this page.
-	if (n === done.length) return { tone: "failing", text: `The last ${n} runs all failed`, runId: last.ts };
+	if (n === done.length) return { tone: "failing", text: `The last ${n} ${L.many("run")} all failed`, runId: last.ts };
 	return { tone: "failing", text: `Failing${since ? ` since ${since}` : ""} · ${n} runs in a row`, runId: last.ts };
 }
 
@@ -546,4 +584,24 @@ export function failingSentence(f: FailingStreak, span: string): string {
 	return f.coversWindow
 		? `Every run ${span} failed (${f.count})`
 		: `Failing since ${fmtSince(f.sinceSec)} · ${f.count} run${f.count === 1 ? "" : "s"} in a row`;
+}
+
+// ── one window start for the whole page ──────────────────────────────────────
+
+/** How long a window's start is shared between feeds that mount together. */
+export const WINDOW_SHARE_MS = 2000;
+const windowStarts = new Map<number, { at: number; iso: string }>();
+
+/** The `since` of a `days` window for /me/runs. An app page mounts several runs feeds of the same window at once
+ *  (the map, the dashboard tiles, the activity band, the list). Each used to stamp its own `since` to the
+ *  millisecond, so their reads were all different addresses: the shared in-flight read in api/me never matched
+ *  and the same 500 rows were fetched 2-3 times per page load, 1-3 ms apart (identity log, 2026-12-20, the
+ *  minute the 429 tripped). Feeds that ask within WINDOW_SHARE_MS of each other now get the same start, so the
+ *  page reads each window once. A later read gets a new start, as before. */
+export function windowSince(days: number, now = Date.now()): string {
+	const hit = windowStarts.get(days);
+	if (hit && now >= hit.at && now - hit.at < WINDOW_SHARE_MS) return hit.iso;
+	const iso = new Date(now - days * 86_400_000).toISOString();
+	windowStarts.set(days, { at: now, iso });
+	return iso;
 }

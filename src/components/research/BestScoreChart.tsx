@@ -22,6 +22,7 @@ import { fmtMetricValue } from "@/lib/run-answer";
 import { cn } from "@/lib/utils";
 import { plural } from "@/lib/activity";
 import { useMeasuredWidth } from "@/hooks/useMeasuredWidth";
+import { useTipLeft } from "@/hooks/useTipLeft";
 
 const FILL = ["fill-chart-1", "fill-chart-2", "fill-chart-3", "fill-chart-4", "fill-chart-5", "fill-chart-6", "fill-chart-7", "fill-chart-8"];
 const W0 = 640, H = 220, PAD_R = 40, PAD_T = 14, PAD_B = 26;
@@ -114,6 +115,8 @@ export default function BestScoreChart({ evo, labelOf, colorOf, metricKey, unit,
 	const hoverHead = hoverP == null ? "" : ax.mode === "order"
 		? (() => { const i = Math.max(0, Math.min(evo.points.length - 1, Math.round(hoverP))); return `${ordinal(i + 1)} result · ${labelOf(evo.points[i].arm)}`; })()
 		: day(hoverP);
+	const tipRef = useRef<HTMLDivElement>(null);
+	const tipLeft = useTipLeft(hoverP != null && !!at, hoverP == null ? 0 : x(hoverP) / W, wrapRef, svgRef, tipRef);
 	const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
 		const r = svgRef.current?.getBoundingClientRect();
 		if (!r) return;
@@ -196,8 +199,8 @@ export default function BestScoreChart({ evo, labelOf, colorOf, metricKey, unit,
 					{hoverP != null && <line x1={x(hoverP)} x2={x(hoverP)} y1={PAD_T} y2={H - PAD_B} className="stroke-ink-300" strokeWidth={1} />}
 				</svg>
 				{at && hoverP != null && (
-					<div className="pointer-events-none absolute top-1 rounded-lg border border-ink-200 bg-card px-2 py-1.5 shadow-e2 text-micro space-y-0.5"
-						style={x(hoverP) / W > 0.5 ? { right: `${100 - (x(hoverP) / W) * 100 + 1}%` } : { left: `${(x(hoverP) / W) * 100 + 1}%` }}>
+					<div ref={tipRef} className="pointer-events-none absolute top-1 max-w-full rounded-lg border border-ink-200 bg-card px-2 py-1.5 shadow-e2 text-micro space-y-0.5"
+						style={{ left: tipLeft ?? 0, visibility: tipLeft == null ? "hidden" : undefined }}>
 						<div className="font-medium text-ink-800">{hoverHead}</div>
 						<div className="text-ink-700">Best so far: {at.b ? `${fmt(at.b.value)} · ${labelOf(at.b.arm)}` : "none counted yet"}</div>
 						{evo.chain.filter((c) => at.m.has(c.arm)).map((c) => (

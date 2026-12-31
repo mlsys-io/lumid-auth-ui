@@ -19,6 +19,9 @@
  * Pure and tested; drawing is `GoalLandscape.tsx`.
  */
 import type { MeExperiment, MeExperimentRow } from "@/api/me";
+import type { GoalLimit } from "@/lib/app-spec";
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
+import { limitsMeet } from "@/lib/goal-limits";
 import { humanMetric } from "@/lib/run-answer";
 import { measuredByWords, rowMeasuredBy, type MeasuredBy } from "@/lib/measured-by";
 import { humanId } from "@/lib/research-map";
@@ -33,6 +36,8 @@ export interface LandscapeGoal {
 	better: "higher" | "lower";
 	/** The goal's line on that metric (target, else a limit), or null when it names none. */
 	line: number | null;
+	/** ALL the goal's limits (on any metric): a run that breaks one does not meet the goal, whatever its height. */
+	limits?: GoalLimit[];
 }
 
 export interface LandscapeRun {
@@ -72,9 +77,10 @@ export interface Landscape {
 	lineH: number | null;
 	lo: number; hi: number;
 	best: string | null;
-	/** What "meets the goal" was judged by: the goal's line, the run's own constraints (`meets_constraints`, an
-	 *  app's SLA check) when the goal has no line, or nothing. */
-	meetsBy: "line" | "constraints" | null;
+	/** What "meets the goal" was judged by: the goal's line (and its limits too), else the goal's limits on the run's
+	 *  own numbers, else the run's own constraints flag (`meets_constraints`, an app's own check) when the goal names
+	 *  no limit the run measured, or nothing. */
+	meetsBy: "line" | "limits" | "constraints" | null;
 	/** The settings the floor is made of, in words order ("serving.max_concurrency", "gpu", …). */
 	dims: string[];
 }
@@ -122,7 +128,28 @@ export function landscapeGoal(goal: LandscapeGoalIn | null | undefined, exps: Me
 		?? (expOn ? ((expOn.metric?.higher_is_better ?? expOn.higher_is_better) === false ? "lower" : "higher") : unitWay);
 	const line = goal?.metric === metric && goal.target != null && Number.isFinite(goal.target) ? goal.target
 		: limOn && Number.isFinite(limOn.value) ? limOn.value : null;
-	return { metric, better, line };
+	return { metric, better, line, ...(lim.length ? { limits: lim.map((l) => ({ metric: l.metric, op: l.op as GoalLimit["op"], value: l.value })) } : {}) };
+}
+
+/** One rule for "this run meets the goal", for the landscape and its meshes alike: the goal's line (when it has one)
+ *  AND every goal limit the run measured; with neither, the run's own `meets_constraints` flag, if it carries one.
+ *  `by` says which of the three decided, for the words ("meets the goal's limits" is not "passes its own check"). */
+function meetsRule(goal: LandscapeGoal, line: number | null, better: "higher" | "lower", runs: LandscapeRun[]): {
+	meets: (r: LandscapeRun, v: number) => boolean | null; by: "line" | "limits" | "constraints" | null;
+} {
+	const limOf = (r: LandscapeRun) => (goal.limits?.length ? limitsMeet(goal.limits, r.metrics) : null);
+	const byLimits = line == null && runs.some((r) => limOf(r) != null);
+	const byFlag = line == null && !byLimits && runs.some((r) => Number.isFinite(r.metrics.meets_constraints));
+	const meets = (r: LandscapeRun, v: number): boolean | null => {
+		const l = limOf(r);
+		if (line != null) {
+			const on = better === "lower" ? v <= line : v >= line;
+			return l === false ? false : on;
+		}
+		if (l != null) return l;
+		return byFlag && Number.isFinite(r.metrics.meets_constraints) ? r.metrics.meets_constraints >= 1 : null;
+	};
+	return { meets, by: line != null ? "line" : byLimits ? "limits" : byFlag ? "constraints" : null };
 }
 
 /** An arm's settings as flat key → value (numbers kept as numbers): `{overrides: {"serving.max_concurrency": 4}}` → `{"serving.max_concurrency": 4}`. */
@@ -205,6 +232,20 @@ export function keepInside<L extends PlotLabel>(l: L, w: number, charW = 5.6, ed
 	const left = l.anchor === "start" ? l.x : l.anchor === "end" ? l.x - tw : l.x - tw / 2;
 	const shift = left < edge ? edge - left : left + tw > w - edge ? w - edge - (left + tw) : 0;
 	return shift ? { ...l, x: l.x + shift } : l;
+}
+
+/** Where a hover card of `card` size goes beside a point, in px inside a plot box `box` (all in the same px): right of
+ *  and below the point by default, flipped to its left when it would pass the right edge, above when it would pass
+ *  the bottom, then clamped so the whole card stays inside the box (never up over the pickers above the plot). A card
+ *  wider or taller than the box sticks to its top-left. (R15, 2026-12-16: the card ran off the panel's edge.) */
+export function placeTip(pt: { x: number; y: number }, box: { w: number; h: number }, card: { w: number; h: number }, gap = 10, edge = 2): { left: number; top: number } {
+	let left = pt.x + gap;
+	if (left + card.w > box.w - edge) left = pt.x - gap - card.w;
+	let top = pt.y + gap;
+	if (top + card.h > box.h - edge) top = pt.y - gap - card.h;
+	left = Math.max(edge, Math.min(left, box.w - card.w - edge));
+	top = Math.max(edge, Math.min(top, box.h - card.h - edge));
+	return { left, top };
 }
 
 /** A run's key: its id is a start time to the second, so two experiments' runs can share it (2026-12-14: with the
@@ -305,10 +346,8 @@ export function layoutLandscape(runs: LandscapeRun[], goal: LandscapeGoal): Land
 	const all = goal.line != null ? [...values, goal.line] : values;
 	const lo = all.length ? Math.min(...all) : 0, hi = all.length ? Math.max(...all) : 1;
 	const up = (v: number) => (hi > lo ? (goal.better === "lower" ? (hi - v) / (hi - lo) : (v - lo) / (hi - lo)) : 0.5);
-	// No line on the goal's metric: a run that checked its own constraints (the SLA) says whether it meets them.
-	const byConstraints = goal.line == null && usable.some((r) => Number.isFinite(r.metrics.meets_constraints));
-	const meetsRun = (r: LandscapeRun, v: number): boolean | null => (goal.line != null ? (goal.better === "lower" ? v <= goal.line : v >= goal.line)
-		: byConstraints && Number.isFinite(r.metrics.meets_constraints) ? r.metrics.meets_constraints >= 1 : null);
+	// The goal's own limits decide who meets it; a run's own constraints flag only when the goal names no limit it measured.
+	const { meets: meetsRun, by: meetsBy } = meetsRule(goal, goal.line, goal.better, usable);
 	const points: LandscapePoint[] = usable.map((r, i) => {
 		const key = `${r.exp}\u0000${r.version}`;
 		const k = seen.get(key) ?? 0; seen.set(key, k + 1);
@@ -322,7 +361,7 @@ export function layoutLandscape(runs: LandscapeRun[], goal: LandscapeGoal): Land
 	let best: LandscapePoint | null = null;
 	for (const p of pool) if (!best || p.h > best.h) best = p;
 	return { goal, points, lineH: goal.line != null ? up(goal.line) : null, lo, hi, best: best?.id ?? null,
-		meetsBy: goal.line != null ? "line" : byConstraints ? "constraints" : null, dims: keys };
+		meetsBy, dims: keys };
 }
 
 /**
@@ -396,7 +435,7 @@ export interface Mesh {
 	/** One per run, at its cell (a small spiral when several share it); fx/fy in [-1, 1], h on this mesh's scale. */
 	points: LandscapePoint[];
 	best: string | null;
-	meetsBy: "line" | "constraints" | null;
+	meetsBy: "line" | "limits" | "constraints" | null;
 }
 /** The third setting (2026-12-14, operator approved "A + C"): held at ONE of its values, chosen on a slider. */
 export interface MeshSlice { key: string; value?: string | number | null }
@@ -509,9 +548,7 @@ export function layoutMeshes(runs: LandscapeRun[], exps: MeExperiment[], goal: L
 		const span = line != null ? [...values, line] : values;
 		const lo = Math.min(...span), hi = Math.max(...span);
 		const up = (v: number) => (hi > lo ? (g.better === "lower" ? (hi - v) / (hi - lo) : (v - lo) / (hi - lo)) : 0.5);
-		const byC = line == null && g.runs.some((r) => Number.isFinite(r.metrics.meets_constraints));
-		const meets = (r: LandscapeRun, v: number): boolean | null => (line != null ? (g.better === "lower" ? v <= line : v >= line)
-			: byC && Number.isFinite(r.metrics.meets_constraints) ? r.metrics.meets_constraints >= 1 : null);
+		const { meets, by: meetsBy } = meetsRule(goal, line, g.better, g.runs);
 		const cellRuns = new Map<string, LandscapeRun[]>();
 		for (const r of usable) { const k = `${tickAt(x, r)},${y ? tickAt(y, r) : 0}`; cellRuns.set(k, [...(cellRuns.get(k) ?? []), r]); }
 		const cells: MeshCell[] = [...cellRuns.entries()].map(([k, list]) => {
@@ -530,7 +567,7 @@ export function layoutMeshes(runs: LandscapeRun[], exps: MeExperiment[], goal: L
 		let best: LandscapePoint | null = null;
 		for (const p of pool) if (!best || p.h > best.h) best = p;
 		return { metric: g.metric, better: g.better, by: g.by, exps: g.exps, lo, hi, line, lineH: line != null ? up(line) : null, cells, points, best: best?.id ?? null,
-			meetsBy: line != null ? "line" : byC ? "constraints" : null };
+			meetsBy };
 	});
 	return { x, y, z, meshes, dropped, mixed, notShown };
 }
@@ -549,6 +586,20 @@ export function tickNum(v: number): string {
 	const a = Math.abs(v);
 	const t = a >= 1000 ? v.toLocaleString(undefined, { maximumFractionDigits: 0 }) : a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : v.toFixed(2);
 	return t.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+}
+
+/** The height axis's ticks: four evenly spaced, but never one number four times. When every point has the same
+ *  value (a simulator's goodput) the axis has no span: ONE tick at mid-height, where the points sit (R15 UI/UX 10:
+ *  the Y axis read 22.4 / 22.4 / 22.4 / 22.4). Ticks whose words repeat are dropped, first kept. */
+export function heightTicks(lo: number, hi: number, better: "higher" | "lower"): Array<{ t: number; v: number; text: string }> {
+	if (!(hi > lo)) return Number.isFinite(lo) ? [{ t: 0.5, v: lo, text: tickNum(lo) }] : [];
+	const top = better === "lower" ? lo : hi, bottom = better === "lower" ? hi : lo;
+	const out: Array<{ t: number; v: number; text: string }> = [];
+	for (const t of [0, 1 / 3, 2 / 3, 1]) {
+		const v = bottom + t * (top - bottom), text = tickNum(v);
+		if (!out.some((x) => x.text === text)) out.push({ t, v, text });
+	}
+	return out;
 }
 
 /** What a run that left a setting alone ran with, when the workflow doesn't say the value (2026-12-15, operator: "it is
@@ -829,4 +880,18 @@ export function placeTitles(xs: number[], widths: number[], W: number, maxRows =
 		});
 		if (fits || last) return { rows, at };
 	}
+}
+
+/** What the goal plot says when none of its experiments' runs has the number it plots. The workflow's own latest run
+ *  (`lastScore`, the words its status line carries: "Profit $14.96") is named, so the panel's head and its body read
+ *  the same runs: 2026-12-20 onboarding pass, "Profit $14.96" in the head sat over "No runs with Net realized yet",
+ *  and "Score 81.2" over "No runs with Score yet" — the head reads the workflow's own runs, the plot only its
+ *  experiments' versions. */
+export function landscapeEmptyWords(metricLabel: string, lastScore?: string | null, L: AppWords = NORMAL_WORDS): string {
+	const tail = `run ${L.many("version")} of ${L.a("experiment")} to see them here.`;
+	if (!lastScore) return `No ${L.many("run")} with ${metricLabel} yet: ${tail}`;
+	// The run's own number is named only when it is the number the plot shows: "none has a Net realized yet… Its own
+	// latest run: Profit $7.22" named two metrics in one breath (2026-12-21 pass).
+	if (!lastScore.toLowerCase().startsWith(`${metricLabel.toLowerCase()} `)) return `This plot shows its ${L.manys("experiment")} ${L.many("version")}, and none has a ${metricLabel} yet: ${tail}`;
+	return `This plot shows its ${L.manys("experiment")} ${L.many("version")}, and none has a ${metricLabel} yet: ${tail} Its own latest ${L.one("run")}: ${lastScore}.`;
 }

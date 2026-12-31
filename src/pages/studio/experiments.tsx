@@ -14,10 +14,13 @@ import { askExperiment } from "@/lib/grounded-asks";
 import { appTitle } from "@/components/workflow/AppCard";
 import { type ToneKey } from "@/lib/tones";
 import { cn } from "@/lib/utils";
-import { plural } from "@/lib/activity";
 import { EmptyStudies } from "@/components/illustrations/scenes";
-import { experimentLabel } from "@/lib/research-map";
+import { experimentLabel, experimentStatus } from "@/lib/research-map";
 import { studyVerdict } from "@/lib/study-verdict";
+import { experimentHref } from "@/lib/selection-url";
+import { experimentListLabel } from "@/lib/experiment-verdict";
+import { readDetailsFor, serveWithDetails } from "@/hooks/useExperimentDetail";
+import { installedAtOf } from "@/hooks/useInstalledAt";
 
 type Row = MeExperiment & { app: string };
 
@@ -26,7 +29,19 @@ export default function StudioExperiments() {
 	const [filter, setFilter] = useState<"all" | "decided" | "running">("all");
 
 	useEffect(() => {
-		me.experimentsAll().then((r) => setRows((r.experiments || []) as Row[])).catch(() => setRows([]));
+		let live = true;
+		me.experimentsAll().then(async (r) => {
+			const list = (r.experiments || []) as Row[];
+			if (!live) return;
+			setRows(list);
+			// A row the list counts nothing for is said as its detail says it (hooks/useExperimentDetail), so this page,
+			// the map node and the experiment's panel agree: evolve_case read "pending" here beside a panel saying
+			// "Strict structure is ahead, 85.4 vs 77.07" (2026-12-20).
+			const appOf = (e: MeExperiment & { app?: string }) => e.app || "";
+			await Promise.all([readDetailsFor(list, appOf), installedAtOf("")]);
+			if (live) setRows(serveWithDetails(list, appOf) as Row[]);
+		}).catch(() => { if (live) setRows([]); });
+		return () => { live = false; };
 	}, []);
 
 	const filtered = useMemo(() => {
@@ -36,8 +51,8 @@ export default function StudioExperiments() {
 		return rows;
 	}, [rows, filter]);
 
-	// One row per experiment, grouped by app — clicking opens the grounded
-	// chat (the hypothesis + variant comparison live in the conversation).
+	// One row per experiment, grouped by app — clicking opens it on its app's research map; "ask" (on hover)
+	// still opens the grounded chat.
 	//
 	// Forks inherit the parent app's experiments[], so the same experiment id
 	// (e.g. "ai_minds") recurs across every fork you've installed — producing
@@ -53,7 +68,7 @@ export default function StudioExperiments() {
 		// winners by zero (2026-11-28 sweep, #5).
 		const verdict = studyVerdict(e);
 		const tone: ToneKey = verdict ? verdict.tone : e.n_results > 0 ? "running" : "idle";
-		const statusLabel = verdict ? verdict.status : e.n_results > 0 ? plural(e.n_results, "result") : "pending";
+		const statusLabel = verdict ? verdict.status : experimentListLabel(e);
 		const ambiguous = (idCounts.get(e.id) ?? 0) > 1;
 		const name = experimentLabel(e);
 		return {
@@ -61,10 +76,14 @@ export default function StudioExperiments() {
 			title: ambiguous ? `${name} · ${appTitle(e.app)}` : name,
 			icon: FlaskConical,
 			tone, statusLabel,
-			meta: verdict ? verdict.text : e.hypothesis,
+			// Counted from its runs: say what the map node and the panel say ("X is ahead so far — not compared yet").
+			meta: verdict ? verdict.text : e.counted_from_runs ? experimentStatus(e).text : e.hypothesis,
 			metaLines: verdict ? 2 : 1,
 			section: appTitle(e.app),
 			ask: askExperiment(e.app, `${e.app}:${e.id}`, e.id),
+			// A row opens the experiment on its app's research map (its panel). It used to fire a chat ask, which
+			// has no chat on this page, so it parked the ask and landed on the Studio home (2026-12-20 pass, #5).
+			navTo: experimentHref(e.app, e.id),
 		} as IndexRow;
 	});
 
@@ -93,12 +112,12 @@ export default function StudioExperiments() {
 			title="Experiments"
 			rows={indexRows}
 			search={indexRows.length > 6}
-			searchPlaceholder="Search studies…"
+			searchPlaceholder="Search experiments…"
 			toolbar={toolbar}
 			loading={rows === null}
 			emptyArt={<EmptyStudies />}
-			emptyTitle="No studies yet"
-			empty="Apps declare experiments (a question, the versions that answer it, one metric); results accumulate as workflows run. Ask what studies could help your agents."
+			emptyTitle="No experiments yet"
+			empty="Apps declare experiments (a question, the versions that answer it, one metric); results accumulate as workflows run. Ask what experiments could help your agents."
 		/>
 	);
 }

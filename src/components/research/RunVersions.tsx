@@ -10,24 +10,25 @@
 // shown in Compute (ComputePanel). An app whose runs need a subject this
 // button cannot know (dispatch.ask) hands the request to the chat instead.
 
+import { useAppWords } from "@/hooks/useAppWords";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Play } from "lucide-react";
 import { me, waitForIntent, type MeExperiment } from "@/api/me";
 import { askOrStash } from "@/components/chat/askBus";
 import { Button } from "@/components/ui/button";
-import { batchProgress, experimentLoop, humanId, roundOver, versionLabel, versionsToPress, type BatchProgress, experimentLabel} from "@/lib/research-map";
+import { batchProgress, experimentLoop, humanId, roundOver, versionLabel, versionsToPress, type BatchProgress, type BatchRunState, experimentLabel} from "@/lib/research-map";
 import type { QueueRow } from "@/lib/compute";
 import { cn } from "@/lib/utils";
 import { loopLabel } from "@/lib/workflow-names";
 import { useAppGraph } from "@/hooks/useAppGraph";
 import { experimentSteps, runningVersions, versionProgress } from "@/lib/evidence";
-import { estimateThrough, pastGate, runPressLabel, throughChoices } from "@/lib/run-through";
+import { estimateThrough, pastGate, runPressLabel, throughChoices, throughWords } from "@/lib/run-through";
 import { pressWords, specServices } from "@/lib/spend";
 import { useGpuToday } from "@/components/research/PressCost";
 import { useAppUsage } from "@/components/research/SpendLine";
 import { useExperimentRows } from "@/components/research/ExperimentSpend";
 
-type Sent = { n: number; loop: string; intents: string[]; labels: string[]; exp: string; ids: string[]; sentAt: number } | { chat: true };
+type Sent = { n: number; loop: string; intents: string[]; labels: string[]; exp: string; ids: string[]; sentAt: number; before?: string[] } | { chat: true };
 
 // A batch outlives its panel: closing and reopening the experiment (or the
 // panel re-rendering after the results refresh) used to drop the progress.
@@ -37,6 +38,7 @@ const sentByExperiment = new Map<string, Sent>();
 // the button used to say "Queued" once and go quiet while runs started,
 // finished in ~20 s and added results nobody saw arrive.
 function useBatch(app: string, sent: Sent | null, onFinished: () => void): BatchProgress | null {
+	const L = useAppWords(app);
 	const [prog, setProg] = useState<BatchProgress | null>(null);
 	const finished = useRef(onFinished);
 	finished.current = onFinished;
@@ -44,7 +46,9 @@ function useBatch(app: string, sent: Sent | null, onFinished: () => void): Batch
 		if (!sent || !("intents" in sent)) { setProg(null); return; }
 		let stop = false, timer = 0;
 		const t0 = Date.now();
-		setProg(batchProgress([], sent.intents, sent.labels));
+		// What each run showed at the last read: a state never goes back (progress read 10 done, then 9).
+		let last: BatchRunState[] | undefined;
+		setProg(batchProgress([], sent.intents, sent.labels, undefined, undefined, L));
 		const tick = async () => {
 			try {
 				const q = await me.appQueue(app);
@@ -62,7 +66,7 @@ function useBatch(app: string, sent: Sent | null, onFinished: () => void): Batch
 		};
 		timer = window.setTimeout(tick, 1200);
 		return () => { stop = true; window.clearTimeout(timer); };
-	}, [app, sent]);
+	}, [app, sent, L]);
 	return prog;
 }
 
@@ -97,6 +101,8 @@ const DOT: Record<string, string> = {
 	running: "bg-plum-500 animate-lumen-breathe",
 	done: "bg-gold-500",
 	failed: "bg-brick-500",
+	// Not a failure: stopped on purpose (hollow, struck through by its ink ring — never the failed colour).
+	cancelled: "border border-ink-400 bg-ink-200",
 };
 
 export default function RunVersions({ app, e, onQueued, only, selected, tried, compact = false }: { app: string; e: MeExperiment; onQueued?: () => void;
@@ -108,6 +114,7 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 	selected?: string[];
 	/** Versions with a row at any step (see triedVersions). */
 	tried?: string[] }) {
+	const L = useAppWords(app);
 	const key = only ? `${e.id}:${only}` : e.id;
 	const [busy, setBusy] = useState(false);
 	const [sent, setSentState] = useState<Sent | null>(() => sentByExperiment.get(key) ?? null);
@@ -145,13 +152,13 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 	const estimate = choice ? estimateThrough(rows, steps, choice.until, { usage }) : null;
 	const gpuToday = useGpuToday(!!estimate && estimate.gpu_s > 0);
 	const instruments = useMemo(() => specServices(graph?.spec), [graph?.spec]);
-	const press = choice ? pressWords({ runs: ids.length, estimate, usage, through: choice.through, instruments, gpuToday }) : null;
+	const press = choice ? pressWords({ runs: ids.length, estimate, usage, through: choice.through, instruments, gpuToday, words: L }) : null;
 	// Shared experiments are measured centrally (sharedLine): nothing to run here.
 	// Everything this press would run is already in line: say so instead of offering it twice.
 	if (loop && !ids.length && inLine && !batchLive && !e.shared) {
 		return (
 			<p className="text-micro text-ink-700" role="status" data-versions-in-line>
-				{inLine === 1 ? (only ? "Its run is queued or running." : "1 run of this experiment is queued or running.") : `${inLine} runs of this experiment are queued or running.`}
+				{inLine === 1 ? (only ? `Its ${L.one("run")} is queued or running.` : `1 ${L.one("run")} of this ${L.one("experiment")} is queued or running.`) : `${inLine} ${L.many("run")} of this ${L.one("experiment")} are queued or running.`}
 			</p>
 		);
 	}
@@ -159,7 +166,7 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 	// A finished gated round asks for new versions (Add versions), not the same
 	// ones again; one version's own panel still offers "Run X once".
 	if (!only && !sel && roundOver(e)) return null;
-	const label = runPressLabel({ ids, untried, only, selected: !!sel, labelOf: (id) => (only || sel ? versionLabel(e, id) : humanId(id)) });
+	const label = runPressLabel({ ids, untried, only, selected: !!sel, labelOf: (id) => (only || sel ? versionLabel(e, id) : humanId(id)), words: L });
 
 	const go = async () => {
 		setErr(null);
@@ -177,6 +184,9 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 		try {
 			const arms = new Map((e.arms || []).map((a) => [String(a.id), a]));
 			const intents: string[] = [];
+			// The queue as it stands before this press: its rows are earlier batches', never this one's.
+			let before: string[] = [];
+			try { before = (((await me.appQueue(app)).rows || []) as QueueRow[]).map((r) => String(r.req_id)); } catch { /* the time window still guards */ }
 			for (const id of ids) {
 				const { id: _id, description: _d, ...overrides } = (arms.get(id) || { id }) as Record<string, unknown>;
 				const r = await me.enqueueRuns(app, loop, {
@@ -191,13 +201,18 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 				});
 				intents.push(r.intent_id);
 			}
-			setSent({ n: ids.length, loop, intents, labels: ids.map(humanId), exp: e.id, ids, sentAt: Date.now() / 1000 });
+			setSent({ n: ids.length, loop, intents, labels: ids.map(humanId), exp: e.id, ids, sentAt: Date.now() / 1000, before });
 			onQueued?.();
 			// Report what the scheduler did, not what we asked for.
 			Promise.all(intents.map((i) => waitForIntent(i, { timeoutMs: 90_000 }).catch(() => null)))
 				.then((rs) => {
-					const failed = rs.map((r) => (r?.result || {}) as Record<string, unknown>).find((o) => o.ok === false);
-					if (failed) setErr(String(failed.error || "The scheduler could not queue every run."));
+					const refused = rs.map((r) => (r?.result || {}) as Record<string, unknown>).filter((o) => o.ok === false);
+					if (!refused.length) return;
+					const why = String(refused[0].error || `The scheduler could not queue every ${L.one("run")}.`);
+					// Every run refused: nothing is queued, so the batch ("1 run queued — waiting for a free
+					// machine") must go; only some refused: the rest are queued and the batch stays.
+					if (refused.length === ids.length) { setSent(null); setErr(why); }
+					else setErr(why);
 				});
 		} catch (ex) {
 			setErr(ex instanceof Error ? ex.message : String(ex));
@@ -207,30 +222,34 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 	};
 
 	const running = !!sent && "intents" in sent && !over;
-	// How far a run goes, for a chain with gated steps ("Through Simulate (holds Sandbox)").
+	// How far a run goes, for a chain with gated steps ("How far: Simulate now, Sandbox later").
 	const howFar = choice ? (
 		<label className="flex min-w-0 flex-wrap items-center gap-1.5 text-micro text-ink-700">
-			<span>Through</span>
+			<span>How far</span>
 			<select
 				aria-label="How far to run"
 				value={choices.indexOf(choice)}
 				onChange={(ev) => setPick(Number(ev.target.value))}
 				className="min-w-0 max-w-full rounded-md border border-ink-200 bg-card px-1 py-0.5 text-micro text-ink-800"
 			>
-				{choices.map((c, i) => <option key={i} value={i}>{c.until ? `${c.through} (${c.holds})` : `all the way (${c.through})`}</option>)}
+				{choices.map((c, i) => <option key={i} value={i}>{throughWords(c)}</option>)}
 			</select>
 		</label>
 	) : null;
 	return (
 		<div className="min-w-0 space-y-1">
 			<div className={cn("flex items-center gap-2", compact && "flex-wrap")}>
-				<Button size="sm" variant={untried || only || sel ? "accent" : "secondary"} onClick={go} disabled={busy || running || (!!sent && "chat" in sent) || !!press?.blocked}>
-					<Play className="w-3.5 h-3.5" /> {busy ? "Queuing…" : running ? "Running…" : over ? "Run again" : label}
+				{/* The guide's "Run the experiment" rings this (experiments.run, scoped to the experiment); a version's own
+				    Run (only) is not the experiment's. */}
+				<Button size="sm" variant={untried || only || sel ? "accent" : "secondary"} onClick={go} disabled={busy || running || (!!sent && "chat" in sent) || !!press?.blocked}
+					className="min-w-0 max-w-full" title={label}
+					data-guide={only ? undefined : "experiments.run"} data-guide-experiment={only ? undefined : e.id}>
+					<Play className="h-3.5 w-3.5 flex-shrink-0" /> <span className="min-w-0 truncate">{busy ? "Queuing…" : running ? "Running…" : over ? "Run again" : label}</span>
 				</Button>
-				{/* One dot per queued run: hollow waiting, breathing running, gold done, brick failed. */}
+				{/* One dot per queued run: hollow waiting, breathing running, gold finished, brick failed, grey cancelled. */}
 				{prog && (
 					<span className="flex items-center gap-1" aria-hidden>
-						{prog.runs.map((r, i) => <span key={i} title={`${r.label}: ${r.state}`} className={cn("h-2 w-2 rounded-full", DOT[r.state])} />)}
+						{prog.runs.map((r, i) => <span key={i} title={`${r.label}: ${r.state === "done" ? "finished" : r.state}`} className={cn("h-2 w-2 rounded-full", DOT[r.state])} />)}
 					</span>
 				)}
 				{compact && choice && !running && howFar}
@@ -244,7 +263,7 @@ export default function RunVersions({ app, e, onQueued, only, selected, tried, c
 				<p className={cn("text-micro", prog.finished && prog.failed ? "text-brick-700" : prog.finished ? "text-gold-700" : "text-ink-700")} role="status">{prog.text}</p>
 			)}
 			{sent && "chat" in sent && <p className="text-caption text-ink-700" role="status">Handed to the chat — it needs a detail only you can give.</p>}
-			{err && <p className="text-caption text-brick-700" role="alert">Couldn&apos;t queue every run: {err}</p>}
+			{err && <p className="text-caption text-brick-700" role="alert">{sent ? "Couldn\u2019t queue every " + L.one("run") + ": " : "Couldn\u2019t queue: "}{err}</p>}
 		</div>
 	);
 }

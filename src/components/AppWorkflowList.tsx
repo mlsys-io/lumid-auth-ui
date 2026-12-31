@@ -8,7 +8,11 @@
 
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowRight, MessagesSquare, MoreHorizontal, Play, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, MessagesSquare, MoreHorizontal, Play, Plus, SquareTerminal, Trash2 } from "lucide-react";
+import { lazy, Suspense } from "react";
+import { refForWorkflow } from "@/lib/claude-code";
+
+const ClaudeCodeDialog = lazy(() => import("@/components/claude-code/ClaudeCodeDialog"));
 import { toast } from "sonner";
 import { me, MeApiError, type MeWorkflowRow } from "@/api/me";
 import { appTitle } from "@/components/workflow/AppCard";
@@ -63,6 +67,7 @@ export default function AppWorkflowList({ app }: { app: string }) {
 		window.addEventListener(WORKFLOW_DELETING_EVENT, on);
 		return () => window.removeEventListener(WORKFLOW_DELETING_EVENT, on);
 	}, [app]);
+	const [ccLoop, setCcLoop] = useState<string | null>(null);
 	if (!rows) return null;
 	const prefix = `/studio/apps/${encodeURIComponent(app)}/w/`;
 	const current = location.pathname.startsWith(prefix) ? decodeURIComponent(location.pathname.slice(prefix.length).split("/")[0]) : null;
@@ -111,6 +116,7 @@ export default function AppWorkflowList({ app }: { app: string }) {
 							<DropdownMenuContent align="start" className="w-48">
 								<DropdownMenuItem onSelect={runNow}><Play className="w-3.5 h-3.5" /> Run now</DropdownMenuItem>
 								<DropdownMenuItem asChild><Link to={workflowPath(app, loop)}><ArrowRight className="w-3.5 h-3.5" /> Open</Link></DropdownMenuItem>
+								<DropdownMenuItem onSelect={() => setCcLoop(loop)} data-claude-code-item><SquareTerminal className="w-3.5 h-3.5" /> Open in Claude Code</DropdownMenuItem>
 								<DropdownMenuSeparator />
 								<DropdownMenuItem onSelect={del} className="text-brick-600 focus:text-brick-700 focus:bg-brick-50">
 									<Trash2 className="w-3.5 h-3.5" /> Delete workflow…
@@ -120,6 +126,7 @@ export default function AppWorkflowList({ app }: { app: string }) {
 					</div>
 				);
 			})}
+			{ccLoop && <Suspense fallback={null}><ClaudeCodeDialog claudeRef={refForWorkflow(app, ccLoop)} onClose={() => setCcLoop(null)} /></Suspense>}
 			<div className="flex items-center gap-0.5">
 				<button type="button" onClick={() => navigate(newWorkflowPath(app))} title="Write its steps or chain other workflows; it runs only when you press Run"
 					className="flex-1 flex items-center gap-2 rounded-md px-2 py-1 text-caption text-ink-600 hover:bg-ink-100/60 hover:text-ink-900 transition-colors text-left min-w-0">

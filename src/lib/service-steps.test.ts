@@ -1,4 +1,4 @@
-import { addServiceStep, addServiceSteps, andWords, suggestedSteps, stepFacts, wireWords, stageInputSource } from "./service-steps";
+import { addServiceStep, addServiceSteps, andWords, suggestedSteps, stepsStillNeeded, stepFacts, wireWords, stageInputSource } from "./service-steps";
 import type { MeasureService } from "./measure-service";
 import type { FeedbackStep } from "./app-spec";
 
@@ -87,6 +87,14 @@ check("adding the suggested steps at once wires them as one by one would", () =>
 	eq(all.inputs, cur.inputs);
 	eq(all.feedback, cur.feedback, "the measurement takes the profile, so a GPU version reaches it");
 	eq(all.stages[2].inputs.input_tokens_p99, "{{ steps.workload.input_tokens_p99 }}");
+});
+
+check("a measurement that needs steps is not created alone; a measurement with none is", () => {
+	const needy = { ...SIMULATE, stepsBefore: [WORKLOAD.name, HARDWARE.name, COMPOSE.name] };
+	const all = [WORKLOAD, HARDWARE, COMPOSE, needy];
+	eq(stepsStillNeeded(fb, [], all), "its steps (Workload → Hardware → Compose)");
+	eq(stepsStillNeeded(fb, [{ use: "workload", inputs: {}, module: WORKLOAD.ref }], all), null, "once one step is there the rest are offered, not required");
+	eq(stepsStillNeeded(fb, [], ALL), null, "no steps_before declared");
 });
 
 export const caseCount = checks.length;

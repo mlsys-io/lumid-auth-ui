@@ -17,6 +17,7 @@
 //   - an experiment of under 3 versions, or one family covering every version,
 //     isn't grouped — that family would only restate the experiment.
 
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 import type { MeExperiment } from "@/api/me";
 import { fmtMetricValue, humanMetric } from "@/lib/run-answer";
 import { settingName, versionsOf, type MapEdge, type MapNode, type Tone } from "@/lib/research-map";
@@ -42,7 +43,7 @@ export interface VersionFamily {
 	keyWords: string;
 	/** "concurrency 4 · 8 · 12 · 16 · 32" */
 	sub: string;
-	/** The best member's state (versionsOf's tag); "current" reads "trying" for a family. */
+	/** The best member's state (versionsOf's tag); "current" reads "done" for a family. */
 	tag: string;
 	tone: Tone;
 	/** The member holding that state. */
@@ -128,7 +129,7 @@ function splitTitles(titles: string[]): { name: string; rest: string[] } | null 
 	return null;
 }
 
-const TAG_RANK = ["winning", "leading", "tied", "can't tell apart", "trying", "current"];
+const TAG_RANK = ["winning", "leading", "tied", "can't tell apart", "done", "current"];
 function tagRank(tag: string): number {
 	const i = TAG_RANK.indexOf(tag);
 	if (i >= 0) return i;
@@ -294,7 +295,7 @@ function finish(e: MeExperiment, all: ReturnType<typeof versionsOf>, members: st
 		if (r < lr || (r === lr && better(score(id), score(lead)))) lead = id;
 	}
 	const leadTag = info.get(lead)?.tag ?? "not run yet";
-	const tag = leadTag === "current" ? "trying" : leadTag;
+	const tag = leadTag === "current" ? "done" : leadTag;
 	const tone: Tone = leadTag === "current" ? "running" : info.get(lead)?.tone ?? "idle";
 	let bestId: string | null = null;
 	for (const id of members) if (score(id) != null && (bestId == null || better(score(id), score(bestId)))) bestId = id;
@@ -317,18 +318,18 @@ export function familyValueWords(f: VersionFamily, id: string): string {
 }
 
 /** A family's state in words, for its panel and its row in the list. */
-export function familyStatus(f: VersionFamily): { tone: Tone; text: string } {
+export function familyStatus(f: VersionFamily, L: AppWords = NORMAL_WORDS): { tone: Tone; text: string } {
 	const lead = cap(familyValueWords(f, f.lead));
 	const withResults = f.n > 0;
 	if (f.tag === "winning") return { tone: "ok", text: `Winning: ${familyValueWords(f, f.lead)}` };
-	if (f.tag === "leading") return { tone: "ok", text: `${lead} leads the experiment` };
-	if (f.tag === "tied") return { tone: "running", text: "Tied with other versions so far" };
+	if (f.tag === "leading") return { tone: "ok", text: `${lead} leads the ${L.one("experiment")}` };
+	if (f.tag === "tied") return { tone: "running", text: `Tied with other ${L.many("version")} so far` };
 	if (f.tag === "can't tell apart") return { tone: "running", text: `${lead} is its best, but can't tell apart yet` };
 	if (f.tag.startsWith("passed ")) return { tone: "running", text: `${lead} ${f.tag}` };
 	if (f.tag.startsWith("stopped at")) return { tone: "idle", text: `All ${f.members.length} stopped — the furthest at ${f.tag.slice("stopped at ".length)}` };
 	if (f.tag === "ran, no score") return { tone: "attention", text: "Ran, but recorded no score yet" };
-	if (f.tag === "not run yet" || !withResults) return { tone: "idle", text: `None of its ${f.members.length} versions has run yet` };
-	return { tone: "running", text: `Trying ${f.members.length} versions — none leads the experiment` };
+	if (f.tag === "not run yet" || !withResults) return { tone: "idle", text: `None of its ${f.members.length} ${L.many("version")} has run yet` };
+	return { tone: "running", text: `Trying ${f.members.length} ${L.many("version")} — none leads the ${L.one("experiment")}` };
 }
 
 /** "Best: concurrency 12 — 75.3 J per request" — from the grid's best (the
@@ -341,8 +342,8 @@ export function familyBestWords(f: VersionFamily, at?: { version: string; value:
 }
 
 /** "4 versions that differ only in concurrency" */
-export function familyLine(f: VersionFamily): string {
-	return f.keyWords ? `${f.members.length} versions that differ only in ${f.keyWords}` : `${f.members.length} versions of ${f.name}`;
+export function familyLine(f: VersionFamily, L: AppWords = NORMAL_WORDS): string {
+	return f.keyWords ? `${f.members.length} ${L.many("version")} that differ only in ${f.keyWords}` : `${f.members.length} ${L.many("version")} of ${f.name}`;
 }
 
 /**

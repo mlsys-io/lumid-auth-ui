@@ -11,8 +11,15 @@
 //   { ret_code: number, message: string, data: any }
 // We unwrap `.data` on success and throw on non-2xx or non-zero ret_code.
 
+import type { CommitDetail, RepoCommit, RepoEntry } from "@/lib/app-folder";
+import type { SyncConflict } from "@/lib/git-conflict";
+import { unwrapResolve, type RefResolve } from "@/lib/claude-code";
 import { toCycleId } from "@/lib/cycle-id";
 import { notStartedReason } from "@/lib/run-skip";
+import { commitOfResult, filesOfResult, noteSaveEnded, noteSaveStarted } from "@/lib/own-saves";
+import { APP_LOCAL_EDIT_EVENT, isLocalOnly } from "@/lib/app-fork";
+import { frameFor } from "@/lib/terminals";
+import { STREAM_HEALTHY_MS, streamRetryDelayMs } from "@/lib/stream-retry";
 
 export const ME_BASE =
   // Vite-inlined env. In prod (lum.id deploy) and xp.io/go deploy both
@@ -86,6 +93,12 @@ export function clearMeCache(): void {
 // a shared cooldown for Retry-After, so the client stops hammering and the
 // server's window clears. cooldownUntil is an epoch-ms; 0 = open.
 let cooldownUntil = 0;
+
+/** Milliseconds left of the shared 429 cooldown (0 = open). A page that failed on a 429 waits this long, then
+ *  reads again, instead of keeping "too many requests" on screen until a reload. */
+export function meCooldownLeftMs(): number {
+  return Math.max(0, cooldownUntil - Date.now());
+}
 
 // Kick a network fetch for `path`, store it in the cache, deduped by `inflight`.
 function fetchAndCache<T>(method: string, path: string, body: unknown, cacheable: boolean): Promise<T> {
@@ -222,6 +235,9 @@ export interface MeAppCard {
   ui?: MeAppUi;
   /** A newer published version than the one installed (identity v0.5.597). */
   update?: { from: string; to: string; slug?: string };
+  /** When the person's current install completed, RFC3339 UTC (identity #387): the first completed install after the
+   *  latest uninstall, so a fork ("Make my copy") does not move it. Absent when unknown. */
+  installed_at?: string;
 }
 
 // Surface payload returned by me.appUI — either a markdown body to render,
@@ -351,6 +367,10 @@ export interface InFlightRun {
   /** The press time as a cycle id (20261212T135339Z). */
   ts: string;
   queued?: boolean;
+  /** The run request's id: what Run answered as `run_id` / `job_id`. */
+  intent_id?: string;
+  /** The version this run is, when identity says (a batch's runs share one press second, so the time can't tell them apart). */
+  branch_label?: string | null;
   job?: { id?: string; site?: string; status?: string } | null;
 }
 
@@ -359,13 +379,68 @@ export interface InFlightRun {
 function runPressed<T>(app: string, loop: string, versions: string[] = []): (r: T) => T {
   return (r: T) => {
     try {
-      window.dispatchEvent(new CustomEvent("studio:run-pressed", { detail: { app, loop, versions, at: Date.now() / 1000 } }));
+      // The press's own id from lum.id (the run request's id: `run_id` / `job_id`, or a queued batch's `intent_id`),
+      // so the run page follows THIS press rather than whichever run sits nearest the browser's clock.
+      const o = (r && typeof r === "object" ? r : {}) as { run_id?: unknown; job_id?: unknown; intent_id?: unknown };
+      const id = [o.run_id, o.job_id, o.intent_id].find((x): x is string => typeof x === "string" && !!x);
+      window.dispatchEvent(new CustomEvent("studio:run-pressed", { detail: { app, loop, versions, at: Date.now() / 1000, ...(id ? { intent: id } : {}) } }));
     } catch { /* no window */ }
     return r;
   };
 }
 
+/** A route that answers bare JSON, no envelope (refs/resolve, terminals, work). A refusal still says why in the envelope. */
+async function bareCall(method: "GET" | "POST", path: string, body?: unknown): Promise<unknown> {
+  const r = await fetch(`${ME_BASE}/api/v1/me${path}`, {
+    method, credentials: "include",
+    ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+  });
+  const out = await r.json().catch(() => null) as { ret_code?: number; error?: string; message?: string } | null;
+  if (!r.ok) throw new MeApiError(r.status, out?.ret_code ?? r.status, out?.message || out?.error || r.statusText || `HTTP ${r.status}`);
+  return out;
+}
+
 export const me = {
+  // The one call the "Claude Code" button needs (CLAUDE-CODE.md section 7): where the
+  // object lives in git. Never cached: a run's sha and a chat's session are exact.
+  // Identity answers this one with the bare JSON of the contract (no ret_code envelope), so it
+  // is fetched directly; unwrapResolve also accepts the envelope in case that changes.
+  resolveRef: async (ref: string): Promise<RefResolve> => {
+    const r = await fetch(`${ME_BASE}/api/v1/me/refs/resolve?ref=${encodeURIComponent(ref)}`, { credentials: "include" });
+    const body = await r.json().catch(() => null) as { error?: string; message?: string } | null;
+    if (!r.ok) throw new MeApiError(r.status, r.status, body?.error || body?.message || r.statusText);
+    const out = unwrapResolve(body);
+    if (!out) throw new MeApiError(502, 502, "unexpected answer from refs/resolve");
+    return out;
+  },
+  // The person's open Claude Code terminals, and the work behind an app's experiments (section 12.3). Bare JSON, read
+  // through lib/terminals, never call(), which would return only `data`. A 404 means this identity doesn't have the routes yet.
+  terminals: () => bareCall("GET", "/terminals"),
+  /** The session that goes on in the cloud (section 12.7), or null in `session`. */
+  cloudSession: () => bareCall("GET", "/cloud-sessions"),
+  terminalOpen: async (id: string, ref: string): Promise<string> => {
+    const r = await bareCall("POST", `/terminals/${encodeURIComponent(id)}/open`, { ref }) as { request_id?: unknown } | null;
+    if (typeof r?.request_id !== "string" || !r.request_id) throw new MeApiError(502, 502, "unexpected answer from terminals/open");
+    return r.request_id;
+  },
+  appWork: (app: string) => bareCall("GET", `/apps/${encodeURIComponent(app)}/work`),
+  // The git state of an app's install, with the conflict report when there is one; and the request
+  // to sync it again (drop_local: true = match git, a backup of Studio's changes is kept).
+  appGitConflict: async (app: string): Promise<SyncConflict | null> => {
+    const r = await call<{ conflict?: SyncConflict | null }>("GET", `/apps/${encodeURIComponent(app)}/git`);
+    return r?.conflict ?? null;
+  },
+  // The same read's head and its live sync state (identity liveAppSync), for a "syncing" badge no event will settle.
+  appGitHead: (app: string) => call<unknown>("GET", `/apps/${encodeURIComponent(app)}/git`),
+  appGitSync: (app: string, dropLocal: boolean) =>
+    call<{ queued?: boolean; intent_id?: string }>("POST", `/apps/${encodeURIComponent(app)}/git/sync`, { drop_local: dropLocal }),
+  // An app's repo, read-only (the folder pop-up). Identity asks xp.io as the caller.
+  repoTree: (app: string, ref: string, path: string) =>
+    call<{ ref: string; path: string; entries: RepoEntry[] }>("GET", `/apps/${encodeURIComponent(app)}/repo/tree?ref=${encodeURIComponent(ref)}&path=${encodeURIComponent(path)}`),
+  repoCommits: (app: string, ref: string, path: string, limit = 30) =>
+    call<{ commits: RepoCommit[] }>("GET", `/apps/${encodeURIComponent(app)}/repo/commits?ref=${encodeURIComponent(ref)}&path=${encodeURIComponent(path)}&limit=${limit}`),
+  repoCommit: (app: string, sha: string, path = "") =>
+    call<CommitDetail>("GET", `/apps/${encodeURIComponent(app)}/repo/commits/${encodeURIComponent(sha)}?path=${encodeURIComponent(path)}`),
   // Apps
   listApps: () => call<{ apps: MeAppCard[] }>("GET", "/apps"),
   gpuRentals: () => call<{ rentals: Array<Record<string, unknown>>; count: number }>("GET", "/gpu-rentals"),
@@ -458,7 +533,14 @@ export const me = {
   updateAppConfig: (app: string, yaml: string, baseSha?: string, files?: Array<{ path: string; content: string; base_sha?: string }>) =>
     ownerWriteApplied(
       call<{ ok: boolean; bytes: number; sha?: string } & QueuedWrite>("PUT", `/apps/${encodeURIComponent(app)}/config`, { yaml, base_sha: baseSha, ...(files?.length ? { files } : {}) }),
+      app,
     ),
+  // A guide's progress (contract C4, identity onboarding v0.2): GET → {steps: {<step>: {done_at, via}}}; PUT one
+  // step → the same shape. Callers treat any failure (an identity without C4 answers 404) as "keep it on this device".
+  guideProgress: (app: string, guide: string) =>
+    call<unknown>("GET", `/guides/${encodeURIComponent(app)}/${encodeURIComponent(guide)}`),
+  guideTick: (app: string, guide: string, step: string, done: boolean, via: "ui" | "cli" | "auto") =>
+    call<unknown>("PUT", `/guides/${encodeURIComponent(app)}/${encodeURIComponent(guide)}/steps/${encodeURIComponent(step)}`, { done, via }),
   // One workflow definition file (workflows/*.yaml, notes/*.md, commands/*.py).
   appFile: (app: string, path: string) =>
     call<{ path: string; content: string; sha: string; source: string; editable: boolean }>("GET", `/apps/${encodeURIComponent(app)}/files?path=${encodeURIComponent(path)}`),
@@ -467,10 +549,19 @@ export const me = {
   // A brand-new app in your account from the research-app starter (identity
   // v0.5.532+ / scheduler new_app): 202 + an intent; it shows in Your Apps as
   // installing, then ready. Nothing is published and nothing runs.
-  newApp: (body: { name: string; title?: string; summary?: string }) =>
+  // From a template: `template` names it, `fields` are its form's values by spec path ("agents.analyst.model" → value).
+  newApp: (body: { name: string; title?: string; summary?: string; template?: { app: string; owner?: string; id: string }; fields?: Record<string, string> }) =>
     call<{ intent_id: string; app: string }>("POST", "/apps/new", body),
+  // What published apps offer under New app: {templates: [{id, app, owner, title, about, fields}]}.
+  appTemplates: () => call<unknown>("GET", "/app-templates"),
   // visibility: "public" lists it in the Marketplace, "private" keeps it to
   // you, omitted keeps what it was (identity v0.5.532+).
+  // Make your own copy of an installed app you don't own (identity MeAppFork): xp.io forks its repo into the
+  // caller's account under the same name and queues an install of the fork that replaces the current one. 202 +
+  // the install's intent; a fork that already exists (409 upstream) still re-installs it.
+  forkApp: (app: string) =>
+    call<{ fork: string; upstream?: string; intent_id: string; repo_url?: string }>(
+      "POST", `/apps/${encodeURIComponent(app)}/fork`, {}),
   publishApp: (app: string, body?: { commit_message?: string; summary?: string; visibility?: "public" | "private" }) =>
     call<{ intent_id: string; repo_url?: string }>(
       "POST", `/apps/${encodeURIComponent(app)}/publish`, body || {}),
@@ -489,10 +580,12 @@ export const me = {
         `/apps/${encodeURIComponent(app)}/ui${surface ? "/" + encodeURIComponent(surface) : ""}`,
         { markdown: payload.markdown, spec: payload.spec, base_sha: payload.baseSha, surface },
       ),
+      app,
     ),
   generateAppUI: (app: string) =>
     ownerWriteApplied(
       call<{ markdown: string; path: string } & QueuedWrite>("POST", `/apps/${encodeURIComponent(app)}/ui/generate`),
+      app,
     ),
 
   // ── App prompts (Tune / WS-7) ───────────────────────────────────────
@@ -517,6 +610,7 @@ export const me = {
         `/apps/${encodeURIComponent(app)}/prompts/${encodeURIComponent(name)}`,
         { content, base_sha: baseSha },
       ),
+      app,
     ),
   // Revert a local override back to the shared copy.
   resetAppPrompt: (app: string, name: string) =>
@@ -525,6 +619,7 @@ export const me = {
         "DELETE",
         `/apps/${encodeURIComponent(app)}/prompts/${encodeURIComponent(name)}`,
       ),
+      app,
     ),
 
   // ── Run-log search (Run log / Stages, WS-6) ─────────────────────────
@@ -541,6 +636,7 @@ export const me = {
     ownerWriteApplied(
       call<{ app: string; removed_loop: string; remaining: number; note: string } & QueuedWrite>(
         "DELETE", `/agents/${encodeURIComponent(app)}/workflows/${encodeURIComponent(loop)}${force ? "?force=1" : ""}`),
+      app,
     ),
   getIntent: (id: string) =>
     call<MeIntentResult>("GET", `/intents/${encodeURIComponent(id)}`),
@@ -576,8 +672,10 @@ export const me = {
       `/agents/${encodeURIComponent(app)}/workflows/${encodeURIComponent(loop)}`,
       body,
     ),
+  // 202 {job_id, run_id, state}: both ids are the run request's (an intent id), not the run's folder name — the
+  // runner names the run when it starts (scheduled:<app>:<loop>:<ts>), which /me/runs/measurements then reports.
   runLoopNow: (app: string, loop: string, args?: Record<string, unknown>) =>
-    call<{ job_id: string; state: string }>(
+    call<{ job_id: string; run_id?: string; state: string }>(
       "POST",
       `/agents/${encodeURIComponent(app)}/workflows/${encodeURIComponent(loop)}/run`,
       { args },
@@ -622,7 +720,7 @@ export const me = {
       args?: Record<string, unknown>;
     },
   ) =>
-    call<{ job_id: string; state: string }>(
+    call<{ job_id: string; run_id?: string; state: string }>(
       "POST",
       // The run-now/fork route: /me/agents/:agent/workflows/:workflow/run
       // (mode now → MeLoopRunNow, which reads from_run_ts/variant/branch_label).
@@ -694,10 +792,13 @@ export const me = {
         { verdict: "discard", note },
       ),
     ),
-  stopLoop: (app: string, loop: string) =>
+  // With `reqId` (a row of the app's queue) only that ONE queued run is cancelled and the workflow's other runs stay
+  // (identity v0.5.634); a RUNNING one too since LumidOS #254 (a stop file only that run watches): it stops at its next step.
+  stopLoop: (app: string, loop: string, reqId?: string) =>
     call<{ loop: string; stopped_cycle: string }>(
       "POST",
       `/agents/${encodeURIComponent(app)}/workflows/${encodeURIComponent(loop)}/cancel`,
+      reqId ? { req_id: reqId } : undefined,
     ),
   loopsHealth: () => call<{ apps: MeAppHealth[] }>("GET", "/loops/health"),
 
@@ -1108,10 +1209,13 @@ export const me = {
   // adds to each cycle's cycle.json (parent_run_id / branch_label / key_metric).
   // When those fields are absent (older cycles) the tree degrades to a linear
   // by-time chain — the consumer handles that.
-  cyclesList: (app: string, loop: string, limit = 50) =>
+  // `study` asks identity for ONE experiment's runs before it applies the limit (an experiment's runs can sit behind
+  // a thousand newer ones of the same workflow); an identity that predates it ignores it, and callers filter anyway.
+  cyclesList: (app: string, loop: string, limit = 50, study?: { id: string; branches: string[] }) =>
     call<{ cycles: MeCycleListItem[]; count: number }>(
       "GET",
-      `/cycles?app=${encodeURIComponent(app)}&loop=${encodeURIComponent(loop)}&limit=${limit}`,
+      `/cycles?app=${encodeURIComponent(app)}&loop=${encodeURIComponent(loop)}&limit=${limit}` +
+        (study ? `&study=${encodeURIComponent(study.id)}&branches=${encodeURIComponent(study.branches.join(","))}` : ""),
     ),
 
   // ── Dataset / casebook explorer ─────────────────────────────────
@@ -1170,6 +1274,9 @@ export const me = {
   // capacity is unavailable; the Compute panel then leaves it out.
   computeSummary: () =>
     call<{ capacity: import("@/lib/compute").ComputeCapacity[]; sites: Array<{ site: string; ok: boolean }>; as_of: string }>("GET", "/compute"),
+  // GET /me/measure/gpus — the GPUs a measurement can run on, with each one's memory-share limits (identity v0.5.634).
+  measureGpus: () =>
+    call<{ gpus: Array<{ gpu: string; name?: string; site?: string; memory_gib?: number; min_memory_share?: number | null; max_memory_share?: number | null }>; sites?: string[] }>("GET", "/measure/gpus"),
   // GET /me/apps/:app/queue — this app's queued/running/recent run requests,
   // read from the scheduler's queue (identity v0.5.481 + scheduler v0.4.111).
   appQueue: (app: string) =>
@@ -1416,6 +1523,11 @@ export interface MeStudyDefinition {
 export interface MeExperiment {
   /** The spec's own name for it (a `title:`), when it declares one. */
   title?: string | null;
+  /** Never served: the app's own word for a version, laid on for the page (lib/research-map withVersionWords). */
+  version_word?: string;
+  /** Never served: what Claude Code is doing on it, for an app that tracks its work as experiments, while it has no
+   *  results of its own (lib/research-map withWorkStatus). */
+  work_status?: { tone: "ok" | "running" | "failing" | "attention" | "idle"; text: string };
   id: string; hypothesis: string; kind: "explore" | "arms" | "regression";
   /** Measured once centrally for every install (the spec's `shared: true`):
    *  identity serves the operator's state, so these runs are not this user's own. */
@@ -1454,7 +1566,16 @@ export interface MeExperiment {
   // because the badge labels n_zero_reason "metric mismatch" by default, and
   // here the declared name is right — the loop just does not record.
   unrecorded?: boolean;
+  /** Set by the UI (lib/experiment-verdict servedExperiment), never served: the list counted no results, so each
+   *  version's count and mean were read from the detail's curve (its runs). No comparison was made over them. */
+  counted_from_runs?: boolean;
+  /** Set by the UI (lib/pending-versions), never served: versions Add versions saved that the list doesn't carry yet. */
+  pending_arms?: string[];
   best_variant?: string | null; baseline_value?: number | null;
+  /** Set by the UI (lib/rankings), never served: the ranking the experiment's own
+   *  evidence gives — ties listed, over-limit versions out. Every surface reads
+   *  the best version from here when it is set, not from `best_variant`. */
+  ranked?: { best: string | null; tied: string[]; over: string[]; overWhy?: Record<string, string>; decidedBy?: { name: string; label: string; unit: string; arm: string; value: number } };
   delta?: number | null; delta_pp?: number | null;
   criteria_met: boolean; criteria_reason?: string; verdict?: string;
   higher_is_better?: boolean; updated_at?: string;
@@ -1583,6 +1704,8 @@ export interface MeCycleListItem {
   in_flight?: boolean;
   /** Pressed, not started yet. */
   queued?: boolean;
+  /** An in-flight row's run request id (what Run answered), when identity says. */
+  intent_id?: string;
   /** The fleet job a running run submitted (named <app>:<workflow>:<run>). */
   job?: { id: string; site?: string; status?: string } | null;
   duration_s?: number;
@@ -1601,6 +1724,10 @@ export interface MeCycleListItem {
   reused?: boolean;
   /** Where the run's number came from, in the run's own words. */
   measured_on?: string;
+  /** The app's git state this run executed (CLAUDE-CODE.md section 6): a ref other than main or a tag is a draft run. */
+  git?: { sha?: string; ref?: string; dirty?: boolean };
+  /** Who started it: "studio" | "claude-code-mcp" | "scheduler" | "chat". */
+  client?: string;
 }
 
 // One addressable dot in a workflow's run sparkline.
@@ -1689,6 +1816,8 @@ export interface MeCycleDetail {
       by_model?: Record<string, { calls: number; input_tokens: number; output_tokens: number; cost_usd: number }>;
     };
     next?: string;
+    /** A chain run's per-stage rows (LumidOS #217): {loop, status, needs?, reason?, error?, metrics?}. */
+    stages?: Array<Record<string, unknown>>;
     [k: string]: unknown;
   };
   steps: MeCycleStep[];
@@ -1738,8 +1867,25 @@ export interface LoopDefinition {
   skills_invoked?: string[];
   datasets?: string[];
   steps?: Array<{ id?: string; skill?: string; knowledge_agent?: string; experiment?: string }>;
-  engine?: { type?: string; module?: string; experiment?: string };
+  engine?: { type?: string; module?: string; experiment?: string; stages?: LoopChainStage[] };
   goal?: { primary?: string; tracked?: string[] };
+}
+
+/** One stage of a chain workflow (`engine.type: chain`), as LumidOS spec_v2.chain_stages writes it and
+ *  identity's rawEngine.Stages passes through (contract C4). `loop` is the stage id; a `{module}` stage is a
+ *  measurement. Every field but `loop` is optional, and an identity that predates C4 sends no stages at all. */
+export interface LoopChainStage {
+  loop?: string;
+  module?: string;
+  op?: unknown;
+  python?: string;
+  dag?: string;
+  inputs?: Record<string, unknown>;
+  needs?: string[];
+  /** Display title, when identity or the spec carries one. */
+  title?: string;
+  display_name?: string;
+  [k: string]: unknown;
 }
 
 export interface MeWorkflowDetail {
@@ -1770,6 +1916,10 @@ export interface MeRunRow {
   cycle_dir?: string;
   /** Where the row opens in Studio, when run_id alone doesn't say (jobs). */
   link?: string;
+  /** The app's git state this run executed (CLAUDE-CODE.md section 6). A ref other than main or a tag is a draft run. */
+  git?: { sha?: string; ref?: string; dirty?: boolean };
+  /** Who started it: "studio" | "claude-code-mcp" | "scheduler" | "chat". */
+  client?: string;
 }
 
 export interface MeRunDetail {
@@ -1790,22 +1940,77 @@ export interface MeRunDetail {
 //
 // Auth is via the lm_session cookie (same-origin EventSource);
 // React StrictMode double-mount safety is the caller's problem.
-export function streamRuns(
-  onEvent: (evt: { type: "started" | "state_changed" | "completed"; run: MeRunRow }) => void,
-  onError?: (err: unknown) => void,
-): () => void {
+//
+// ONE connection serves every subscriber (the runs feed and the app git badge):
+// identity multiplexes `app_git` events on the same stream (CLAUDE-CODE.md
+// section 8), so the browser must not open a second socket. The connection
+// opens with the first subscriber and closes with the last.
+type StreamHandler = {
+  run?: (evt: any) => void; git?: (ev: MeAppGitEvent) => void; guide?: (ev: MeGuideEvent) => void;
+  /** Read by lib/terminals, which trusts none of it. */
+  terminal?: (frame: unknown) => void; terminalRequest?: (frame: unknown) => void; work?: (frame: unknown) => void; cloudSession?: (frame: unknown) => void;
+  /** The connection (re)opened: frames sent before it are lost, so read the list again. */
+  open?: () => void;
+  error?: (e: unknown) => void;
+};
+const streamSubs = new Set<StreamHandler>();
+let streamCtl: AbortController | null = null;
+
+function dispatchStreamData(payload: any) {
+  // A frame nobody here knows is dropped: run subscribers would read it as a run row.
+  switch (frameFor(payload)) {
+    case "run": streamSubs.forEach((h) => h.run?.(payload)); break;
+    case "git": streamSubs.forEach((h) => h.git?.(payload.app_git as MeAppGitEvent)); break;
+    // A guide step ticked anywhere (this tab, another, or Claude Code through the MCP): contract C4.
+    case "guide": streamSubs.forEach((h) => h.guide?.(payload as MeGuideEvent)); break;
+    case "terminal": streamSubs.forEach((h) => h.terminal?.(payload)); break;
+    case "terminal_request": streamSubs.forEach((h) => h.terminalRequest?.(payload)); break;
+    case "work": streamSubs.forEach((h) => h.work?.(payload)); break;
+    case "cloud_session": streamSubs.forEach((h) => h.cloudSession?.(payload)); break;
+  }
+}
+
+let streamFailures = 0;
+let streamRetryTimer = 0;
+
+function scheduleStreamRetry() {
+  if (streamRetryTimer || streamSubs.size === 0) return;
+  const wait = streamRetryDelayMs(streamFailures);
+  streamFailures += 1;
+  streamRetryTimer = window.setTimeout(() => {
+    streamRetryTimer = 0;
+    if (!streamCtl && streamSubs.size > 0) openRunsStream();
+  }, wait);
+}
+
+// Back online: try at once rather than wait out the backoff.
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    if (streamCtl || streamSubs.size === 0) return;
+    if (streamRetryTimer) { window.clearTimeout(streamRetryTimer); streamRetryTimer = 0; }
+    openRunsStream();
+  });
+}
+
+function openRunsStream() {
   const ctl = new AbortController();
+  streamCtl = ctl;
+  const opened = Date.now();
   (async () => {
+    // Signed out (401/403): reconnecting can't help until the page is loaded again.
+    let refused = false;
     try {
       const r = await fetch(`${ME_BASE}/api/v1/me/runs/stream`, {
         signal: ctl.signal,
         credentials: "include",
         headers: { Accept: "text/event-stream" },
       });
-      if (!r.ok || !r.body) return;
+      if (r.status === 401 || r.status === 403) refused = true;
+      if (!r.ok || !r.body) throw new Error(`runs stream: HTTP ${r.status}`);
       const reader = r.body.getReader();
       const decoder = new TextDecoder();
       let buf = "";
+      streamSubs.forEach((h) => h.open?.());
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -1817,16 +2022,72 @@ export function streamRuns(
           for (const line of raw.split("\n")) {
             if (!line.startsWith("data: ")) continue;
             try {
-              onEvent(JSON.parse(line.slice(6)));
+              dispatchStreamData(JSON.parse(line.slice(6)));
             } catch { /* malformed line */ }
           }
         }
       }
     } catch (e) {
-      onError?.(e);
+      if (!ctl.signal.aborted) streamSubs.forEach((h) => h.error?.(e));
+    }
+    // The server closed it (a deploy, a proxy timeout) or the network dropped: reconnect while anyone still
+    // listens, backing off while it keeps failing.
+    if (!ctl.signal.aborted && streamCtl === ctl) {
+      streamCtl = null;
+      if (Date.now() - opened >= STREAM_HEALTHY_MS) streamFailures = 0;
+      if (!refused) scheduleStreamRetry();
     }
   })();
-  return () => ctl.abort();
+}
+
+function subscribeStream(h: StreamHandler): () => void {
+  streamSubs.add(h);
+  if (!streamCtl) openRunsStream();
+  return () => {
+    streamSubs.delete(h);
+    if (streamSubs.size === 0 && streamCtl) { streamCtl.abort(); streamCtl = null; }
+    if (streamSubs.size === 0 && streamRetryTimer) { window.clearTimeout(streamRetryTimer); streamRetryTimer = 0; }
+  };
+}
+
+export function streamRuns(
+  onEvent: (evt: { type: "started" | "state_changed" | "completed"; run: MeRunRow }) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  return subscribeStream({ run: onEvent, error: onError });
+}
+
+/** An `app_git` event on the runs stream: a push, tag or PR merge on an app's xp.io repo. */
+export interface MeAppGitEvent {
+  app: string;
+  ref: string;
+  sha: string;
+  tag?: string | null;
+  published?: boolean;
+  pushed_at: string;
+  client?: string;
+  sync?: "pending" | "synced" | "conflict";
+  /** With sync "conflict": what the scheduler's sync reported (identity #387 sends it on the frame that says the sync
+   *  finished; GET /me/apps/:app/git has always carried it). */
+  conflict?: SyncConflict | null;
+}
+
+/** A `guide` event on the runs stream (contract C4): one step of one guide changed. */
+export interface MeGuideEvent { type: "guide"; app: string; guide: string; step: string; done: boolean; via?: string }
+
+/** Same connection as streamRuns, guide events only. */
+export function streamGuide(onEvent: (ev: MeGuideEvent) => void): () => void {
+  return subscribeStream({ guide: onEvent });
+}
+
+/** Same connection as streamRuns: Claude Code terminals, their answers, and the work behind experiments. */
+export function streamTerminals(h: Pick<StreamHandler, "terminal" | "terminalRequest" | "work" | "cloudSession" | "open">): () => void {
+  return subscribeStream(h);
+}
+
+/** Same connection as streamRuns, git events only. */
+export function streamAppGit(onEvent: (ev: MeAppGitEvent) => void): () => void {
+  return subscribeStream({ git: onEvent });
 }
 
 // An owner write (prompt / config / surface, and the actions that touch the
@@ -1845,19 +2106,36 @@ type QueuedWrite = { queued?: boolean; intent_id?: string; status?: string };
  * the same 409/1409 the direct path raises, so the editors' reload-and-reapply
  * handling needs no change.
  */
-async function ownerWriteApplied<T extends QueuedWrite & { sha?: string }>(req: Promise<T>): Promise<T> {
-  const r = await req;
-  if (!r.intent_id) return r;
-  const done = await waitForIntent(r.intent_id, { timeoutMs: 90_000 });
-  const env = (done.result ?? {}) as { ok?: boolean; error?: string; data?: Record<string, unknown> };
-  const data = (env.data ?? {}) as { conflict?: boolean; error?: string; sha?: string };
-  if (data.conflict) {
-    throw new MeApiError(409, 1409, data.error || "this file changed since you loaded it — reload, then reapply your edit");
+// `app`: the app the write commits to. While it is in flight, and for the commit it answers with
+// (`data.git.sha`), that app's git push is the person's own save, not "newer version on git"
+// (lib/own-saves, read by useAppGit).
+async function ownerWriteApplied<T extends QueuedWrite & { sha?: string }>(req: Promise<T>, app?: string): Promise<T> {
+  noteSaveStarted(app);
+  let commit: string | null = null;
+  let files: string[] = [];
+  try {
+    const r = await req;
+    if (!r.intent_id) return r;
+    const done = await waitForIntent(r.intent_id, { timeoutMs: 90_000 });
+    const env = (done.result ?? {}) as { ok?: boolean; error?: string; data?: Record<string, unknown> };
+    const data = (env.data ?? {}) as { conflict?: boolean; error?: string; sha?: string };
+    commit = commitOfResult(env.data);
+    files = filesOfResult(env.data);
+    if (data.conflict) {
+      throw new MeApiError(409, 1409, data.error || "this file changed since you loaded it — reload, then reapply your edit");
+    }
+    if (env.ok === false || env.error || data.error) {
+      throw new MeApiError(0, 1500, env.error || data.error || "the scheduler could not apply the change");
+    }
+    // Someone else's app: the save stayed on this install (in no repo). Studio says so once and offers the copy,
+    // which carries the change along (components/claude-code/LocalEditNotice).
+    if (app && isLocalOnly(env) && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(APP_LOCAL_EDIT_EVENT, { detail: { app } }));
+    }
+    return { ...r, sha: data.sha ?? r.sha, status: "applied" };
+  } finally {
+    noteSaveEnded(app, commit, files);
   }
-  if (env.ok === false || env.error || data.error) {
-    throw new MeApiError(0, 1500, env.error || data.error || "the scheduler could not apply the change");
-  }
-  return { ...r, sha: data.sha ?? r.sha, status: "applied" };
 }
 
 // Poll helper — convenience for intent completion.

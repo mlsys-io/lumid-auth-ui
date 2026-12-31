@@ -7,6 +7,8 @@
 // EventSource can't POST). Conversation history persists in
 // sessionStorage so navigating between Studio pages keeps context.
 
+import ClaudeCodeButton from '@/components/claude-code/ClaudeCodeButton';
+import { refForChat, streamThreadField } from '@/lib/claude-code';
 import { modelShortLabel } from "@/lib/model-label";
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { markChatMounted, drainAsk } from "@/components/chat/askBus";
@@ -32,8 +34,9 @@ import AssemblyCard from './workflow/AssemblyCard';
 import type { Attachment, WireAttachment, Message, ToolCall, Block } from './chat/types';
 import { readChatStream, withLastAssistant } from './chat/protocol';
 import { claudeToolView, PlanPanel, isPlanFileWrite } from './chat/toolViews';
-import { blocksOf, failPendingTools, clearApproval, markApproval, pushNotice, stripForPersist } from './chat/blocks';
+import { blocksOf, failPendingTools, clearApproval, markApproval, pushNotice, failTurn, markStopped, stripForPersist } from './chat/blocks';
 import { BlockView, EntityCardBlock } from './chat/blockViews';
+import { collapseRepeatedTools } from '@/lib/collapse-tools';
 import { Appear, Collapse, StreamCaret, JumpToLatest, ThinkingDots, Working, useMotionOK, AnimatePresence } from './chat/motion';
 import { TurnStatsFooter, type TurnStats } from './claude/TurnStats';
 import { SessionStrip } from './claude/SessionStrip';
@@ -67,6 +70,7 @@ function sessionRowsToMessages(rows: CycleLogRow[]): Message[] {
 	return out;
 }
 import { ChatHero } from './chat/ChatEmptyState';
+import { HomeStarters } from './chat/HomeStarters';
 import { DockedGreeting } from './chat/DockedGreeting';
 import { chatGreeting, oneAsk } from '@/lib/chat-greeting';
 import { setDockedChatHasMessages } from '@/lib/rail-top';
@@ -313,6 +317,23 @@ const modelHasAppTools = (m?: ModelOption) => m?.app_tools !== false;
 // tools) and an older server omits it entirely, so keying the menu on it would
 // silently collapse both groups into one.
 const isCodeModel = (id: string) => id.startsWith('claude-code');
+
+// Resume-on-focus: a paused chat sandbox costs the first message 0.7–1.4 s to
+// wake. Focusing the composer tells the server to wake it while the person
+// types. Fire-and-forget, claude-code lane only, once per PREWARM_EVERY_MS per
+// tab; the server throttles again and always answers 204, so a failure here is
+// invisible by design.
+const PREWARM_EVERY_MS = 120_000;
+let lastPrewarmAt = 0;
+function prewarmChat(model: string): void {
+	if (!isCodeModel(model)) return;
+	const now = Date.now();
+	if (now - lastPrewarmAt < PREWARM_EVERY_MS) return;
+	lastPrewarmAt = now;
+	try {
+		void fetch('/api/v1/me/agent/chat/prewarm', { method: 'POST', credentials: 'include', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }) }).catch(() => {});
+	} catch { /* best-effort */ }
+}
 // Mutually-exclusive tool-forcing modes. '' = let the agent decide.
 type ChatMode = '' | 'search' | 'deep_research';
 
@@ -519,14 +540,10 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 			return localStorage.getItem(MODEL_KEY) || '';
 		} catch { return ''; }
 	});
-	// The model chip is admin-only, so a regular user must not stay pinned to
-	// a model they chose back when the chip was visible to them.
-	useEffect(() => {
-		if (user && !isAdmin && model) {
-			setModel('');
-			try { localStorage.removeItem(MODEL_KEY); } catch { /* ignore */ }
-		}
-	}, [user, isAdmin, model]);
+	// The model chip is shown to everyone (2026-12-15, operator: "normal user should be able to
+	// choose qwen4, deepseek-v4.1-flash models in their chatbox"). /me/agent/models lists only what
+	// the caller's role may pick, and the providers effect below drops a kept choice the list no
+	// longer has, so a stale pick falls back to the server's default.
 	// Search / Deep Research toggles. Mutually exclusive; '' = let the
 	// agent decide based on the question. Sticky across turns + reloads
 	// so the user doesn't have to re-arm for follow-up questions.
@@ -604,6 +621,8 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 		try { return localStorage.getItem(CHAT_ID_KEY) || null; }
 		catch { return null; }
 	});
+	const chatIdRef = useRef<string | null>(chatId);
+	chatIdRef.current = chatId;
 	// Claude CLI session backing this thread (claude-code providers).
 	// Captured from the stream's claude_session event, echoed back as
 	// claude_session_id on every turn so the backend resumes the same
@@ -1489,6 +1508,8 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 							// erroring, so a default-on version of this flag would be an
 							// invisible regression for every other caller.
 							...(claudeSessionRef.current ? { claude_session_id: claudeSessionRef.current } : {}),
+							// Saved thread on an app: identity sets the sandbox's repo_ref from it (Continue in terminal). Omitted for an unsaved or ungrounded chat.
+							...streamThreadField(chatIdRef.current, (context?.app as string | undefined) || (isRealApp(groundedAskApp) ? groundedAskApp : null)),
 							// "Ask the app" — the user has said this turn is a domain
 							// question for THIS app, so don't leave it to tool selection.
 							// Measured: neither gemma nor Sonnet picks app_answer on its
@@ -1511,8 +1532,10 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 						signal: ctrl.signal,
 					});
 					if (!r.ok || !r.body) {
-						const errText = r.status === 401 ? 'Sign in to use chat' : `error ${r.status}`;
-						setMessages((prev) => withLastAssistant(prev, (m) => ({ ...m, content: errText })));
+						const errText = r.status === 401
+							? 'Sign in to use chat.'
+							: `The assistant didn't answer (error ${r.status}). Try again in a moment.`;
+						setMessages((prev) => withLastAssistant(prev, (m) => failTurn(m, errText)));
 						return;
 					}
 					started = true;
@@ -1539,10 +1562,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 				// The page is reloading or closing, not Stop: the turn runs on.
 				keepInFlight = true;
 			} else if (e?.name === 'AbortError') {
-				setMessages((prev) => withLastAssistant(prev, (m) => ({
-					...m,
-					content: (m.content || '') + (m.content ? '\n\n_— stopped —_' : '_— stopped —_'),
-				})));
+				setMessages((prev) => withLastAssistant(prev, markStopped));
 			} else if (e?.name === 'StreamInterrupted' && streamId) {
 				// The connection dropped mid-turn; the turn itself runs on server-side.
 				// resumeTurn reconnects and replays it.
@@ -1567,9 +1587,9 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 			} else {
 				const networkish = /network|failed to fetch|load failed/i.test(String(e?.message || e));
 				const msg = networkish
-					? '⚠️ Couldn’t reach the assistant — connection hiccup. Try again in a moment.'
+					? 'Couldn’t reach the assistant. Check your connection and try again.'
 					: `Couldn't reach the assistant: ${String(e).slice(0, 100)}`;
-				setMessages((prev) => withLastAssistant(prev, (m) => ({ ...m, content: m.content || msg })));
+				setMessages((prev) => withLastAssistant(prev, (m) => failTurn(m, msg)));
 			}
 		} finally {
 			inFlightRef.current = false;
@@ -1621,7 +1641,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 		} catch (e: any) {
 			if (e?.name === 'AbortError' && unloadingRef.current) keep = true;
 			else if (e?.name === 'AbortError') {
-				setMessages((prev) => withLastAssistant(prev, (m) => ({ ...m, content: (m.content || '') + (m.content ? '\n\n_— stopped —_' : '_— stopped —_') })));
+				setMessages((prev) => withLastAssistant(prev, markStopped));
 			} else if ((resumeTriesRef.current[id] ?? 0) < 3) {
 				keep = true; // dropped again: the effect below tries once more (≤3)
 			} else {
@@ -2177,6 +2197,11 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 					<MessageSquarePlus className="w-4 h-4" />
 				</button>
 			)}
+			{/* Claude Code lane: this conversation's branch and session, as commands for a terminal. */}
+			{isCodeModel(model) && chatId && messages.length > 0 && (
+				<ClaudeCodeButton claudeRef={/^[A-Za-z0-9_-]{1,64}$/.test(chatId) ? refForChat(chatId) : null}
+					label="Continue this conversation in Claude Code" className="h-7 w-7" />
+			)}
 			{messages.length > 0 && (
 				<button onClick={clear} title="Delete this conversation" aria-label="Delete this conversation"
 					className="p-1.5 rounded-md text-muted-foreground hover:text-brick-600 hover:bg-brick-50 transition-colors">
@@ -2470,6 +2495,24 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 						/>
 							</Fragment>
 						))}
+						{/* Which model answered. Identity can move a turn off the model the
+						    user picked (an image, a Search toggle, a platform-control
+						    request) and says so in the `route` event, which arrives
+						    before any text. Without this line a re-routed turn that
+						    queues for minutes looks like a hang on the model you chose
+						    (2026-12-17: Sonnet picked, DeepSeek answered after 7m49s). */}
+						{lastRoute?.autoRouted && lastRoute.modelUsed && messages[messages.length - 1]?.role === 'assistant' && (() => {
+							const label = (id: string) => models.find((m) => m.id === id)?.display_name || id;
+							const used = label(lastRoute.modelUsed);
+							const picked = model ? label(model) : '';
+							return (
+								<div className="pl-[38px] text-micro text-ink-600" data-testid="route-note">
+									Answered by <span className="font-medium text-ink-900">{used}</span>
+									{picked && picked !== used ? <> — switched from {picked} automatically</> : <> — chosen automatically</>}
+									{streaming ? '; waiting for it to start' : ''}
+								</div>
+							);
+						})()}
 						{/* Turn telemetry from the Claude Code `result` event —
 						    cost, wall/API duration, time-to-first-token, steps and
 						    the cache hit split. Attached to the finished reply. */}
@@ -2764,9 +2807,12 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 					<div className="order-first w-full relative group">
 						<textarea
 							aria-label="Message the assistant"
+							data-testid="chat-composer"
 							value={input}
+							onFocus={() => prewarmChat(model)}
 							onChange={(e) => {
 								const v = e.target.value;
+								prewarmChat(model);
 								setInput(v);
 								if (v.startsWith('/')) {
 									const q = v.toLowerCase();
@@ -2954,15 +3000,13 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 						    intentionally KEPT and still sent with the turn, so defaults
 						    are unchanged and a settings surface can expose them again
 						    without rebuilding the mechanism. */}
-						{isAdmin && (
-							<ModelChip
-								streaming={streaming}
-								models={models}
-								model={model}
-								setModel={setModel}
-								groundApp={groundApp}
-							/>
-						)}
+						<ModelChip
+							streaming={streaming}
+							models={models}
+							model={model}
+							setModel={setModel}
+							groundApp={groundApp}
+						/>
 					</div>
 					<button
 						type="submit"
@@ -2990,8 +3034,15 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 				</form>
 				</div>
 			</footer>
+			{messages.length === 0 && !docked && <HomeStarters onPick={(q) => { setInput(q); (document.querySelector('textarea[aria-label="Message the assistant"]') as HTMLTextAreaElement | null)?.focus(); }} />}
 		</div>
 	);
+}
+
+// Which tool calls may be drawn as one row when the same call repeats (lib/collapse-tools): the generic chip only. A
+// Claude Code view (Bash, Edit, …) and an entity card have content of their own, so each stays.
+function canMergeTool(t: ToolCall): boolean {
+	return !claudeToolView(t.name) && !entityCardFor(t);
 }
 
 // A finished, successful, card-less tool step is "quiet" — in Simple mode a
@@ -3088,7 +3139,7 @@ const MessageBubble = memo(function MessageBubble({
 	// studio:notify note, app-opener turns, xpio cycle rows) have no `blocks`,
 	// so blocksOf() synthesizes them in the exact order this component used to
 	// hardcode — those render byte-identically to before.
-	const blocks = useMemo(() => blocksOf(m), [
+	const blocks = useMemo(() => collapseRepeatedTools(blocksOf(m), canMergeTool), [
 		m.blocks, m.content, m.thinking, m.thinkingDone, m.tools,
 		m.composed, m.appSurface, m.chips, m.role,
 	]);
@@ -3600,6 +3651,7 @@ function ToolChip({ t, onApprove, onPlanAction }: {
 								? <Icon className="w-3 h-3" />
 								: t.ok ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />}
 					<span className="font-mono font-medium">{t.name}</span>
+					{t.repeat && t.repeat > 1 && <span className="font-normal" title={`Called ${t.repeat} times in a row`} data-tool-repeat>×{t.repeat}</span>}
 					{/* Full-strength colour, lighter weight: opacity-70 here was 3.6:1. */}
 					{t.summary && <span className="font-normal truncate max-w-[180px]">· {t.summary}</span>}
 					{hasArgs && !t.approvalRequired && !t.pending && (
@@ -3728,6 +3780,7 @@ function ModelChip({
 					streaming ? 'opacity-50 cursor-not-allowed' : '',
 				].join(' ')}
 				title="Choose the AI model"
+				data-testid="chat-model-picker"
 			>
 				<Cpu className="w-3 h-3 flex-shrink-0 opacity-70" />
 				<span className="truncate max-w-[160px]">{current ? modelShortLabel(current) : (model || 'Model')}</span>
@@ -3750,6 +3803,7 @@ function ModelChip({
 									key={m.id}
 									type="button"
 									onClick={() => { setModel(m.id); setOpen(false); }}
+									data-testid="chat-model-option" data-model-id={m.id}
 									className={[
 										'w-full text-left flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-caption transition-colors',
 										m.id === model ? 'bg-gold-50 text-gold-800' : 'text-foreground hover:bg-muted/60',

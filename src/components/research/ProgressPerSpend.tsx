@@ -37,7 +37,7 @@ export function roundTicks(lo: number, hi: number): number[] {
 
 const H = 200, PAD_R = 16, PAD_T = 12, PAD_B = 30;
 
-export default function ProgressPerSpend({ steps, rows, metric, higherIsBetter, label, usage, wordsOnly = false }: {
+export default function ProgressPerSpend({ steps, rows, metric, higherIsBetter, label, usage, exclude, wordsOnly = false }: {
 	steps: EvidenceStepSpec[];
 	rows: MeExperimentRow[] | null;
 	metric: string;
@@ -45,11 +45,13 @@ export default function ProgressPerSpend({ steps, rows, metric, higherIsBetter, 
 	label: (v: string) => string;
 	/** The app's /me/usage: a bill there (model calls) puts the axis in dollars. */
 	usage?: MeUsage | null;
+	/** Versions over a goal limit: counted in the spend, never the best so far. */
+	exclude?: ReadonlySet<string>;
 	/** Its one sentence, no chart: the map panel draws best-so-far once, over the
 	 *  versions tried, and says the spend in words under it. */
 	wordsOnly?: boolean;
 }) {
-	const p = useMemo(() => (rows ? progressPerSpend({ steps, rows, metric, higherIsBetter, usage }) : null), [rows, steps, metric, higherIsBetter, usage]);
+	const p = useMemo(() => (rows ? progressPerSpend({ steps, rows, metric, higherIsBetter, usage, exclude }) : null), [rows, steps, metric, higherIsBetter, usage, exclude]);
 	const wrap = useRef<HTMLDivElement>(null);
 	const W = useMeasuredWidth(wrap, 560);
 	const [hover, setHover] = useState<number | null>(null);

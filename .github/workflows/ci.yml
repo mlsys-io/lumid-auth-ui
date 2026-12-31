@@ -1,15 +1,18 @@
 name: CI
 
+# Our own branches are tested on PUSH, in our sandboxes (repository variable SBX_CI = on; anything else means GitHub's
+# machines). A pull request from a fork runs the fork's code, so it only ever runs on GitHub's machines.
 on:
   push:
-    branches: [main, dev]
+    branches: ['**']
   pull_request:
     branches: [main, dev]
 
 jobs:
   build:
     name: Build & lint
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ${{ (vars.SBX_CI == 'on' && github.event_name == 'push') && 'sbx-lumid-ui' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -64,7 +67,8 @@ jobs:
 
   canvas:
     name: Workflow canvas (browser)
-    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ${{ (vars.SBX_CI == 'on' && github.event_name == 'push') && 'sbx-lumid-ui' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 

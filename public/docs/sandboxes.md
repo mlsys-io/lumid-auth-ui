@@ -1,11 +1,20 @@
 # Sandboxes — a shell on the fleet
 
-A sandbox is a container on real hardware with a home directory that outlives it.
-You get it from the browser, reach it over SSH, and keep your files when you
-delete it.
+A sandbox is a container on real hardware. You get it from the browser and reach it over SSH.
+**What you keep depends on the kind.** A box of the older kind has a home directory that outlives
+it. A new one from the sandbox service does not: `/home/user` is deleted with it, so copy your
+files out first. Only an old home folder it mounted (`/home/<old username>`, ticked in the browser
+form) is kept.
 
 **Studio → Research Fleet → Sandboxes**, or the API — everything the page does is an HTTP
 call you can make yourself (§12).
+
+> **Changed 2026-12-22: home, office and NUS no longer make new boxes of the kind this guide
+> describes.** New sandboxes there come from the sandbox service instead: the **Sandboxes** page,
+> `ssh -t -p 8443 gw@lum.id 'ctl new sbx/NAME'`, or its own API
+> ([quickstart](https://runmesh.ai/docs/sandboxes)). Creating one the old way answers **`410`**.
+> Boxes that already run keep running, and you can still enter, extend, save and delete them.
+> **Still open the old way:** the whole **GB10** at office, and the **AMD** lab. §12 has the details.
 
 ---
 
@@ -35,43 +44,71 @@ immediately, so it works the moment it is saved.
 
 ## 2. Create one
 
+These fields are for the boxes that are still made this way (a GB10 at office, the AMD lab), and
+explain what an existing box was made with. For anything else see the note at the top.
+
 | field | what to know |
 |---|---|
-| **Site** | `home` and `office` are open to every signed-in user. `nus` is admin+. |
+| **Site** | `amd`, and `office` for a GB10. `home`, `nus` and the rest of `office` make no new boxes (410). |
 | **Name** | yours, per site. Re-creating the same name after a delete reuses your home directory. |
 | **CPU cores** | a CPU sandbox comes in **1, 2, 4 or 8** cores, with 4 GiB of memory per core. Any other size is refused. |
 | **GPUs** | see §4 — the ceiling is **per machine**, not per site. |
 | **Image** | pick from the site's list, or `custom…` for any reference — including our own `harbor.lum.id/<project>/<name>:<tag>` (§8). |
 | **Data** | attach live stores — Lumid Data, FinData, LQT — see §5. Nothing is mounted or copied. File datasets need no selection: `/datasets` is already mounted. |
 | **Ports** | publish up to **2** services on a real public TCP port — see §9. |
-| **Docker inside** | tick it for a CPU sandbox that can run `docker run`, `docker build` and Compose — see [Docker inside](#docker-inside-a-sandbox). |
+| **Docker inside** | **existing boxes only**: no site makes a new box with Docker today; a sandbox-service box can run it with host networking only (see below). The site option was for a CPU sandbox that can run `docker run`, `docker build` and Compose — see [Docker inside](#docker-inside-a-sandbox). |
 | **Expires after** | max **48h** for a CPU sandbox, **24h** with a GPU. The container goes; your home directory does not. |
 
 ---
 
 ## 3. Get in
 
+One command, the same for every site:
+
 ```bash
-ssh -p 31223 gw@lum.id          # home
-ssh -p 31226 gw@lum.id          # office
-ssh -p 31222 gw@lum.id          # nus (admin+) — its commands are `ctl …`, see §11
+ssh -t -p 8443 gw@lum.id 'ctl enter NAME'      # a shell in your sandbox NAME (-t: a shell needs a TTY)
 ```
 
-One port per site for everyone — **your key decides whose sandbox you land in**.
-
-Inside the gateway:
+`gw@lum.id` on port **8443** is the front door. Your SSH key tells it who you are, it finds your sandboxes at every site
+(home, office, AMD, and NUS for admin+) and takes you into the one you name. You never pick a site or a port.
 
 ```
-sbx ls              list your sandboxes
-sbx enter [NAME]    shell into one (no NAME: your newest running one)
-sbx logs  NAME      its output
-sbx data            how to query the attached stores without copying them
+ctl ls                list your sandboxes at every site (SITE, NAME, state); NAME is exactly what this prints
+ctl enter [SITE/]NAME shell into one (a bare ssh with no command is `ctl enter`)
+ctl new   sbx/NAME    create one in the sandbox service (home, office and NUS make no new boxes themselves)
+ctl rm    [SITE/]NAME delete one (an older box: your home volume is kept; sbx/NAME: everything in it is deleted)
+ctl logs  NAME        its output
+ctl quota SITE        your limits and use at that site
+ctl data              how to query the attached stores without copying them
 ```
 
-Anything that is not `sbx ...` runs in your **newest running sandbox**, so `scp`, `rsync`
-and `ssh gw@lum.id '<command>'` keep working. When you have more than one, the gateway says
-which it picked on stderr (`entering your newest sandbox: …`), which leaves `scp`/`rsync` output
-untouched.
+`ctl new home/NAME`, `office/NAME` and `nus/NAME` no longer create anything (since 2026-12-22): they answer with the
+`ctl new sbx/NAME` command instead. `ctl quota` never guesses a site: write `ctl quota office`. NUS is for admin+ accounts
+and does not appear for anyone else.
+
+If two sites each have a sandbox called `train`, say which: `ctl enter office/train`. `sbx ...` is accepted as a spelling of the
+same commands.
+
+Anything that is not a `ctl` command (`ssh -p 8443 gw@lum.id '<command>'`, `scp`, `rsync`) runs in your **newest running
+sandbox**. If you have running sandboxes at more than one site, the front door does not guess: it refuses and lists them. Use
+`ctl enter SITE/NAME`, or keep one site running.
+
+```bash
+ssh -p 8443 gw@lum.id ctl ls                     # list yours, all sites
+ssh -t -p 8443 gw@lum.id 'ctl enter train'       # interactive shell in "train"
+ssh -p 8443 gw@lum.id 'ctl logs train'           # its output
+scp -O -P 8443 data.csv gw@lum.id:/home/<you>/   # to your newest running sandbox
+```
+
+You need a lum.id username (Sandboxes page) before the front door can find your sandboxes; without one it says so.
+
+> **"Host key has changed" on 8443?** 8443 used to be the NUS gateway alone and is now the front door, which has its own host
+> key. If you connected to 8443 before 2026-12-16, remove the old entry once: `ssh-keygen -R "[lum.id]:8443"`.
+
+> **Connection times out?** 8443 is one of the few ports that campus and corporate networks usually let through (the NUS
+> campus allows 22, 80, 443, 993, 8080 and 8443), which is why the front door is there. The older per-site ports
+> (home 31223, office 31226) still work for now but are often blocked; prefer 8443. NUS has no other port: the old NUS
+> ports (2222 and 31222) were retired on 2026-12-16, so everything at NUS goes through 8443.
 
 > **With two boxes up, know which one a command lands in.** A one-shot
 > `ssh gw@lum.id '<cmd>'` goes to your *newest running* sandbox, and there is no
@@ -91,6 +128,7 @@ that machine.** The site total is not the limit.
 |---|---|---|
 | **home** | 5 × RTX PRO 4000 Blackwell 24 GB | **1** — one per mini |
 | **office** | 3 × RTX 5080 16 GB + 4 × GB10 (arm64) + 1 × AMD Radeon 8060S (see below) (+ 2 × RTX 6000 Ada 48 GB, admin+) | **1** (admins: 2 — one box holds both Adas) |
+| **amd** | 3 × AMD Radeon 8060S (Ryzen AI Max+ 395, one per machine) | **1** — a sandbox takes the whole machine |
 | **nus** (admin+) | 2 × H100 NVL 94 GB (`h0`) + 4 × H200 NVL 141 GB (`s0`) | **4** — see §11 |
 
 **GB10 boxes (office).** Four NVIDIA GB10 machines (DGX Spark class: 20 Arm cores, 128 GB memory
@@ -105,11 +143,28 @@ They are **arm64**, which changes three things:
 
 Every other office box, and any box that does not name the GB10, runs on the x86 machines.
 
-**AMD GPU box (office).** One AMD Radeon 8060S (Ryzen AI Max+ "Strix Halo", gfx1151) on the GMK machine, with up to
-117 GB of the machine's memory usable by the GPU. Pick the card **AMD Radeon 8060S Graphics**. The default image is
+**AMD GPU box (office).** One AMD Radeon 8060S (Ryzen AI Max+ "Strix Halo", gfx1151) on the GMK machine, with a
+96 GB GPU pool (the machine's memory is shared by CPU and GPU). Pick the card **AMD Radeon 8060S Graphics**. The default image is
 ROCm PyTorch (`rocm/pytorch`, PyTorch 2.12 on ROCm 7.14); PyTorch uses it through the usual `torch.cuda` calls
 (`torch.cuda.get_device_name(0)` prints the card). An image you name yourself needs a ROCm build that supports
 gfx1151. No Docker inside on it. Low-use stopping works as for the other dedicated cards.
+
+**AMD 395 lab (site `amd`).** Three Ryzen AI Max+ 395 machines (`amd-205`, `amd-206`, `amd-201`), each with one
+Radeon 8060S (gfx1151) and 124 GB of memory shared by CPU and GPU. Pick the site **amd** and the card
+**AMD Radeon 8060S Graphics**; any signed-in user may rent one. It is a **GPU-only** site (no CPU sandboxes). Reach it with
+`ssh -t -p 8443 gw@lum.id 'ctl enter NAME'`, or the API at `https://lum.id/sbx/amd/api`.
+
+- **You get the whole machine**: a 96 GB GPU pool, about 20 GiB of CPU memory (the GPU's memory is not counted against it,
+  but the two share the same RAM), 30 cores. Fill the GPU and the CPU side has less.
+- **Default image: ROCm PyTorch 2.13** (ROCm 10.1, Python 3.12). `torch.cuda.is_available()` is true and
+  `torch.cuda.get_device_name(0)` prints the card. vLLM is **not** installed. An image you name must be amd64 with
+  ROCm support for gfx1151, and the lab can only pull what is already on its boxes.
+- **Measured** in a sandbox: about 29–34 TFLOPS in bf16 matmul (28–30 sustained over three minutes), 70–75 °C, 85–110 W.
+- **Home**: 50 GiB, kept when you delete the box. It lives on the machine where you first created one, so your next sandbox lands there.
+  `/scratch` is the machine's disk without a quota.
+- **A FlowMesh job on that machine stops** while your sandbox runs (a sandbox wins); run the job again when you delete it.
+- **Only port 443 leaves the lab.** No Docker Hub, no `huggingface.co` (downloads go through `hf-mirror.com`), no public ports,
+  no saved images, no Docker inside.
 
 So "5 GPUs free on home" and "at most 1 per sandbox" are both true. The form
 only offers what the site can actually place; asking for more is refused with
@@ -303,7 +358,13 @@ logins and FlowMesh sessions: [Where your files live](/studio/docs/storage).
 
 ### Docker inside a sandbox
 
-Tick **Docker inside** when you create a sandbox (API: `"docker": true`) and the box runs its
+> **Sandbox-service boxes:** Docker runs in a CPU sandbox on the on-prem hosts (Firecracker, the default), installed by
+> you as root, with `--network host` only. Steps: [runmesh.ai/docs/sandboxes#docker](https://runmesh.ai/docs/sandboxes#docker).
+>
+> The rest of this section is **for site boxes that already have Docker**. Home, office and NUS make no new ones; GB10
+> and AMD never had it.
+
+A box made with **Docker inside** (API: `"docker": true`) runs its
 own Docker daemon — `docker run`, `docker build`, `docker compose`, published ports — without
 root on the machine and without `--privileged` (it is an unprivileged system container, via
 sysbox). Available on home, office and NUS.
@@ -472,6 +533,10 @@ outside `/home`.
 A third site on the NUS campus InfiniBand segment. **Admin+ only**: the site is gated at the edge
 and the GPU quota for other users is zero.
 
+> **No new boxes here since 2026-12-22.** `POST /sbx/nus/api/sandboxes` and `ctl new nus/NAME` answer `410` / a
+> pointer to the sandbox service (see the note at the top and §12, *Rent*). This section is for boxes that already
+> run here; you can still enter, extend and delete them.
+
 | | |
 |---|---|
 | **GPUs** | 2 × **H100 NVL 94 GB** in one machine (`h0`). Each card is rented on its own — one box can hold 1 or both, and two boxes can share the machine. **Changed 2026-10-27:** s0's 4 × H200 are no longer rentable — they serve `deepseek-v4.1-flash` for `lum.id/llm` — and h0's H100s, which used to serve, took their place. |
@@ -485,40 +550,28 @@ and the GPU quota for other users is zero.
 | **Images** | `harbor.lum.id/…` references work unchanged; the site pulls them from its own replica. NUS also has its own registry, **`registry.lum.id`** — see below. |
 | **Limits** | Up to 4 whole GPUs in one box and 8 sandboxes per admin; 48h for a CPU box, 24h with a GPU. Whole H100/H200 cards need a Studio session or a token with scope `*`. |
 
-**Getting a shell — `ssh -p 31222 gw@lum.id`.** Same key rules as the other sites (§1): your lum.id
-key, pushed to NUS when you create a sandbox there or with `POST /sbx/nus/api/keys/sync`. The NUS
-gateway speaks `ctl` rather than `sbx`:
+**Getting a shell — `ssh -p 8443 gw@lum.id`.** (8443 is the only NUS port: the old `-p 31222` and `-p 2222` were retired on 2026-12-16, and 8443 works from the NUS campus network.) Same key rules as the other sites (§1): your lum.id
+key, pushed to NUS with `POST /sbx/nus/api/keys/sync`. NUS is for admin+ accounts. The same
+`ctl` commands as at every site, with the site written out:
 
 ```
-ctl ls                 your boxes at NUS
-ctl new NAME [--gpu N] [--cpu N] [--mem N] [--ttl H] [--host h0] [--home volume]   create one (GPU: admins, see below)
-ctl enter NAME         shell into one
-ctl rm NAME            delete one
-ctl logs NAME          its output
-ctl quota              what you are using
+ctl ls                              your boxes (every site; NUS rows are the ones with SITE nus)
+ctl enter nus/NAME                  shell into one
+ctl rm nus/NAME                     delete one
+ctl logs nus/NAME                   its output
+ctl quota nus                       what you are using
 ```
 
 Anything that is not `ctl …` runs in your **default** box if you have one, otherwise in your
-**newest running** box — so a box you just created in the page is where a plain
-`ssh -p 31222 gw@lum.id` lands. A 2-core `default` box is created only when you have **no running
-box at all**. `ssh -p 31222 gw@lum.id '<command>'`, `scp -O -P 31222` and
-`rsync -e 'ssh -p 31222'` work as on the other sites.
-
-**GPU boxes over SSH are for admins.** The H100s are admin-only, and an SSH session counts as admin
-when your NUS user belongs to an account on the site's admin list. Then `ctl new` takes `--gpu`
-directly; anyone else creates GPU boxes in the page or the API. Either way, enter it with `-t` —
-an interactive shell needs a TTY:
+**newest running** box. `ssh -p 8443 gw@lum.id '<command>'`, `scp -O -P 8443` and
+`rsync -e 'ssh -p 8443'` work as on the other sites (NUS has no sftp: use `scp -O` or `rsync`). To use a box other than
+the default, name it: `ssh -t -p 8443 gw@lum.id 'ctl enter NAME'` (`ctl ls` lists yours). Plain `ssh`, `scp` and
+`rsync` cannot take a name.
 
 ```bash
-ssh -p 31222 gw@lum.id 'ctl new train --gpu 1 --cpu 8 --mem 32 --ttl 8'
-ssh -t -p 31222 gw@lum.id 'ctl enter train'      # -t: an interactive shell needs a TTY
-```
-
-```bash
+ssh -t -p 8443 gw@lum.id 'ctl enter nus/train'      # -t: an interactive shell needs a TTY
 T=…            # an admin session token or an admin PAT with scope '*'
-curl -s -H "Authorization: Bearer $T" https://lum.id/sbx/nus/api/sandboxes | jq '.gpu.products'
-curl -s -X POST -H "Authorization: Bearer $T" -H 'content-type: application/json' \
-  https://lum.id/sbx/nus/api/sandboxes -d '{"name":"train","gpu":2,"cpu":16,"memory_gi":64,"ttl_hours":8}'
+curl -s -H "Authorization: Bearer $T" https://lum.id/sbx/nus/api/sandboxes | jq '.create, .sandboxes'
 ```
 
 **NUS's own registry — `registry.lum.id`.** Images pushed here live on the NUS storage array, so a
@@ -531,7 +584,6 @@ access from the internet.
 docker login registry.lum.id -u <your-nus-user>                  # the password the operator gave you
 docker build --platform linux/amd64 -t registry.lum.id/<your-nus-user>/train:v1 .
 docker push registry.lum.id/<your-nus-user>/train:v1
-# then create a NUS box with "image": "registry.lum.id/<your-nus-user>/train:v1"
 ```
 
 `401` on `docker login` means the user name or password is wrong; `403` on push means you are
@@ -550,6 +602,7 @@ page. Use it from a script, a notebook, CI, or an agent.
 |---|---|---|
 | **home** | `https://lum.id/sbx/api` | any signed-in user |
 | **office** | `https://lum.id/sbx/office/api` | any signed-in user |
+| **amd** | `https://lum.id/sbx/amd/api` | any signed-in user |
 | **nus** | `https://lum.id/sbx/nus/api` | admin+ (§11) |
 
 Note the shape: home is `/sbx/api`, **not** `/sbx/home/api` — that path does not
@@ -591,25 +644,42 @@ create — so a script never hardcodes a site's hardware:
 | `gpu.products[]` | each card: `product`, `max_per_sandbox`, `memory_gb`, `rentable_now`, `free_now`, `busy_reason` |
 | `images` | the site's image shortlist and its CPU / GPU defaults |
 | `data_sources`, `datasets` | what you can attach (§5) |
+| `create` | whether this site still makes boxes here: `frozen`, `use` (where to go instead), `end_at`, `exempt_products` |
 | `ports` | the public-port pool: `enabled`, `pool_size`, `free` (§9) |
 
 `GET /quota` shows your namespace's `used` and `hard` limits.
 
 ### Rent
 
+**Which sites still take a create.** `POST /sandboxes` works at **amd**, and at **office** for a
+whole GB10 (`"gpu":1,"gpu_product":"NVIDIA GB10"`). Everywhere else it answers:
+
+```json
+{"detail": "New SSH boxes are no longer made at …", "code": "retired",
+ "use": "https://lum.id/studio/research-fleet/sandboxes"}
+```
+
+with status **`410`**. Do not retry it. To check first, read `create` in `GET /sandboxes`:
+`{"frozen": true, "use": …, "end_at": …, "exempt_products": […]}`. When `frozen` is `true`, only a
+card listed in `exempt_products` can be created there.
+
+**The replacement** is the sandbox service. It has its own API and key (`bk_live_…`, from
+runmesh.ai → Console → Keys), not your lum.id token:
+
 ```bash
-# CPU: 4 cores, 16 GiB, 8 hours
-curl -s -X POST -H "$H" -H 'content-type: application/json' $SBX/sandboxes \
-  -d '{"name":"dev","cpu":4,"memory_gi":16,"ttl_hours":8}'
+pip install e2b
+export E2B_DOMAIN=sbx.runmesh.ai E2B_API_KEY=bk_live_…
+python -c 'from e2b import Sandbox; s = Sandbox.create(timeout=600); print(s.commands.run("uname -a").stdout); s.kill()'
+```
 
-# GPU: one card, a named product, a data source, one public port
-curl -s -X POST -H "$H" -H 'content-type: application/json' $SBX/sandboxes \
-  -d '{"name":"train","gpu":1,"gpu_product":"NVIDIA GeForce RTX 5080",
-       "data_sources":["findata"],"ports":[8888],"ttl_hours":4}'
+Sizes, GPUs, prices and lifetimes: [runmesh.ai/docs/sandboxes](https://runmesh.ai/docs/sandboxes).
 
-# SHARED: a ~8 GB share of an RTX 5090 (office) -- ids are in gpu.slices of GET /sandboxes
-curl -s -X POST -H "$H" -H 'content-type: application/json' $SBX/sandboxes \
-  -d '{"name":"nb","gpu_slice":"share8@nvidia-geforce-rtx-5090","ttl_hours":8}'
+**Where the old create is still open:**
+
+```bash
+# office: a whole GB10, 8 hours
+curl -s -X POST -H "$H" -H 'content-type: application/json' https://lum.id/sbx/office/api/sandboxes \
+  -d '{"name":"train","gpu":1,"gpu_product":"NVIDIA GB10","ttl_hours":8}'
 ```
 
 | field | default | notes |
@@ -636,6 +706,7 @@ Refusals say why, and are worth handling rather than retrying blindly:
 |---|---|
 | `400` | an invalid name, a CPU size not in `cpu.sizes`, or more GPUs than one machine holds |
 | `403` | read-only token; or a GPU reserved for admins |
+| `410` | `code: "retired"`: this site makes no new boxes of this kind; go to `use` |
 | `409` | no GPU free right now (with the reason and counts), a name you already have, or you are at your sandbox limit |
 | `422` | a field out of range — the body names it |
 
@@ -651,19 +722,19 @@ removed when its `ttl_hours` run out.
 
 ### Operate — run things inside it
 
-Commands run over the **SSH gateway**, with the key on your account (§1) — not
+Commands run over the **SSH front door** (§3), with the key on your account (§1) — not
 over HTTP:
 
 ```bash
-ssh -p 31223 gw@lum.id 'nvidia-smi; cd /home/$USER && python train.py'   # home
-ssh -p 31226 gw@lum.id 'sbx ls'                                          # office
-ssh -p 31223 gw@lum.id 'sbx logs sbx-<you>-dev'
-scp -O -P 31223 data.csv gw@lum.id:/home/<you>/
+ssh -p 8443 gw@lum.id 'nvidia-smi; cd /home/$USER && python train.py'   # your newest running sandbox
+ssh -p 8443 gw@lum.id 'ctl ls'                                           # list yours, every site
+ssh -p 8443 gw@lum.id 'ctl logs dev'                                     # its output (NAME as `ctl ls` prints it)
+scp -O -P 8443 data.csv gw@lum.id:/home/<you>/
 ```
 
-A one-shot command runs in your **newest running sandbox** — when scripting against
-an older one, keep one sandbox per site or delete the newer one first, or you may be running in the
-wrong box (§3).
+A one-shot command runs in your **newest running sandbox**. With running sandboxes at more than one site the front door
+refuses and lists them rather than guess; inside one site, with two sandboxes up, it is the newer one, so when scripting against
+an older one delete the newer one first or use `ctl enter NAME` (§3).
 
 After adding a key through the API rather than the page, push it to the gateway:
 

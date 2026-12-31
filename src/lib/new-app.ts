@@ -9,6 +9,8 @@ export const APP_NAME_RE = /^[a-z][a-z0-9-]{1,62}[a-z0-9]$/;
 export function appNameFrom(title: string, taken: Iterable<string> = []): string {
 	let base = title.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "")
 		.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 56).replace(/-+$/, "");
+	// A title with no Latin letters or digits (中文标题) still gets a usable id, from its characters (R15 UI/UX 10).
+	if (!base) base = title.trim() ? `app-${shortHash(title.trim())}` : "";
 	if (!base) return "";
 	if (!/^[a-z]/.test(base)) base = `app-${base}`;
 	if (base.length < 3) base = `${base}-app`;
@@ -16,6 +18,13 @@ export function appNameFrom(title: string, taken: Iterable<string> = []): string
 	if (!used.has(base)) return base;
 	for (let i = 2; i < 100; i++) if (!used.has(`${base}-${i}`)) return `${base}-${i}`;
 	return base;
+}
+
+/** A short, stable, lowercase base-36 hash of text (FNV-1a), 6 characters. */
+export function shortHash(text: string): string {
+	let h = 0x811c9dc5;
+	for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+	return h.toString(36).padStart(6, "0").slice(-6);
 }
 
 export interface NewAppForm { title: string; name: string; summary: string }
@@ -26,7 +35,7 @@ export function newAppProblems(f: NewAppForm, taken: Iterable<string> = []): str
 	if (!f.title.trim()) out.push("Give it a title.");
 	if (f.title.trim().length > 120) out.push("The title is at most 120 characters.");
 	const n = f.name.trim();
-	if (!n) out.push("It needs an id.");
+	if (!n) out.push("Type an id: 3–64 lowercase letters, digits and hyphens, like my-lab.");
 	else if (!APP_NAME_RE.test(n)) out.push("The id is 3–64 lowercase letters, digits and hyphens, starting with a letter and not ending in a hyphen.");
 	else if (new Set(taken).has(n)) out.push(`You already have an app with the id "${n}".`);
 	if (f.summary.trim().length > 500) out.push("The summary is at most 500 characters.");

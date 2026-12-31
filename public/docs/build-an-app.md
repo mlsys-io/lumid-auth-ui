@@ -190,13 +190,13 @@ experiments:
 
 ## 10. Run the experiment
 
-Click the workflow on the map. Its panel's **Run versions ▾** lists **KOL handle**, plus **Run once, outside its experiments**. Or click the experiment and press **Run the 6 untried versions**.
+Click the workflow on the map. Its panel's **Run ▾** lists **KOL handle**, plus **Run once, outside its experiments**. Or click the experiment and press **Run the 6 untried versions**.
 
 Each version is one run on the Inputs node's `market_day`. To try another day, press **Edit** → Inputs → **Save changes**, then run again.
 
 [![The workflow panel before any run](/docs/img/build-an-app/23-workflow-panel.webp)](/docs/img/build-an-app/23-workflow-panel.webp)
 
-[![The Run versions menu](/docs/img/build-an-app/24-run-menu.webp)](/docs/img/build-an-app/24-run-menu.webp)
+[![The Run menu](/docs/img/build-an-app/24-run-menu.webp)](/docs/img/build-an-app/24-run-menu.webp)
 
 [![The experiment panel with Run the 6 untried versions](/docs/img/build-an-app/25-experiment-panel.webp)](/docs/img/build-an-app/25-experiment-panel.webp)
 

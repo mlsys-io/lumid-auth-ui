@@ -10,6 +10,7 @@
 // order survive — the same file is what the scheduler runs. Every edit is a
 // pure text → text function; the caller saves it with base_sha (409 = reload).
 
+import { parseLabels, type AppLabels } from "@/lib/app-labels";
 import { parse, parseDocument, isMap, isSeq, stringify, type Document, YAMLMap, YAMLSeq } from "yaml";
 import { stageKind, type Stage } from "./step-graph";
 
@@ -156,6 +157,8 @@ export interface AppSpec {
 	goal: AppGoal | null;
 	/** The Research tab's tiles, as saved; null = the default set. */
 	dashboard: DashTile[] | null;
+	/** `ui.labels`, the valid ones (lib/app-labels); absent when the app sets none. */
+	labels?: AppLabels;
 }
 
 const LIMIT_OPS = new Set(["<=", ">=", "<", ">", "=="]);
@@ -326,6 +329,7 @@ export function readAppSpec(text: string): AppSpec {
 		const o = obj(w);
 		add(workflowOf(o, "name" in o && !("id" in o)));
 	}
+	const labels = parseLabels(obj(d.ui).labels);
 	return {
 		title: s(d.title || d.display_name) || undefined,
 		workflows: wfs,
@@ -342,6 +346,7 @@ export function readAppSpec(text: string): AppSpec {
 		}),
 		goal: goalOf(d.goal),
 		dashboard: dashboardOf(d.dashboard),
+		...(Object.keys(labels).length ? { labels } : {}),
 	};
 }
 
@@ -430,9 +435,22 @@ export function setDashboard(text: string, tiles: DashTile[]): string {
 	return String(d);
 }
 
+/** A title as an id, up to `max` characters: a word said twice in a row is said once, and a long title is cut between
+ *  words, never inside one ("…_deploym"). */
+export function slugWords(title: string, max = 40): string {
+	const words = title.toLowerCase().split(/[^a-z0-9]+/).filter((w, i, all) => w && (w !== all[i - 1] || /^\d/.test(w)));
+	let out = "";
+	for (const w of words) {
+		const next = out ? `${out}_${w}` : w.slice(0, max);
+		if (next.length > max) break;
+		out = next;
+	}
+	return out;
+}
+
 /** A node id from a title: lower snake case, unique among `taken`. */
 export function nodeIdFrom(title: string, taken: Iterable<string>): string {
-	const base = title.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "node";
+	const base = slugWords(title) || "node";
 	const used = new Set(taken);
 	let id = base, i = 2;
 	while (used.has(id)) id = `${base}_${i++}`;
@@ -754,10 +772,25 @@ export function addVersions(text: string, experimentId: string, versions: NewVer
 	const d = doc(text);
 	const e = findExperiment(d, experimentId);
 	if (!e) throw new Error(`There is no experiment "${experimentId}" in this app's spec`);
-	if (isSeq(e.get("arms", true)) && !isSeq(e.get("versions", true))) {
-		throw new Error(`"${experimentId}" lists arms (the older form), not versions — add them in Settings (YAML)`);
-	}
 	const taken = new Set(versionIds(text, experimentId));
+	// An experiment made by New experiment (or an older app) keeps its versions
+	// under `arms`. Add to that list, in the entries' own shape: the settings sit
+	// beside the id, which is how the experiment already reads them back.
+	if (isSeq(e.get("arms", true)) && !isSeq(e.get("versions", true))) {
+		const arms = e.get("arms", true) as unknown as YAMLSeq;
+		for (const v of versions) {
+			if (taken.has(v.id)) throw new Error(`There is already a version "${v.id}"`);
+			const clash = Object.keys(v.inputs).filter((k) => k === "id" || k === "title" || k === "description");
+			if (clash.length) throw new Error(`"${clash.join('", "')}" can't be a setting of "${experimentId}": a version already uses that word for its own name.`);
+			taken.add(v.id);
+			const arm: Obj = { id: v.id };
+			if (v.title) arm.title = v.title;
+			if (v.about) arm.description = v.about;
+			Object.assign(arm, v.inputs);
+			arms.add(d.createNode(arm));
+		}
+		return String(d);
+	}
 	const cur = e.get("versions", true);
 	let seq: YAMLSeq;
 	if (isSeq(cur)) seq = cur as YAMLSeq;

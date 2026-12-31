@@ -9,6 +9,7 @@
 // name in `summary.assets_used.metric.name`. Everything here turns those into
 // words a reader can use without knowing the app.
 
+import { fitOf } from "./fit-result";
 import { skipKind, skipSentence, SKIP_LABEL, type SkipKind } from "./run-skip";
 import type { MeCycleDetail, MeCycleStep } from "@/api/me";
 import { plainCause, fmtDuration, dirIdToSec } from "@/lib/activity";
@@ -62,7 +63,8 @@ export function humanMetric(key: string, opts: { measured?: boolean } = {}): Met
 	if (per) unit = unit ? `${unit} ${per}` : per;
 	// A ratio of two readings has no unit of its own: ratio_decode_tok_s is ×1.46, not 1.46 tok/s.
 	if (ratio) unit = "";
-	const words = k.split(/[_\s]+/).filter(Boolean).map((w) => ACRONYMS[w.toLowerCase()] ?? w.toLowerCase());
+	// A short code with a number is an id, said in capitals: a grader's checks pa1 … pa6 read "PA1", not "Pa1".
+	const words = k.split(/[_\s]+/).filter(Boolean).map((w) => ACRONYMS[w.toLowerCase()] ?? (/^[a-z]{2}\d{1,2}$/i.test(w) ? w.toUpperCase() : w.toLowerCase()));
 	let label = words.join(" ");
 	label = label.charAt(0).toUpperCase() + label.slice(1); // acronyms are already upper
 	if (pct) label = `${label} ${pct}`;
@@ -191,7 +193,7 @@ function constraintKeys(d: MeCycleDetail | null): string[] {
  *  metrics its limits are about, then up to `max` others in recorded order;
  *  bookkeeping fields left out, and pairs said as one line (beforeAfter) left
  *  to that line. */
-export function runMetrics(d: MeCycleDetail | null, max = 8, experiment?: RunExperimentRef | null): RunMetric[] {
+export function runMetrics(d: MeCycleDetail | null, max = 8, experiment?: RunExperimentRef | null, goalKeys: readonly string[] = []): RunMetric[] {
 	const m = flatMetrics(d);
 	const primary = primaryMetricKey(d, experiment);
 	const measured = isMeasuredRun(d);
@@ -201,7 +203,9 @@ export function runMetrics(d: MeCycleDetail | null, max = 8, experiment?: RunExp
 	const keys = Object.keys(m).filter((k) => typeof m[k] === "number" && isFinite(m[k] as number) && !NOT_A_FINDING.test(k) && !paired.has(k) && !(said && k === "rows"));
 	// Findings before bookkeeping: a cap of 6 used to fill with counters
 	// (backtests_open, prints_replayed, …) and drop the P&L.
-	const pinned = constraintKeys(d).filter((k) => k !== primary && keys.includes(k));
+	// The goal's own limits (round 15) come before the measuring service's.
+	const goal = goalKeys.filter((k) => k !== primary && keys.includes(k));
+	const pinned = [...goal, ...constraintKeys(d).filter((k) => k !== primary && keys.includes(k) && !goal.includes(k))];
 	const rest = keys.filter((k) => k !== primary && !pinned.includes(k));
 	const ranked = [...pinned, ...rest.filter((k) => !BOOKKEEPING.test(k)), ...rest.filter((k) => BOOKKEEPING.test(k))];
 	const ordered = primary ? [primary, ...ranked] : ranked;
@@ -391,14 +395,16 @@ export function rawStepError(st: MeCycleStep): string | undefined {
  *  its `loop` id): a model step's written `result`, and a service's `measured_on`.
  *  The step rows themselves carry only "done" for these (2026-12-10, operator: "I
  *  can't see the output of the Ask step. It's only 'done' now"). */
-export function stageNote(stages: unknown, id: string): { written?: string; measuredOn?: string } {
+export function stageNote(stages: unknown, id: string): { written?: string; measuredOn?: string; fit?: string } {
 	if (!Array.isArray(stages)) return {};
 	const r = stages.find((x) => x && typeof x === "object" && (x as Record<string, unknown>).loop === id) as Record<string, unknown> | undefined;
 	if (!r) return {};
 	const outs = r.outputs && typeof r.outputs === "object" ? (r.outputs as Record<string, unknown>) : {};
 	const written = typeof outs.result === "string" && outs.result.trim() ? outs.result.trim() : undefined;
 	const measuredOn = typeof r.measured_on === "string" && r.measured_on.trim() ? r.measured_on.trim() : undefined;
-	return { ...(written ? { written } : {}), ...(measuredOn ? { measuredOn } : {}) };
+	// A step that reports `fits_memory` = 0 says it in words (lib/fit-result): a warning, shown on its row.
+	const fit = fitOf(outs)?.words || undefined;
+	return { ...(written ? { written } : {}), ...(measuredOn ? { measuredOn } : {}), ...(fit ? { fit } : {}) };
 }
 
 /** Written text's first line, its markdown marks dropped ("*   **Design Check:** …" → "Design Check: …"). */
@@ -409,7 +415,7 @@ export function firstLineOf(text: string, max = 160): string {
 
 /** One line under the step name: the failure in words, or what it said. `note`
  *  (stageNote) speaks for a step whose own row only says "done". */
-export function stepLine(st: MeCycleStep, note: { written?: string; measuredOn?: string } = {}): string {
+export function stepLine(st: MeCycleStep, note: { written?: string; measuredOn?: string; fit?: string } = {}): string {
 	if (stepHeld(st)) return "Held (not run)";
 	if (stepFiltered(st)) {
 		const said = st.output_summary || String(((st.output as Record<string, unknown> | undefined)?.out as Record<string, unknown> | undefined)?.outcome ?? "");
@@ -420,6 +426,7 @@ export function stepLine(st: MeCycleStep, note: { written?: string; measuredOn?:
 	const inner = out?.out as Record<string, unknown> | undefined;
 	const err = st.error || (typeof inner?.error === "string" ? inner.error : undefined);
 	if (stepFailed(st)) return plainCause(err || (typeof inner?.outcome === "string" ? inner.outcome : "") || "");
+	if (note.fit) return note.fit;
 	if (note.written) return firstLineOf(note.written);
 	if (st.output_summary && !/^\s*done\s*$/i.test(st.output_summary)) return st.output_summary.slice(0, 160);
 	const said = inner?.summary ?? (inner?.outcome !== "ran" ? inner?.outcome : undefined);
@@ -481,7 +488,7 @@ export function runAnswer(d: MeCycleDetail | null, opts: { ok?: boolean; running
 			return { tone: "cancelled", headline: dur ? `Cancelled after ${dur}` : "Cancelled", sentence: "Stopped by hand, so there's nothing to fix. Re-run it if you still want the result." };
 		}
 		const outcome = typeof s.outcome === "string" && !QUIET_OUTCOMES.has(s.outcome) ? s.outcome : "";
-		const sentence = raw ? plainCause(raw) : outcome ? plainCause(outcome) : (failedStep && stepLine(failedStep)) || "No reason was recorded";
+		const sentence = raw ? plainCause(raw, 400) : outcome ? plainCause(outcome, 400) : (failedStep && stepLine(failedStep)) || "No reason was recorded";
 		return { tone: "failed", headline: dur ? `Failed after ${dur}` : "Failed", sentence, raw: raw || undefined };
 	}
 	if (d) {
@@ -577,6 +584,17 @@ export function notRun(d: MeCycleDetail | null, now = Date.now() / 1000): { sent
 function stagesOf(d: MeCycleDetail | null): Array<Record<string, unknown>> {
 	const st = (d?.summary as Record<string, unknown> | undefined)?.stages;
 	return Array.isArray(st) ? st.map(objOf).filter((x): x is Record<string, unknown> => !!x) : [];
+}
+
+/** The first stage of a finished run that says its design doesn't fit in memory (lib/fit-result), in words, or null.
+ *  The live run panel shows it above the answer (round 17: the banner built for the old step list never reached it). */
+export function runFitWarning(d: MeCycleDetail | null): { stage: string; words: string } | null {
+	for (const st of stagesOf(d)) {
+		const id = typeof st.loop === "string" ? st.loop : "";
+		const words = id ? stageNote([st], id).fit : undefined;
+		if (words) return { stage: stageWords(id), words };
+	}
+	return null;
 }
 
 const stageWords = (id: string) => { const w = id.replace(/[-_]+/g, " ").trim(); return w.charAt(0).toUpperCase() + w.slice(1); };
@@ -728,16 +746,72 @@ export function sameVersionRuns<T extends { branch_label?: string }>(cycles: T[]
 	return label ? cycles.filter((c) => c.branch_label === label) : cycles;
 }
 
+/** A run's inputs as one comparable string: keys sorted, empty values left out (an empty input is the workflow's
+ *  own value). Null when the run didn't say what it was asked to run with. */
+export function argsKey(args: Record<string, unknown> | null | undefined): string | null {
+	if (!args || typeof args !== "object") return null;
+	const out: Array<[string, string]> = [];
+	for (const k of Object.keys(args).sort()) {
+		const v = args[k];
+		const t = Array.isArray(v) ? v.map(String).join("\u0000") : v == null ? "" : String(v).trim();
+		if (t) out.push([k, t]);
+	}
+	return out.length ? JSON.stringify(out) : null;
+}
+
+/** The git ref a run executed, where main / master / none read the same: the live app. */
+const liveRef = (git?: { ref?: string } | null) => {
+	const r = (git?.ref || "").replace(/^refs\/(heads|tags)\//, "");
+	return !r || r === "main" || r === "master" ? "main" : r;
+};
+
+type LikeRun = { ts: string; branch_label?: string; args?: Record<string, unknown> | null; git?: { ref?: string; sha?: string } | null };
+
+/** Two commits are the same (a short sha is a prefix of the long one). */
+const sameSha = (a?: string, b?: string) => !!a && !!b && a.length >= 7 && b.length >= 7 && (a.startsWith(b) || b.startsWith(a));
+
+/** The runs "vs usual" may compare a run against: like with like. The same version (a run with no version only
+ *  against runs with none), the same code (main, or the same draft branch) and the same inputs. A run whose inputs
+ *  are known compares only with runs that said the SAME inputs; one that said none, or only empty ones (it ran on
+ *  the workflow's own values), only with runs that said none either. 2026-12-20 onboarding pass: My case on NorthSun read "-85% vs
+ *  usual" against six earlier runs on other cases (each case scores on its own scale). The run itself is left out. */
+export function likeRuns<T extends LikeRun>(cycles: T[], run: LikeRun): T[] {
+	const label = run.branch_label || "";
+	const key = argsKey(run.args);
+	const ref = liveRef(run.git);
+	// A run that said no inputs ran on the workflow's own values, which are whatever its file said at that commit: with
+	// the commit known, only runs of the same commit share them (2026-12-21 pass: a re-take's My case, made with
+	// another case, read "-85% vs usual 68.8" against runs of the earlier copy's My case, whose file named a different
+	// case). Without a commit to tell, the old reading stands.
+	const sha = key == null ? run.git?.sha : undefined;
+	return cycles.filter((c) => c.ts !== run.ts && (c.branch_label || "") === label && liveRef(c.git) === ref && argsKey(c.args) === key
+		&& (!sha || sameSha(sha, c.git?.sha)));
+}
+
+/** The words beside the "vs usual" line: what the run is compared with. */
+export function usualBasisWords(n: number, withInputs: boolean): string {
+	const runs = `${n} run${n === 1 ? "" : "s"}`;
+	return withInputs ? `this run against its last ${runs} with the same inputs` : `this run against its last ${runs}`;
+}
+
 /** "+12% vs usual" — this run's value against the median of the workflow's
- *  other recorded values (needs 3+), in the direction that is better. */
-export function vsUsual(value: number, others: number[], higherIsBetter = true): { text: string; better: boolean } | null {
+ *  other recorded values (needs 3+), in the direction that is better. A percentage means something only against a
+ *  positive baseline that isn't near zero: against −$17.04 a profit of $7.22 read "+142% vs usual" (2026-12-21 pass),
+ *  so there, and whenever the change is more than five times the baseline, the difference is said in the metric's own
+ *  unit ("+$24.26 vs usual", `fmt` writes a value without its sign). */
+export function vsUsual(value: number, others: number[], higherIsBetter = true, fmt?: (v: number) => string): { text: string; better: boolean } | null {
 	const xs = others.filter((x) => isFinite(x)).sort((a, b) => a - b);
-	if (xs.length < 3) return null;
+	if (xs.length < 3 || !isFinite(value)) return null;
 	const med = xs[Math.floor(xs.length / 2)];
-	if (med === 0) return null;
-	const pct = Math.round(((value - med) / Math.abs(med)) * 100);
-	if (pct === 0) return { text: "same as usual", better: true };
-	return { text: `${pct > 0 ? "+" : ""}${pct}% vs usual`, better: higherIsBetter ? pct > 0 : pct < 0 };
+	const diff = value - med;
+	const pct = med > 0 ? Math.round((diff / med) * 100) : NaN;
+	if (Number.isFinite(pct) && Math.abs(pct) <= 500) {
+		if (pct === 0) return { text: "same as usual", better: true };
+		return { text: `${pct > 0 ? "+" : ""}${pct}% vs usual`, better: higherIsBetter ? pct > 0 : pct < 0 };
+	}
+	if (diff === 0) return { text: "same as usual", better: true };
+	const write = fmt ?? ((v: number) => String(Math.round(v * 100) / 100));
+	return { text: `${diff > 0 ? "+" : "−"}${write(Math.abs(diff))} vs usual`, better: higherIsBetter ? diff > 0 : diff < 0 };
 }
 
 // ── what the run produced (the outputs column) ────────────────────────────

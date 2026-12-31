@@ -1,3 +1,4 @@
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 // compute — the words behind the Compute panel: what machines exist, how many
 // are in use, and where this app's waiting runs stand. Pure and tested.
 //
@@ -53,7 +54,6 @@ export function machinesLine(rows: CapacityRow[]): string {
 	return [part("GPUs", g), part("CPUs", c)].filter(Boolean).join(" · ");
 }
 
-const humanize = (s: string) => s.replace(/[_-]+/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 
 export interface QueueItem { key: string; loop: string; version: string | null; state: "waiting" | "running" | "done" | "failed" | "cancelled"; line: string; position: number | null }
 
@@ -78,7 +78,19 @@ export function queueItems(rows: QueueRow[]): { waiting: QueueItem[]; running: Q
 	return { waiting, running };
 }
 
-export const versionLabel = (v: string | null) => (v ? humanize(v) : null);
+/** A version's name on a run card. A decimal and a hyphen before a digit are part of the name
+ *  (R15 bug 14: llm-0.6b read "Llm 0 6b", 0.7 read "0 7"): "llm_0_6b" → "Llm 0.6B", "gb10_0_7" → "Gb10 0.7",
+ *  "llm-0.6b" stays "Llm-0.6B". A name with spaces already is words and is left alone. */
+export function versionName(v: string): string {
+	if (/\s/.test(v)) return v;
+	const dec = v
+		.replace(/(^|[_-])0_(\d+)(?![0-9])/g, "$10.$2")
+		.replace(/(^|[_-])(\d)_(\d+[kmbt])(?![a-z0-9])/gi, "$1$2.$3");
+	const words = dec.replace(/_+/g, " ").replace(/-(?!\d)/g, " ").replace(/\s+/g, " ").trim()
+		.replace(/\b(\d+(?:\.\d+)?)b\b/g, "$1B");
+	return words.replace(/^\w/, (c) => c.toUpperCase());
+}
+export const versionLabel = (v: string | null) => (v ? versionName(v) : null);
 
 /** Each experiment's runs at work right now, from the app's queue: versions running and waiting (2026-12-12,
  *  operator: "when job running, the experiment node appearance should look different"). */
@@ -97,9 +109,9 @@ export function experimentsAtWork(rows: readonly QueueRow[] | null | undefined):
 }
 
 /** "Running now · 2 versions · 3 waiting", "3 versions waiting to run", or "" when nothing is at work. */
-export function experimentWorkWords(w: ExperimentWork | undefined): string {
+export function experimentWorkWords(w: ExperimentWork | undefined, L: AppWords = NORMAL_WORDS): string {
 	if (!w || (w.running === 0 && w.waiting === 0)) return "";
-	const v = (n: number) => `${n} version${n === 1 ? "" : "s"}`;
+	const v = (n: number) => L.n(n, "version");
 	if (w.running > 0) return `Running now · ${v(w.running)}${w.waiting ? ` · ${w.waiting} waiting` : ""}`;
 	return `${v(w.waiting)} waiting to run`;
 }

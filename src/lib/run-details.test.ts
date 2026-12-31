@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
 import {
-	cleanLogMessage, cycleSeconds, resolveRun, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveStepsLine, liveStepWord, liveWhereWords, logEntriesOf, stepProgressAge, stepProgressFraction, stepProgressWords, logTone, measurementName, measurementState, measurementTimes, mergeLog,
+	cleanLogMessage, cycleSeconds, resolveRun, everyNumber, asLiveSteps, finishedRunFor, liveRunNear, liveStepSeconds, liveGpuOf, liveStepsLine, liveStepWord, liveWhereWords, measuringWords, measurementCostWords, measurementsCostWords, logEntriesOf, stepProgressAge, stepProgressFraction, stepProgressWords, logTone, measurementName, measurementState, measurementTimes, mergeLog,
 	runFacts, servedWords, measurementWhere, measurementReused, stageJobs, stageTimeline, usageTotals, type RunMeasurement,
 } from "./run-details";
 import { pressedRunsToShow, pressSeen, pressesToShow, queueTilesToShow, PRESS_HOLD_S } from "./run-live";
@@ -30,10 +30,30 @@ check("a press shows at once, one tile per version, until lum.id lists it", () =
 	eq(pressesToShow([p], "lab", 1002, []).map((x) => x.version), ["v1", "v2"], "both versions at once");
 	eq(pressesToShow([p], "other", 1002, []), [], "another app's press");
 	eq(pressesToShow([p], "lab", 1000 + PRESS_HOLD_S + 1, []), [], "too old");
-	eq(pressesToShow([p], "lab", 1010, [{ loop: "gpu_check", at: 995 }]), [], "the queue lists it (clock slack)");
+	eq(pressesToShow([p], "lab", 1010, [{ loop: "gpu_check", at: 995 }]).map((x) => x.version), ["v2"], "one unnamed row covers one version, not the batch (clock slack)");
+	eq(pressesToShow([p], "lab", 1010, [{ loop: "gpu_check", at: 995, version: "v1" }, { loop: "gpu_check", at: 996, version: "v2" }]), [], "every version listed");
+	eq(pressesToShow([p], "lab", 1010, [{ loop: "gpu_check", at: 995, version: "v2" }]).map((x) => x.version), ["v1"], "a named row covers exactly its version");
 	eq(pressesToShow([p], "lab", 1010, [{ loop: "gpu_check", at: 900 }]).length, 2, "an older row is not this press");
 	eq(pressesToShow([{ ...p, versions: [] }], "lab", 1001, []).map((x) => x.version), [null], "a plain Run: one tile");
-	ok(pressSeen(p, [{ loop: "gpu_check", at: 1008 }]) && !pressSeen(p, [{ loop: "other", at: 1008 }]), "seen by its own workflow only");
+	ok(pressSeen({ ...p, versions: [] }, [{ loop: "gpu_check", at: 1008 }]) && !pressSeen(p, [{ loop: "other", at: 1008 }]), "seen by its own workflow only");
+	ok(!pressSeen(p, [{ loop: "gpu_check", at: 1008 }]), "a batch is seen only when all of it is listed");
+	// 12 presses, the scheduler has listed 3 so far: the other 9 keep their boxes (they all vanished at the first row).
+	const big = { app: "lab", loop: "gpu_check", versions: Array.from({ length: 12 }, (_, i) => `v${i}`), at: 1000 };
+	eq(pressesToShow([big], "lab", 1005, [0, 1, 2].map((i) => ({ loop: "gpu_check", at: 1001, version: `v${i}` }))).length, 9, "no flicker while the queue fills");
+});
+
+check("a batch's runs share a press second: a version in the address picks its own run", () => {
+	const cycles = [
+		{ ts: "20261217T073249Z", in_flight: true, queued: true, branch_label: "a" },
+		{ ts: "20261217T073249Z", in_flight: true, queued: true, branch_label: "b" },
+		{ ts: "20261217T073251Z", branch_label: "c" },
+	];
+	const now = cycleSeconds("20261217T073300Z")!;
+	eq(resolveRun("20261217T073249Z", cycles, now, "b"), { kind: "live", ts: "20261217T073249Z" });
+	eq(resolveRun("20261217T073249Z", cycles, now, "c"), { kind: "run", ts: "20261217T073251Z" }, "its own finished run, not the first listed");
+	eq(resolveRun("20261217T073249Z", cycles, now, "d"), { kind: "starting" }, "not listed yet: never another version's run");
+	eq(resolveRun("20261217T073249Z", cycles, now, "d").kind === "live", false);
+	eq(resolveRun("20261217T073249Z", cycles, now).kind, "live", "no version: as before");
 });
 
 check("queued versions get a box too, after the running ones", () => {
@@ -206,7 +226,8 @@ check("live steps: where the run is, in one line; how long each ran or has run",
 	eq(liveStepSeconds(steps[2], 80), 60);
 	eq(liveStepSeconds(steps[3]), null);
 	eq(liveStepsLine(asLiveSteps([{ id: "a", status: "done" }, { id: "b", status: "failed" }])), "b failed");
-	eq(liveStepsLine(asLiveSteps([{ id: "a", status: "done" }, { id: "b", status: "done" }])), "All 2 steps done");
+	eq(liveStepsLine(asLiveSteps([{ id: "a", status: "done" }, { id: "b", status: "done" }])), "All 2 steps reported done — the run is still finishing");
+	eq(liveStepsLine(asLiveSteps([{ id: "a", status: "done" }, { id: "b", status: "done" }]), { finished: true }), "All 2 steps done");
 	eq(liveStepsLine(asLiveSteps([{ id: "a", status: "done" }, { id: "b", status: "pending" }])), "1 of 2 steps done");
 	eq(liveStepsLine([]), "");
 	eq(liveStepWord("filtered"), "Stopped by its gate");
@@ -253,6 +274,36 @@ check("a model or graph step names its job on the row itself; each job once", ()
 		{ id: "x", fleet_jobs: { job: "not a job id" } },
 	]);
 	eq(jobs, [{ step: "propose", role: "job", id: "office:ll:abc123" }, { step: "simulate", role: "measure", id: "home:fm:wf-9" }]);
+});
+
+check("service name: never the owner id, the GPU when known (R15 GPU run panel)", () => {
+	const ask = "Asked a3f48236-ffe9-4fb9-9548-6e044d5cd9c7/mlsys-research.gpu_run to measure";
+	eq(measuringWords(ask, "RTX 5080"), "Measuring on RTX 5080");
+	eq(measuringWords(ask), "Measuring with gpu run");
+	eq(measuringWords("Asked a3f48236-ffe9-4fb9-9548-6e044d5cd9c7 to measure"), "Measuring");
+	eq(measuringWords("Measuring"), "Measuring");
+	eq(measuringWords("Waiting in the service's line"), "Waiting in the service's line");
+	eq(stepProgressWords({ text: ask }, { gpu: "GB10" }), "Measuring on GB10");
+	eq(stepProgressWords({ done: 7, total: 20, unit: "cases", text: ask }), "7 of 20 cases \u00b7 Measuring with gpu run");
+	const m = (x: Partial<RunMeasurement>): RunMeasurement => ({ key: "k", status: "running", title: "Run a design on a real GPU", ...x });
+	eq(liveGpuOf([m({ placement: { site: "office", gpu: "GB10", gpus: 1 } })]), "GB10");
+	eq(liveGpuOf([m({ placement: { site: "home", gpu: "H200", gpus: 2 } })]), "2\u00d7 H200");
+	eq(liveGpuOf([m({})]), "");
+	eq(liveGpuOf(null), "");
+	const steps = [{ id: "gpu", status: "running", progress: { text: ask } }] as never;
+	eq(liveStepsLine(steps, { gpu: "RTX 5080" }), "Step 1 of 1 \u00b7 gpu, running \u00b7 Measuring on RTX 5080");
+});
+
+check("cost cell says whether it was charged (R15 'does this cost me money?')", () => {
+	eq(measurementCostWords({ cost_usd: 0.02, gpu_s: 600, gpu_type: "RTX 5080", outcome: "fresh" }), { text: "$0.0200", note: "not charged" });
+	eq(measurementCostWords({ cost_usd: 0, outcome: "fresh" }), { text: "free", note: "nothing charged" });
+	eq(measurementCostWords({ cost_usd: 0.5, outcome: "cached" }), { text: "free", note: "reused, nothing charged" });
+	eq(measurementCostWords({ cost_usd: null }), { text: "\u2014", note: "" });
+	// Money beyond device time, with model tokens: said as charged; without tokens the data does not say, so no claim.
+	eq(measurementCostWords({ cost_usd: 1.2, tokens_in: 1000, tokens_out: 50 }), { text: "$1.2000", note: "charged (model calls)" });
+	eq(measurementCostWords({ cost_usd: 1.2 }), { text: "$1.2000", note: "" });
+	eq(measurementsCostWords([{ key: "a", status: "ok", cost_usd: 0.02, gpu_s: 600, gpu_type: "RTX 5080" }, { key: "b", status: "ok", outcome: "cached", cost_usd: 0.5 }]), "$0.02 (not charged)");
+	eq(measurementsCostWords([{ key: "a", status: "ok" }]), "");
 });
 
 export function run(): number {

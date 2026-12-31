@@ -16,7 +16,7 @@ import type { FleetJob, FleetStatus } from "../api/fleet";
 import { runRowWhen } from "./runs-list";
 
 /** Every site by its name on screen. */
-const SITE_NAMES: Record<string, string> = { home: "Home", office: "Office", nus: "NUS", vast: "Vast", cloud: "Cloud" };
+const SITE_NAMES: Record<string, string> = { home: "Home", office: "Office", nus: "NUS", amd: "AMD", vast: "Vast", cloud: "Cloud" };
 
 /** "office" → "Office", "nus" → "NUS"; an unknown site keeps its own name. */
 export function siteName(site?: string | null): string {
@@ -27,7 +27,7 @@ export function siteName(site?: string | null): string {
 
 /** "home and office" · "home, office and NUS" (lower case, as sites read mid-sentence). */
 export function siteList(sites: string[]): string {
-	const names = [...new Set(sites.filter(Boolean))].map((s) => (s.toLowerCase() === "nus" ? "NUS" : s.toLowerCase()));
+	const names = [...new Set(sites.filter(Boolean))].map((s) => (["nus", "amd"].includes(s.toLowerCase()) ? s.toUpperCase() : s.toLowerCase()));
 	if (names.length <= 1) return names[0] ?? "";
 	return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
@@ -188,6 +188,10 @@ const MACHINE_NAMES: Record<string, string> = {
 	"ssg-641e-e1cr24l": "storage-head",
 	"luyao-h0": "h0",
 	"luyao-n5-max": "n5max",
+	// The AMD lab's boxes by the names people use for them (their hostnames are AMD's).
+	"aup-395-06": "amd-205",
+	"aup-395-05": "amd-206",
+	"aup-nucbox-evo-x2": "amd-201",
 };
 
 export function machineName(name: string | null | undefined): string {

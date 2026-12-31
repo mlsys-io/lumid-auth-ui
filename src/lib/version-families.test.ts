@@ -61,7 +61,7 @@ check("families: status and best come from the best member", () => {
 	eq(familyBestWords(small, { version: "llm_0_6b_c4", value: 70, unit: "J per request", metric: "energy_j_per_req", step: "Sandbox" }), "Best: concurrency 4 — 70 J per request at Sandbox");
 	const mid = by.get("1.7B")!;
 	eq(mid.best?.id, "llm_1_7b_c8"); // 81 < 88, lower is better
-	eq(mid.tag, "trying");
+	eq(mid.tag, "done");
 	eq(by.get("4B")!.tag, "not run yet");
 	eq(familyStatus(by.get("4B")!).text, "None of its 5 versions has run yet");
 });

@@ -119,7 +119,7 @@ export default function RunOutputs({ detail, onFullOutput, runRef }: { detail: M
 			{/* Warehouse tables it wrote (and, folded, read) — each opens in the catalog. */}
 			{runRef && (
 				<WarehouseActivity what="run" loadKey={`${runRef.app}:${runRef.loop}:${runRef.ts}`}
-					load={() => runActivityAcrossLakes(fullRunId(runRef.app, runRef.loop, runRef.ts, runRef.trigger))} />
+					load={() => runActivityAcrossLakes(fullRunId(runRef.app, runRef.loop, runRef.ts, runRef.trigger), runRef.app)} />
 			)}
 			{detail && onFullOutput && (
 				<button type="button" onClick={onFullOutput} className="text-micro text-ink-700 hover:text-ink-900 underline decoration-dotted">Full output</button>

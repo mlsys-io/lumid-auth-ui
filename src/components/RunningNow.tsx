@@ -22,6 +22,7 @@
 // A source that isn't there is left out, never faked.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { RailHeading } from "@/components/rail/RailSection";
@@ -34,7 +35,7 @@ import { runPath, runRowHref } from "@/lib/run-routes";
 import { toCycleId } from "@/lib/cycle-id";
 import { useCollapse } from "@/hooks/useCollapse";
 import { useNowSec, useRunsFeed } from "@/components/activity/hooks";
-import { fmtDuration, fmtTypical, groupActivity, isOverdue, progressOf, type RunningItem } from "@/lib/activity";
+import { fmtDuration, fmtTypical, groupActivity, isOverdue, progressOf, withoutJobs, type RunningItem } from "@/lib/activity";
 import { capacityRows, machinesLine, queueItems, versionLabel, type ComputeCapacity, type QueueRow } from "@/lib/compute";
 import { loopLabel } from "@/lib/workflow-names";
 import { TONES } from "@/lib/tones";
@@ -42,11 +43,12 @@ import { cn } from "@/lib/utils";
 import { dataJobs } from "@/api/dataJobs";
 import { jobElapsedS, jobStatusLabel, type Job } from "@/lib/data-jobs";
 import { fleet, type FleetJob } from "@/api/fleet";
-import { asLiveSteps, liveStepsLine, liveWhereWords } from "@/lib/run-details";
+import { asLiveSteps, liveGpuOf, liveStepsLine, liveWhereWords } from "@/lib/run-details";
 import { liveRunLine, pressSeen, pressedRunsToShow, pressesToShow, queueTilesToShow, PRESS_HOLD_S, type LocalPress } from "@/lib/run-live";
 import { fromCycleId } from "@/lib/cycle-id";
 import { railAction, railFleetJobs, railToConfirm, type FleetFresh } from "@/lib/fleet-view";
 import { useWorkflowColors } from "@/hooks/useWorkflowColors";
+import { cancelWords } from "@/lib/run-cancel";
 
 const FEED_DAYS = 1;
 const JOBS_POLL_MS = 15_000;
@@ -153,11 +155,12 @@ function QueueRunTile({ app, row, now }: { app: string; row: QueueRow; now: numb
 	const waiting = row.state === "queued";
 	const live = useLiveRun(waiting ? null : { app, workflow: row.loop, ts: toCycleId(Math.floor(pressedAt)) });
 	return (
-		<Tile to={runPath(app, row.loop, toCycleId(Math.floor(pressedAt)), { live: "1" })} startedAt={waiting ? pressedAt : startedAt} now={now} live={!waiting} where={live.where}
+		<Tile to={runPath(app, row.loop, toCycleId(Math.floor(pressedAt)), { live: "1", version: row.branch_label || row.variant_id || undefined })} startedAt={waiting ? pressedAt : startedAt} now={now} live={!waiting} where={live.where}
 			label={`${wfName}${version ? `, ${version}` : ""} — ${waiting ? "waiting its turn" : `running for ${fmtDuration(elapsed)}`}`}
 			title={<>{wfName}{version && <span className="font-normal text-ink-600"> · {version}</span>}</>}
 			action={waiting ? <span className="text-ink-700">Waiting its turn</span> : <><span className="lumen-shine">{live.step || "Running"}</span><WorkingDots /></>}
 			cells={<ProgressCells p={null} elapsed={elapsed} late={false} />}
+			stop={row.req_id ? { app, workflow: row.loop, reqId: String(row.req_id), running: !waiting } : undefined}
 		/>
 	);
 }
@@ -199,7 +202,7 @@ function PressedRunTile({ run, now }: { run: InFlightRun; now: number }) {
 	const live = useLiveRun(run.queued ? null : { app: run.app, workflow: run.loop, ts: run.ts });
 	const words = run.queued ? "Queued" : live.step || liveRunLine(run);
 	return (
-		<Tile to={runPath(run.app, run.loop, run.ts, { live: "1" })} startedAt={startedAt} now={now} live={!run.queued} where={live.where}
+		<Tile to={runPath(run.app, run.loop, run.ts, { live: "1", version: run.branch_label || undefined, intent: run.intent_id })} startedAt={startedAt} now={now} live={!run.queued} where={live.where}
 			label={`${wfName} — ${run.queued ? "queued" : "running"} for ${fmtDuration(elapsed)}`}
 			title={<>{wfName}</>}
 			action={run.queued ? <span>{words}</span> : <><span className="lumen-shine">{words}</span><WorkingDots /></>}
@@ -220,7 +223,7 @@ function useLiveRun(q: { run_id: string } | { app: string; workflow: string; ts:
 		const tick = async () => {
 			try {
 				const r = await me.runMeasurements(JSON.parse(key));
-				if (!stop) setOut({ step: liveStepsLine(asLiveSteps(r.steps)), where: liveWhereWords(r.items) });
+				if (!stop) setOut({ step: liveStepsLine(asLiveSteps(r.steps), { gpu: liveGpuOf(r.items), now: Date.now() / 1000 }), where: liveWhereWords(r.items) });
 			} catch { /* keep the last words; the next read may answer */ }
 			if (!stop && document.visibilityState !== "hidden") timer = window.setTimeout(tick, 10_000);
 			else if (!stop) timer = window.setTimeout(tick, 30_000);
@@ -252,7 +255,9 @@ function minsAgo(sec: number, now: number): string {
 	return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`;
 }
 
-function Tile({ to, label, startedAt, now, live, title, action, cells, late, bar, app, where }: {
+function Tile({ to, label, startedAt, now, live, title, action, cells, late, bar, app, where, stop }: {
+	/** Stop what this tile shows: the workflow's current run (identity POST …/workflows/:id/cancel). Asked twice, so a slip does not stop a run. */
+	stop?: { app: string; workflow: string; reqId?: string; running?: boolean };
 	to: string; label: string; startedAt: number; now: number; live: boolean;
 	/** Where it runs now: the measurement, its GPU, machine and site, or its place in line. */
 	where?: string;
@@ -274,10 +279,36 @@ function Tile({ to, label, startedAt, now, live, title, action, cells, late, bar
 				<span className="ml-auto flex-shrink-0 truncate" title={`Started ${hhmm(startedAt)}`}>{minsAgo(startedAt, now)}</span>
 			</div>
 			<div className="mt-0.5 line-clamp-2 text-caption font-medium leading-snug text-ink-900">{title}</div>
-			<div className="mt-0.5 truncate text-micro italic text-ink-600" title={typeof action === "string" ? action : undefined}>{action}</div>
+			<div className="mt-0.5 flex items-center gap-1.5">
+				<div className="min-w-0 flex-1 truncate text-micro italic text-ink-600" title={typeof action === "string" ? action : undefined}>{action}</div>
+				{stop && <StopButton app={stop.app} workflow={stop.workflow} reqId={stop.reqId} running={stop.running} />}
+			</div>
 			{where && <div className="truncate text-micro text-ink-700" title={where} data-tile-where>{where}</div>}
 			<div className="mt-auto">{cells}</div>
 		</Link>
+	);
+}
+
+/** "Cancel" on a running tile: one run when the tile has a request id (waiting or running), else the WORKFLOW's
+ *  current run. It says which (`cancelWords`) and asks twice. */
+function StopButton({ app, workflow, reqId, running = false }: { app: string; workflow: string; reqId?: string; running?: boolean }) {
+	const words = cancelWords(reqId, running);
+	const [armed, setArmed] = useState(false);
+	const [busy, setBusy] = useState(false);
+	useEffect(() => { if (!armed) return; const t = window.setTimeout(() => setArmed(false), 4000); return () => window.clearTimeout(t); }, [armed]);
+	const go = async (e: React.MouseEvent) => {
+		e.preventDefault(); e.stopPropagation();
+		if (!armed) { setArmed(true); return; }
+		setBusy(true);
+		try { await me.stopLoop(app, workflow, reqId); toast.success(words.done, { description: words.detail }); window.dispatchEvent(new CustomEvent("studio:data", { detail: { scopes: ["runs"] } })); }
+		catch (err) { toast.error("Couldn't cancel it", { description: String((err as Error)?.message ?? err).slice(0, 160) }); }
+		finally { setBusy(false); setArmed(false); }
+	};
+	return (
+		<button type="button" onClick={go} disabled={busy} data-tile-cancel title={words.title}
+			className={cn("flex-shrink-0 rounded border px-1 text-nano not-italic", armed ? "border-brick-300 bg-brick-50 text-brick-700" : "border-ink-200 text-ink-700 hover:border-brick-300 hover:text-brick-700", busy && "opacity-50")}>
+			{armed ? words.armed : words.button}
+		</button>
 	);
 }
 
@@ -325,6 +356,7 @@ function RunTile({ item, now }: { item: RunningItem; now: number; showApp?: bool
 	const doing = liveRun.step || (est?.now && !est.beyond ? est.now.name : "Running");
 	return (
 		<Tile to={runRowHref(run.run_id)} startedAt={startedAt} now={now} live late={late} bar={colorOf(wf.app, wf.loop)?.bar} where={liveRun.where}
+			stop={{ app: wf.app, workflow: wf.loop }}
 			label={`${appTitle(wf.app)}, ${wfName} — running for ${fmtDuration(elapsed)}`}
 			app={appTitle(wf.app)} title={wfName}
 			action={late
@@ -372,9 +404,9 @@ function useLocalPresses(app: string | undefined): [LocalPress[], (seen: (p: Loc
 	useEffect(() => {
 		if (!app) { setPresses([]); return; }
 		const onPressed = (e: Event) => {
-			const d = (e as CustomEvent<{ app?: string; loop?: string; versions?: string[]; at?: number }>).detail;
+			const d = (e as CustomEvent<{ app?: string; loop?: string; versions?: string[]; at?: number; intent?: string }>).detail;
 			if (!d?.app || d.app !== app || !d.loop) return;
-			const p: LocalPress = { app: d.app, loop: d.loop, versions: d.versions ?? [], at: d.at ?? Date.now() / 1000 };
+			const p: LocalPress = { app: d.app, loop: d.loop, versions: d.versions ?? [], at: d.at ?? Date.now() / 1000, ...(d.intent ? { intent: d.intent } : {}) };
 			setPresses((xs) => [...xs.filter((x) => Date.now() / 1000 - x.at <= PRESS_HOLD_S), p]);
 		};
 		window.addEventListener("studio:run-pressed", onPressed);
@@ -388,11 +420,11 @@ function useLocalPresses(app: string | undefined): [LocalPress[], (seen: (p: Loc
 }
 
 /** A press nothing on lum.id lists yet: "Starting", linked to the run page that finds it in flight. */
-function LocalPressTile({ app, press, now }: { app: string; press: { loop: string; version: string | null; at: number }; now: number }) {
+function LocalPressTile({ app, press, now }: { app: string; press: { loop: string; version: string | null; at: number; intent?: string }; now: number }) {
 	const wfName = loopLabel("", press.loop);
 	const version = press.version ? versionLabel(press.version) : "";
 	return (
-		<Tile to={runPath(app, press.loop, toCycleId(Math.floor(press.at)), { live: "1" })} startedAt={press.at} now={now} live={false}
+		<Tile to={runPath(app, press.loop, toCycleId(Math.floor(press.at)), { live: "1", intent: press.intent })} startedAt={press.at} now={now} live={false}
 			label={`${wfName}${version ? `, ${version}` : ""} — starting`}
 			title={<>{wfName}{version && <span className="font-normal text-ink-600"> · {version}</span>}</>}
 			action={<><span className="text-ink-700">Starting</span><WorkingDots /></>}
@@ -416,7 +448,7 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 	// Every app's running runs, the current app's first.
 	const running = useMemo(() => {
 		if (!runs || !feed.runs) return [];
-		const all = groupActivity(feed.runs, {}).running;
+		const all = groupActivity(withoutJobs(feed.runs), {}).running; // data jobs come from useActiveJobs
 		if (app && onlyApp) return all.filter((it) => it.run.app === app);
 		return app ? [...all.filter((it) => it.run.app === app), ...all.filter((it) => it.run.app !== app)] : all;
 	}, [runs, feed.runs, app, onlyApp]);
@@ -441,7 +473,7 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 	const seenWork = useMemo(() => {
 		if (!(app && onlyApp) || !presses.length) return [];
 		return [
-			...((queue?.rows as QueueRow[] | undefined) ?? []).map((r) => ({ loop: r.loop, at: typeof r.submitted_at === "number" ? r.submitted_at : Date.parse(String(r.submitted_at ?? "")) / 1000 })),
+			...((queue?.rows as QueueRow[] | undefined) ?? []).map((r) => ({ loop: r.loop, version: r.branch_label || r.variant_id || null, at: typeof r.submitted_at === "number" ? r.submitted_at : Date.parse(String(r.submitted_at ?? "")) / 1000 })),
 			...inFlight.map((r) => ({ loop: r.loop, at: fromCycleId(r.ts) })),
 			...running.map((it) => ({ loop: it.wf.loop, at: Number(it.run.started_at) })),
 		];
@@ -552,10 +584,12 @@ export default function RunningNow({ app, runs = true, jobs = true, bare = false
 								<h3 className="eyebrow mb-1.5 text-ink-600">Waiting · {waiting.length}</h3>
 								<ol className="divide-y divide-ink-100 rounded-lg border border-ink-200">
 									{waiting.map((w) => (
-										<li key={w.key} className="flex items-baseline gap-2 px-3 py-1.5 text-caption">
+										<li key={w.key} className="flex items-center gap-2 px-3 py-1.5 text-caption">
 											<span className="w-8 flex-shrink-0 font-mono tabular-nums text-ink-600">{w.position ? `#${w.position}` : "·"}</span>
 											<span className="min-w-0 flex-1 truncate text-ink-800">{loopLabel("", w.loop)}{w.version ? ` · ${versionLabel(w.version)}` : ""}</span>
 											<span className="flex-shrink-0 text-ink-600">{w.line}</span>
+											{/* Cancels this one waiting run; the workflow's other runs stay (identity v0.5.634). */}
+											{app && <StopButton app={app} workflow={w.loop} reqId={w.key} />}
 										</li>
 									))}
 								</ol>

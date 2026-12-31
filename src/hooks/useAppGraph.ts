@@ -11,8 +11,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { deletingIn, WORKFLOW_DELETING_EVENT } from "@/lib/delete-workflow";
 import { me, type MeWorkflowRow } from "@/api/me";
 import { readAppSpec, type AppSpec } from "@/lib/app-spec";
+import { rememberLabels } from "@/lib/app-labels";
 import { loopOfRow } from "@/hooks/useWorkflowColors";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
+import { APP_CHANGED_EVENT, type AppChanged } from "@/lib/app-refresh";
+import { rowSinceInstall } from "@/lib/this-install";
+import { installedAtOf } from "@/hooks/useInstalledAt";
 
 export interface AppGraph {
 	text: string;
@@ -24,6 +28,18 @@ export interface AppGraph {
 }
 
 const cache = new Map<string, AppGraph>();
+// An app installed again (or copied) is not the graph kept for it: drop it, so the page never draws the old install
+// while the new one is read (2026-12-20: 7 old workflows and the old name for about a minute).
+if (typeof window !== "undefined") {
+	window.addEventListener(APP_CHANGED_EVENT, (e) => { const app = (e as CustomEvent<AppChanged>).detail?.app; if (app) cache.delete(app); });
+}
+
+/** The workflow rows are the same read twice (JSON equal): a refetch that found nothing new. */
+function sameRows(a: Map<string, MeWorkflowRow>, b: Map<string, MeWorkflowRow>): boolean {
+	if (a.size !== b.size) return false;
+	for (const [k, v] of b) { const w = a.get(k); if (!w || (w !== v && JSON.stringify(w) !== JSON.stringify(v))) return false; }
+	return true;
+}
 
 export function useAppGraph(app: string) {
 	const [graph, setGraph] = useState<AppGraph | null>(() => cache.get(app) ?? null);
@@ -40,18 +56,29 @@ export function useAppGraph(app: string) {
 	onScreen.current = app;
 
 	const load = useCallback(async () => {
-		const [cfg, wf] = await Promise.allSettled([me.appConfig(app), me.listWorkflows("scheduled")]);
+		const [cfg, wf, inst] = await Promise.allSettled([me.appConfig(app), me.listWorkflows("scheduled"), installedAtOf(app)]);
+		// A last run from before this install (a deleted copy's) is not this workflow's last run (lib/this-install).
+		const installed = inst.status === "fulfilled" ? inst.value : null;
 		const prev = cache.get(app);
 		const text = cfg.status === "fulfilled" ? cfg.value.yaml ?? "" : prev?.text ?? "";
 		const sha = cfg.status === "fulfilled" ? cfg.value.sha : prev?.sha;
 		const rows = new Map<string, MeWorkflowRow>();
 		if (wf.status === "fulfilled") {
-			for (const r of wf.value.workflows || []) if ((r.app || "") === app) rows.set(loopOfRow(r), r);
+			for (const r of wf.value.workflows || []) if ((r.app || "") === app) rows.set(loopOfRow(r), rowSinceInstall(r, installed));
 		} else if (prev) {
 			for (const [k, v] of prev.rows) rows.set(k, v);
 		}
-		const g: AppGraph = { text, sha, spec: readAppSpec(text), rows, editable: cfg.status === "fulfilled" };
+		// The same text is the same spec: re-reading it (a 480 KB spec is ~200 ms of YAML) and handing every memo a new
+		// spec object on each runs / workflows refetch made every node click recompute the ranking of every experiment
+		// (2026-12-17, My Serving Lab). Nothing changed at all: the same graph, so nothing downstream re-renders.
+		const editable = cfg.status === "fulfilled";
+		if (prev && prev.text === text && prev.sha === sha && prev.editable === editable && sameRows(prev.rows, rows)) {
+			if (live.current && onScreen.current === app) { setGraph(prev); setError(cfg.status === "rejected" ? "Couldn't read this app's spec" : null); }
+			return prev;
+		}
+		const g: AppGraph = { text, sha, spec: prev && prev.text === text ? prev.spec : readAppSpec(text), rows, editable };
 		cache.set(app, g);
+		if (cfg.status === "fulfilled") rememberLabels(app, g.spec.labels);
 		if (live.current && onScreen.current === app) {
 			setGraph(g);
 			setError(cfg.status === "rejected" ? "Couldn't read this app's spec" : null);

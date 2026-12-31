@@ -171,8 +171,17 @@ check("versions: added after the last one, comments kept", () => {
 	eq(out.includes("# the funnel"), true);
 	eq(versionIds(out, "strategy_search"), ["baseline_m", "mom_6_1"]);
 	throws(() => addVersions(out, "strategy_search", [{ id: "mom_6_1", inputs: {} }]), /already a version/);
-	throws(() => addVersions(EXP, "old_style", [{ id: "b", inputs: {} }]), /older form/);
+	throws(() => addVersions(EXP, "old_style", [{ id: "a", inputs: {} }]), /already a version/);
+	throws(() => addVersions(EXP, "old_style", [{ id: "b", inputs: { id: "x" } }]), /can't be a setting/);
 	throws(() => addVersions(EXP, "nope", [{ id: "b", inputs: {} }]), /no experiment/);
+});
+
+check("versions: added to an experiment that lists arms (what New experiment writes), in the entries' own shape", () => {
+	const src = "experiments:\n  - id: made_here\n    workflow: simulate\n    arms:\n      - id: task_4\n        description: Task = 4\n        task: \"4\"\n";
+	const out = addVersions(src, "made_here", [{ id: "task_64", title: "Task 64", about: "bigger", inputs: { task: "64" } }]);
+	eq(versionIds(out, "made_here"), ["task_4", "task_64"]);
+	eq(/\n\s+- id: task_64\n\s+title: Task 64\n\s+description: bigger\n\s+task: "?64"?/.test(out), true, out);
+	eq(out.includes("versions:"), false, "no second list is started");
 });
 
 check("reads the simple scheme", () => {
@@ -225,6 +234,10 @@ check("move into a node, back out, and on an older loop", () => {
 });
 check("nodes: add (unique id), rename, move (no cycles), remove (members move up)", () => {
 	eq(nodeIdFrom("On a real GPU", ["on_a_real_gpu"]), "on_a_real_gpu_2");
+	eq(nodeIdFrom("GPU GPU serving: SLO-aware autoscaling deployment", []), "gpu_serving_slo_aware_autoscaling", "cut between words, a doubled word once");
+	eq(nodeIdFrom("x".repeat(60), []).length, 40, "one long word is still cut");
+	eq(nodeIdFrom("top 1 1", []), "top_1_1", "repeated numbers stay");
+	eq(nodeIdFrom("!!", []), "node");
 	const a = addNode(V2, "Tuned", "real_gpu");
 	let out = renameNode(a.text, "real_gpu", "Sandbox");
 	eq(readAppSpec(out).nodes.find((n) => n.id === "real_gpu")?.title, "Sandbox");

@@ -72,6 +72,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       /* best-effort */
     } finally {
       setUser(null);
+      // In-memory per-user caches (the sandbox lists in admin/fm/sbx-data) listen for this and empty themselves.
+      try { window.dispatchEvent(new Event("lumid:signed-out")); } catch { /* no window */ }
       // Wipe any user-owned client state that survives the session
       // cookie. Chat history (in sessionStorage) is the load-bearing
       // case: previously, signing out + signing in as someone else on

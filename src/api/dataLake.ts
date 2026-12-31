@@ -509,15 +509,30 @@ function asList<T>(v: unknown): T[] {
   return Array.isArray(v) ? (v as T[]) : [];
 }
 
-async function acrossLakes(get: (inst: LakeInstance) => Promise<RunActivity>): Promise<InstanceActivity[]> {
+/** Instances that refused an activity read this session (401/403): not asked again until a reload. */
+const activityRefused = new Set<string>();
+
+/**
+ * The instances worth asking what one app's run read and wrote. A cross-origin instance (LQT Data on
+ * lumid.trade) records only LQT apps and answers every other run 401 — three failed requests on each
+ * onboarding run page (2026-12-20 pass) — so it is asked only for an app named lqt…; an instance that
+ * refused once this session is left out too.
+ */
+export function activityLakes(app: string | undefined, instances: readonly LakeInstance[] = LAKE_INSTANCES, refused: ReadonlySet<string> = activityRefused): LakeInstance[] {
+  const lqt = !!app && /^lqt([-_]|$)/i.test(app);
+  return instances.filter((i) => !refused.has(i.id) && (!/^https?:\/\//.test(i.basePath) || lqt));
+}
+
+async function acrossLakes(get: (inst: LakeInstance) => Promise<RunActivity>, app?: string): Promise<InstanceActivity[]> {
   const out = await Promise.all(
-    LAKE_INSTANCES.map(async (instance) => {
+    activityLakes(app).map(async (instance) => {
       try {
         const r = await get(instance);
         return { instance, wrote: asList<TableUse>(r?.wrote), read: asList<TableUse>(r?.read) };
-      } catch {
+      } catch (e) {
         // An instance that doesn't serve activity yet (or is down) is left
-        // out, never shown as "wrote nothing".
+        // out, never shown as "wrote nothing". One that refuses us is not asked again.
+        if (/→ 40[13]\b/.test(String((e as Error)?.message ?? ""))) activityRefused.add(instance.id);
         return null;
       }
     }),
@@ -527,11 +542,11 @@ async function acrossLakes(get: (inst: LakeInstance) => Promise<RunActivity>): P
 
 /** What one run read and wrote, across every data instance. `runId` is the
  *  run store's full run_id (e.g. "scheduled:quant-research:backtest:2026…Z"). */
-export function runActivityAcrossLakes(runId: string): Promise<InstanceActivity[]> {
-  return acrossLakes((i) => lake.runActivity(i.basePath, runId));
+export function runActivityAcrossLakes(runId: string, app?: string): Promise<InstanceActivity[]> {
+  return acrossLakes((i) => lake.runActivity(i.basePath, runId), app ?? runId.split(":")[1]);
 }
 
 /** What an app — or one of its workflows — reads and writes, across instances. */
 export function appActivityAcrossLakes(app: string, loop = "", days = 30): Promise<InstanceActivity[]> {
-  return acrossLakes((i) => lake.appActivity(i.basePath, app, loop, days));
+  return acrossLakes((i) => lake.appActivity(i.basePath, app, loop, days), app);
 }

@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { toast } from 'sonner';
 import { deleteSshKey, listSshKeys, uploadSshKey, type SshKey } from '@/api/ssh-keys';
 import { AlertTriangle, Check, ChevronDown, Copy, KeyRound, Mail, Plus, Shield, Trash2, Clock, X } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
 	listPATs,
 	mintPAT,
@@ -32,6 +32,8 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { updateInvitationCode } from '../../api/auth';
+import CodeBlock from '@/components/claude-code/CodeBlock';
+import { machineBlock, PLUGIN_LOGIN } from '@/lib/claude-code';
 import {
 	bulkRevokeResult, displayStatus, expiredSummary, groupTokens, isAutoMinted, lastUsedWords, powerfulScopes,
 	revokeTheseLabel, staleSummary,
@@ -168,6 +170,17 @@ export default function TokensPage() {
 		refresh();
 	}, []);
 
+	// ?new=claude_code (the Claude Code dialog links here): the form opens with that choice made. Taken off the address,
+	// so that a reload or Back does not open it again.
+	const [params, setParams] = useSearchParams();
+	const [startWith, setStartWith] = useState<string | undefined>(undefined);
+	const asked = params.get('new');
+	useEffect(() => {
+		if (!asked) return;
+		if (SCOPE_PRESETS.some((p) => p.id === asked)) { setStartWith(asked); setMintOpen(true); }
+		setParams((old) => { const next = new URLSearchParams(old); next.delete('new'); return next; }, { replace: true });
+	}, [asked, setParams]);
+
 	return (
 		<div className="max-w-[1120px] space-y-4">
 			{/* Lumen: the shared serif PageHeader (was a bold 24px sans with a plum
@@ -177,7 +190,7 @@ export default function TokensPage() {
 				title="Personal access tokens"
 				subtitle="Your LumidOS credential. Works here in LQA, in Claude Code via MCP, and in any LumidOS app — AI quant research and beyond. Scope each token to exactly what it needs."
 				actions={
-					<Button onClick={() => setMintOpen(true)}>
+					<Button onClick={() => setMintOpen(true)} data-guide="tokens.create">
 						<Plus className="w-4 h-4" /> New token
 					</Button>
 				}
@@ -249,8 +262,9 @@ export default function TokensPage() {
 				open={mintOpen}
 				onOpenChange={(v) => {
 					setMintOpen(v);
-					if (!v) setMinted(null);
+					if (!v) { setMinted(null); setStartWith(undefined); }
 				}}
+				startWith={startWith}
 				minted={minted}
 				onMinted={(r) => {
 					setMinted(r);
@@ -355,11 +369,14 @@ const LEVELS: ScopeLevel[] = ['none', 'read', 'write', 'admin'];
 function MintDialog({
 	open,
 	onOpenChange,
+	startWith,
 	minted,
 	onMinted,
 }: {
 	open: boolean;
 	onOpenChange: (v: boolean) => void;
+	/** The preset chosen when it opens; Read-only without one. */
+	startWith?: string;
 	minted: MintPATResponse | null;
 	onMinted: (r: MintPATResponse) => void;
 }) {
@@ -387,7 +404,7 @@ function MintDialog({
 		if (!open) return;
 		setName('');
 		setMode('preset');
-		setPreset('readonly');
+		setPreset(startWith ?? 'readonly');
 		setTtlDays('0');
 		setCopied(false);
 		setCustom(
@@ -405,7 +422,7 @@ function MintDialog({
 				if (isSessionExpired(e)) return;
 				toast.error(`Load scopes: ${(e as Error)?.message ?? e}`);
 			});
-	}, [open]);
+	}, [open, startWith]);
 
 	const activePresets = useMemo(() => {
 		if (!grantable) return SCOPE_PRESETS;
@@ -452,6 +469,8 @@ function MintDialog({
 		return out;
 	}, [mode, preset, custom, customWildcard, capScopes, grantable]);
 
+	const recipe = mode === 'preset' ? SCOPE_PRESETS.find((p) => p.id === preset)?.recipe : undefined;
+
 	const canMint =
 		name.trim().length > 0 &&
 		scopes.length > 0 &&
@@ -468,11 +487,9 @@ function MintDialog({
 		}
 		setSubmitting(true);
 		try {
-			const r = await mintPAT({
-				name: name.trim(),
-				scopes,
-				ttl_days: Number(ttlDays) || 0,
-			});
+			const r = await mintPAT(recipe
+				? { name: name.trim(), preset: recipe.name }
+				: { name: name.trim(), scopes, ttl_days: Number(ttlDays) || 0 });
 			onMinted(r);
 		} catch (e: any) {
 			toast.error(String(e?.message ?? e));
@@ -565,7 +582,9 @@ function MintDialog({
 
 							<fieldset className="space-y-2">
 								<legend className="text-sm font-medium text-ink-900">Expires</legend>
-								<Segmented
+								{recipe ? (
+									<p className="text-sm text-ink-700">After {recipe.days} days.</p>
+								) : (<Segmented
 									label="Expires"
 									value={ttlDays}
 									onChange={setTtlDays}
@@ -576,7 +595,7 @@ function MintDialog({
 										{ value: '365', label: '1 year' },
 										{ value: '0', label: 'Never' },
 									]}
-								/>
+								/>)}
 							</fieldset>
 						</div>
 
@@ -906,6 +925,16 @@ function MintResult({
 				</div>
 			</div>
 
+			{minted.source === 'claude_code' ? (
+				<div className="space-y-2 text-sm text-ink-700">
+					<p>
+						With the Lumid plugin you do not need to copy it: type <code className="font-mono">{PLUGIN_LOGIN}</code> in Claude Code and approve it here. To use this token instead, type{' '}
+						<code className="font-mono">/plugin</code>, choose <span className="font-medium">lumid</span>, and enter it there.
+					</p>
+					<p>Without the plugin, run this in a terminal:</p>
+					<CodeBlock label="set up this computer" text={machineBlock(minted.token)} />
+				</div>
+			) : (
 			<div>
 				<Label>One-liner install</Label>
 				<div className="mt-1 space-y-2">
@@ -930,6 +959,7 @@ function MintResult({
 					for the full walkthrough.
 				</p>
 			</div>
+			)}
 
 			<DialogFooter>
 				<Button onClick={onClose}>I've saved it</Button>
@@ -1419,7 +1449,8 @@ function RelativeTime({ iso }: { iso: string }) {
 //
 // WHY IT LIVES ON THIS PAGE. The moment someone needs it is the moment they
 // open the mint dialog, look for `lumid:write`, and find they cannot grant it
-// to themselves. Putting the remedy on the page where that discovery happens
+// to themselves. (Starting runs needs only `lumid:run`, which anyone can mint —
+// identity #315, 2026-12-15 — and the text below says so.) Putting the remedy on the page where that discovery happens
 // means they do not have to know the feature exists in order to find it.
 //
 // It is NOT on the OAuth callback dialog, which is where invitation codes were
@@ -1488,9 +1519,11 @@ function AccessCodeRedeemer() {
 				</Button>
 			</div>
 			<p className="text-xs text-muted-foreground">
-				Access codes grant entitlements you cannot give yourself — <code>lumid:write</code>{' '}
-				being the usual one. Redeeming applies the grant to your account; you then mint
-				tokens with it as normal. A code can only be redeemed once per person.
+				Access codes grant entitlements you cannot give yourself, such as <code>lumid:write</code>.
+				Starting runs from a script or Claude Code needs no code: tick{' '}
+				<strong>Lumid — start runs</strong> (<code>lumid:run</code>) when you make a token.
+				Redeeming applies the grant to your account; you then mint tokens with it as normal. A
+				code can only be redeemed once per person.
 			</p>
 		</div>
 	);

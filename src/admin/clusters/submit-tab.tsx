@@ -237,7 +237,7 @@ export default function SubmitTab({ clusterId }: { clusterId: string }) {
 					</Button>
 					<span className="text-xs text-muted-foreground">
 						POSTs to{" "}
-						<code className="text-[10px]">
+						<code className="text-nano">
 							/api/v1/cluster/clusters/{clusterId.slice(0, 8)}…/proxy/
 							{role === "flowmesh" ? "api/v1/workflows" : "api/v1/jobs"}
 						</code>
@@ -268,12 +268,12 @@ export default function SubmitTab({ clusterId }: { clusterId: string }) {
 						{result.workflow_id && (
 							<div>
 								workflow:{" "}
-								<code className="text-[10px]">{result.workflow_id}</code>
+								<code className="text-nano">{result.workflow_id}</code>
 							</div>
 						)}
 						{result.task_id && (
 							<div>
-								task: <code className="text-[10px]">{result.task_id}</code>
+								task: <code className="text-nano">{result.task_id}</code>
 							</div>
 						)}
 						{result.error && (
@@ -284,7 +284,7 @@ export default function SubmitTab({ clusterId }: { clusterId: string }) {
 								<summary className="cursor-pointer text-muted-foreground">
 									response body
 								</summary>
-								<pre className="mt-1 overflow-x-auto bg-slate-900 text-slate-100 p-2 rounded text-[10px]">
+								<pre className="mt-1 overflow-x-auto bg-slate-900 text-slate-100 p-2 rounded text-nano">
 									{JSON.stringify(result.body, null, 2)}
 								</pre>
 							</details>

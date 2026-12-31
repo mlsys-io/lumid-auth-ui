@@ -21,7 +21,6 @@ import { SuperAdminGuard } from "./components/super-admin-guard";
 // those re-exported the moved pages/dashboard/* files, which would otherwise
 // drag the deprecated files back into the build graph.) UserLayout likewise
 // has no route.
-const OnboardingWelcome = lazy(() => import("./pages/onboarding/welcome"));
 const OnboardingDomain  = lazy(() => import("./pages/onboarding/domain"));
 const OnboardingReady   = lazy(() => import("./pages/onboarding/ready"));
 // /go-composer — Phase A1's xp.io/go composer. Lives in lumid_ui so
@@ -101,6 +100,7 @@ const Register = lazy(() => import("./pages/login/register").then((m) => ({ defa
 const Callback = lazy(() => import("./pages/auth/callback").then((m) => ({ default: m.AuthCallback })));
 const ForgotPassword = lazy(() => import("./pages/auth/forgot-password"));
 const ResetPassword = lazy(() => import("./pages/auth/reset-password"));
+const DocsIndex = lazy(() => import("./pages/docs/index"));
 const XpioAutoresearchDoc = lazy(() => import("./pages/docs/xpio-autoresearch"));
 // Public Quant Research Quickstart — linked from the logged-out landing.
 const QuantQuickstartDoc = lazy(() => import("./pages/docs/quant-quickstart"));
@@ -117,6 +117,7 @@ const RedeemInvite = lazy(() => import("./pages/auth/redeem-invite"));
 // AppLayout is the single shell now and /dashboard's index route shows
 // the Apps landing.
 const Profile = lazy(() => import("./pages/account/profile"));
+const ConnectClaudeCode = lazy(() => import("./pages/account/connect-claude-code"));
 const Tokens = lazy(() => import("./pages/account/tokens"));
 const ClaudePoolManage = lazy(() => import("./pages/account/claude-pool"));
 const FindataSQL = lazy(() => import("./pages/account/findata-sql"));
@@ -567,11 +568,14 @@ export default function App() {
               </AuthGuard>
             }
           />
+          {/* What Lumid is, for a visitor: lum.id/ itself goes to the login form, which links here. */}
+          <Route path="/auth/welcome" element={<Landing />} />
           <Route path="/auth/callback" element={<Callback />} />
           <Route path="/auth/forgot-password" element={<ForgotPassword />} />
           <Route path="/auth/reset-password" element={<ResetPassword />} />
           {/* Public docs — anyone browsing app repos before forking
               should be able to read the canonical xpio contract. */}
+          <Route path="/docs" element={<PublicShell />}><Route index element={<DocsIndex />} /></Route>
           <Route path="/docs/xpio-autoresearch" element={<XpioAutoresearchDoc />} />
           <Route path="/docs/quant-quickstart" element={<QuantQuickstartDoc />} />
           {/* Internal ops runbook (GHCR repos, deploy topology) — AUTH REQUIRED,
@@ -638,13 +642,16 @@ export default function App() {
               </AdminGuard>
             }
           />
-          {/* Claude Code quota dashboard — admin + super_admin, top-level /code */}
+          {/* Token dashboard — any signed-in user, top-level /code. Normal users get
+              a redacted read-only view (no balances / API keys / account names /
+              Users-Keys tab); admins keep everything. The real gates are nginx
+              (/code: auth only) and the API (/me/code/* redacted, /admin/* admin). */}
           <Route
             path="/code"
             element={
-              <AdminGuard>
+              <AuthGuard requireAuth={true}>
                 <StudioClaudeQuota />
-              </AdminGuard>
+              </AuthGuard>
             }
           />
           {/* Claude pool session transcripts — any authed pool user sees their
@@ -673,16 +680,13 @@ export default function App() {
               because BrowserRouter basename strips the prefix at runtime.
               Replaces /dashboard/{marketplace,loops,knowledge,results}
               for the user persona; admins keep the /dashboard/* shell. */}
+          {/* The welcome page's one button led to the start page; since that page has one card (2026-12-20) it is the welcome. */}
+          <Route path="/onboarding/welcome" element={<Navigate to="/onboard" replace />} />
+          {/* The start page's address is /onboard (operator 2026-12-20: "why domain, just /onboard"); the old one redirects. */}
+          <Route path="/onboarding/domain" element={<Navigate to="/onboard" replace />} />
+          <Route path="/onboarding" element={<Navigate to="/onboard" replace />} />
           <Route
-            path="/onboarding/welcome"
-            element={
-              <AuthGuard requireAuth={true}>
-                <OnboardingWelcome />
-              </AuthGuard>
-            }
-          />
-          <Route
-            path="/onboarding/domain"
+            path="/onboard"
             element={
               <AuthGuard requireAuth={true}>
                 <OnboardingDomain />
@@ -920,6 +924,7 @@ export default function App() {
             <Route path="account/claude-pool"           element={<ClaudePoolManage />} />
             <Route path="account/findata-sql"           element={<FindataSQL />} />
             <Route path="account/connect/google"        element={<ConnectGoogle />} />
+            <Route path="account/connect/claude-code"   element={<ConnectClaudeCode />} />
             {/* /studio/manage = AdminOverview (cluster/users/audit operational hub).
                 Claude Code quota lives at the top-level /code route (admin+).
                 The sidebar's "Management" entry is admin-only, but "manage" is

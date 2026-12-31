@@ -1,5 +1,5 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts.
-import { estimateThrough, runPressLabel, pastGate, throughChoices } from "./run-through";
+import { estimateThrough, runPressLabel, pastGate, throughChoices, throughWords } from "./run-through";
 import type { MeExperimentRow } from "@/api/me";
 
 type Check = { name: string; run: () => void };
@@ -45,6 +45,7 @@ check("through: every step but the last, or all the way; holds the last by defau
 	eq(choices[0].holds, "holds Bar backtest and Robustness");
 	eq(choices[2].holds, "");
 	eq(preferred, 1);
+	eq(choices.map(throughWords), ["Data check now, Bar backtest and Robustness later", "Data check and Bar backtest now, Robustness later", "Every step"], "plain words, never \"holds\"");
 	eq(throughChoices([{ step: "simulate", metrics: [] }]).choices, []);
 	eq(throughChoices([{ step: "simulate", metrics: [] }, { step: "sandbox", metrics: [] }]).preferred, 0);
 });

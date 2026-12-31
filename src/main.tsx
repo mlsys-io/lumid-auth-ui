@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
-import { Toaster } from "sonner";
+import GuideAwareToaster from "@/components/guide/GuideAwareToaster";
 import App from "./App";
 import "./index.css";
 import { reloadOnceForStaleBuild } from "@/lib/lazy-with-reload";
@@ -28,7 +28,8 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter basename={ROUTER_BASE || undefined}>
       <App />
-      <Toaster richColors position="top-right" />
+      {/* Under the header, and clear of an open guide's step (components/guide/GuideAwareToaster). */}
+      <GuideAwareToaster />
     </BrowserRouter>
   </StrictMode>
 );

@@ -16,9 +16,11 @@
 // (lib/rail-top). Both stay mounted (the inactive one hidden), so the portal target and
 // the Running poll never come and go with a click.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useCollapse } from "@/hooks/useCollapse";
 import RunningNow from "@/components/RunningNow";
-import { RAIL_SUMMARY_ID, RailStackHeading } from "@/components/rail/RailSection";
+import { RAIL_GOAL_ID, RAIL_SUMMARY_ID, RailStackHeading } from "@/components/rail/RailSection";
 import { setRailSummaryShown, useDockedChatHasMessages } from "@/lib/rail-top";
 import { cn } from "@/lib/utils";
 
@@ -32,20 +34,45 @@ export default function RailTop({ app }: {
 }) {
 	const talking = useDockedChatHasMessages();
 	const [running, setRunning] = useState(0);
-	const shown = running > 0 || !!app;
+	// The running cards fold to their heading (round 15: with four runs the chat kept under a third of the height and
+	// This week was cut off). A per-browser choice; the box stays mounted so the count and the poll go on.
+	const [runFolded, toggleRun] = useCollapse("rail-top:running-folded", false);
+	// Shown only when it has something to show (2026-12-20, phone chat takeover: the map that fills the goal and
+	// summary slots is not on screen there, and the empty panel still took a strip above the chat). The slots stay
+	// mounted either way (they are portal targets); a MutationObserver sees them fill and empty.
+	const root = useRef<HTMLDivElement>(null);
+	const [filled, setFilled] = useState(false);
+	useEffect(() => {
+		const el = root.current;
+		if (!el) return;
+		const check = () => setFilled(!!el.querySelector(`#${RAIL_GOAL_ID} > *, #${RAIL_SUMMARY_ID} > *`));
+		check();
+		const mo = new MutationObserver(check);
+		mo.observe(el, { childList: true, subtree: true });
+		return () => mo.disconnect();
+	}, [app]);
+	const shown = running > 0 || filled;
 	useEffect(() => { setRailSummaryShown(!!app); }, [app]);
 	useEffect(() => () => setRailSummaryShown(false), []);
 	return (
-		<div data-rail-sections className={cn("flex flex-col", talking ? "max-h-[40vh]" : "max-h-[calc(50dvh-2rem)]", !shown && "hidden")}>
+		<div ref={root} data-rail-sections data-rail-empty={shown ? undefined : ""} className={cn("flex flex-col", talking ? "max-h-[40vh]" : "max-h-[calc(50dvh-2rem)]", !shown && "hidden")}>
+			{/* ONE line, above Running: the app's goal and best (2026-12-16, operator: "do B", tester item 4). It is the
+			    only goal / best in the rail; each workflow's own are on its node's tag. The map portals it in. */}
+			{app && <div id={RAIL_GOAL_ID} className="empty:hidden" />}
 			<div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-0.5 pb-3">
 				{/* Unfolds rather than snapping in and shoving the chat down (2026-12-13, operator: "the running job
 				    boxes appear very abrupt"); the animation restarts each time the section is shown again. */}
 				<section hidden={running === 0} aria-label="Running now" data-rail-running className="animate-lumen-unfold">
 					<RailStackHeading>
-						<span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-hidden />
-						Running <span className="font-normal tabular-nums text-ink-600">· {running}</span>
+						<button type="button" onClick={toggleRun} aria-expanded={!runFolded} data-rail-running-toggle
+							title={runFolded ? "Show the running tasks" : "Fold the running tasks"}
+							className="-ml-0.5 inline-flex min-w-0 items-center gap-1.5 rounded px-0.5 hover:bg-ink-50">
+							{runFolded ? <ChevronRight className="h-3 w-3 flex-shrink-0 text-ink-600" aria-hidden /> : <ChevronDown className="h-3 w-3 flex-shrink-0 text-ink-600" aria-hidden />}
+							<span className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-lagoon-500 animate-lumen-breathe" aria-hidden />
+							Running <span className="font-normal tabular-nums text-ink-600">· {running}</span>
+						</button>
 					</RailStackHeading>
-					<RunningNow app={app} onlyApp={!!app} bare onCount={setRunning} />
+					<div hidden={runFolded} data-rail-running-body><RunningNow app={app} onlyApp={!!app} bare onCount={setRunning} /></div>
 				</section>
 				{app && <div id={RAIL_SUMMARY_ID} />}
 			</div>

@@ -104,7 +104,7 @@ function SidebarItem({ to, label, icon: Icon, end, onClick }: NavItem & { onClic
 
 function SectionLabel({ icon: Icon, label, accent }: { icon?: React.ComponentType<{ className?: string }>; label: string; accent?: boolean }) {
 	return (
-		<div className="mt-4 mb-1 px-2.5 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide">
+		<div className="mt-4 mb-1 px-2.5 flex items-center gap-1 text-nano font-semibold uppercase tracking-wide">
 			{Icon && <Icon className={`w-3 h-3 ${accent ? 'text-indigo-600' : 'text-slate-400'}`} />}
 			<span className={accent ? 'text-indigo-700' : 'text-slate-500'}>{label}</span>
 			<div className={`flex-1 h-px ml-1.5 ${accent ? 'bg-indigo-200/70' : 'bg-slate-200'}`} />
@@ -120,12 +120,12 @@ export default function DashboardLayout() {
 	const isAdmin = user?.role === 'admin' || user?.role === 'super_admin';
 
 	const roleChip = isAdmin ? (
-		<span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wide bg-indigo-100 text-indigo-700">
+		<span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-nano font-medium uppercase tracking-wide bg-indigo-100 text-indigo-700">
 			<Shield className="w-3 h-3" />
 			admin
 		</span>
 	) : (
-		<span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wide bg-slate-100 text-slate-600">
+		<span className="inline-flex items-center px-2 py-0.5 rounded-full text-nano font-medium uppercase tracking-wide bg-slate-100 text-slate-600">
 			user
 		</span>
 	);
@@ -229,7 +229,7 @@ export default function DashboardLayout() {
 							</span>
 							{roleChip}
 						</div>
-						<p className="text-[11px] text-slate-500 truncate">{user?.email}</p>
+						<p className="text-micro text-slate-500 truncate">{user?.email}</p>
 					</div>
 				</div>
 				<Button

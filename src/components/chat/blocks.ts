@@ -495,6 +495,20 @@ export function pushNotice(m: Message, level: 'error' | 'info', text: string, de
 	]);
 }
 
+/**
+ * A turn that failed outright. The bubble draws `blocks`, so writing the reason
+ * to `content` alone shows an empty reply. `content` still carries it when the
+ * turn produced no text: it is what the next turn sends back as history.
+ */
+export function failTurn(m: Message, text: string): Message {
+	return { ...pushNotice(m, 'error', text), content: m.content || text };
+}
+
+/** The person pressed Stop: say so at the end of whatever had arrived. */
+export function markStopped(m: Message): Message {
+	return appendText(m, m.content ? '\n\n_— stopped —_' : '_— stopped —_');
+}
+
 export function pushChips(m: Message, chips: NonNullable<Message['chips']>): Message {
 	return edit(m, undefined, (bs) => [...bs, { kind: 'chips', id: 'chips', chips }]);
 }

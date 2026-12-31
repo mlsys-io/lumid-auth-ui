@@ -15,6 +15,7 @@ import 'github-markdown-css/github-markdown-light.css';
 // wrapped in <AuthGuard requireAuth> in App.tsx so it never renders to anon.
 
 export default function PluginImageCdDoc() {
+	useEffect(() => { document.title = 'Image releases · Lumid'; }, []);
 	const [markdown, setMarkdown] = useState<string>('');
 	const [error, setError] = useState<string>('');
 

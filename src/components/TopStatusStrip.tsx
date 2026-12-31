@@ -22,6 +22,7 @@ import {
 	Store, Brain, Settings, Shield, Activity as ActivityIcon, Boxes, ListChecks, LayoutDashboard,
 } from "lucide-react";
 import { appTitle } from "@/components/workflow/AppCard";
+import AppGitBadge from "@/components/claude-code/AppGitBadge";
 import AppSwitcher, { AppUpdateLink } from "@/components/studio/AppSwitcher";
 
 // Per-route page identity. Subtitle is short — top-bar height is bounded.
@@ -95,7 +96,7 @@ const PAGE_META: Array<{
 		pattern: /^\/studio\/library\/experiments/,
 		ownHeader: true,
 		icon: Store,
-		title: "Studies",
+		title: "Experiments",
 		subtitle: "Questions your apps are answering, across every app.",
 		iconTone: "text-gold-600",
 	},
@@ -104,7 +105,7 @@ const PAGE_META: Array<{
 		ownHeader: true,
 		icon: Store,
 		title: "Marketplace",
-		subtitle: "Apps, skills, and studies — pull in, refine, publish back.",
+		subtitle: "Apps, skills, and experiments — pull in, refine, publish back.",
 		iconTone: "text-gold-600",
 	},
 	{
@@ -145,6 +146,23 @@ const PAGE_META: Array<{
 		subtitle: "Operator-only.",
 		iconTone: "text-muted-foreground",
 	},
+];
+
+/** Tab titles of pages that draw their own header and need nothing in the strip. */
+const PAGE_TITLES: Array<[RegExp, string]> = [
+	[/^\/studio\/data-warehouse/, "Data Warehouse"],
+	[/^\/studio\/research-fleet\/storage/, "Storage"],
+	[/^\/studio\/research-fleet\/services/, "Services"],
+	[/^\/studio\/research-fleet\/api/, "Fleet API"],
+	[/^\/studio\/research-fleet\/sandboxes/, "Sandboxes"],
+	[/^\/studio\/research-fleet/, "Research Fleet"],
+	[/^\/studio\/docs/, "Documentation"],
+	[/^\/studio\/account\/profile/, "Profile"],
+	[/^\/studio\/account\/tokens/, "Access tokens"],
+	[/^\/studio\/account\/billing/, "Billing"],
+	[/^\/studio\/strategies/, "Strategies"],
+	[/^\/studio\/?$/, "Chat"],
+	[/^\/studio\/chat\//, "Chat"],
 ];
 
 function deriveMeta(pathname: string) {
@@ -226,9 +244,10 @@ export default function TopStatusStrip() {
 	// over the registry title.
 	useEffect(() => {
 		const leaf = detailLeafFor(location.pathname);
-		const title = leaf ?? deriveMeta(location.pathname)?.title;
+		const app = appSlug ? appTitle(appSlug) : null;
+		const title = leaf ?? app ?? deriveMeta(location.pathname)?.title ?? PAGE_TITLES.find(([re]) => re.test(location.pathname))?.[1];
 		document.title = title ? `${title} · Lumid` : "Lumid Studio";
-	}, [location.pathname]);
+	}, [location.pathname, appSlug]);
 
 	// On detail routes, the "leaf" name (slug / run-id) lives in the URL
 	// and is more specific than the registry's generic "Workflow" /
@@ -264,6 +283,8 @@ export default function TopStatusStrip() {
 					<span id="topstrip-app-menu" className="flex items-center flex-shrink-0" />
 				</div>
 				<AppUpdateLink app={appSlug} />
+				{/* The app's git head, live, and its Claude Code button. The words hide on a phone; the button stays. */}
+				<AppGitBadge app={appSlug} className="max-w-[60%] flex-shrink [&_[data-git-badge]]:hidden md:[&_[data-git-badge]]:inline-flex [&_[data-git-sync]>span]:hidden md:[&_[data-git-sync]>span]:inline" />
 				</>
 			) : meta?.ownHeader ? (
 			// The page carries its own title; keep only the trail (if any).

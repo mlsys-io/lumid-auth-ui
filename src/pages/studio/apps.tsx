@@ -12,13 +12,17 @@
 // me.listWorkflows(); per-cycle observability from me.cycleDetail (inside
 // the panel).
 
+import AppGitBadge from "@/components/claude-code/AppGitBadge";
 import AppPageTabs from "@/components/AppPageTabs";
 import { newWorkflowChatPrompt } from "@/lib/variant-form";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+// After the react import: vite dev rewrites `import { lazy }` into a const at its own line, so a lazy() above it
+// threw "Cannot access 'lazy' before initialization" and every /studio/apps page crashed under `vite dev`.
+const AppFolderDialog = lazy(() => import("@/components/app-folder/AppFolderDialog"));
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { helperOwner, legacyAppQueryTarget, routeLoopMissing, runPath, workflowPath } from "@/lib/run-routes";
-import { ChevronRight, ChevronDown, Check, ArrowRight, Boxes, AlertTriangle, Trash2, Plus, MoreHorizontal, SlidersHorizontal, Settings, Cpu, Cloud, Workflow, Database, MessagesSquare } from "lucide-react";
+import { ChevronRight, ChevronDown, Check, ArrowRight, Boxes, AlertTriangle, Trash2, Plus, MoreHorizontal, FolderTree, SlidersHorizontal, Settings, Cpu, Cloud, Workflow, Database, MessagesSquare } from "lucide-react";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -305,6 +309,7 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 	const [rows, setRows] = useState<Row[] | null>(() => rowsCache.get(app) ?? null);
 	const [identity, setIdentity] = useState<AppIdentity | undefined>(() => identCache.get(app));
 	const [deleting, setDeleting] = useState(false);
+	const [folderOpen, setFolderOpen] = useState(false);
 	const navigate = useNavigate();
 	// In the workspace, the workflow switcher + "New workflow" portal into the
 	// top strip right after the app name (topstrip-app-slot is empty for
@@ -532,12 +537,13 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 							{app}{identity?.version ? ` · v${identity.version}` : ""}{identity?.published ? " · published" : ""}
 						</div>
 					</div>
+					<AppGitBadge app={app} version={identity?.version} className="ml-auto" />
 					<button
 						type="button"
 						onClick={del}
 						disabled={deleting}
 						title="Delete this app — archives it (recoverable) and removes it from Your Apps"
-						className="ml-auto flex-shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-ink-200 px-2.5 py-1.5 text-xs font-medium text-ink-600 hover:text-brick-600 hover:border-brick-200 hover:bg-brick-50 transition-colors disabled:opacity-50"
+						className="flex-shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-ink-200 px-2.5 py-1.5 text-xs font-medium text-ink-600 hover:text-brick-600 hover:border-brick-200 hover:bg-brick-50 transition-colors disabled:opacity-50"
 					>
 						<Trash2 className="w-3.5 h-3.5" />
 						{deleting ? "Deleting…" : "Delete"}
@@ -628,6 +634,13 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 										{/* Polished 2026-11-30 (operator): "Edit this page", "Usage insights", "Publish…", "Get updates",
 										    "Compute modules" and the second publish item ("Publish changes…",
 										    the same publish as "Publish…") are gone; each item says what it does. */}
+										<DropdownMenuItem onSelect={() => setFolderOpen(true)} data-testid="app-menu-files">
+											<FolderTree className="w-3.5 h-3.5" />
+											<span className="flex flex-col">
+												<span>Files and changes</span>
+												<span className="text-micro text-ink-600">folders, and what changed, like a repo page</span>
+											</span>
+										</DropdownMenuItem>
 										<DropdownMenuItem asChild>
 											<Link to={`/studio/a/${encodeURIComponent(app)}/manage`}>
 												<SlidersHorizontal className="w-3.5 h-3.5" />
@@ -656,6 +669,7 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 										</DropdownMenuItem>
 									</DropdownMenuContent>
 								</DropdownMenu>
+								{folderOpen && <Suspense fallback={null}><AppFolderDialog app={app} onClose={() => setFolderOpen(false)} /></Suspense>}
 							</>
 						);
 						const cluster = (

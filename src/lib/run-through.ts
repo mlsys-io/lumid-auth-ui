@@ -9,6 +9,7 @@
 // per run — so no app has to declare a cost. Round 10, 2026-11-28. A step's
 // dollars are the MEDIAN of its rows' cost_usd, else its instrument's estimate.
 
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 import type { MeExperimentRow } from "@/api/me";
 import type { EvidenceStepSpec } from "@/lib/evidence";
 import { humanId } from "@/lib/research-map";
@@ -24,6 +25,14 @@ export interface ThroughChoice {
 }
 
 const joinWords = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/** One choice in the "How far" list, in plain words: "Data check now, Robustness later", or "Every step".
+ *  It read "Analyze (holds Act)" and "all the way (…)" (2026-12-21 fresh-user pass: "holds" is our word, not theirs). */
+export function throughWords(c: ThroughChoice): string {
+	if (!c.until) return "Every step";
+	const later = c.holds.replace(/^holds /, "");
+	return later ? `${c.through} now, ${later} later` : c.through;
+}
 
 /** A step costs money when its runs so far averaged at least this much each
  *  (a CPU-metered step costs fractions of a cent and stays "free"). */
@@ -117,11 +126,12 @@ export function estimateThrough(
  * version … make the button into something like run selected version once more"); else the untried ones, else
  * every version once more.
  */
-export function runPressLabel(o: { ids: string[]; untried: boolean; only?: string; selected?: boolean; labelOf: (id: string) => string }): string {
+export function runPressLabel(o: { ids: string[]; untried: boolean; only?: string; selected?: boolean; labelOf: (id: string) => string; words?: AppWords }): string {
+	const L = o.words ?? NORMAL_WORDS;
 	if (o.only) return `Run ${o.labelOf(o.only)} once`;
-	if (o.selected) return o.ids.length === 1 ? `Run ${o.labelOf(o.ids[0])} once more` : `Run the ${o.ids.length} selected versions once more`;
-	if (o.untried) return o.ids.length === 1 ? `Run the untried version (${o.labelOf(o.ids[0])})` : `Run the ${o.ids.length} untried versions`;
-	return `Run each version once more (${o.ids.length} runs)`;
+	if (o.selected) return o.ids.length === 1 ? `Run ${o.labelOf(o.ids[0])} once more` : `Run the ${o.ids.length} selected ${L.many("version")} once more`;
+	if (o.untried) return o.ids.length === 1 ? `Run the untried ${L.one("version")} (${o.labelOf(o.ids[0])})` : `Run the ${o.ids.length} untried ${L.many("version")}`;
+	return `Run each ${L.one("version")} once more (${L.n(o.ids.length, "run")})`;
 }
 
 /**

@@ -104,6 +104,8 @@ export function progressPerSpend(input: {
 	higherIsBetter?: boolean;
 	/** The app's /me/usage: a bill there (LLM calls) puts the axis in dollars. */
 	usage?: MeUsage | null;
+	/** Versions over a goal limit (`e.ranked.over`): they spend, but never become "best so far". */
+	exclude?: ReadonlySet<string>;
 }): ProgressPerSpend | null {
 	// Every row adds its spend (a discarded run still used the card); only
 	// rows nobody discarded may move the best.
@@ -169,7 +171,7 @@ export function progressPerSpend(input: {
 		const value = typeof v === "number" && Number.isFinite(v) && r.dims?.discarded !== "1" ? v : null;
 		const counts = step === counting;
 		const passed = passedOf(r);
-		if (counts && value != null && passed && (!best || (higher ? value > best.value : value < best.value)))
+		if (counts && value != null && passed && !input.exclude?.has(r.variant_id) && (!best || (higher ? value > best.value : value < best.value)))
 			best = { value, version: r.variant_id, at: x };
 		points.push({ x, value, best: best?.value ?? null, step, counts, version: r.variant_id, reused: usages[i]?.metered === "reused", passed, ts: r.ts });
 	}

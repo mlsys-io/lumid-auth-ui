@@ -17,7 +17,7 @@
     <script>
       (function () {
         var p = location.pathname;
-        if (/^\/(studio|code|claude-sessions|explore|auth)(\/|$)/.test(p)) document.documentElement.setAttribute("data-surface", "studio");
+        if (/^\/(studio|code|claude-sessions|explore|auth|onboard|onboarding)(\/|$)/.test(p)) document.documentElement.setAttribute("data-surface", "studio");
       })();
     </script>
     <!-- A release rolls the pods a few at a time, so this page (new version) can

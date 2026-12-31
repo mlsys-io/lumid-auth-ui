@@ -67,3 +67,94 @@ export function setRailSummaryShown(v: boolean) {
 export function useRailSummaryShown(): boolean {
 	return useSyncExternalStore(subscribeTab, () => summaryShown, () => false);
 }
+
+// The guide's place in the chat rail (2026-12-20, operator: "the guide rail can go top to the chatbox like in the
+// running job panel, not another side panel"). The guide keeps running in the shell (GuideHost), so its reads and
+// its Spotlight survive moving between pages; a visible chat rail lends it this slot at the top of its column, above
+// Running. With no slot (no rail on the page, or the rail hidden) the guide folds to a small bar instead.
+let guideSlot: HTMLElement | null = null;
+const slotSubs = new Set<() => void>();
+export function setGuideSlot(el: HTMLElement | null) {
+	if (el === guideSlot) return;
+	guideSlot = el;
+	slotSubs.forEach((f) => f());
+}
+export function useGuideSlot(): HTMLElement | null {
+	return useSyncExternalStore(
+		(f) => { slotSubs.add(f); return () => slotSubs.delete(f); },
+		() => guideSlot,
+		() => null,
+	);
+}
+
+// How many chat rails are mounted, shown or hidden: the guide's bar opens the rail when this page has one.
+let rails = 0;
+const railSubs = new Set<() => void>();
+export function markRailPresent(): () => void {
+	rails += 1;
+	railSubs.forEach((f) => f());
+	return () => { rails = Math.max(0, rails - 1); railSubs.forEach((f) => f()); };
+}
+export function useRailPresent(): boolean {
+	return useSyncExternalStore(
+		(f) => { railSubs.add(f); return () => railSubs.delete(f); },
+		() => rails > 0,
+		() => false,
+	);
+}
+
+/** Ask the page's chat rail to show itself (the guide was started, resumed, or its bar pressed). */
+export const GUIDE_OPEN_CHAT = "lumid:guide-open-chat";
+/** On a phone the rail covers the page: Show me asks it to step aside so the ring can be seen. */
+export const GUIDE_STEP_ASIDE = "lumid:guide-step-aside";
+
+// The guide's own column, for a desktop page with no chat rail (an app's own page, Manage, Account). Its open
+// floating card covered the page's table (Manage → This app's data, 2026-12-20): unfolded, the guide docks here as
+// a column beside the page (StudioShell renders the slot after the main column), so it takes width instead of
+// covering; folded, it is a small bar, and the page leaves room under its last line (useGuideBarShown).
+let guideDock: HTMLElement | null = null;
+const dockSubs = new Set<() => void>();
+export function setGuideDock(el: HTMLElement | null) {
+	if (el === guideDock) return;
+	guideDock = el;
+	dockSubs.forEach((f) => f());
+}
+export function useGuideDock(): HTMLElement | null {
+	return useSyncExternalStore(
+		(f) => { dockSubs.add(f); return () => { dockSubs.delete(f); }; },
+		() => guideDock,
+		() => null,
+	);
+}
+let guideBar = false;
+const barSubs = new Set<() => void>();
+/** The guide's folded bar is floating over the page's bottom right: the page keeps room for it under its content. */
+export function setGuideBarShown(v: boolean) {
+	if (v === guideBar) return;
+	guideBar = v;
+	barSubs.forEach((f) => f());
+}
+export function useGuideBarShown(): boolean {
+	return useSyncExternalStore(
+		(f) => { barSubs.add(f); return () => { barSubs.delete(f); }; },
+		() => guideBar,
+		() => false,
+	);
+}
+let guideSheetTop: number | null = null;
+const sheetSubs = new Set<() => void>();
+/** A phone's guide sheet: the viewport y where it starts (null when there is no sheet). A graph frames its dots
+ *  above it, never under it (2026-12-21 fresh-user pass, p02: the open sheet covered every node). */
+export function setGuideSheetTop(v: number | null) {
+	const r = v == null ? null : Math.round(v);
+	if (r === guideSheetTop) return;
+	guideSheetTop = r;
+	sheetSubs.forEach((f) => f());
+}
+export function useGuideSheetTop(): number | null {
+	return useSyncExternalStore(
+		(f) => { sheetSubs.add(f); return () => { sheetSubs.delete(f); }; },
+		() => guideSheetTop,
+		() => null,
+	);
+}

@@ -8,11 +8,12 @@
 // No created_at / forked_from is served yet, so the tree is app → experiments
 // → versions, with suggestions as dashed branches off the app.
 
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 import { rowVersionFailure } from "@/lib/version-failure";
 import type { MeExperiment, MeWorkflowRow } from "@/api/me";
 import { fmtAgo, plainCause } from "@/lib/activity";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
-import { gridLabel, gridPairs, inSentenceName } from "@/lib/setup-grid";
+import { gridPairs, gridValues, inSentenceName } from "@/lib/setup-grid";
 
 export type Tone = "ok" | "running" | "failing" | "attention" | "idle";
 
@@ -36,16 +37,17 @@ export function humanId(id: string): string {
 		.replace(/(^|_)0_(\d+)(?![0-9])/g, `$10${P}$2`)
 		.replace(/(^|_)(\d)_(\d+[kmbt])(?![a-z0-9])/gi, `$1$2${P}$3`);
 	// A model size reads in capitals: "LLM 0.6B", "Qwen3 8B", not "0.6b".
-	return humanMetric(decimals).label.split(P).join(".").replace(/\b(\d+(?:\.\d+)?)b\b/g, "$1B");
+	// A word said twice in a row is said once ("gpu_gpu_serving" → "GPU serving").
+	return humanMetric(decimals).label.split(P).join(".").replace(/\b(\d+(?:\.\d+)?)b\b/g, "$1B").replace(/\b([A-Za-z]+)( \1\b)+/gi, "$1");
 }
 
 /** An idea's cost line. An idea that names no versions can't run yet, so its
  *  planner's estimate is what it would cost once it has them — not a promise
  *  (round 11: four ideas said "about 40 runs" with no versions at all). */
-export function ideaCostWords(estRuns: number | undefined, nVersions: number, of = ""): string {
-	const runs = estRuns ? `about ${estRuns} runs${of ? ` of ${of}` : ""}` : "not estimated";
+export function ideaCostWords(estRuns: number | undefined, nVersions: number, of = "", L: AppWords = NORMAL_WORDS): string {
+	const runs = estRuns ? `about ${estRuns} ${L.many("run")}${of ? ` of ${of}` : ""}` : "not estimated";
 	if (nVersions > 0) return runs;
-	return estRuns ? `${runs}, once it has versions — it names none yet` : "not estimated — it names no versions yet";
+	return estRuns ? `${runs}, once it has ${L.many("version")} — it names none yet` : `not estimated — it names no ${L.many("version")} yet`;
 }
 
 export interface Proposal {
@@ -96,13 +98,37 @@ const baselineArm = (e: MeExperiment): string | undefined => {
  *  "Stuck — Screen failed its last 5 runs: Not signed in (HTTP 401)". Was the
  *  same sentence for every cause ("the workflow that runs it is failing"),
  *  which hid WHICH workflow and WHY (2026-11-28, MBB student round). */
-export function stuckWords(reason: string): string {
+export function stuckWords(reason: string, L: AppWords = NORMAL_WORDS): string {
 	const m = /^\s*(\S+) failed its last (\d+) run\(s\)(?::\s*([\s\S]*))?$/.exec(reason);
-	if (!m) return "Stuck — the workflow that runs it is failing";
+	if (!m) return `Stuck — the ${L.one("workflow")} that runs it is failing`;
 	const n = Number(m[2]);
-	const runs = n === 1 ? "its last run" : `its last ${n} runs`;
+	const runs = n === 1 ? `its last ${L.one("run")}` : `its last ${n} ${L.many("run")}`;
 	const why = m[3] && m[3].trim() ? `: ${plainCause(m[3])}` : "";
 	return `Stuck — ${humanId(m[1])} failed ${runs}${why}`;
+}
+
+/** The best version of an experiment by the ONE rule (R15 bug 7): the evidence's
+ *  answer when it is laid over (`ranked`, lib/rankings: over-limit never best, a
+ *  tie is no best), else the server's `best_variant`. */
+export function bestOf(e: Pick<MeExperiment, "best_variant" | "ranked">): string | null {
+	if (e.ranked) return e.ranked.tied.length > 1 ? null : e.ranked.best;
+	return e.best_variant ?? null;
+}
+
+/** Versions the evidence ties for best (two or more), else []. */
+export function tiedOf(e: Pick<MeExperiment, "ranked">): string[] {
+	return e.ranked && e.ranked.tied.length > 1 ? e.ranked.tied : [];
+}
+
+/** The declared version with the best mean (higher or lower is better, as the metric says); null with fewer than two
+ *  versions counted, or a tie at the top. */
+export function topByMean(e: MeExperiment): string | null {
+	const declared = new Set((e.arms || []).map((a) => String(a.id)));
+	const vs = Object.entries(e.variants || {}).filter(([k, v]) => v && v.n > 0 && Number.isFinite(v.mean) && (!declared.size || declared.has(k)));
+	if (vs.length < 2) return null;
+	const hib = !(e.higher_is_better === false || e.metric?.higher_is_better === false);
+	vs.sort((a, b) => (hib ? b[1].mean - a[1].mean : a[1].mean - b[1].mean));
+	return vs[0][1].mean === vs[1][1].mean ? null : vs[0][0];
 }
 
 /** Versions sharing the top mean (two or more = a tie), from the state's means. */
@@ -137,10 +163,12 @@ function gateTally(e: MeExperiment) {
 	return { ids, stopped, ok, furthestStop: furthest ? g[furthest.k].reached : "" };
 }
 
-export function experimentStatus(e: MeExperiment): { tone: Tone; text: string } {
+export function experimentStatus(e: MeExperiment, L: AppWords = NORMAL_WORDS): { tone: Tone; text: string } {
 	if (e.status && /concluded|done|archived|closed/i.test(e.status)) {
-		return e.best_variant && e.criteria_met
-			? { tone: "ok", text: `Done — ${humanId(e.best_variant)} won` }
+		const won = bestOf(e);
+		if (e.work_status && !won) return { tone: "idle", text: "Done" };
+		return won && e.criteria_met
+			? { tone: "ok", text: `Done — ${versionLabel(e, won)} won` }
 			: { tone: "idle", text: "Done — no clear winner" };
 	}
 	// A gated chain where the best number comes from a step its version failed:
@@ -156,23 +184,26 @@ export function experimentStatus(e: MeExperiment): { tone: Tone; text: string } 
 		const atIdx = at && e.best_variant && g[e.best_variant] ? g[e.best_variant].index : -1;
 		const passedThere = Object.values(g).filter((p) => p.passed && atIdx >= 0 && p.index >= atIdx).length;
 		return passedThere
-			? { tone: "running", text: `The top result didn't pass ${where} — ${passedThere} other version${passedThere === 1 ? "" : "s"} did` }
-			: { tone: "attention", text: `No version passed every step — the furthest stopped at ${where}` };
+			? { tone: "running", text: `The top result didn't pass ${where} — ${passedThere} other ${L.of(passedThere, "version")} did` }
+			: { tone: "attention", text: `No ${L.one("version")} passed every step — the furthest stopped at ${where}` };
 	}
 	if (!e.n_results && e.gate_progress && Object.keys(e.gate_progress).length) {
 		const t = gateTally(e);
 		if (t.ids.length && !t.ok.length) {
-			return { tone: "attention", text: `No version passed every step — all ${t.ids.length} stopped (the furthest at ${humanId(t.furthestStop)})` };
+			return { tone: "attention", text: `No ${L.one("version")} passed every step — all ${t.ids.length} stopped (the furthest at ${humanId(t.furthestStop)})` };
 		}
 	}
 	// Only where it would otherwise say "X leads": the server ranked one of a
 	// tie first (MLSys: C16 "leads" at 22.4 = 22.4 tok/s).
 	const tie = tiedAtTop(e);
-	if (tie.length >= 2 && !e.criteria_met && !!e.best_variant && tie.includes(e.best_variant)) {
-		return { tone: "running", text: `Tied — ${tie.length} versions score the same so far` };
+	if (!e.ranked && tie.length >= 2 && !e.criteria_met && !!e.best_variant && tie.includes(e.best_variant)) {
+		return { tone: "running", text: `Tied — ${tie.length} ${L.many("version")} score the same so far` };
 	}
+	// The evidence's own tie (lib/rankings): the same words on every surface.
+	if (tiedOf(e).length && !e.not_separable_from?.length) return { tone: "running", text: `Tied — ${tiedOf(e).length} ${L.many("version")} score the same so far` };
 	if (!e.n_results) {
-		if (e.unfed) return { tone: "attention", text: "Can't start — no workflow runs it" };
+		if (e.work_status) return e.work_status;
+		if (e.unfed) return { tone: "attention", text: `Can't start — no ${L.one("workflow")} runs it` };
 		// Rows exist, none with the experiment's own metric yet: a chained
 		// experiment whose versions so far stopped at, or wait for, the step
 		// that scores it. Was "Not started yet — none of its versions has run"
@@ -180,7 +211,7 @@ export function experimentStatus(e: MeExperiment): { tone: Tone; text: string } 
 		const rows = e.n_rows_total ?? 0;
 		if (rows > 0) {
 			const m = e.metric?.name || e.metric_name;
-			const what = m ? `${inSentence(humanMetric(m).label)}` : "the experiment's own number";
+			const what = m ? `${inSentence(humanMetric(m).label)}` : `the ${L.one("experiment")}'s own number`;
 			return { tone: "running", text: `Under way — ${rows} result${rows === 1 ? "" : "s"} so far, none with ${what} yet` };
 		}
 		// `starved` covers three cases (identity markStarved/markUndispatched):
@@ -189,22 +220,30 @@ export function experimentStatus(e: MeExperiment): { tone: Tone; text: string } 
 		// experiment read "Stuck" in red (2026-11-27, Quant Research 0.8.0).
 		if (e.starved) {
 			return /\bfailed\b/i.test(e.starved_reason || "")
-				? { tone: "failing", text: stuckWords(e.starved_reason || "") }
-				: { tone: "idle", text: "Not started yet — none of its versions has run" };
+				? { tone: "failing", text: stuckWords(e.starved_reason || "", L) }
+				: { tone: "idle", text: `Not started yet — none of its ${L.many("version")} has run` };
 		}
 		// The workflow ran, but never AS one of these versions (runs started by
 		// hand) — so the honest next step is to run the versions, not to debug.
-		if (e.unrecorded && (e.arms?.length ?? 0) > 0 && !Object.keys(e.variants || {}).length) return { tone: "idle", text: "None of its versions has run yet" };
-		if (e.unrecorded) return { tone: "attention", text: "Its workflow runs but records no results" };
+		if (e.unrecorded && (e.arms?.length ?? 0) > 0 && !Object.keys(e.variants || {}).length) return { tone: "idle", text: `None of its ${L.many("version")} has run yet` };
+		if (e.unrecorded) return { tone: "attention", text: `Its ${L.one("workflow")} runs but records no results` };
 		return { tone: "idle", text: "Not started yet" };
 	}
 	if (e.comparable === false) {
 		const k = e.instruments && e.instruments > 1 ? `${e.instruments} different setups` : "different setups";
-		return { tone: "attention", text: `Can't compare yet — the versions ran under ${k}` };
+		return { tone: "attention", text: `Can't compare yet — the ${L.many("version")} ran under ${k}` };
 	}
-	if (e.best_variant && e.criteria_met) return { tone: "ok", text: `Winning: ${humanId(e.best_variant)}` };
-	if (e.best_variant && e.not_separable_from?.length) return { tone: "running", text: `${humanId(e.best_variant)} leads, but can't be told apart yet` };
-	if (e.best_variant) return { tone: "running", text: `${humanId(e.best_variant)} leads — not confirmed yet` };
+	const bv = bestOf(e);
+	// Counted from its runs (lib/experiment-verdict servedExperiment): no comparison was made, so neither "too close to
+	// call" nor "collecting" — the top mean is ahead, and that is all that is known (the panel's verdict says the same).
+	if (e.counted_from_runs && !bv) {
+		const top = topByMean(e);
+		if (top) return { tone: "running", text: `${versionLabel(e, top)} is ahead so far — not compared yet` };
+	}
+	if (e.ranked && !bv && !tiedOf(e).length && e.ranked.over.length) return { tone: "attention", text: `No ${L.one("version")} is within the limit yet` };
+	if (bv && e.criteria_met) return { tone: "ok", text: `Winning: ${versionLabel(e, bv)}` };
+	if (bv && e.not_separable_from?.length) return { tone: "running", text: `${versionLabel(e, bv)} leads, but can't be told apart yet` };
+	if (bv) return { tone: "running", text: `${versionLabel(e, bv)} leads — not confirmed yet` };
 	// Every version has the results it needs, yet nothing leads: the averages
 	// are too close for the rule to call. (Was "Collecting results: 209 of 24".)
 	const vs = Object.values(e.variants || {});
@@ -232,13 +271,15 @@ export function nextStepWords(e: MeExperiment, steps: string[],
 	/** Versions whose latest run failed before recording anything (the runs feed). */
 	failedRuns: string[] = [],
 	/** The answer table itself offers "Compare" (the experiment panel): no sentence telling you to. */
-	opts: { compareInline?: boolean } = {}): string {
+	opts: { compareInline?: boolean; words?: AppWords } = {}): string {
+	const L = opts.words ?? NORMAL_WORDS;
 	const g = e.gate_progress || {};
-	const declared = (e.arms || []).map((a) => a.id);
+	// A version saved a moment ago (lib/pending-versions) is not a next step yet: the panel says when it can run.
+	const declared = (e.arms || []).map((a) => a.id).filter((id) => !(e.pending_arms || []).includes(String(id)));
 	const all = [...new Set([...declared, ...Object.keys(g), ...Object.keys(e.variants || {})])];
 	if (!steps.length || !all.length) return "";
 	const last = steps[steps.length - 1];
-	const plural = (n: number, w = "version") => `${n} ${w}${n === 1 ? "" : "s"}`;
+	const plural = (n: number, kind = "") => `${n} ${kind}${L.of(n, "version")}`;
 	const done = all.filter((k) => g[k]?.passed && g[k].reached === last);
 	const held = all.filter((k) => g[k]?.passed && g[k].reached !== last);
 	const unscored = all.filter((k) => !g[k] && !(e.variants?.[k]?.n));
@@ -255,8 +296,8 @@ export function nextStepWords(e: MeExperiment, steps: string[],
 		const it = (n: number) => (n === 1 ? "it" : "them");
 		if (broke.length) return `${plural(done.length)} passed every step; ${plural(broke.length)} failed to run — the table says why. Next: change or remove ${it(broke.length)}${done.length > 1 ? ", then compare the rest" : ""}.`;
 		if (done.length === 1) return waiting.length
-			? `1 version passed every step. Next: run the ${plural(waiting.length, "untried version")}, so there is something to compare it with.`
-			: `1 version passed every step. Next: add versions to compare it with, or take it further — a forward or real-world test.`;
+			? `${L.n(1, "version")} passed every step. Next: run the ${plural(waiting.length, "untried ")}, so there is something to compare it with.`
+			: `${L.n(1, "version")} passed every step. Next: add ${L.many("version")} to compare it with, or take it further — a forward or real-world test.`;
 		if (opts.compareInline) return "";
 		return `${plural(done.length)} passed every step. Next: compare them, then take the best one further — a forward or real-world test.`;
 	}
@@ -265,14 +306,14 @@ export function nextStepWords(e: MeExperiment, steps: string[],
 		const nxt = steps[steps.indexOf(at) + 1];
 		return `Next: ${plural(held.length)} passed ${humanId(at)}${nxt ? ` — run ${held.length === 1 ? "it" : "them"} through ${humanId(nxt)}` : ""}.`;
 	}
-	if (untried.length) return `Next: run the ${plural(untried.length, "untried version")} — the cheap steps first.`;
+	if (untried.length) return `Next: run the ${plural(untried.length, "untried ")} — the cheap steps first.`;
 	if (noScore.length) {
 		const m = e.metric?.name || e.metric_name;
 		const what = m ? inSentence(humanMetric(m).label) : "score";
 		const one = noScore.length === 1;
 		return `Next: ${plural(noScore.length)} ran but recorded no ${what} — open ${one ? "it" : "one"} to see why before running ${one ? "it" : "them"} again.`;
 	}
-	if (stopped.length) return `This round is over: none of the ${plural(stopped.length)} passed every step. Next: add new versions — each one counts as another try.`;
+	if (stopped.length) return `This round is over: none of the ${plural(stopped.length)} passed every step. Next: add new ${L.many("version")} — each one counts as another try.`;
 	return "";
 }
 
@@ -281,24 +322,24 @@ export function nextStepWords(e: MeExperiment, steps: string[],
  *  records no result for a run that doesn't say which version it measured — so
  *  "Run" was the one press whose result could never count, and Summary then
  *  said "Its latest run recorded no results" (2026-11-28 audit). */
-export function workflowPress(exps: Array<Pick<MeExperiment, "id"> & { title?: string | null }>): {
+export function workflowPress(exps: Array<Pick<MeExperiment, "id"> & { title?: string | null }>, L: AppWords = NORMAL_WORDS): {
 	versions: boolean; label: string; plainLabel: string; plainTitle: string; found: string;
 } {
-	if (!exps.length) return { versions: false, label: "Run", plainLabel: "Run", plainTitle: "Starts one run now", found: "Its latest run recorded no results." };
+	if (!exps.length) return { versions: false, label: "Run", plainLabel: "Run", plainTitle: `Starts one ${L.one("run")} now`, found: `Its latest ${L.one("run")} recorded no results.` };
 	const names = exps.slice(0, 3).map(experimentLabel).join(", ") + (exps.length > 3 ? ` and ${exps.length - 3} more` : "");
 	return {
 		versions: true,
-		label: "Run versions",
-		plainLabel: "Run once, outside its experiments",
-		plainTitle: "Starts one run with no version: it isn't counted in any experiment",
-		found: `Results land in ${exps.length === 1 ? "its experiment" : "its experiments"} (${names}): a run counts only as one of their versions.`,
+		label: "Run",
+		plainLabel: "Run once",
+		plainTitle: `One ${L.one("run")} now, as it is. It isn't counted in ${L.a("experiment")}.`,
+		found: `Results land in ${`its ${L.of(exps.length, "experiment")}`} (${names}): ${L.a("run")} counts only as one of their ${L.many("version")}.`,
 	};
 }
 
 /** The same status in a few words, for a label on the map (the full
  *  sentence is in the card and the panel): "Can't compare yet", "musk leads". */
-export function shortStatus(e: MeExperiment): { tone: Tone; text: string } {
-	const st = experimentStatus(e);
+export function shortStatus(e: MeExperiment, L: AppWords = NORMAL_WORDS): { tone: Tone; text: string } {
+	const st = experimentStatus(e, L);
 	const done = /^Done — (.+) won$/.exec(st.text);
 	if (done) return { ...st, text: `${done[1]} won` };
 	return { ...st, text: st.text.split(" — ")[0].split(", but")[0] };
@@ -328,7 +369,9 @@ export function versionsToRun(e: MeExperiment, tried?: Iterable<string>): { ids:
 	// (sharedLine: "nothing you need to run") — offering "Run each version once
 	// more" beside that sentence contradicted it (2026-11-28).
 	if (e.shared) return { ids: [], untried: false };
-	const declared = (e.arms || []).map((a) => String(a.id));
+	// A version saved a moment ago that the installed app doesn't have yet (lib/pending-versions) can't run yet.
+	const waiting = new Set(e.pending_arms || []);
+	const declared = (e.arms || []).map((a) => String(a.id)).filter((id) => !waiting.has(id));
 	const ran = new Set(Object.keys(e.variants || {}).filter((k) => (e.variants?.[k]?.n ?? 0) > 0));
 	for (const t of tried || []) ran.add(t);
 	const untried = declared.filter((id) => !ran.has(id));
@@ -349,50 +392,68 @@ export function versionsToPress(e: MeExperiment, tried: Iterable<string> | undef
 /** One batch of runs the Run button queued, read back from the app's queue:
  *  each run's state, and the batch in words. Rows are matched by the intent
  *  ids the enqueue returned (a queue row's req_id is "<intent>:<n>"). */
-export type BatchRunState = "waiting" | "running" | "done" | "failed";
+export type BatchRunState = "waiting" | "running" | "done" | "failed" | "cancelled";
 export interface BatchProgress {
 	runs: Array<{ label: string; state: BatchRunState }>;
-	waiting: number; running: number; done: number; failed: number;
+	waiting: number; running: number; done: number; failed: number; cancelled: number;
 	finished: boolean; lastError: string | null; text: string;
 }
+/** How far a run has got: a state never goes back to an earlier rank (a row that drops out of the queue
+ *  between polls read as "waiting" again and the count slid from 10 done back to 9). */
+const RANK: Record<BatchRunState, number> = { waiting: 0, running: 1, done: 2, failed: 2, cancelled: 2 };
 export function batchProgress(
 	rows: Array<{ req_id: string; state: string; branch_label?: string | null; last_error?: string | null; experiment_id?: string | null; variant_id?: string | null; submitted_at?: number | string }>,
 	intents: string[], labels: string[],
 	/** How to find a run when the queue's own id (eq_…) isn't the intent id it
 	 *  was asked under: by experiment, version and time sent (2026-11-27: the
-	 *  batch never matched, so progress sat at "queued" until a reload). */
-	by?: { experiment: string; versions: string[]; sentAt: number },
+	 *  batch never matched, so progress sat at "queued" until a reload).
+	 *  `before` = the queue's req_ids already there when the batch was sent: those are earlier batches' rows and
+	 *  never this one's (Run again right after a finish matched the LAST batch's finished rows and said
+	 *  "All 12 runs finished" in 3 s). */
+	by?: { experiment: string; versions: string[]; sentAt: number; before?: ReadonlySet<string> | readonly string[] },
+	/** The states this batch showed at the last read; none goes back. */
+	prev?: readonly BatchRunState[],
+	L: AppWords = NORMAL_WORDS,
 ): BatchProgress {
 	const taken = new Set<string>();
+	const before = new Set(by?.before ?? []);
 	const sec = (v: number | string | undefined) => (typeof v === "number" ? v : v ? Date.parse(v) / 1000 : NaN);
 	const runs = intents.map((id, i) => {
 		let row = rows.find((r) => r.req_id === id || r.req_id.startsWith(`${id}:`));
 		if (!row && by) {
 			const v = by.versions[i];
-			row = rows.find((r) => !taken.has(r.req_id) && r.experiment_id === by.experiment && (r.branch_label === v || r.variant_id === v)
-				&& !(sec(r.submitted_at) < by.sentAt - 120));
+			row = rows.find((r) => !taken.has(r.req_id) && !before.has(r.req_id) && r.experiment_id === by.experiment && (r.branch_label === v || r.variant_id === v)
+				// Clock slack only: a row older than this was asked for before the press.
+				&& !(sec(r.submitted_at) < by.sentAt - 15));
 		}
 		if (row) taken.add(row.req_id);
 		const st = (row?.state || "").toLowerCase();
-		const state: BatchRunState = /^(done|succeeded|success|completed)$/.test(st) ? "done"
-			: /^(failed|error|cancelled|canceled|dead)$/.test(st) ? "failed"
+		let state: BatchRunState = /^(done|succeeded|success|completed)$/.test(st) ? "done"
+			: /^(cancelled|canceled)$/.test(st) ? "cancelled"
+			: /^(failed|error|dead)$/.test(st) ? "failed"
 			: /^(running|claimed|dispatched|started|in_progress)$/.test(st) ? "running" : "waiting";
+		// A queue row that finished but carries an error is a failed run, not a finished one.
+		if (state === "done" && row?.last_error) state = "failed";
+		const was = prev?.[i];
+		if (was && RANK[was] > RANK[state]) state = was;
 		return { label: labels[i] ?? row?.branch_label ?? id, state, err: row?.last_error || null };
 	});
 	const n = (s: BatchRunState) => runs.filter((r) => r.state === s).length;
-	const waiting = n("waiting"), running = n("running"), done = n("done"), failed = n("failed");
+	const waiting = n("waiting"), running = n("running"), done = n("done"), failed = n("failed"), cancelled = n("cancelled");
 	const total = runs.length;
 	const finished = total > 0 && waiting + running === 0;
 	const lastError = runs.find((r) => r.state === "failed" && r.err)?.err ?? null;
-	const runsWord = (k: number) => `${k} run${k === 1 ? "" : "s"}`;
+	const runsWord = (k: number) => L.n(k, "run");
+	const err = lastError ? `: ${lastError}` : ".";
 	const text = finished
-		? failed === 0 ? `All ${runsWord(total)} finished — results added.`
-			: done === 0 ? `${failed === 1 ? "The run" : `All ${runsWord(failed)}`} failed${lastError ? `: ${lastError}` : "."}`
-			: `${done} finished, ${failed} failed${lastError ? `: ${lastError}` : "."}`
-		: running > 0 ? `Running ${running} of ${total}${waiting ? ` · ${waiting} waiting` : ""}${done ? ` · ${done} done` : ""}`
-		: done > 0 ? `${done} of ${total} done · ${waiting} waiting for a free machine`
+		? failed === 0 && cancelled === 0 ? `All ${runsWord(total)} finished — results added.`
+			: done === 0 && cancelled === 0 ? `${failed === 1 ? `The ${L.one("run")}` : `All ${runsWord(failed)}`} failed${err}`
+			: done === 0 && failed === 0 ? `${cancelled === 1 ? `The ${L.one("run")} was` : `All ${runsWord(cancelled)} were`} cancelled.`
+			: `${[done ? `${done} finished` : "", failed ? `${failed} failed` : "", cancelled ? `${cancelled} cancelled` : ""].filter(Boolean).join(", ")}${failed ? err : "."}`
+		: running > 0 ? `Running ${running} of ${total}${waiting ? ` · ${waiting} waiting` : ""}${done ? ` · ${done} done` : ""}${failed ? ` · ${failed} failed` : ""}${cancelled ? ` · ${cancelled} cancelled` : ""}`
+		: done + failed + cancelled > 0 ? `${done + failed + cancelled} of ${total} done · ${waiting} waiting for a free machine`
 		: `${runsWord(total)} queued — waiting for a free machine`;
-	return { runs: runs.map(({ label, state }) => ({ label, state })), waiting, running, done, failed, finished, lastError, text };
+	return { runs: runs.map(({ label, state }) => ({ label, state })), waiting, running, done, failed, cancelled, finished, lastError, text };
 }
 
 // ── a version (arm), in words ───────────────────────────────────────────
@@ -400,7 +461,8 @@ export function batchProgress(
 export interface VersionInfo {
 	id: string;
 	label: string;
-	/** "winning" | "leading" | "current" | "not run yet" | "trying" | "can't tell apart". */
+	/** "winning" | "leading" | "current" | "not run yet" | "done" | "can't tell apart". A version with a result and nothing
+	 *  more to say is "done" (R15: it read "trying" beside its own number); a run going now is said by the List ("running now"). */
 	tag: string;
 	tone: Tone;
 	/** "357 results · avg 121,610.6 ticks" */
@@ -434,18 +496,39 @@ function armOf(e: MeExperiment, id: string) {
  *  humanised id. */
 export function versionLabel(e: MeExperiment, id: string): string {
 	const base = baselineArm(e);
-	return titleOf(e, id) || setupWords(e, id) || (id === base && /^(current|baseline)$/i.test(id) ? "Current version" : humanId(id));
+	return titleOf(e, id) || setupWords(e, id) || (id === base && /^(current|baseline)$/i.test(id) ? `Current ${e.version_word ?? "version"}` : humanId(id));
 }
 
-/** The words New experiment wrote for a version, "GPU = protocol-v1.21" — not
- *  "Profile protocol v1 21" from its id (2026-12-07). Only that short form; a grid
+/** An app's own word on the one label the page writes itself: "Current version" → "Current attempt" (`versionLabel`).
+ *  A field of its own, never a title on the arm: an arm's fields are sent with a run. */
+export function withVersionWords(exps: MeExperiment[], L: AppWords): MeExperiment[] {
+	if (!L.has("version")) return exps;
+	return exps.map((e) => ({ ...e, version_word: L.one("version") }));
+}
+
+/** An app that names its experiments (`ui.labels.experiment`) uses them to track Claude Code work: one with no results
+ *  stands where its terminal and pull requests stand, not where its workflow's runs do. The server's reasons for the
+ *  zero ("no workflow runs it", "records no results") are about measuring, so they go too. One with results or rows of
+ *  its own keeps its own words. */
+export function withWorkStatus(exps: MeExperiment[], L: AppWords, statusOf: (id: string) => NonNullable<MeExperiment["work_status"]>): MeExperiment[] {
+	if (!L.has("experiment")) return exps;
+	return exps.map((e) => (e.n_results || (e.n_rows_total ?? 0) > 0 ? e
+		: { ...e, work_status: statusOf(e.id), unfed: false, starved: false, unrecorded: false, n_zero_reason: undefined }));
+}
+
+/** The words New experiment wrote for a version, "protocol-v1.21 · GPU" (written "GPU = protocol-v1.21"; value first since
+ *  2026-12-18) — not "Profile protocol v1 21" from its id (2026-12-07). Only that short form; a grid
  *  version ("Max concurrency = 8 · Model = llm-0.6b", 2026-12-14) reads "Max concurrency 8 · model llm-0.6b". */
 function setupWords(e: MeExperiment, id: string): string {
 	const d = armOf(e, id)?.description;
 	if (typeof d !== "string") return "";
 	const grid = gridPairs(d);
-	if (grid) return gridLabel(grid);
-	return d.length <= 48 && /^[^=\n]{1,32} = [^\n]+$/.test(d.trim()) ? d.trim() : "";
+	// Only what changed (round 15, tester: "max_conc… ×3 can't be told apart"): "4 · llm-0.6b"; the setting names are on the experiment (`experimentSettings`).
+	if (grid) return gridValues(grid);
+	// One setting, "GPU memory share = 0.5": the VALUE first ("0.5 · GPU memory share"). Versions of one experiment share the
+	// setting's name, so a cell that cut the label at its width read "GPU memory share…" for every row (R16 Tao UI/UX 5).
+	const one = d.length <= 48 ? /^([^=\n]{1,32}) = ([^\n]+)$/.exec(d.trim()) : null;
+	return one ? `${one[2].trim()} \u00b7 ${one[1].trim()}` : "";
 }
 
 function titleOf(e: MeExperiment, id: string): string {
@@ -486,11 +569,20 @@ export function settingRows(arm: Record<string, unknown> | undefined): Array<[st
  *  run that names none belongs here when it ran one of its versions (`branch_label`). The same rule as a version's
  *  runs. Runs of the workflow outside any experiment are left out (2026-12-13, operator: "workflow panel don't show
  *  runs, but move them to the experiment panel"). */
-export function runsOfExperiment<T extends { branch_label?: string | null; args?: Record<string, unknown> | null }>(runs: T[], e: MeExperiment): T[] {
+export function runsOfExperiment<T extends { branch_label?: string | null; args?: Record<string, unknown> | null }>(runs: T[], e: MeExperiment, siblings: MeExperiment[] = []): T[] {
 	const ids = new Set(versionsOf(e).map((v) => v.id));
+	// Version names are only unique inside an experiment: a run that names no experiment is this one's only when no
+	// other experiment of the workflow has a version of that name (round 16: a new experiment that copied "c4 · llm-0.6b"
+	// listed every older run of it).
+	const loop = experimentLoop(e);
+	const shared = new Set<string>();
+	for (const o of siblings) {
+		if (o.id === e.id || experimentLoop(o) !== loop) continue;
+		for (const v of versionsOf(o)) if (ids.has(v.id)) shared.add(v.id);
+	}
 	return runs.filter((r) => {
 		const study = typeof r.args?.study === "string" ? r.args.study : "";
-		return study ? study === e.id : !!r.branch_label && ids.has(r.branch_label);
+		return study ? study === e.id : !!r.branch_label && ids.has(r.branch_label) && !shared.has(r.branch_label);
 	});
 }
 
@@ -523,14 +615,15 @@ function versionsOfUncached(e: MeExperiment, tried: string[]): VersionInfo[] {
 		const v = e.variants?.[id];
 		const n = v?.n ?? 0;
 		const gp = e.gate_progress?.[id];
-		let tag = "trying", tone: Tone = "running";
+		let tag = "done", tone: Tone = "idle";
 		// A gated chain says where the version stands before any ranking does:
-		// "stopped at Robustness" is final; "trying" invited another run.
+		// "stopped at Robustness" is final; "passed X" invites another run.
 		if (gp && !gp.passed) { tag = `stopped at ${humanId(gp.reached)}`; tone = "idle"; }
 		else if (!v || n === 0) { tag = gp ? `passed ${humanId(gp.reached)}` : triedSet.has(id) ? "ran, no score" : "not run yet"; tone = gp ? "running" : "idle"; }
-		else if (topTie.includes(id)) { tag = "tied"; tone = "running"; }
-		else if (e.best_variant === id && e.criteria_met && e.comparable !== false) { tag = "winning"; tone = "ok"; }
-		else if (e.best_variant === id && e.comparable !== false) { tag = "leading"; tone = "ok"; }
+		else if (e.ranked ? tiedOf(e).includes(id) : topTie.includes(id)) { tag = "tied"; tone = "running"; }
+		else if (e.ranked?.over.includes(id)) { tag = "over limit"; tone = "failing"; }
+		else if (bestOf(e) === id && e.criteria_met && e.comparable !== false) { tag = "winning"; tone = "ok"; }
+		else if (bestOf(e) === id && e.comparable !== false) { tag = "leading"; tone = "ok"; }
 		else if (tied.has(id)) { tag = "can't tell apart"; tone = "running"; }
 		else if (id === base) { tag = "current"; tone = "idle"; }
 		const avg = v && n ? ` · avg ${fmtMetricValue(v.mean, unit, metric)}` : "";
@@ -745,35 +838,59 @@ export function pathTo(nodes: MapNode[], id: string): Set<string> {
 	return out;
 }
 
+/** How many workflows an app has, as the map counts them everywhere (its status line and its root dot): every
+ *  workflow but helpers. A workflow made from another IS a workflow (three words on the graph, 2026-12-06); the root
+ *  dot left those out, so after "Add a workflow" made My case the header said 6 and the root 5 (2026-12-20 pass). */
+export function workflowCount(workflows: ReadonlyArray<Pick<GraphWorkflow, "helper">>): number {
+	return workflows.filter((w) => !w.helper).length;
+}
+
+/** "6 workflows" — the root dot's line and the status line's first part. */
+export function workflowCountWords(workflows: ReadonlyArray<Pick<GraphWorkflow, "helper">>, L: AppWords = NORMAL_WORDS): string {
+	return L.n(workflowCount(workflows), "workflow");
+}
+
 /** The map's status line, in words. */
-export function mapSummary(exps: MeExperiment[], proposals: Proposal[], workflows: GraphWorkflow[] = [], expsFailed = false): string {
+export function mapSummary(exps: MeExperiment[], proposals: Proposal[], workflows: GraphWorkflow[] = [], expsFailed = false, L: AppWords = NORMAL_WORDS): string {
 	if (workflows.length) {
 		// Three words on the graph (2026-12-06): workflow, experiment, run. A
 		// workflow made from another is a workflow; an experiment's versions are
 		// its settings, said on its node. Suggestions live in Needs you.
-		const main = workflows.filter((w) => !w.helper);
-		const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
-		const parts = [n(main.length, "workflow")];
+		const parts = [workflowCountWords(workflows, L)];
 		// A failed read is not "0 experiments".
-		if (expsFailed) parts.push("experiments didn't load");
-		else if (exps.length) parts.push(n(exps.length, "experiment"));
-		void proposals;
+		if (expsFailed) parts.push(`${L.many("experiment")} didn't load`);
+		else if (exps.length) parts.push(L.n(exps.length, "experiment"));
+		// An app with its own word for suggestions draws them on the map, so they are counted here too.
+		const waiting = L.has("suggested") ? proposals.filter((p) => !exps.some((e) => e.id === p.id)).length : 0;
+		if (waiting) parts.push(L.n(waiting, "suggested"));
 		return parts.join(" · ");
 	}
 	const all = exps.flatMap((e) => versionsOf(e));
 	const versions = all.length;
 	const tried = all.filter((v) => v.tag !== "not run yet").length;
 	const sug = proposals.filter((p) => !exps.some((e) => e.id === p.id)).length;
-	const triedWords = tried === versions ? `${versions} version${versions === 1 ? "" : "s"} tried` : tried === 0 ? `${versions} version${versions === 1 ? "" : "s"}, none tried yet` : `${tried} of ${versions} versions tried`;
-	const parts = [`${exps.length} experiment${exps.length === 1 ? "" : "s"}`, triedWords];
-	if (sug) parts.push(`${sug} suggested`);
+	const triedWords = tried === versions ? `${L.n(versions, "version")} tried` : tried === 0 ? `${L.n(versions, "version")}, none tried yet` : `${tried} of ${versions} ${L.many("version")} tried`;
+	const parts = [L.n(exps.length, "experiment"), triedWords];
+	if (sug) parts.push(L.has("suggested") ? L.n(sug, "suggested") : `${sug} suggested`);
 	return parts.join(" · ");
 }
 
 /** What an experiment tries, said on its node: "Max concurrency" and its
  *  values, the leader marked — when every version reads "<setting> = <value>"
  *  (New experiment writes that); else each version's own label. */
-export function experimentSettings(e: MeExperiment): { setting: string | null; grid?: boolean; values: Array<{ id: string; text: string; tag: string; value?: string }> } {
+type Settings = { setting: string | null; grid?: boolean; values: Array<{ id: string; text: string; tag: string; value?: string }> };
+const settingsCache = new WeakMap<MeExperiment, Settings>();
+/** Per experiment object, like `versionsOf`: the map asked for it once a render, for every experiment, and a 550-version
+ *  experiment's grid of words is not cheap. Callers only read it. */
+export function experimentSettings(e: MeExperiment): Settings {
+	const hit = settingsCache.get(e);
+	if (hit) return hit;
+	const out = experimentSettingsUncached(e);
+	settingsCache.set(e, out);
+	return out;
+}
+
+function experimentSettingsUncached(e: MeExperiment): Settings {
 	const vs = versionsOf(e);
 	// A grid of two settings (2026-12-14): "Max concurrency × Model", each version "8 × llm-0.6b".
 	const grids = vs.map((v) => gridPairs(v.description));
@@ -793,20 +910,20 @@ export function experimentSettings(e: MeExperiment): { setting: string | null; g
 /** When versions can't be compared: what differed between them and what to
  *  do about it, in words — "measured 18 different ways" alone told a reader
  *  nothing they could act on (first-glance test, 2026-11-25). */
-export function comparabilityNote(e: MeExperiment): string | null {
+export function comparabilityNote(e: MeExperiment, L: AppWords = NORMAL_WORDS): string | null {
 	if (e.comparable !== false) return null;
 	const dims = (e.compare_within || []).map((d) => humanId(d).toLowerCase());
 	const what = dims.length ? `They differ in ${dims.join(" and ")}` : "They ran under different setups";
-	return `${what}, so a gap between them may come from the setup rather than the version. To compare them, run every version under the same setup.`;
+	return `${what}, so a gap between them may come from the setup rather than the ${L.one("version")}. To compare them, run every ${L.one("version")} under the same setup.`;
 }
 
 /** A workflow's state in words, from its row (no extra request per dot). */
-export function rowStatus(row?: MeWorkflowRow): { text: string; tone: "ok" | "failing" | "running" | "idle" | "attention" } {
+export function rowStatus(row?: MeWorkflowRow, L: AppWords = NORMAL_WORDS): { text: string; tone: "ok" | "failing" | "running" | "idle" | "attention" } {
 	if (!row) return { text: "Hasn't run yet", tone: "idle" };
 	if (row.running) return { text: "Running now", tone: "running" };
 	if (!row.last_run_ts) return { text: "Hasn't run yet", tone: "idle" };
 	const ago = fmtAgo(row.last_run_ts);
 	const v = rowVersionFailure(row);
-	if (v) return { text: `${humanId(v)} failed ${ago} — that version only`, tone: "attention" };
-	return row.last_run_ok === false ? { text: `Last run failed ${ago}`, tone: "failing" } : { text: `Last run succeeded ${ago}`, tone: "ok" };
+	if (v) return { text: `${humanId(v)} failed ${ago} — that ${L.one("version")} only`, tone: "attention" };
+	return row.last_run_ok === false ? { text: `Last ${L.one("run")} failed ${ago}`, tone: "failing" } : { text: `Last ${L.one("run")} succeeded ${ago}`, tone: "ok" };
 }

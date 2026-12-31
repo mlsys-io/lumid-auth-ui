@@ -19,6 +19,8 @@ import { me, MeApiError, type MeRunDetail } from "@/api/me";
 import { setStudioSelection } from "@/components/StudioContext";
 import { appTitle } from "@/components/workflow/AppCard";
 import AskAbout from "@/components/AskAbout";
+import ClaudeCodeButton from "@/components/claude-code/ClaudeCodeButton";
+import { refForRun } from "@/lib/claude-code";
 import RunDagCanvas from "@/components/workflow/RunDagCanvas";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -93,7 +95,7 @@ function LegacyRunDetail() {
 		<div className="space-y-4">
 			<BackLink detail={detail} />
 
-			<header className="flex items-baseline justify-between">
+			<header className="flex flex-wrap items-baseline justify-between gap-y-2">
 				<div>
 					<h1 className="text-title font-medium flex items-center gap-2">
 						<Activity className="w-5 h-5 text-gold-600" />
@@ -103,7 +105,7 @@ function LegacyRunDetail() {
 						run · {run_id}
 					</p>
 				</div>
-				<div className="flex items-center gap-2">
+				<div className="flex flex-wrap items-center gap-2">
 					<AskAbout
 						prompt={detail.summary && (detail.summary as any).ok === false
 							? "Why did this run fail, and how do I fix it?"
@@ -112,6 +114,9 @@ function LegacyRunDetail() {
 							? { app: detail.app, loop: detail.loop, run_id, cycle: { app: detail.app, loop: detail.loop, ts: run_id.split(":").pop() || run_id } }
 							: { run_id }}
 					/>
+					<ClaudeCodeButton
+						claudeRef={detail.app && detail.loop ? refForRun(detail.app, detail.loop, detail.ts || run_id.split(":").pop() || run_id) : null}
+						label="Open this run in Claude Code" />
 					<RunActions detail={detail} onChanged={load} />
 				</div>
 			</header>

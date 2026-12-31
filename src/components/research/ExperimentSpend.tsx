@@ -42,11 +42,12 @@ export default function ExperimentSpend({ app, e, steps, rows: given, chart = tr
 	const labels = new Map(versionsOf(e).map((v) => [v.id, v.label]));
 	const label = (v: string) => labels.get(v) || humanId(v);
 	const metric = e.metric?.name || e.metric_name || "";
+	const over = useMemo(() => new Set(e.ranked?.over ?? []), [e.ranked]);
 	const hib = !(e.higher_is_better === false || e.metric?.higher_is_better === false);
 	if (!rows || !rows.length) return <SpendLine usage={usage} instruments={instruments} className="pt-1" />;
 	return (
 		<div className={chart ? "space-y-5" : "space-y-2"} data-testid="experiment-spend">
-			{metric && <ProgressPerSpend steps={steps} rows={rows} metric={metric} higherIsBetter={hib} label={label} usage={usage} wordsOnly={!chart} />}
+			{metric && <ProgressPerSpend steps={steps} rows={rows} metric={metric} higherIsBetter={hib} label={label} usage={usage} exclude={over} wordsOnly={!chart} />}
 			<StepAgreement steps={steps} rows={rows} label={label} />
 			<SpendLine usage={usage} instruments={instruments} rows={rows} />
 			<DiscardedList app={app} experiment={e.id} rows={rows} label={label} />

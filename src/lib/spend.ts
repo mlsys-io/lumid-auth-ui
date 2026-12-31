@@ -21,6 +21,7 @@
 // Pure functions only; every word the UI shows about spend is made here.
 
 import type { MeExperimentRow } from "@/api/me";
+import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 
 /** One run's (or one measurement's) usage, as the contract names it. */
 export interface Usage {
@@ -107,11 +108,12 @@ export function notionalPart(u: Usage): number {
 }
 
 /** Dollars with "notional" on the notional part only:
- *  "$0.03 notional" · "$1.49" · "$1.52 ($0.03 of it notional)". */
+ *  "$0.03 (not charged)" · "$1.49" · "$1.52 ($0.03 of it notional)". */
 export function dollarWords(total: number, notional: number): string {
 	if (!(total > 0)) return "$0";
 	const n = Math.max(0, Math.min(total, notional));
-	if (total - n < 0.005) return `${dollars(total)} notional`;
+	// All notional: nothing is billed. Say so ("is this charged to me?", round 15).
+	if (total - n < 0.005) return `${dollars(total)} (not charged)`;
 	if (n < 0.005) return dollars(total);
 	return `${dollars(total)} (${dollars(n)} of it notional)`;
 }
@@ -198,6 +200,10 @@ export function deviceWords(s: Pick<Spend, "gpu_s" | "cpu_s" | "gpu_by_type">): 
 	return parts.join(" · ");
 }
 
+/** "Every result was reused" is a claim about ALL the runs: a run nobody metered (a fresh device run whose usage has
+ *  not landed) may not hide behind it, or the line says "free, all reused" beside that run's own "4 GPU-min" (round 15). */
+const allReused = (s: Pick<Spend, "runs" | "metered" | "reused">): boolean => s.metered > 0 && s.reused === s.metered && s.runs === s.metered;
+
 /** One line for a total: device-minutes, then notional dollars, then what
  *  reuse saved. Honest about runs nobody metered. */
 export function spendWords(s: Spend): string {
@@ -206,7 +212,8 @@ export function spendWords(s: Spend): string {
 	const dev = deviceWords(s);
 	const parts: string[] = [];
 	if (dev) parts.push(dev);
-	else if (s.reused === s.metered) parts.push("Free — every result was reused");
+	else if (allReused(s)) parts.push("Free — every result was reused");
+	else if (s.reused > 0 && s.reused === s.metered) parts.push(`${s.reused} ${s.reused === 1 ? "result" : "results"} reused`);
 	if (s.cost_usd > 0) parts.push(dollarWords(s.cost_usd, s.notional_usd));
 	const saved = s.saved_gpu_s > 0 ? deviceTime(s.saved_gpu_s).replace(/ (min|s|h)$/, " GPU-$1") : s.saved_cpu_s > 0 ? deviceTime(s.saved_cpu_s).replace(/ (min|s|h)$/, " CPU-$1") : "";
 	if (s.reused && saved) parts.push(`reuse saved ${saved}`);
@@ -359,6 +366,8 @@ export function pressWords(input: {
 	usage?: MeUsage | null;
 	/** "GPU sandbox" — what the runs go through, in words. */
 	through?: string;
+	/** The app's own words (lib/app-labels). */
+	words?: AppWords;
 	/** Says what runs instead of "Run N versions": "Run Screen once". */
 	what?: string;
 	/** GPU measurements in the last 24 h (`gpuMeasurementsToday`) and the daily cap, when known. */
@@ -367,7 +376,7 @@ export function pressWords(input: {
 	instruments?: string[];
 }): { text: string; blocked: boolean; spends: boolean } {
 	const n = Math.max(0, Math.floor(input.runs));
-	const runs = `${n} ${n === 1 ? "version" : "versions"}`;
+	const runs = (input.words ?? NORMAL_WORDS).n(n, "version");
 	const head = input.what ?? (input.through ? `Run ${runs} through ${input.through}` : `Run ${runs}`);
 	const e = input.estimate;
 	if (!e || !((e.gpu_s ?? 0) > 0 || (e.cpu_s ?? 0) > 0 || (e.cost_usd ?? 0) > 0)) return { text: head, blocked: false, spends: false };
@@ -380,7 +389,7 @@ export function pressWords(input: {
 	let cost: string;
 	if (leadUsd) {
 		const each = dollarWords(per.cost_usd, perNotional);
-		cost = n > 1 ? `${each} a version, ${dollars(total.cost_usd)} in all` : each;
+		cost = n > 1 ? `${each} ${(input.words ?? NORMAL_WORDS).a("version")}, ${dollars(total.cost_usd)} in all` : each;
 		if (total.gpu_s > 0) cost += ` · ${deviceWords(total)}`;
 	} else {
 		cost = deviceWords(total) || dollarWords(total.cost_usd, total.notional_usd);
@@ -484,7 +493,7 @@ export function weekSpendWords(s: Spend): string | null {
 	const dev = deviceWords(s);
 	if (dev) parts.push(dev);
 	if (s.cost_usd >= 0.005) parts.push(dollarWords(s.cost_usd, s.notional_usd));
-	if (!parts.length) return s.reused === s.metered ? "Free this week — every result was reused" : null;
+	if (!parts.length) return allReused(s) ? "Free this week — every result was reused" : null;
 	return `${parts.join(" · ")} this week`;
 }
 

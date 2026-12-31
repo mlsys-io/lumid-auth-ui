@@ -9,8 +9,14 @@
 // logs"), and a per-case drill of per-question latest scores.
 // Honest empty states; no synthetic data, ever.
 
+import { useAppWords } from "@/hooks/useAppWords";
+import { useTrackedExperiments } from "@/hooks/useTerminals";
+import { WORK_TONE } from "@/components/research/WorkStatus";
+import type { AppWords } from "@/lib/app-labels";
+import ClaudeCodeButton from "@/components/claude-code/ClaudeCodeButton";
+import { refForExperiment } from "@/lib/claude-code";
 import { comparabilityNote } from "@/lib/research-map";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SpiralOverlay } from "@/components/BrandLoader";
 import {
 	FlaskConical, ChevronDown, ChevronRight, Loader2, TrendingUp, TrendingDown, AlertTriangle,
@@ -81,25 +87,26 @@ function expLoop(e: MeExperiment): string {
  *  collapse): the workflow page, one link per arm filtered to it, and the
  *  latest run. */
 function ExperimentRunLinks({ app, e }: { app: string; e: MeExperiment }) {
+	const L = useAppWords(app);
 	const loop = expLoop(e);
 	const runs = useArmRuns(app, loop);
 	if (!loop) return null;
 	const armIds = [...new Set([...(e.arms || []).map((a) => String(a.id)), ...Object.keys(runs?.arms || {})])];
 	return (
 		<div className="flex items-center gap-x-2.5 gap-y-1 flex-wrap px-4 pb-2.5 -mt-1 text-micro">
-			<Link to={workflowPath(app, loop)} className="text-gold-700 hover:underline font-medium" title={`The ${loop} workflow's runs`}>
-				Runs of {loop}{runs?.all ? ` (${runs.all.n})` : ""} →
+			<Link to={workflowPath(app, loop)} className="text-gold-700 hover:underline font-medium" title={`The ${loop} ${L.one("workflow")}'s ${L.many("run")}`}>
+				{L.Many("run")} of {loop}{runs?.all ? ` (${runs.all.n})` : ""} →
 			</Link>
 			{armIds.map((id) => (
 				<Link key={id} to={workflowPath(app, loop, { arm: id })} className="font-mono text-ink-600 hover:text-ink-900 hover:underline"
-					title={`Runs of experiment "${id}"`}>
+					title={`${L.Many("run")} of ${L.one("experiment")} "${id}"`}>
 					{id}{runs?.arms[id] ? ` · ${runs.arms[id].n}` : " · 0"}
 				</Link>
 			))}
 			{runs?.all && (
 				<Link to={runPath(app, loop, runs.all.latest)} className={cn("hover:underline", runs.all.latestOk ? "text-ink-600" : "text-brick-600")}
-					title="Open the latest run of this workflow">
-					latest run{runs.all.latestOk ? "" : " (failed)"}
+					title={`Open the latest ${L.one("run")} of this ${L.one("workflow")}`}>
+					latest {L.one("run")}{runs.all.latestOk ? "" : " (failed)"}
 				</Link>
 			)}
 		</div>
@@ -261,6 +268,7 @@ function ArmRunStatus(
  * card is not a toolbar.
  */
 function ControlMenu({ app, e, onDone }: { app: string; e: MeExperiment; onDone: () => void }) {
+	const L = useAppWords(app);
 	const [open, setOpen] = useState(false);
 	const [busy, setBusy] = useState("");
 	const [err, setErr] = useState("");
@@ -304,7 +312,7 @@ function ControlMenu({ app, e, onDone }: { app: string; e: MeExperiment; onDone:
 			};
 			if (confirmText[op] && !window.confirm(confirmText[op])) { setBusy(""); return; }
 			if (op === "fork") {
-				const id = window.prompt("New experiment id — the original is left untouched.");
+				const id = window.prompt(`New ${L.one("experiment")} id — the original is left untouched.`);
 				if (!id?.trim()) { setBusy(""); return; }
 				extra = { ...extra, new_id: id.trim() };
 			}
@@ -323,7 +331,7 @@ function ControlMenu({ app, e, onDone }: { app: string; e: MeExperiment; onDone:
 			["Conclude", "done — record the verdict", () => run("conclude")],
 			["Archive", "done and out of the way", () => run("archive")],
 			["Checkpoint…", "fence the rows so far; they stay on disk", () => run("checkpoint")],
-			["Fork…", "same metric and scope, new experiments, original untouched", () => run("fork")],
+			["Fork…", `same metric and scope, new ${L.many("experiment")}, original untouched`, () => run("fork")],
 		];
 	items.push(["Revert", "restore the definition before the last change", () => run("revert")]);
 
@@ -334,8 +342,8 @@ function ControlMenu({ app, e, onDone }: { app: string; e: MeExperiment; onDone:
 			    so a user looking for a way to fork an experiment reported that
 			    no such button existed, tried three times, and gave up
 			    (2026-09-15). The actions were there; nothing said so. */}
-			<button type="button" aria-label="experiment controls"
-				title="Conclude, archive, checkpoint, fork or revert this experiment"
+			<button type="button" aria-label={`${L.one("experiment")} controls`}
+				title={`Conclude, archive, checkpoint, fork or revert this ${L.one("experiment")}`}
 				onClick={(ev) => { ev.stopPropagation(); setOpen((o) => !o); }}
 				className="px-1.5 py-0.5 rounded text-micro text-ink-600 hover:bg-ink-100 hover:text-ink-700 leading-none whitespace-nowrap">
 				Actions <span aria-hidden="true">⌄</span>
@@ -373,6 +381,8 @@ function VerdictChip({ e }: { e: MeExperiment }) {
 	// declared name is right and patience is still not the fix. Both are
 	// amber and both carry the reason on hover; only the label differs, so
 	// the badge never claims a diagnosis the server did not make.
+	if (!e.n_results && e.work_status)
+		return <span className={cn("px-2 py-0.5 rounded-full text-micro border border-ink-200 bg-ink-50 font-medium", WORK_TONE[e.work_status.tone])}>{e.work_status.text}</span>;
 	if (!e.n_results && e.n_zero_reason)
 		return <span className="px-2 py-0.5 rounded-full text-micro border bg-ember-50 text-ember-800 border-ember-200 font-medium" title={e.n_zero_reason}>{e.unrecorded ? "measures it, records nothing" : "metric mismatch"}</span>;
 	if (!e.n_results)
@@ -538,6 +548,7 @@ function CasesTable({ app, expId, loop, cases }: { app: string; expId: string; l
 // the app's own run queue → the scheduler's drain), so the queue's back-pressure
 // applies and a chat dispatch and a click land identically.
 function ArmsBlock({ app, e }: { app: string; e: MeExperiment }) {
+	const L = useAppWords(app);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [sent, setSent] = useState<Record<string, string>>({});
 	const [sentAt, setSentAt] = useState<Record<string, number>>({});
@@ -605,7 +616,11 @@ function ArmsBlock({ app, e }: { app: string; e: MeExperiment }) {
 	if (arms.length === 0) return null;
 	return (
 		<div>
-			<div className="text-micro uppercase tracking-wide font-semibold text-ink-600 mb-1.5">Versions</div>
+			<div className="mb-1.5 flex items-center gap-2">
+				<div className="text-micro uppercase tracking-wide font-semibold text-ink-600">{L.Many("version")}</div>
+				<span className="ml-auto" />
+				<ClaudeCodeButton claudeRef={refForExperiment(app, e.id)} label={`Open this ${L.one("experiment")} in Claude Code`} className="h-6 w-6" />
+			</div>
 			<div className="rounded-lg border border-ink-200 bg-card divide-y divide-ink-50">
 				{arms.map((a) => {
 					const id = String(a.id);
@@ -627,7 +642,7 @@ function ArmsBlock({ app, e }: { app: string; e: MeExperiment }) {
 									<span className="text-micro font-mono text-ink-700 truncate">{id}</span>
 									{isBaseline && <span className="text-micro text-ink-600">baseline</span>}
 									{seen
-										? <span className="text-micro text-ink-600 tabular-nums">· {seen.n} run{seen.n === 1 ? "" : "s"}</span>
+										? <span className="text-micro text-ink-600 tabular-nums">· {L.n(seen.n, "run")}</span>
 										: <span className="text-micro text-plum-600">· never run</span>}
 								</div>
 								{a.description && <div className="text-micro text-ink-600 truncate">{String(a.description)}</div>}
@@ -636,22 +651,23 @@ function ArmsBlock({ app, e }: { app: string; e: MeExperiment }) {
 								{loop && (
 									<div className="flex items-center gap-2 mt-0.5 text-micro">
 										<Link to={workflowPath(app, loop, { arm: id })} className="text-gold-700 hover:underline"
-											title={`The ${loop} runs of experiment "${id}"`}>
-											{armRuns?.[id] ? `${armRuns[id].n} run${armRuns[id].n === 1 ? "" : "s"} of ${loop} →` : `runs of ${loop} →`}
+											title={`The ${loop} ${L.many("run")} of ${L.one("experiment")} "${id}"`}>
+											{armRuns?.[id] ? `${L.n(armRuns[id].n, "run")} of ${loop} →` : `${L.many("run")} of ${loop} →`}
 										</Link>
 										{armRuns?.[id] && (
 											<Link to={runPath(app, loop, armRuns[id].latest)}
 												className={cn("hover:underline", armRuns[id].latestOk ? "text-ink-600" : "text-brick-600")}
-												title="Open this version's latest run">
-												latest run{armRuns[id].latestOk ? "" : " (failed)"}
+												title={`Open this ${L.one("version")}'s latest ${L.one("run")}`}>
+												latest {L.one("run")}{armRuns[id].latestOk ? "" : " (failed)"}
 											</Link>
 										)}
 									</div>
 								)}
 							</div>
+							<ClaudeCodeButton claudeRef={refForExperiment(app, e.id, id)} label={`Open ${L.one("version")} ${id} in Claude Code`} className="h-6 w-6" />
 							{!runnable ? (
 								<span className="text-micro text-ink-600 whitespace-nowrap"
-									title="This version declares no configuration to apply, so there is nothing to run — it is measured from the runs you already make.">
+									title={`This ${L.one("version")} declares no configuration to apply, so there is nothing to run — it is measured from the ${L.many("run")} you already make.`}>
 									measured passively
 								</span>
 							) : sent[id] ? (
@@ -670,12 +686,12 @@ function ArmsBlock({ app, e }: { app: string; e: MeExperiment }) {
 									disabled={!loop || busy === id}
 									onClick={() => run(id, a)}
 									title={!loop
-										? "This study is attached to no workflow, so there is nowhere to run it"
+										? `This ${L.one("experiment")} is attached to no ${L.one("workflow")}, so there is nowhere to run it`
 										: needsSubject
-											? "This run needs a subject the button cannot know — the chat asks for it, then runs it"
+											? `This ${L.one("run")} needs a subject the button cannot know — the chat asks for it, then runs it`
 											: seen
-												? `Runs one more cycle of ${loop} with this experiment's config`
-												: `Runs one cycle of ${loop} with this experiment's config`}
+												? `Runs one more cycle of ${loop} with this ${L.one("experiment")}'s config`
+												: `Runs one cycle of ${loop} with this ${L.one("experiment")}'s config`}
 									className={cn(
 										"px-2 py-1 rounded-md text-micro font-medium border whitespace-nowrap transition-colors",
 										loop
@@ -695,7 +711,7 @@ function ArmsBlock({ app, e }: { app: string; e: MeExperiment }) {
 			</div>
 			{!loop && (
 				<div className="mt-1 text-micro text-ember-700">
-					Attached to no workflow — name it in a workflow's <span className="font-mono">engine.experiment</span> before it can run.
+					Attached to no {L.one("workflow")} — name it in {L.a("workflow")}'s <span className="font-mono">engine.experiment</span> before it can run.
 				</div>
 			)}
 			{err && <div className="mt-1 text-micro text-brick-600">{err}</div>}
@@ -703,9 +719,12 @@ function ArmsBlock({ app, e }: { app: string; e: MeExperiment }) {
 	);
 }
 
-export function ExperimentCard({ app, e, showApp = false, onChanged }: { app: string; e: MeExperiment; showApp?: boolean; onChanged?: () => void }) {
+export function ExperimentCard({ app, e: served, showApp = false, onChanged }: { app: string; e: MeExperiment; showApp?: boolean; onChanged?: () => void }) {
 	// Which card is open is URL state (?exp=<id>), so an opened experiment is a
 	// link and survives a reload.
+	const L = useAppWords(app);
+	const one = useMemo(() => [served], [served]);
+	const [e] = useTrackedExperiments(app, one, L);
 	const [params, setParams] = useSearchParams();
 	const open = params.get("exp") === e.id;
 	const setOpen = (v: boolean) => {
@@ -748,7 +767,7 @@ export function ExperimentCard({ app, e, showApp = false, onChanged }: { app: st
 						const neverRun = (e.arms || []).filter((a) => !(e.variants || {})[String(a.id)]).length;
 						return (
 							<span className="px-1.5 py-0.5 rounded-full text-micro border bg-plum-50/60 text-plum-700 border-plum-200/60 tabular-nums">
-								{e.arms!.length} version{e.arms!.length === 1 ? "" : "s"}{neverRun > 0 ? ` · ${neverRun} never run` : ""}
+								{L.n(e.arms!.length, "version")}{neverRun > 0 ? ` · ${neverRun} never run` : ""}
 							</span>
 						);
 					})()}
@@ -776,17 +795,17 @@ export function ExperimentCard({ app, e, showApp = false, onChanged }: { app: st
 				</div>
 				{e.unfed && (
 					<div className="mt-1.5 text-micro text-ember-800 bg-ember-50 border border-ember-200 rounded-lg px-2 py-1">
-						Nothing can record into this experiment yet — {e.unfed_reason || "no workflow feeds it"}.
+						Nothing can record into this {L.one("experiment")} yet — {e.unfed_reason || `no ${L.one("workflow")} feeds it`}.
 					</div>
 				)}
 				{e.starved && !e.unfed && (
 					<div className="mt-1.5 text-micro text-ember-800 bg-ember-50 border border-ember-200 rounded-lg px-2 py-1">
-						Its workflow is not recording — {e.starved_reason || "the workflow that feeds it has not run"}.
+						Its {L.one("workflow")} is not recording — {e.starved_reason || `the ${L.one("workflow")} that feeds it has not run`}.
 					</div>
 				)}
 				{e.state_stale && (
 					<div className="mt-1.5 text-micro text-ember-800 bg-ember-50 border border-ember-200 rounded-lg px-2 py-1">
-						State predates the current metric (it measured {(e.state_metric || "another metric").replace(/_/g, " ")}) — updates on this experiment's next run.
+						State predates the current metric (it measured {(e.state_metric || "another metric").replace(/_/g, " ")}) — updates on this {L.one("experiment")}'s next {L.one("run")}.
 					</div>
 				)}
 				{e.criteria_met && e.verdict && (
@@ -806,7 +825,7 @@ export function ExperimentCard({ app, e, showApp = false, onChanged }: { app: st
 						    5 distinct instruments across 1 arms on analyst"); say it in
 						    words, keep the original in the tooltip. */}
 						<span className="line-clamp-2" title={[e.criteria_reason, e.success_criteria ? `success_criteria: ${e.success_criteria}` : ""].filter(Boolean).join(" · ")}>
-							{comparabilityNote(e) ?? criteriaReasonInWords(e.criteria_reason)}
+							{comparabilityNote(e, L) ?? criteriaReasonInWords(e.criteria_reason)}
 						</span>
 						{e.state_updated_at && (
 							<span className="ml-auto flex-shrink-0 text-ink-600 tabular-nums" title={`state computed ${e.state_updated_at}`}>
@@ -827,10 +846,10 @@ export function ExperimentCard({ app, e, showApp = false, onChanged }: { app: st
 				<div className="border-t border-ink-100 px-4 py-3 space-y-3 bg-ink-50/40">
 					{(e.undeclared_variants?.length ?? 0) > 0 && (
 						<div className="rounded-lg border border-ember-200 bg-ember-50/70 px-3 py-2 text-micro text-ember-900">
-							<span className="font-semibold">Results from versions this experiment does not declare:</span>{" "}
+							<span className="font-semibold">Results from {L.many("version")} this {L.one("experiment")} does not declare:</span>{" "}
 							{e.undeclared_variants!.map((v) => <code key={v} className="px-1 rounded bg-card/70 border border-ember-200 mx-0.5">{v}</code>)}
 							<div className="mt-0.5">
-								Their averages are facts and stay below. They cannot win — "best" is a claim about the versions the experiment declared.
+								Their averages are facts and stay below. They cannot win — "best" is a claim about the {L.many("version")} the {L.one("experiment")} declared.
 							</div>
 						</div>
 					)}
@@ -838,10 +857,10 @@ export function ExperimentCard({ app, e, showApp = false, onChanged }: { app: st
 					    any per-arm number below it, so it goes first. */}
 					{e.comparable === false && (
 						<div className="text-micro text-ember-800 bg-ember-50 border border-ember-200 rounded-lg px-2 py-1.5">
-							<span className="font-medium">Not a verdict.</span> These experiments were measured under{" "}
+							<span className="font-medium">Not a verdict.</span> These {L.many("experiment")} were measured under{" "}
 							{e.instruments ?? "several"} different instruments
 							{e.compare_within?.length ? <> (<span className="font-mono">{e.compare_within.join(", ")}</span>)</> : null}
-							, so a ranking would measure the instrument as much as the experiment. The per-experiment means below still hold.
+							, so a ranking would measure the instrument as much as the {L.one("experiment")}. The per-{L.one("experiment")} means below still hold.
 						</div>
 					)}
 					{/* Arms render whether or not anything has run — a never-run arm
@@ -867,9 +886,9 @@ export function ExperimentCard({ app, e, showApp = false, onChanged }: { app: st
 									</div>
 								) : null}
 							</div>
-						) : (
+						) : e.work_status ? null : (
 							<div className="text-xs text-ink-600">
-								Declared, no results yet — they land here when {e.loops?.length ? <span className="font-medium">{e.loops.join(", ")}</span> : "an attached workflow"} next runs.
+								Declared, no results yet — they land here when {e.loops?.length ? <span className="font-medium">{e.loops.join(", ")}</span> : `an attached ${L.one("workflow")}`} next runs.
 							</div>
 						)
 					) : loading ? (
@@ -878,12 +897,12 @@ export function ExperimentCard({ app, e, showApp = false, onChanged }: { app: st
 						<>
 							{variants.length > 0 && (
 								<div>
-									<div className="text-micro uppercase tracking-wide font-semibold text-ink-600 mb-1.5">Versions</div>
+									<div className="text-micro uppercase tracking-wide font-semibold text-ink-600 mb-1.5">{L.Many("version")}</div>
 									<div className="rounded-lg border border-ink-200 bg-card overflow-hidden">
 										<table className="w-full text-micro">
 											<thead>
 												<tr className="text-left text-ink-600 border-b border-ink-100">
-													<th className="px-3 py-1.5 font-medium">version</th>
+													<th className="px-3 py-1.5 font-medium">{L.one("version")}</th>
 													<th className="px-2 py-1.5 font-medium text-right">mean</th>
 													<th className="px-2 py-1.5 font-medium text-right">n</th>
 													<th className="px-2 py-1.5 font-medium text-right">stdev</th>
@@ -893,7 +912,7 @@ export function ExperimentCard({ app, e, showApp = false, onChanged }: { app: st
 													    0.001 apart with a stdev of 0.4 produced a confident
 													    verdict. No second table: the comparison belongs on
 													    the row it is about. */}
-													<th className="px-2 py-1.5 font-medium text-right" title="difference from the best version, with a 95% interval">Δ vs best</th>
+													<th className="px-2 py-1.5 font-medium text-right" title={`difference from the best ${L.one("version")}, with a 95% interval`}>Δ vs best</th>
 													<th className="px-3 py-1.5 font-medium text-right">last</th>
 												</tr>
 											</thead>
@@ -902,7 +921,7 @@ export function ExperimentCard({ app, e, showApp = false, onChanged }: { app: st
 													<tr key={vid} className={cn("border-b border-ink-50 last:border-0", vid === e.best_variant && "bg-gold-50/50")}>
 														<td className="px-3 py-1.5 text-ink-700 font-mono truncate max-w-[180px]">
 															{e.loops?.[0]
-																? <Link to={workflowPath(app, e.dispatch?.loop && e.loops.includes(e.dispatch.loop) ? e.dispatch.loop : e.loops[0], { arm: vid })} className="hover:underline" title={`Runs of arm "${vid}"`}>{vid}</Link>
+																? <Link to={workflowPath(app, e.dispatch?.loop && e.loops.includes(e.dispatch.loop) ? e.dispatch.loop : e.loops[0], { arm: vid })} className="hover:underline" title={`${L.Many("run")} of ${L.has("version") ? L.one("version") : "arm"} "${vid}"`}>{vid}</Link>
 																: vid}{vid === e.best_variant && <span className="ml-1.5 text-micro text-gold-700 font-sans font-medium">best</span>}
 															{e.baseline === vid && <span className="ml-1.5 text-micro text-ink-600 font-sans">baseline</span>}
 														</td>
@@ -940,7 +959,7 @@ export function ExperimentCard({ app, e, showApp = false, onChanged }: { app: st
 								// were (2026-09-15). The honest answer is that the rows do not say.
 								<div className="rounded-lg border border-dashed border-ink-200 bg-card/60 px-3 py-2 text-micro text-ink-600">
 									No per-case breakdown: {e.n_results} result{e.n_results === 1 ? " row was" : " rows were"} recorded
-									without a case id, so which cases ran is not stored. A workflow records one by passing{" "}
+									without a case id, so which cases ran is not stored. {L.A("workflow")} records one by passing{" "}
 									<code className="text-micro">dims.case_id</code> to record_result.
 								</div>
 							) : null}
@@ -963,6 +982,7 @@ export function ExperimentCard({ app, e, showApp = false, onChanged }: { app: st
 export default function ExperimentsPanel({ app, loop, quiet = false }: {
 	app: string; loop?: string; quiet?: boolean;
 }) {
+	const L = useAppWords(app);
 	const [exps, setExps] = useState<MeExperiment[] | null>(null);
 	const [defs, setDefs] = useState<MeStudyDefinition[]>([]);
 	const [nonce, setNonce] = useState(0);
@@ -982,7 +1002,7 @@ export default function ExperimentsPanel({ app, loop, quiet = false }: {
 	}
 	const shown = loop ? exps.filter((e) => e.loops?.includes(loop)) : exps;
 	const pending = loop ? defs.filter((d) => !d.workflow || d.workflow === loop) : defs;
-	const notices = pending.length > 0 && !quiet ? <StudyDefinitionNotices defs={pending} /> : null;
+	const notices = pending.length > 0 && !quiet ? <StudyDefinitionNotices words={L} defs={pending} /> : null;
 	// On a LOOP page the create affordance is PromoteToExperiment, which
 	// already sits there and knows its own loop. This is for the app-wide
 	// surface, which offered no way to create an experiment at all.
@@ -1003,7 +1023,7 @@ export default function ExperimentsPanel({ app, loop, quiet = false }: {
 		if (loop && !quiet) {
 			return (
 				<div className="rounded-lg border border-dashed border-ink-200 bg-card/60 px-3 py-2 text-micro text-ink-600">
-					This workflow is attached to an experiment, but none of the app's experiments match it — the attachment may still name one that was
+					This {L.one("workflow")} is attached to {L.a("experiment")}, but none of the app's {L.many("experiment")} match it — the attachment may still name one that was
 					deleted. Check <code className="text-micro">engine.experiment</code> in
 					the app config.
 				</div>
@@ -1013,7 +1033,7 @@ export default function ExperimentsPanel({ app, loop, quiet = false }: {
 		return (
 			<div className="rounded-xl border border-dashed border-ink-200 bg-card/60 p-8 text-center">
 				<div className="text-sm text-ink-600">
-					No experiments yet. An experiment tests a hypothesis by comparing versions over a dataset or casebook, measured by one number.
+					No {L.many("experiment")} yet. {L.A("experiment")} tests a hypothesis by comparing {L.many("version")} over a dataset or casebook, measured by one number.
 				</div>
 				{/* The old copy ended "declare one under `experiments:` in the app's
 				    config" — hand-edit YAML, app_push, propagate to every tenant.
@@ -1043,18 +1063,18 @@ export default function ExperimentsPanel({ app, loop, quiet = false }: {
 // Studies that are not studies yet: a definition still on its way to the
 // scheduler, or one it refused. The define call answers before the scheduler
 // applies it, so without this a refused study simply never appeared.
-function StudyDefinitionNotices({ defs }: { defs: MeStudyDefinition[] }) {
+function StudyDefinitionNotices({ words: L, defs }: { words: AppWords; defs: MeStudyDefinition[] }) {
 	return (
 		<div className="space-y-1.5">
 			{defs.map((d) => d.status === "failed" ? (
 				<div key={d.intent_id} className="flex items-start gap-1.5 rounded-lg border border-brick-200 bg-brick-50 px-3 py-2 text-micro text-brick-800">
 					<AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" />
-					<span>Experiment <span className="font-semibold">{d.id}</span> was not set up: {d.error}</span>
+					<span>{L.One("experiment")} <span className="font-semibold">{d.id}</span> was not set up: {d.error}</span>
 				</div>
 			) : (
 				<div key={d.intent_id} className="flex items-center gap-1.5 rounded-lg border border-ink-200 bg-card/70 px-3 py-2 text-micro text-ink-600">
 					<Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-					<span>Experiment <span className="font-semibold">{d.id}</span> is being set up…</span>
+					<span>{L.One("experiment")} <span className="font-semibold">{d.id}</span> is being set up…</span>
 				</div>
 			))}
 		</div>
