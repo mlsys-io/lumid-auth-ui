@@ -81,7 +81,7 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 		setBusy(true);
 		try {
 			await me.upsertExperiment(app, {
-				id: p.id, loop, metric, dataset_id: p.dataset_id, kind: p.kind, hypothesis: p.hypothesis,
+				id: p.id, title: p.title?.trim() ? proposalLabel(p) : undefined, loop, metric, dataset_id: p.dataset_id, kind: p.kind, hypothesis: p.hypothesis,
 				success_criteria: p.success_criteria, min_samples: perVersion, arms,
 			});
 			// Go ahead adds the experiment; it runs nothing (a separate press does).
