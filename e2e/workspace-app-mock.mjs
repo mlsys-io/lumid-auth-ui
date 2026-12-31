@@ -68,7 +68,7 @@ const json = (status, body) => ({ status, contentType: 'application/json', body:
 const ok = (data) => json(200, { ret_code: 0, message: 'ok', data });
 
 /** labels: the app sets its own words. routes: identity has the section 12 routes. */
-async function context(b, { width, height, phone = false, dark = false, labels = true, routes = true, open = 'ok', resolve = {} }) {
+async function context(b, { width, height, phone = false, dark = false, labels = true, routes = true, open = 'ok', resolve = {}, exps = EXPS }) {
 	const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
 	const st = { reads: { terminals: 0, work: 0 }, opened: [], open, terminals: structuredClone(TERMINALS), cloud: null, notes: {}, unmocked: new Set(), work: {} };
 	await ctx.addInitScript((isDark) => {
@@ -106,7 +106,7 @@ async function context(b, { width, height, phone = false, dark = false, labels =
 		if (p === '/api/v1/identity/personal-access-tokens') return route.fulfill(ok({ tokens: [] }));
 		if (p === `${M}/apps/${APP}/config`) { const yaml = SPEC + (labels ? LABELS : ''); return route.fulfill(ok({ app: APP, yaml, bytes: yaml.length, sha: 'spec1' })); }
 		if (p === `${M}/workflows`) return route.fulfill(ok({ workflows: AREAS.map(([loop, title]) => ({ slug: `${APP}:${loop}`, kind: 'scheduled', app: APP, loop, name: loop, display_name: title, schedule: '@trigger', definition: { name: loop } })), count: AREAS.length, as_of: iso(0) }));
-		if (p === `${M}/experiments` || p === `${M}/apps/${APP}/experiments`) return route.fulfill(ok({ experiments: EXPS.map((e) => ({ ...e, app: APP })), count: EXPS.length }));
+		if (p === `${M}/experiments` || p === `${M}/apps/${APP}/experiments`) return route.fulfill(ok({ experiments: exps.map((e) => ({ ...e, app: APP })), count: exps.length }));
 		if (p.startsWith(`${M}/apps/${APP}/experiments/`)) { const e = EXPS.find((x) => x.id === p.split('/').pop()); return route.fulfill(e ? ok({ ...e, series: [] }) : json(404, { ret_code: 1404, message: 'no' })); }
 		if (p === `${M}/apps/${APP}/data` && u.searchParams.get('tool') === 'proposals') return route.fulfill(ok({ proposals: PROPOSALS }));
 		if (p === `${M}/cycles`) { const c = CYCLES[u.searchParams.get('loop') || ''] ?? []; return route.fulfill(ok({ cycles: c, count: c.length })); }
@@ -138,7 +138,7 @@ const settle = async (page) => { await page.locator('[data-kind], table, [data-e
 /** What a person can read, and what a screen reader or a hover says. */
 const words = (page) => page.evaluate(() => [document.body.innerText, ...[...document.querySelectorAll('[aria-label],[title],[placeholder]')].map((e) => [e.getAttribute('aria-label'), e.getAttribute('title'), e.getAttribute('placeholder')].filter(Boolean).join(' | '))].join('\n'));
 const VIEWS = [['graph', ''], ['list', '?view=list'], ['flat', '?view=tree'], ['workflow', '?wf=mcp'], ['workflow-empty', '?wf=docs'], ['experiment', '?exp=fix-mcp-memory'], ['experiment-done', '?exp=task-3'], ['run', `/w/mcp/r/${CYCLES.mcp[0].ts}`], ['suggestion', '?suggestion=flaky-login']];
-/** ONLY=<width>-<light|dark> and PART=<one of words, work, delivery, notes, status, switch, cloud, plain> run a piece, so that pieces can run side by side. */
+/** ONLY=<width>-<light|dark> and PART=<one of words, work, delivery, notes, status, switch, cloud, graph, plain> run a piece, so that pieces can run side by side. */
 const part = (name) => !process.env.PART || process.env.PART === name;
 const b = await launchBrowser(chromium);
 
@@ -164,6 +164,20 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 	if (process.env.ONLY && process.env.ONLY !== `${width}-${dark ? 'dark' : 'light'}`) continue;
 	const tag = `${width}-${dark ? 'dark' : 'light'}`;
 	const shot = (page, n) => page.screenshot({ path: `${OUT}/${tag}-${n}.png` });
+	// 0. a young app opens with every link inside the map (on a phone the cards at the right go first)
+	if (part('graph') && !phone) for (const [name, q] of [['graph', ''], ['flat', '?view=tree']]) {
+		const { ctx, page } = await context(b, { width, height, phone, dark, exps: EXPS.slice(0, 2) });
+		await page.goto(url(q), { waitUntil: 'domcontentloaded' });
+		await settle(page);
+		const cut = await page.evaluate(() => {
+			const links = [...document.querySelectorAll('[data-edge]')].filter((e) => e.getBoundingClientRect().width);
+			const box = links[0]?.closest('svg')?.getBoundingClientRect();
+			return links.length ? { n: links.length, left: Math.round(Math.min(...links.map((e) => e.getBoundingClientRect().left)) - box.left) } : null;
+		});
+		assert(!!cut && cut.left >= 0, `${tag} ${name}: no link of a young app is cut off at the left (${JSON.stringify(cut)})`);
+		await shot(page, `young-${name}`);
+		await ctx.close();
+	}
 	// 1. the app's own words, on every view
 	if (part('words')) for (const [name, q] of VIEWS) {
 		const { ctx, page, errs } = await context(b, { width, height, phone, dark });

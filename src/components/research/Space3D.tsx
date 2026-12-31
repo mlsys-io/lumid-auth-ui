@@ -29,7 +29,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import type { MapEdge, MapNode } from "@/lib/research-map";
 import {
-	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, branchWidth, branchRoute3D, elbowRoute3D, midpointAlong, planRoutes, polylinePath, roundCorners, taperedRoute, TREE_X, TREE_Z, HOME, HOME_FLAT, PITCH_LIMIT, depthCue, dustField, homeLabelRoom, keepRightRoom, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
+	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, branchWidth, branchRoute3D, elbowRoute3D, midpointAlong, planRoutes, polylinePath, roundCorners, taperedRoute, TREE_X, TREE_Z, HOME, HOME_FLAT, PITCH_LIMIT, depthCue, dustField, homeLabelRoom, keepRightRoom, keepSideRoom, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
 	mapHintWords, type Camera, BOB_UNITS, SWAY_UNITS, BoxGrid, declutterLabels, placeFallbacks, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem, type LabelMemory, type LabelMetrics,
 } from "@/lib/space3d";
 import { ancestorsOf, childrenOf, defaultCollapsed, TREE_COL, rowHeight } from "@/lib/research-tree";
@@ -400,7 +400,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		const dy = Math.abs(cam.yaw) < 0.1 ? H * 0.52 - at.y : at.y < 90 ? 90 - at.y : at.y > H * 0.7 ? H * 0.7 - at.y : 0;
 		const moved = { ...cam, focusX: cam.focusX + (wantX - at.x), focusY: cam.focusY + dy };
 		// Moving the app to the left edge moved every card with it: keep the last one's label inside the box.
-		return keepRightRoom(moved, hullPts, W, H, W - rightRef.current - homeLabelRoom(W));
+		return keepSideRoom(moved, hullPts, hullLinks, W, H, W - rightRef.current - homeLabelRoom(W));
 	};
 	// Where the space opens (and "back to the start" returns): the app and its
 	// workflows at reading size — not the whole tree (operator, 2026-11-29).
@@ -413,6 +413,16 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 		if (!all.length) return all;
 		const low = all.reduce((a, b) => (b.z > a.z ? b : a));
 		return [...all, { ...low, z: low.z + rowHeight("workflow") * TREE_Z * 0.6 }];
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [finalPos]);
+	// The corners of those links: an angled link reaches further left than either of its dots.
+	const hullLinks = useMemo(() => {
+		const near = new Set(nodes.filter((n) => n.depth <= 2).map((n) => n.id));
+		const plans = planRoutes(edges, finalPos, 0.35 * TREE_COL * TREE_X, addIds);
+		return edges.flatMap((e) => {
+			const a = finalPos.get(e.source), b = finalPos.get(e.target), plan = plans.get(e.id);
+			return a && b && plan && near.has(e.source) && near.has(e.target) ? branchRoute3D(a, b, plan) : [];
+		});
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [finalPos]);
 	const stageEl = useRef<HTMLCanvasElement>(null);
