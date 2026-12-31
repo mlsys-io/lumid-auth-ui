@@ -1,7 +1,7 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts. Shapes: CLAUDE-CODE.md section 12.3.
 import {
 	askFailed, cloudLine, cloudOn, cloudWords, foldCloud, optionWords, parseCloud,
-	asOfWords, deliveryMoving, deliveryWords, foldTerminal, foldWork, frameFor, parseRequestFrame, parseTerminal, parseTerminals, parseWork, parseWorkMap, pickTerminal, QUIET_MS, REQUEST_MS, safeHttps,
+	asOfWords, canApprove, deliveryMoving, deliveryWords, foldTerminal, foldWork, frameFor, parseRequestFrame, parseTerminal, parseTerminals, parseWork, parseWorkMap, pickTerminal, QUIET_MS, REQUEST_MS, safeHttps,
 	switchAnswered, switchNeedsCommand, switchSeen, switchTick, switchWords, terminalLine, terminalsByExperiment, workLine, workStatus, type SwitchState,
 } from "./terminals";
 
@@ -60,7 +60,12 @@ check("delivery: read as data, kept when a terminal reports, and said in words",
 	for (const bad of [null, "x", {}, { state: "odd" }]) eq(W(bad).prs[0].delivery, null, JSON.stringify(bad));
 	eq(D("done", { trial: undefined }).trial, true, "not said to be real");
 	eq(D("failed", { detail: `a\u202E${"b".repeat(300)}`, steps: [{ name: "constructor", state: "done" }, { name: "gate", state: "odd" }, null, { name: "merge", state: "done", x: 1 }] }),
-		{ state: "failed", trial: false, detail: `a${"b".repeat(199)}`, steps: [{ name: "merge", state: "done" }] });
+		{ state: "failed", trial: false, run: "", commit: "", detail: `a${"b".repeat(199)}`, steps: [{ name: "merge", state: "done" }] });
+
+	const wait = { run: "deliver-lumid-identity-7-1f06899130bc", commit: "1f06899130bc", steps: steps("waiting") };
+	eq(canApprove(D("waiting", wait)), true);
+	for (const no of [{ trial: true }, { run: "../x" }, { run: undefined }, { commit: "1f0" }, { steps: steps("done") }]) eq(canApprove(D("waiting", { ...wait, ...no })), false, JSON.stringify(no));
+	eq(canApprove(D("running", wait)), false);
 
 	const m = new Map([["e", W({ state: "running", trial: false, steps: steps("done", "running") })]]);
 	eq(deliveryMoving(m), true); eq(deliveryMoving(new Map([["e", W({ state: "done", trial: false })]])), false); eq(deliveryMoving(new Map()), false);

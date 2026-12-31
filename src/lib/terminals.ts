@@ -84,7 +84,8 @@ export type DeliveryStepName = keyof typeof DELIVERY_STEPS;
 const STEP_STATES = ["pending", "running", "waiting", "done", "skipped", "failed"] as const;
 const DELIVERY_STATES = ["running", "waiting", "done", "failed", "stopped"] as const;
 export type StepState = (typeof STEP_STATES)[number];
-export interface Delivery { state: (typeof DELIVERY_STATES)[number]; trial: boolean; detail: string; steps: { name: DeliveryStepName; state: StepState }[] }
+/** `run` and `commit` name what a person approves; "" when the server does not say them. */
+export interface Delivery { state: (typeof DELIVERY_STATES)[number]; trial: boolean; run: string; commit: string; detail: string; steps: { name: DeliveryStepName; state: StepState }[] }
 export interface WorkPR { repo: string; number: number; state: string; checks: Checks; url: string | null; delivery: Delivery | null }
 export interface Work { prs: WorkPR[]; preview_url: string | null; as_of: string | null }
 
@@ -97,7 +98,8 @@ function parseDelivery(raw: unknown): Delivery | null {
 		return typeof name === "string" && Object.hasOwn(DELIVERY_STEPS, name) && st ? [{ name: name as DeliveryStepName, state: st }] : [];
 	});
 	// Only a clear "no" makes it a real release.
-	return { state, trial: r.trial !== false, detail: plainText(r.detail, 200), steps };
+	const say = (v: unknown, re: RegExp) => (typeof v === "string" && re.test(v) ? v : "");
+	return { state, trial: r.trial !== false, run: say(r.run, /^deliver-[a-z0-9-]{1,80}$/), commit: say(r.commit, /^[0-9a-f]{12}$/), detail: plainText(r.detail, 200), steps };
 }
 
 export function parseWork(raw: unknown): Work | null {
@@ -220,6 +222,9 @@ export function prWords(p: WorkPR): string {
 	return `PR ${p.number}${p.state ? ` ${p.state}` : ""}${ended(p) ? "" : ` · ${CHECK_WORDS[p.checks]}`}`;
 }
 export const prTone = (p: WorkPR): WorkTone => (p.state === "merged" ? "ok" : p.state === "closed" ? "idle" : CHECK_TONE[p.checks]);
+
+/** It waits for a person, and everything needed to say yes is known. */
+export const canApprove = (d: Delivery): boolean => !d.trial && d.state === "waiting" && !!d.run && !!d.commit && d.steps.some((s) => s.name === "gate" && s.state === "waiting");
 
 const STEP_DOING: Record<DeliveryStepName, string> = {
 	checks: "running checks", image: "building", preview: "starting the preview", gate: "waiting for your approval",

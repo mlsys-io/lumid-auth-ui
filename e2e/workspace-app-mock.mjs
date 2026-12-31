@@ -56,7 +56,7 @@ const TERMINALS = [term({}), term({ terminal_id: 't-review', name: 'review', cla
 const iso = (ago) => new Date(Date.now() - ago * 1000).toISOString();
 const STEPS = ['checks', 'image', 'preview', 'gate', 'merge', 'release', 'canary', 'verify'];
 /** A delivery whose first steps are done, the next is `at`, and the rest is still to come. */
-const DELIVERY = (state, n, at, over = {}) => ({ state, trial: false, commit: '0123456789ab', detail: '', steps: STEPS.map((name, i) => ({ name, state: i < n ? 'done' : i === n ? at : 'pending' })), as_of: iso(20), ...over });
+const DELIVERY = (state, n, at, over = {}) => ({ state, trial: false, run: 'deliver-tools-265-0123456789ab', commit: '0123456789ab', detail: '', steps: STEPS.map((name, i) => ({ name, state: i < n ? 'done' : i === n ? at : 'pending' })), as_of: iso(20), ...over });
 const WORK = () => ({
 	'fix-mcp-memory': { prs: [{ repo: 'acme/tools', number: 265, state: 'open', checks: 'passing', url: 'https://github.com/acme/tools/pull/265' }], preview_url: 'https://preview.example.com/a', as_of: iso(300) },
 	'task-6': { prs: [{ repo: 'acme/tools', number: 266, state: 'open', checks: 'failing', url: 'javascript:alert(1)' }, { repo: 'acme/tools', number: 267, state: 'open', checks: 'running', url: 'http://example.com/267' }], preview_url: 'http://preview.example.com/b', as_of: iso(7200) },
@@ -70,7 +70,7 @@ const ok = (data) => json(200, { ret_code: 0, message: 'ok', data });
 /** labels: the app sets its own words. routes: identity has the section 12 routes. */
 async function context(b, { width, height, phone = false, dark = false, labels = true, routes = true, open = 'ok', resolve = {}, exps = EXPS }) {
 	const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
-	const st = { reads: { terminals: 0, work: 0 }, opened: [], open, terminals: structuredClone(TERMINALS), cloud: null, notes: {}, unmocked: new Set(), work: {} };
+	const st = { reads: { terminals: 0, work: 0 }, approved: [], refuse: null, opened: [], open, terminals: structuredClone(TERMINALS), cloud: null, notes: {}, unmocked: new Set(), work: {} };
 	await ctx.addInitScript((isDark) => {
 		if (isDark) { const on = () => document.documentElement?.classList.add('dark'); on(); document.addEventListener('DOMContentLoaded', on); }
 		// The runs stream, held open here so that a test can send a frame on it or drop it.
@@ -98,6 +98,10 @@ async function context(b, { width, height, phone = false, dark = false, labels =
 			if (!/^application\/json/.test(req.headers()['content-type'] || '')) return route.fulfill(json(415, { ret_code: 1415, message: 'send JSON' }));
 			return route.fulfill(st.open === 'ok' ? json(200, { request_id: `r-${st.opened.length}` })
 				: st.open === 'down' ? json(503, { ret_code: 1503, message: 'terminals are not available right now; try again shortly' }) : json(404, { ret_code: 1404, message: 'no such terminal: it may have closed' }));
+		}
+		if (routes && req.method() === 'POST' && p.startsWith(`${M}/deliveries/`)) {
+			st.approved.push({ run: p.split('/').at(-2), body: req.postDataJSON() });
+			return route.fulfill(st.refuse ? json(409, { ret_code: 1409, message: st.refuse }) : json(200, { ok: true }));
 		}
 		if (p.startsWith('/api/') && req.method() !== 'GET') return route.fulfill(ok({}));
 		if (p === '/api/v1/user') return route.fulfill(ok({ id: 'u-1', username: 'someone', email: 'someone@example.com', role: 'user', status: 'active', invitation_code: 'x' }));
@@ -234,6 +238,23 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		assert(await page.evaluate(() => { const e = document.querySelector('[data-exp-work]'); return e.scrollWidth <= e.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1; }), `${tag} delivery: fits the panel`);
 		await page.waitForTimeout(1500);
 		await page.locator('[data-exp-work]').first().scrollIntoViewIfNeeded(); await shot(page, 'delivery');
+		// The one that waits has a button; nothing is sent before the person says yes, and a refusal is said in the dialog.
+		const button = page.locator('[data-release]');
+		assert(await button.count() === 1, `${tag} delivery: one button, on the one that waits`);
+		await button.click();
+		const ask = page.locator('[data-slot="dialog-content"]');
+		await ask.getByText('acme/tools #265, commit 0123456789ab').waitFor({ timeout: 5000 });
+		await shot(page, 'release');
+		await ask.getByRole('button', { name: 'Cancel' }).click();
+		assert(st.approved.length === 0, `${tag} delivery: Cancel sends nothing`);
+		st.refuse = 'nothing was released: it is for another commit than the one you saw; reload the page';
+		await button.click(); await ask.getByRole('button', { name: 'Release' }).click();
+		await ask.getByRole('alert').getByText('another commit').waitFor({ timeout: 5000 });
+		st.refuse = null; set(DELIVERY('running', 4, 'running'));
+		await ask.getByRole('button', { name: 'Release' }).click();
+		await ask.waitFor({ state: 'detached', timeout: 5000 });
+		await page.getByText('Delivery: merging').first().waitFor({ timeout: 5000 });
+		assert(await button.count() === 0 && JSON.stringify(st.approved.at(-1)) === JSON.stringify({ run: 'deliver-tools-265-0123456789ab', body: { commit: '0123456789ab' } }), `${tag} delivery: released, for the commit shown`);
 		let n = st.reads.work;
 		set(DELIVERY('done', 8, 'done'));
 		await page.clock.runFor(31_000);

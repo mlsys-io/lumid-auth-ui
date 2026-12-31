@@ -444,6 +444,8 @@ export const me = {
     if (typeof r?.request_id !== "string" || !r.request_id) throw new MeApiError(502, 502, "unexpected answer from terminals/open");
     return r.request_id;
   },
+  /** Let a delivery that waits for a person go to production: this run, for the commit the person saw. */
+  deliveryApprove: (run: string, commit: string) => bareCall("POST", `/deliveries/${encodeURIComponent(run)}/approve`, { commit }),
   appWork: (app: string) => bareCall("GET", `/apps/${encodeURIComponent(app)}/work`),
   // The git state of an app's install, with the conflict report when there is one; and the request
   // to sync it again (drop_local: true = match git, a backup of Studio's changes is kept).
