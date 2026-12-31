@@ -12,7 +12,7 @@ import { runFitWarning, stageNote, stepLine } from "./run-answer";
 import { capsFromApi, defaultPicks, estimateWords, fleetOptions, gpuOfArm, refusedVersions, refusedWords, unionValues, withFleetValues } from "./gpu-check";
 import { columnChoices, meetsLimits, sortSiblings, versionNumbers, cellWords } from "./version-columns";
 import { groupByOffer, searchServices } from "./app-services";
-import { homeLabelRoom, keepRightRoom, project } from "./space3d";
+import { homeLabelRoom, keepRightRoom, keepSideRoom, project } from "./space3d";
 import { gridPairs, gridValues } from "./setup-grid";
 import { dollarWords } from "./spend";
 import { versionsOf } from "./research-map";
@@ -273,6 +273,21 @@ check("the map's first frame keeps room at the right for labels", () => {
 	}
 	const fine = { yaw: 0, pitch: -0.5, zoom: 1, focusX: 0, focusY: 0 };
 	eq(keepRightRoom(fine, [{ x: 0, y: 0, z: 0 }], 600, 400, 500), fine, "inside: untouched");
+});
+
+check("a link that runs left of the app is not cut off at the left edge", () => {
+	const H = 800;
+	for (const W of [390, 775, 1100]) {
+		// The app near the left edge; its link to the top row turns far up the table, which the angle draws to the left.
+		const pts = [{ x: 0, y: 0, z: 0 }, { x: 40, y: 0, z: -700 }, { x: 300, y: 0, z: -700 }, { x: 300, y: 0, z: 400 }];
+		const cam = { yaw: 0.45, pitch: -0.85, zoom: 1, focusX: 0, focusY: 0 };
+		const at = project(pts[0], cam, W, H).x, limit = W - homeLabelRoom(W);
+		const placed = { ...cam, focusX: 70 - at };
+		if (project(pts[1], placed, W, H).x > 0) throw new Error("the case is not one");
+		const xs = pts.map((p) => project(p, keepSideRoom(placed, [pts[0], pts[2], pts[3]], [pts[1]], W, H, limit), W, H).x);
+		if (W > 390 && Math.min(...xs) < 23.5) throw new Error(`W=${W}: left edge ${Math.min(...xs)}`);
+		if (Math.max(...xs.filter((_, i) => i !== 1)) > limit + 1.5 && W > 390) throw new Error(`W=${W}: right edge ${Math.max(...xs)} past ${limit}`);
+	}
 });
 
 // ── H3 defaults, H5 diff (round 16) ──────────────────────────────────────

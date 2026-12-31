@@ -60,6 +60,19 @@ export function keepRightRoom(cam: Camera, pts: Vec3[], W: number, H: number, li
 	return { ...zoomed, focusX: zoomed.focusX + (left - lo2) };
 }
 
+/** The camera with both sides kept: first the leftmost point no nearer the left edge than `left`, then the rightmost one
+ *  inside `limit` (see keepRightRoom). Seen at an angle, a link that runs up the table also runs LEFT of the app it starts
+ *  from, so an app near the left edge had its upper links cut off (2026-12-31, Workspace at 1500 px). Where both sides do
+ *  not fit (a phone, a huge app) the cards at the right matter more than `links`, and only the right side is kept. */
+export function keepSideRoom(cam: Camera, pts: Vec3[], links: Vec3[], W: number, H: number, limit: number, left = 24, minZoom = 0.5): Camera {
+	const all = [...pts, ...links];
+	if (!all.length || !W || !H) return cam;
+	const xs = (c: Camera) => all.map((p) => project(p, c, W, H).x);
+	const lo = Math.min(...xs(cam));
+	const both = keepRightRoom(lo < left ? { ...cam, focusX: cam.focusX + (left - lo) } : cam, all, W, H, limit, left, minZoom);
+	return Math.max(...xs(both)) <= limit + 1 ? both : keepRightRoom(cam, pts, W, H, limit, left, minZoom);
+}
+
 export const HOME: Camera = { yaw: 0.45, pitch: -0.85, zoom: 1, focusX: 0, focusY: 0 };
 /** The flat view (the "Tree" option): straight on, looking almost straight down, so columns run left to right, rows
  *  top to bottom and links are plain elbows. Same layout and cards as HOME, no diagonal. */
