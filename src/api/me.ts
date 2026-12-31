@@ -1374,6 +1374,7 @@ export const me = {
       id: string;
       loop: string;
       metric: { name: string; higher_is_better?: boolean };
+      title?: string;
       dataset_id?: string;
       cases?: string[];
       kind?: string;
