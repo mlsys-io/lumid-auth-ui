@@ -28,7 +28,7 @@ import { experimentLoop } from "@/lib/research-map";
 import type { GoalLimit, SpecNode, SpecWorkflow } from "@/lib/app-spec";
 import {
 	buildResearchTree, DOT_SIZE, experimentStatus, humanId, rowStatus, versionLabel, versionsOf, OTHER_NODE,
-	type MapNode, type Proposal, type Tone, experimentLabel} from "@/lib/research-map";
+	type MapNode, type Proposal, type Tone, experimentLabel, proposalLabel} from "@/lib/research-map";
 import { MAX_SIDES } from "@/lib/compare-sides";
 import { bestCellWords, experimentMatches, familyMatches, runFacts, versionListStatus, workflowMatches, type ListFilter } from "@/lib/research-list";
 import { familyBestWords, familyStatus, withFamilies } from "@/lib/version-families";
@@ -194,7 +194,7 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 				row = { node: n, depth, name: f?.name ?? n.ref, sub: f?.sub, status: st, best: f ? familyBestWords(f) || undefined : undefined, match, kids: children };
 			} else if (n.kind === "suggested") {
 				const p = pending.find((x) => x.id === n.ref);
-				ideas.push({ node: n, depth: 1, name: humanId(n.ref), status: { text: "Waiting for you", tone: "attention" }, best: p?.est_runs ? ((p.arms?.length ?? 0) > 0 ? `about ${p.est_runs} ${L.many("run")}` : `no ${L.many("version")} yet`) : undefined, match: ["all"], kids: [] });
+				ideas.push({ node: n, depth: 1, name: p ? proposalLabel(p) : humanId(n.ref), status: { text: "Waiting for you", tone: "attention" }, best: p?.est_runs ? ((p.arms?.length ?? 0) > 0 ? `about ${p.est_runs} ${L.many("run")}` : `no ${L.many("version")} yet`) : undefined, match: ["all"], kids: [] });
 				return;
 			}
 			if (row) out.push(row);

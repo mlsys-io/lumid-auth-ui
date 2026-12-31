@@ -50,7 +50,7 @@ experiments:
 ${EXPS.map((e) => `- id: ${e.id}\n  title: ${e.title}\n  dispatch: {loop: ${e.loops[0]}}\n  metric: {name: score, higher_is_better: true}${e.arms.length ? '\n  arms:\n  - {id: first, label: First try}\n  - {id: second, label: Second try}' : ''}`).join('\n')}
 `;
 const CYCLES = Object.fromEntries(AREAS.map(([id], k) => [id, k === 5 ? [] : [0, 1, 2].map((j) => ({ app: APP, loop: id, ts: stamp(T0 - 600 - 900 * j - 60 * k), ok: j !== 1, branch_label: j ? 'first' : 'second', key_metric: { name: 'score', value: 0.7 - j / 10 }, duration_s: 42 }))]));
-const PROPOSALS = [{ id: 'flaky-login', hypothesis: 'The login test fails one time in ten', dispatch_loop: 'studio', dispatch: { loop: 'studio' }, est_runs: 4, metric: { name: 'score', higher_is_better: true }, arms: [{ id: 'retry', label: 'Retry' }, { id: 'wait', label: 'Wait' }] }];
+const PROPOSALS = [{ id: 'flaky-login', title: 'The login test passes every time', seat: 'triage', metric_name: 'fail_login', hypothesis: 'The login test fails one time in ten', dispatch_loop: 'studio', dispatch: { loop: 'studio' }, est_runs: 4, metric: { name: 'score', higher_is_better: true }, arms: [{ id: 'retry', label: 'Retry' }, { id: 'wait', label: 'Wait' }] }];
 const term = (o) => ({ terminal_id: 't-main', name: 'main', machine: 'macbook', project_dir: '', claude_session_id: 's-1', ref: '', state: 'idle', plugin_version: '0.12.0', ...o });
 const TERMINALS = [term({}), term({ terminal_id: 't-review', name: 'review', claude_session_id: 's-2', state: 'waiting', project_dir: '/Users/me/lumid', ref: `experiment:${APP}/task-6` })];
 const iso = (ago) => new Date(Date.now() - ago * 1000).toISOString();
@@ -61,13 +61,16 @@ const WORK = () => ({
 	'fix-mcp-memory': { prs: [{ repo: 'acme/tools', number: 265, state: 'open', checks: 'passing', url: 'https://github.com/acme/tools/pull/265' }], preview_url: 'https://preview.example.com/a', as_of: iso(300) },
 	'task-6': { prs: [{ repo: 'acme/tools', number: 266, state: 'open', checks: 'failing', url: 'javascript:alert(1)' }, { repo: 'acme/tools', number: 267, state: 'open', checks: 'running', url: 'http://example.com/267' }], preview_url: 'http://preview.example.com/b', as_of: iso(7200) },
 });
+const SHA = 'c'.repeat(40);
+const LAST = `last_check: {commit: "${SHA}", branch: fix/leak, at: ${iso(600)}, results: [{name: unit tests, status: passed, seconds: 27}, {name: types, status: failed, seconds: 160}]}\n`;
+const NOTES = (last = LAST) => `---\nexperiment: fix-mcp-memory\nworkflow: mcp\nclaude_sessions: []\nrepos: []\n${last}updated_at: ${iso(120)}\n---\n## Goal\n- Stop the server from growing until it is restarted\n## Decisions\n- Keep one copy\n## Done\n${[1, 2, 3, 4, 5].map((i) => `- Finished step ${i}`).join('\n')}\n## Next\n- Measure for a day <img src=x onerror=alert(1)>\n## Open questions\n`;
 const json = (status, body) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const ok = (data) => json(200, { ret_code: 0, message: 'ok', data });
 
 /** labels: the app sets its own words. routes: identity has the section 12 routes. */
 async function context(b, { width, height, phone = false, dark = false, labels = true, routes = true, open = 'ok', resolve = {} }) {
 	const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
-	const st = { reads: { terminals: 0, work: 0 }, opened: [], open, terminals: structuredClone(TERMINALS), cloud: null, unmocked: new Set(), work: {} };
+	const st = { reads: { terminals: 0, work: 0 }, opened: [], open, terminals: structuredClone(TERMINALS), cloud: null, notes: {}, unmocked: new Set(), work: {} };
 	await ctx.addInitScript((isDark) => {
 		if (isDark) { const on = () => document.documentElement?.classList.add('dark'); on(); document.addEventListener('DOMContentLoaded', on); }
 		// The runs stream, held open here so that a test can send a frame on it or drop it.
@@ -111,6 +114,15 @@ async function context(b, { width, height, phone = false, dark = false, labels =
 			const ref = u.searchParams.get('ref') || '';
 			return route.fulfill(json(200, { ref, app: APP, owner: 'u-1', is_owner: true, clone_url: `https://xp.io/${OWNER}/${APP}.git`, checkout: { kind: 'branch', value: 'cc/fix-mcp-memory' }, path: 'notes/fix-mcp-memory.md', ...resolve }));
 		}
+		// xp.io's reads on this origin: the branches that exist and their files.
+		if (p.startsWith('/xpcloud-api/repos/')) {
+			if (!p.startsWith(`/xpcloud-api/repos/${OWNER}/${APP}/`)) return route.fulfill(json(404, { detail: 'repo not found' }));
+			if (st.notes === 'spa') return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html></html>' });
+			const branch = p.endsWith('/resolve_ref') ? (u.searchParams.get('spec') || '').replace('refs/heads/', '') : '';
+			if (branch) return branch === 'main' || Object.hasOwn(st.notes, branch.replace('cc/', '')) ? route.fulfill(json(200, { ref: branch, sha: SHA, kind: 'branch' })) : route.fulfill(json(404, { detail: 'unparseable version spec' }));
+			const text = st.notes[p.split('/notes/')[1]?.replace('.md', '')];
+			return route.fulfill(text ? json(200, { path: p, ref: SHA, content: text }) : json(404, { detail: 'blob not found' }));
+		}
 		if (p === '/api/v1/repos') return route.fulfill(json(200, { repos: [] }));
 		if (p === '/api/v1/skills/catalog') return route.fulfill(json(200, { cards: [] }));
 		if (['xhr', 'fetch', 'eventsource'].includes(req.resourceType())) { st.unmocked.add(p); return route.fulfill(json(404, { ret_code: 404, message: 'fixture: not mocked' })); }
@@ -126,6 +138,8 @@ const settle = async (page) => { await page.locator('[data-kind], table, [data-e
 /** What a person can read, and what a screen reader or a hover says. */
 const words = (page) => page.evaluate(() => [document.body.innerText, ...[...document.querySelectorAll('[aria-label],[title],[placeholder]')].map((e) => [e.getAttribute('aria-label'), e.getAttribute('title'), e.getAttribute('placeholder')].filter(Boolean).join(' | '))].join('\n'));
 const VIEWS = [['graph', ''], ['list', '?view=list'], ['flat', '?view=tree'], ['workflow', '?wf=mcp'], ['workflow-empty', '?wf=docs'], ['experiment', '?exp=fix-mcp-memory'], ['experiment-done', '?exp=task-3'], ['run', `/w/mcp/r/${CYCLES.mcp[0].ts}`], ['suggestion', '?suggestion=flaky-login']];
+/** ONLY=<width>-<light|dark> and PART=<one of words, work, delivery, notes, status, switch, cloud, plain> run a piece, so that pieces can run side by side. */
+const part = (name) => !process.env.PART || process.env.PART === name;
 const b = await launchBrowser(chromium);
 
 if (process.env.TEXT) {
@@ -151,7 +165,7 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 	const tag = `${width}-${dark ? 'dark' : 'light'}`;
 	const shot = (page, n) => page.screenshot({ path: `${OUT}/${tag}-${n}.png` });
 	// 1. the app's own words, on every view
-	for (const [name, q] of VIEWS) {
+	if (part('words')) for (const [name, q] of VIEWS) {
 		const { ctx, page, errs } = await context(b, { width, height, phone, dark });
 		await page.goto(url(q), { waitUntil: 'domcontentloaded' });
 		await settle(page);
@@ -164,7 +178,7 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		await ctx.close();
 	}
 	// 2. the work on the experiments, from the read and then from frames alone
-	{
+	if (part('work')) {
 		const { ctx, page, st, errs } = await context(b, { width, height, phone, dark });
 		await page.goto(url('?exp=task-6'), { waitUntil: 'domcontentloaded' });
 		const box = page.locator('[data-exp-work]');
@@ -191,7 +205,7 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		await ctx.close();
 	}
 	// 2a. where a pull request's delivery is; looked at again by itself only while one is moving
-	{
+	if (part('delivery')) {
 		const { ctx, page, st, errs } = await context(b, { width, height, phone, dark });
 		const PR = (number, state, delivery) => ({ repo: 'acme/tools', number, state, checks: 'passing', url: `https://github.com/acme/tools/pull/${number}`, delivery });
 		const set = (first) => { st.work = { 'fix-mcp-memory': { prs: [PR(265, 'open', first), PR(266, 'merged', DELIVERY('failed', 6, 'failed', { detail: 'the smoke test answered 502 on /api/v1/health three times' })), PR(267, 'open', DELIVERY('done', 8, 'done', { trial: true }))], preview_url: null, as_of: iso(300) } }; };
@@ -217,8 +231,43 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		assert(errs.length === 0, `${tag} delivery: no page errors ${errs.join(' | ').slice(0, 200)}`);
 		await ctx.close();
 	}
+	// 2a'. the notes of a session and how its last check ended; read again when its branch gets a push
+	if (part('notes')) {
+		const { ctx, page, st, errs } = await context(b, { width, height, phone, dark });
+		st.notes = { 'fix-mcp-memory': NOTES() };
+		await page.goto(url('?exp=fix-mcp-memory'), { waitUntil: 'domcontentloaded' });
+		const at = page.locator('[data-exp-notes]').first(), last = page.locator('[data-exp-last-check]').first();
+		await at.waitFor({ timeout: 60000 }); await page.waitForTimeout(1500);
+		const t = await at.innerText();
+		assert(/Stop the server from growing/.test(t) && /<img src=x/.test(t) && /Finished step 5/.test(t) && !/Finished step 1\b/.test(t) && !/Open questions/.test(t), `${tag} notes: goal, next and the latest work, as plain text`);
+		assert(await last.getAttribute('data-exp-last-check') === 'failing' && /Last check[\s\S]*1 of 2 passed[\s\S]*unit tests[\s\S]*passed · 27s[\s\S]*types[\s\S]*failed · 2m 40s/i.test(await last.innerText()), `${tag} notes: how the last check ended (${(await last.innerText()).replace(/\s+/g, ' ')})`);
+		assert(!/No checks/.test(await page.locator('body').innerText()), `${tag} notes: it does not say that nothing was checked`);
+		await at.scrollIntoViewIfNeeded(); await shot(page, 'notes');
+		await at.getByRole('button', { name: /Show 2 more/ }).click();
+		assert(/Finished step 1\b/.test(await at.innerText()), `${tag} notes: the rest on request`);
+		assert(await page.evaluate(() => ['[data-exp-notes]', '[data-exp-last-check]'].every((s) => { const e = document.querySelector(s); return e.scrollWidth <= e.clientWidth + 1; })), `${tag} notes: fits the panel`);
+		st.notes = { 'fix-mcp-memory': NOTES('').replace('Stop the server', 'Now stop the server') };
+		await page.evaluate(([app]) => window.__frame({ type: 'app_git', app_git: { app, ref: 'refs/heads/cc/fix-mcp-memory', sha: 'e4cf30b3bf481ebe52da84ec8ccd616143b9c1b9', tag: null, published: false, pushed_at: new Date().toISOString(), client: 'git', sync: 'synced' } }), [APP]);
+		await page.getByText('Now stop the server').first().waitFor({ timeout: 5000 });
+		assert(await last.count() === 0, `${tag} notes: a push of the session is shown at once`);
+		assert(errs.length === 0, `${tag} notes: no page errors ${errs.join(' | ').slice(0, 200)}`);
+		await ctx.close();
+	}
+	// ... and where there are none (an older plugin, or a host without the route), nothing is claimed
+	if (part('notes')) {
+		const { ctx, page, st, errs } = await context(b, { width, height, phone, dark });
+		st.notes = 'spa';
+		await page.goto(url('?exp=task-4'), { waitUntil: 'domcontentloaded' });
+		await page.getByText('No checks are saved here yet').first().waitFor({ timeout: 60000 });
+		assert(await page.locator('[data-exp-notes], [data-exp-last-check]').count() === 0, `${tag} notes: none, and it says how to run a check`);
+		assert(errs.length === 0, `${tag} notes: no page errors without them ${errs.join(' | ').slice(0, 200)}`);
+		await page.goto(url('?suggestion=flaky-login'), { waitUntil: 'domcontentloaded' });
+		await page.locator('text=Fails: The login test passes every time >> visible=true').first().waitFor({ timeout: 60000 });
+		assert(!/Flaky.login/i.test(await words(page)), `${tag} finding: named by what fails, not by its id`);
+		await ctx.close();
+	}
 	// 2b. tracked work's own status, and which cc/ branches count as drafts
-	for (const labels of [true, false]) {
+	if (part('status')) for (const labels of [true, false]) {
 		const { ctx, page, errs } = await context(b, { width, height, phone, dark, labels });
 		await page.goto(url('?view=list'), { waitUntil: 'domcontentloaded' });
 		await page.locator('table, [data-row-work]').first().waitFor({ timeout: 60000 }); await page.waitForTimeout(2500);
@@ -234,7 +283,7 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		await ctx.close();
 	}
 	// 3. "Switch main to this": waiting, then done; refused with its command; a closed terminal
-	for (const how of ['done', 'refused', 'cancelled', 'gone', 'down']) {
+	if (part('switch')) for (const how of ['done', 'refused', 'cancelled', 'gone', 'down']) {
 		const { ctx, page, st, errs } = await context(b, { width, height, phone, dark, open: how === 'gone' || how === 'down' ? how : 'ok', resolve: { session_id: SID, machine: 'office', project_dir: "/home/me/it's here" } });
 		await page.goto(url('?exp=fix-mcp-memory'), { waitUntil: 'domcontentloaded' });
 		const cc = page.locator(`[data-claude-code="experiment:${APP}/fix-mcp-memory"]`).first();
@@ -270,7 +319,7 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		await ctx.close();
 	}
 	// 3b. a session in the cloud: said on the page, and only brought back, on its own computer
-	{
+	if (part('cloud')) {
 		const { ctx, page, st, errs } = await context(b, { width, height, phone, dark, resolve: { session_id: SID, machine: 'macbook', project_dir: '/home/me/x' } });
 		const C = (o) => ({ id: 'c-1', name: 'fix-mcp-memory', ref: `experiment:${APP}/fix-mcp-memory`, claude_session_id: SID, sandbox_id: 'sbx-1', machine: 'macbook', started_at: iso(600), ends_at: iso(-7 * 3600), state: 'busy', needs: '', last_seen: iso(5), ...o });
 		st.cloud = C({});
@@ -308,7 +357,7 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		await ctx.close();
 	}
 	// 4. a server without the routes, an app without labels: nothing new, and no error
-	{
+	if (part('plain')) {
 		const { ctx, page, errs } = await context(b, { width, height, phone, dark, labels: false, routes: false });
 		await page.goto(url('?exp=fix-mcp-memory'), { waitUntil: 'domcontentloaded' });
 		const cc = page.locator(`[data-claude-code="experiment:${APP}/fix-mcp-memory"]`).first();

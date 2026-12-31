@@ -52,6 +52,8 @@ export function ideaCostWords(estRuns: number | undefined, nVersions: number, of
 
 export interface Proposal {
 	id: string;
+	/** What it is called, when its writer named it. For a finding of a check: what should be true. */
+	title?: string;
 	hypothesis?: string;
 	kind?: string;
 	dispatch_loop?: string;
@@ -74,6 +76,14 @@ export interface Proposal {
 	/** The shared instrument that will measure it (identity /me/measure), e.g.
 	 *  mlsys-simulator — normally its workflow's feedback `service`. */
 	instrument?: string;
+}
+
+/** A suggestion by name: its own title, else its id in words. A finding made by a failed check (the Workspace app's triage:
+ *  metric `fail_<check>`) is titled with what should be true, "The last run succeeds", so it is said that it isn't. */
+export function proposalLabel(p: Pick<Proposal, "id" | "title" | "seat" | "metric_name">): string {
+	const title = typeof p.title === "string" ? p.title.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, " ").trim().replace(/\.$/, "") : "";
+	if (!title) return humanId(p.id);
+	return p.seat === "triage" && p.metric_name?.startsWith("fail_") ? `Fails: ${title}` : title;
 }
 
 /** The pre-flight check, in words: would this suggestion record results if

@@ -400,7 +400,28 @@ async function bareCall(method: "GET" | "POST", path: string, body?: unknown): P
   return out;
 }
 
+/** xp.io's own reads, on this origin and with the person's sign-in (lum.id's /xpcloud-api route). null = not there. */
+async function xpRead(path: string): Promise<Record<string, unknown> | null> {
+  const r = await fetch(`${ME_BASE}/xpcloud-api/repos/${path}`, { credentials: "include" });
+  // A host without the route answers with the app's own page.
+  if (r.status === 404 || (r.ok && !(r.headers.get("content-type") || "").includes("json"))) return null;
+  if (!r.ok) throw new MeApiError(r.status, r.status, r.statusText || `HTTP ${r.status}`);
+  return await r.json() as Record<string, unknown>;
+}
+
 export const me = {
+  /** A text file of an app's repo, from the first of these branches that has it. null when none has. */
+  repoFile: async (cloneUrl: string, branches: string[], path: string): Promise<string | null> => {
+    const repo = /^https:\/\/xp\.io\/([A-Za-z0-9._-]+\/[a-z0-9][a-z0-9_-]*)\.git$/.exec(cloneUrl)?.[1];
+    if (!repo) return null;
+    for (const b of branches) {
+      const sha = (await xpRead(`${repo}/resolve_ref?spec=${encodeURIComponent(`refs/heads/${b}`)}`))?.sha;
+      if (typeof sha !== "string" || !/^[0-9a-f]{40}$/.test(sha)) continue;
+      const text = (await xpRead(`${repo}/blob/${sha}/${path.split("/").map(encodeURIComponent).join("/")}`))?.content;
+      if (typeof text === "string") return text;
+    }
+    return null;
+  },
   // The one call the "Claude Code" button needs (CLAUDE-CODE.md section 7): where the
   // object lives in git. Never cached: a run's sha and a chat's session are exact.
   // Identity answers this one with the bare JSON of the contract (no ret_code envelope), so it
