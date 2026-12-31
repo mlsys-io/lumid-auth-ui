@@ -3,7 +3,9 @@
 // same in one or two lines; the links are here, because a node is itself a button.
 
 import { Check, Circle, CircleDot, Cloud, ExternalLink, GitPullRequest, Minus, SquareTerminal, X } from "lucide-react";
-import { asOfWords, cloudLine, cloudWords, deliveryWords, DELIVERY_STEPS, prTone, STATE_WORDS, terminalName, type CloudSession, type Delivery, type StepState, type Terminal, type Work, type WorkTone } from "@/lib/terminals";
+import ApproveRelease from "@/components/research/ApproveRelease";
+import { refreshAppWork } from "@/hooks/useTerminals";
+import { asOfWords, canApprove, cloudLine, cloudWords, deliveryWords, DELIVERY_STEPS, prTone, STATE_WORDS, terminalName, type CloudSession, type Delivery, type StepState, type Terminal, type Work, type WorkTone } from "@/lib/terminals";
 import { cn } from "@/lib/utils";
 
 export const WORK_TONE: Record<WorkTone, string> = {
@@ -24,7 +26,7 @@ const STEP: Record<StepState, { Icon: typeof Check; tone: WorkTone; word: string
 };
 
 /** A pull request's way to production: one line in words, its steps, and why it failed. */
-function DeliveryStatus({ d }: { d: Delivery }) {
+function DeliveryStatus({ d, name, onDone }: { d: Delivery; name: string; onDone: () => void }) {
 	const w = deliveryWords(d);
 	return (
 		<div className="mt-0.5 space-y-0.5 pl-5" data-work-delivery={d.state}>
@@ -37,6 +39,7 @@ function DeliveryStatus({ d }: { d: Delivery }) {
 					})}
 				</ol>
 			)}
+			{canApprove(d) && <ApproveRelease d={d} name={name} onDone={onDone} />}
 			{d.state === "failed" && d.detail && <p className="break-words text-micro text-ink-600">{d.detail}</p>}
 		</div>
 	);
@@ -45,7 +48,7 @@ function DeliveryStatus({ d }: { d: Delivery }) {
 /** "9:40 PM", in the person's own clock. */
 export const clockWords = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
-export default function WorkStatus({ terminals, cloud, work, now }: { terminals?: Terminal[]; cloud?: CloudSession; work?: Work; now: number }) {
+export default function WorkStatus({ app, terminals, cloud, work, now }: { app: string; terminals?: Terminal[]; cloud?: CloudSession; work?: Work; now: number }) {
 	const has = !!work && (work.prs.length > 0 || !!work.preview_url);
 	const there = cloudLine(cloud);
 	if (!terminals?.length && !cloud && !has) return null;
@@ -74,7 +77,7 @@ export default function WorkStatus({ terminals, cloud, work, now }: { terminals?
 						<GitPullRequest aria-hidden className="h-3.5 w-3.5 flex-shrink-0 text-ink-600" />
 						{p.url ? <Out href={p.url}>{p.repo} #{p.number}</Out> : <span className="min-w-0 truncate text-ink-900">{p.repo} #{p.number}</span>}
 						<span className={cn("ml-auto flex-shrink-0", WORK_TONE[prTone(p)])}>{p.state === "merged" || p.state === "closed" ? p.state : [p.state, CHECKS[p.checks]].filter(Boolean).join(" · ")}</span>
-					</div>{p.delivery && <DeliveryStatus d={p.delivery} />}</li>
+					</div>{p.delivery && <DeliveryStatus d={p.delivery} name={`${p.repo} #${p.number}`} onDone={() => refreshAppWork(app)} />}</li>
 				))}
 				{work?.preview_url && <li className="flex min-w-0 items-center gap-1.5" data-work-preview><Out href={work.preview_url}>Open the preview</Out></li>}
 			</ul>

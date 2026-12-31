@@ -77,6 +77,8 @@ function workOf(app: string): Store<WorkMap> {
 	if (!s) byApp.set(app, s = liveStore<WorkMap>(NO_WORK, () => me.appWork(app).then(parseWorkMap), "work", (v, f) => foldWork(v, app, f), deliveryMoving));
 	return s;
 }
+/** Read it now (a delivery was approved). */
+export const refreshAppWork = (app: string) => workOf(app).refresh();
 /** null = this page doesn't need it: nothing is read. */
 export function useAppWork(app: string | null): WorkMap {
 	const s = app === null ? NOT_READ : workOf(app);

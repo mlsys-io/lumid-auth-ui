@@ -1067,7 +1067,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 				<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3.5 py-3">
 					{note && <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{note}</p>}
 					{pendingNote && <p role="status" data-exp-pending-versions className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{pendingNote}</p>}
-					<WorkStatus terminals={cc.terminals.get(e.id)} cloud={cloudOn(cc.cloud, app, e.id)} work={cc.work.get(e.id)} now={cc.now} />
+					<WorkStatus app={app} terminals={cc.terminals.get(e.id)} cloud={cloudOn(cc.cloud, app, e.id)} work={cc.work.get(e.id)} now={cc.now} />
 					{notes && <SessionNotes notes={notes} />}
 					{notes?.lastCheck && <LastCheckLine last={notes.lastCheck} L={L} />}
 					{verdict && <VerdictBox v={verdict} experiment={e.id} />}
