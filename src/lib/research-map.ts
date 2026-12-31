@@ -78,6 +78,11 @@ export interface Proposal {
 	instrument?: string;
 }
 
+/** What a finding is measured on: its own check. Lumid refuses an experiment that names neither data nor cases. */
+export function proposalCases(p: Pick<Proposal, "id" | "seat" | "dataset_id">): string[] | undefined {
+	return p.seat === "triage" && !p.dataset_id ? [p.id] : undefined;
+}
+
 /** A suggestion by name: its own title, else its id in words. A finding made by a failed check (the Workspace app's triage:
  *  metric `fail_<check>`) is titled with what should be true, "The last run succeeds", so it is said that it isn't. */
 export function proposalLabel(p: Pick<Proposal, "id" | "title" | "seat" | "metric_name">): string {
