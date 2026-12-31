@@ -39,7 +39,7 @@ export const DISTANCE = 4060;
 /** Room kept at the right of the opening frame for the labels and cards that hang off the outermost dots (round 15:
  *  "the workflow and experiment cards on the right are clipped, drag to see them"): the dots were framed, their cards not. */
 export function homeLabelRoom(W: number): number {
-	return Math.round(Math.max(0, Math.min(210, W * 0.34)));
+	return Math.round(Math.max(0, Math.min(250, W * 0.34))); // the widest card, an experiment's with a long name, ends 245 px right of its dot
 }
 
 /** The camera with its outermost point no further right than `limit` (the map's width less the chat rail and the room a

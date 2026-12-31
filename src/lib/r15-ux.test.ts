@@ -257,7 +257,7 @@ check("service chooser: apps already used first, then by name; search takes ever
 
 // ── the map opens with its cards in view ─────────────────────────────────
 check("the map's first frame keeps room at the right for labels", () => {
-	eq(homeLabelRoom(1000), 210);
+	eq(homeLabelRoom(1000), 250);
 	eq(homeLabelRoom(555), 189);
 	eq(homeLabelRoom(0), 0);
 	// 1280x720 with the chat rail open: the map is ~555 px wide; the last experiment's label must stay inside.
