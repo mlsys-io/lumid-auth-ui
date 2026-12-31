@@ -5,7 +5,7 @@ import { rowVersionFailure, feedVersionFailure } from "./version-failure";
 import { workflowTone } from "./tones";
 import { failingWorkflows } from "./research-dashboard";
 import { appPages, pageHref } from "./app-pages";
-import { workflowPress, experimentSettings, versionLabel, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, versionsToPress, triedVersions, settingRows, experimentLabel, proposalCheck, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId, runsOfExperiment, workflowCount, workflowCountWords } from "./research-map";
+import { workflowPress, experimentSettings, versionLabel, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, versionsToPress, triedVersions, settingRows, experimentLabel, proposalCheck, proposalLabel, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId, runsOfExperiment, workflowCount, workflowCountWords } from "./research-map";
 import { childrenOf, layoutTree } from "./research-tree";
 import { TAXONOMY, TAXONOMY_EXAMPLE } from "./research-taxonomy";
 import { RETIRED_TERMS } from "./glossary";
@@ -485,6 +485,13 @@ check("the + leaf: one layer under the selected node, its last child, on a dashe
 	eq(withAddLeaf(t, null), t, "none");
 	eq(withAddLeaf(t, "wf:zzz"), t, "unknown");
 	eq(withAddLeaf(out, leaf.id), out, "no leaf under a leaf");
+});
+
+check("a suggestion is called by its title, and a failed check says that it fails", () => {
+	eq(proposalLabel({ id: "flaky-login" }), humanId("flaky-login"), "no title: its id in words");
+	eq(proposalLabel({ id: "a", title: " Try a larger batch. " }), "Try a larger batch", "a planner's title as it is");
+	eq(proposalLabel({ id: "a", seat: "triage", metric_name: "fail_last_run", title: "The last run succeeds" }), "Fails: The last run succeeds", "a check: what should be true, and isn't");
+	eq(proposalLabel({ id: "a", seat: "triage", metric_name: "reports", title: "The page is blank" }), "The page is blank", "a person's report");
 });
 
 check("the key is four words, says which ones run, and uses no retired word", () => {

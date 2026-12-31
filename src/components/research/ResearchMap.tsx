@@ -67,6 +67,9 @@ import { useAppWork, useCloudSession, useTerminals, useTrackedExperiments } from
 import { useMinute } from "@/hooks/useMinute";
 import { asOfWords, cloudLine, cloudOn, terminalLine, terminalsByExperiment, workLine } from "@/lib/terminals";
 import WorkStatus, { WORK_TONE } from "@/components/research/WorkStatus";
+import SessionNotes, { LastCheckLine } from "@/components/research/SessionNotes";
+import { useSessionNotes } from "@/hooks/useSessionNotes";
+import type { SessionNotes as SessionNotesData } from "@/lib/session-notes";
 import { experimentOn } from "@/lib/app-labels";
 import { useRankedExperiments } from "@/hooks/useRankings";
 import { useExperimentDetail, useServedExperiments } from "@/hooks/useExperimentDetail";
@@ -82,7 +85,7 @@ import { experimentsAtWork, experimentWorkWords, type QueueRow } from "@/lib/com
 import { dirIdToSec, fmtAgo } from "@/lib/activity";
 import {
 	buildResearchTree, comparabilityNote, experimentStatus, humanId, mapSummary, workflowCountWords, versionLabel, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
-	type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
+	proposalLabel, type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
 	shortStatus, rowStatus, experimentLoop, runsOfExperiment, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver, bestOf, withVersionWords} from "@/lib/research-map";
 import { experimentRunsEmptyWords, experimentVerdict, servedExperiment, servedFromRuns, type VerdictWords } from "@/lib/experiment-verdict";
 import { humanMetric, fmtMetricValue } from "@/lib/run-answer";
@@ -345,6 +348,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	const { runs: weekRuns } = useRunsFeed(7);
 	const runDotsBy = useMemo(() => new Map(exps.map((e) => [e.id, experimentRunDots(e, weekRuns, app, undefined, L)])), [exps, weekRuns, app, L]);
 	const propById = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals]);
+	const ideaLabel = useCallback((id: string) => { const p = propById.get(id); return p ? proposalLabel(p) : humanId(id); }, [propById]);
 	const wfById = useMemo(() => new Map(workflows.map((w) => [w.id, w])), [workflows]);
 	// The "+" leaf (2026-12-03, operator: "the '+' should be on an extended leaf
 	// node, one layer down, connecting to the selected node"): selecting the
@@ -404,7 +408,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		}
 		if (n.kind === "version") { const v = versionOf(n.id); return v ? `${v.label}: ${v.tag}${v.tag !== "not run yet" ? `, ${v.line}` : ""}` : n.ref; }
 		if (n.kind === "family") { const f = tree.families.get(n.id); return f ? `${f.name}: ${f.sub} — ${familyStatus(f, L).text}` : n.ref; }
-		return `${L.One("suggested")}: ${humanId(n.ref)}`;
+		return `${L.One("suggested")}: ${ideaLabel(n.ref)}`;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [app, countWords, running, expById, versionOf, wfById, rows, childCount, groupById, tree, runDotsBy, L, ccTerminals, ccWork, ccCloud]);
 	// Each workflow's colour (sidebar bar = map branch = running box).
@@ -581,7 +585,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 				inner={<Plus className="h-2.5 w-2.5" aria-hidden />} label={w.label} labelClass="text-caption font-medium text-plum-800" sub={w.sub} subClass="text-plum-700"
 				guide={{ target: "graph.add_workflow", ...(n.ref.startsWith("wf:") ? { workflow: n.ref.slice(3) } : {}) }} />;
 		}
-		return <Dot size={DOT_SIZE.suggested} orb={false} className="bg-card border border-dashed border-gold-600" label={`${L.One("suggested")}: ${humanId(n.ref)}`} labelClass="text-micro font-medium text-gold-700" mark={mark} />;
+		return <Dot size={DOT_SIZE.suggested} orb={false} className="bg-card border border-dashed border-gold-600" label={`${L.One("suggested")}: ${ideaLabel(n.ref)}`} labelClass="text-micro font-medium text-gold-700" mark={mark} />;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [app, running, countWords, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf, atWork, expShade, L, ccTerminals, ccWork, ccCloud, now]);
 	// One stage size for every app, set by the screen alone (window height less
@@ -768,6 +772,9 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 	const L = useAppWords(app);
 	const enter = usePanelEnter();
 	const cc = useClaudeWork(app);
+	// A session's notes say what it is about, before anything was measured.
+	const tracked = panel && L.has("experiment");
+	const notes = useSessionNotes(app, e.id, tracked);
 	const glided = useAfterGlide(`${app}:${e.id}`);
 	const seriesData = useSeries(app, e.id);
 	// The experiment as the richer of its two reads says it (the list's state can be older than, or blind to, the
@@ -1061,6 +1068,8 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 					{note && <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{note}</p>}
 					{pendingNote && <p role="status" data-exp-pending-versions className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{pendingNote}</p>}
 					<WorkStatus terminals={cc.terminals.get(e.id)} cloud={cloudOn(cc.cloud, app, e.id)} work={cc.work.get(e.id)} now={cc.now} />
+					{notes && <SessionNotes notes={notes} />}
+					{notes?.lastCheck && <LastCheckLine last={notes.lastCheck} L={L} />}
 					{verdict && <VerdictBox v={verdict} experiment={e.id} />}
 					{answer}
 					{/* The answer table is drawn from ledger rows; with none, every declared version is still listed. */}
@@ -1076,7 +1085,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 						{/* The step-by-step grid only says more than the answer when there are steps to tell apart. */}
 						{steps.length > 1 && <Fold id="steps" title="Each step" hint={`${steps.length} steps`}>{evidence}</Fold>}
 					</div>
-					{spec && glided && <ExperimentRuns app={app} e={e} spec={spec} siblings={siblings} results={ex.n_results || 0} onRuns={setOwnRuns} />}
+					{spec && glided && <ExperimentRuns app={app} e={e} spec={spec} siblings={siblings} results={ex.n_results || 0} onRuns={setOwnRuns} notes={tracked ? notes : undefined} tracked={tracked} />}
 				</div>
 				<div className="space-y-1 border-t border-ink-100 bg-muted/30 px-3 py-2">
 					<RunVersions app={app} e={e} tried={seriesData?.tried} selected={picked} compact />
@@ -1112,12 +1121,14 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
  *  (2026-12-13, operator: "workflow panel don't show runs, but move them to the experiment panel"). */
 /** How many of a workflow's runs the experiment panel reads while looking for this experiment's first. */
 const EXPERIMENT_RUNS_SEARCH_MAX = 1000;
-function ExperimentRuns({ app, e, spec, siblings, results = 0, onRuns }: { app: string; e: MeExperiment; spec: import("@/lib/app-spec").AppSpec; siblings?: MeExperiment[];
+function ExperimentRuns({ app, e, spec, siblings, results = 0, onRuns, notes, tracked = false }: { app: string; e: MeExperiment; spec: import("@/lib/app-spec").AppSpec; siblings?: MeExperiment[];
 	/** The results the panel's table counts (the richer of the list and detail reads): never contradicted here. */
 	results?: number;
 	/** Told this install's runs of this experiment (null while reading), so the panel's status never says none has run
 	 *  over a list of runs (2026-12-21 pass, item 3). */
-	onRuns?: (runs: MeCycleListItem[] | null) => void }) {
+	onRuns?: (runs: MeCycleListItem[] | null) => void;
+	/** A session of Claude Code (the app has its own word for experiments): what it checked stands in its notes, not in runs. */
+	tracked?: boolean; notes?: SessionNotesData | null }) {
 	const L = useAppWords(app);
 	const loop = experimentLoop(e);
 	const wf = spec.workflows.find((w) => w.id === loop);
@@ -1152,12 +1163,15 @@ function ExperimentRuns({ app, e, spec, siblings, results = 0, onRuns }: { app: 
 	const searching = !!runs && runs.length === 0 && canMore && limit < EXPERIMENT_RUNS_SEARCH_MAX;
 	useEffect(() => { if (searching) setLimit((l) => l + 100); }, [searching, limit]);
 	if (!wf) return null;
+	const none = tracked && !results && !!runs && !runs.length && !earlierRuns.length && !searching;
+	// Its last check stands above, or its notes are still being read.
+	if (none && (notes === undefined || notes?.lastCheck)) return null;
 	return (
 		<section aria-label={`Its ${L.many("run")}`} className="space-y-1.5" data-exp-runs>
 			<h3 className="eyebrow">Its {L.many("run")}{runs?.length ? ` · ${runs.length}` : ""}</h3>
 			<RunsView app={app} wf={wf} cycles={searching ? null : runs} canMore={canMore} onMore={() => setLimit((l) => l + 100)}
 				onChanged={() => void reload()}
-				empty={experimentRunsEmptyWords({ results, scanned: cycles?.length ?? limit, more: canMore }, L)} earlier={earlierRuns} />
+				empty={none ? `No ${L.many("run")} are saved here yet. /lumid:check in its terminal runs the repository's own tests.` : experimentRunsEmptyWords({ results, scanned: cycles?.length ?? limit, more: canMore }, L)} earlier={earlierRuns} />
 		</section>
 	);
 }

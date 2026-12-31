@@ -39,7 +39,7 @@ import { Link } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, CircleDot, Lightbulb, Pencil, Sparkles, Target } from "lucide-react";
 import { me, type MeExperiment, type MeExperimentRow, type MeWorkflowRow } from "@/api/me";
 import type { Proposal } from "@/lib/research-map";
-import { humanId } from "@/lib/research-map";
+import { proposalLabel, humanId } from "@/lib/research-map";
 import { agoWords } from "@/lib/progress-dots";
 import { runRowHref } from "@/lib/run-routes";
 import { bestResults, bestSoFar, bestTileLines, dollars, failingWorkflows, goalMissingWords, goalStanding, goalTermsWords, phoneSummary, researchHeadline, ideasWords, weekSummary, weekDotShade, type BestResult } from "@/lib/research-dashboard";
@@ -383,7 +383,7 @@ function NeedsTile({ words: L, pending, failing, onSelect }: { words: AppWords; 
 						<button type="button" onClick={() => onSelect(`sug:${pending[0].id}`)} className={cn(row, "items-start")} title={pending[0].hypothesis}>
 							<Lightbulb className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-ember-600" aria-hidden />
 							<span className="min-w-0">
-								<span className="block truncate"><span className="font-medium text-ink-900">{ideasWords(pending.length, L)}</span><span className="text-ink-600"> — {humanId(pending[0].id)}</span></span>
+								<span className="block truncate"><span className="font-medium text-ink-900">{ideasWords(pending.length, L)}</span><span className="text-ink-600"> — {proposalLabel(pending[0])}</span></span>
 								{/* Why it's offered and roughly what it costs, before you open it. */}
 								{(pending[0].hypothesis || pending[0].est_runs) && (
 									<span className="block truncate text-micro text-ink-600">

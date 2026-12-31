@@ -11,7 +11,7 @@ import { AlarmClock, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Mes
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { me, MeApiError } from "@/api/me";
-import { criteriaInWords, humanId, ideaCostWords, proposalCheck, type Proposal } from "@/lib/research-map";
+import { criteriaInWords, humanId, ideaCostWords, proposalCheck, proposalLabel, type Proposal } from "@/lib/research-map";
 import { loopLabel } from "@/lib/workflow-names";
 import { appTitle } from "@/components/workflow/AppCard";
 import { StrandAvatar } from "@/components/illustrations/StrandAvatar";
@@ -85,7 +85,7 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 				success_criteria: p.success_criteria, min_samples: perVersion, arms,
 			});
 			// Go ahead adds the experiment; it runs nothing (a separate press does).
-			toast.success(`Added ‘${humanId(p.id)}’ to ${loopLabel("", loop)}. Run its ${L.many("version")} when you're ready.`);
+			toast.success(`Added ‘${proposalLabel(p)}’ to ${loopLabel("", loop)}. Run its ${L.many("version")} when you're ready.`);
 			onDone(p.id);
 		} catch (e) {
 			toast.error(`Couldn't add it: ${e instanceof MeApiError ? e.message : String(e)}`, {
@@ -96,7 +96,7 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 	// Discuss and research before deciding: the chat reads the app's recent
 	// results and related experiments, then lays out the case — it starts nothing.
 	const helpDecide = () => window.dispatchEvent(new CustomEvent("studio:ask", { detail: {
-		prompt: `Help me decide on the suggested experiment "${humanId(p.id)}" in ${appTitle(app)}. `
+		prompt: `Help me decide on the suggested experiment "${proposalLabel(p)}" in ${appTitle(app)}. `
 			+ `First look at the app's recent results and its related experiments. Then tell me: what it would test and why now; `
 			+ `the evidence for and against; what it costs (${p.est_runs ? `about ${p.est_runs} runs` : "not estimated"}${loop ? ` of ${loopLabel("", loop)}` : ""}); `
 			+ `what we'd learn whether it works or not; and your recommendation — go ahead, snooze, or not now. Don't start anything.`,
@@ -110,7 +110,7 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 					<Sparkles className="h-3.5 w-3.5 flex-shrink-0 text-gold-600" aria-hidden />
 					<span className="eyebrow flex-shrink-0 text-gold-700">{idea ? L.One("suggested") : "Suggested"}</span>
 					<button type="button" onClick={onUnfold} title={`Show this ${idea ?? "suggestion"}`}
-						className="min-w-0 truncate text-left text-meta font-medium text-ink-900 hover:underline">{humanId(p.id)}</button>
+						className="min-w-0 truncate text-left text-meta font-medium text-ink-900 hover:underline">{proposalLabel(p)}</button>
 					{list.length > 1 && <span className="flex-shrink-0 font-mono text-micro tabular-nums text-ink-600">{index + 1}/{list.length}</span>}
 					<button type="button" onClick={onUnfold} className="ml-auto flex-shrink-0 text-micro text-ink-600 hover:text-ink-900">Show</button>
 				</div>
@@ -132,7 +132,7 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 				)}
 			</div>
 			<div key={p.id} className="space-y-2 px-4 pb-3 pt-3 animate-lumen-rise">
-				<div className="text-title font-semibold text-ink-900">{humanId(p.id)}</div>
+				<div className="text-title font-semibold text-ink-900">{proposalLabel(p)}</div>
 				<dl className="grid gap-1.5 text-meta leading-relaxed">
 					{p.hypothesis && (
 						<div>
@@ -204,8 +204,8 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="start" className="w-48">
 						<DropdownMenuItem onSelect={() => onDone(p.id)}>Not now <span className="ml-auto text-micro text-ink-600">this visit</span></DropdownMenuItem>
-						<DropdownMenuItem onSelect={() => { snooze(app, p.id, 24 * 3600_000); onDone(p.id); toast(`Snoozed "${humanId(p.id)}" until tomorrow.`); }}>Until tomorrow</DropdownMenuItem>
-						<DropdownMenuItem onSelect={() => { snooze(app, p.id, 7 * 24 * 3600_000); onDone(p.id); toast(`Snoozed "${humanId(p.id)}" for a week.`); }}>For a week</DropdownMenuItem>
+						<DropdownMenuItem onSelect={() => { snooze(app, p.id, 24 * 3600_000); onDone(p.id); toast(`Snoozed "${proposalLabel(p)}" until tomorrow.`); }}>Until tomorrow</DropdownMenuItem>
+						<DropdownMenuItem onSelect={() => { snooze(app, p.id, 7 * 24 * 3600_000); onDone(p.id); toast(`Snoozed "${proposalLabel(p)}" for a week.`); }}>For a week</DropdownMenuItem>
 					</DropdownMenuContent>
 				</DropdownMenu>
 				<button type="button" onClick={helpDecide} title="The chat looks at the evidence with you: what it would test, for and against, cost, and what you'd learn"
