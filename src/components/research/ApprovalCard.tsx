@@ -11,7 +11,7 @@ import { AlarmClock, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Mes
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { me, MeApiError } from "@/api/me";
-import { criteriaInWords, humanId, ideaCostWords, proposalCheck, proposalLabel, type Proposal } from "@/lib/research-map";
+import { criteriaInWords, humanId, ideaCostWords, proposalCheck, proposalCases, proposalLabel, type Proposal } from "@/lib/research-map";
 import { loopLabel } from "@/lib/workflow-names";
 import { appTitle } from "@/components/workflow/AppCard";
 import { StrandAvatar } from "@/components/illustrations/StrandAvatar";
@@ -81,7 +81,7 @@ export default function ApprovalCard({ app, list, index, onIndex, onDone, showAp
 		setBusy(true);
 		try {
 			await me.upsertExperiment(app, {
-				id: p.id, title: p.title?.trim() ? proposalLabel(p) : undefined, loop, metric, dataset_id: p.dataset_id, kind: p.kind, hypothesis: p.hypothesis,
+				id: p.id, title: p.title?.trim() ? proposalLabel(p) : undefined, loop, metric, dataset_id: p.dataset_id, cases: proposalCases(p), kind: p.kind, hypothesis: p.hypothesis,
 				success_criteria: p.success_criteria, min_samples: perVersion, arms,
 			});
 			// Go ahead adds the experiment; it runs nothing (a separate press does).
