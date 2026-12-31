@@ -111,6 +111,7 @@ streamed as a reasoning block and kept out of the final answer. Note this is the
 export ANTHROPIC_BASE_URL=https://lum.id/claude
 export ANTHROPIC_AUTH_TOKEN=lm_pat_live_...   # your claude:proxy PAT
 export ANTHROPIC_MODEL=deepseek-v4.1-flash    # native default — free, no pool quota
+export ANTHROPIC_SMALL_FAST_MODEL=deepseek-v4.1-flash   # small side jobs -> SoC gateway
 claude
 ```
 
@@ -151,7 +152,8 @@ session without touching your shell profile:
   "env": {
     "ANTHROPIC_BASE_URL": "https://lum.id/claude",
     "ANTHROPIC_AUTH_TOKEN": "lm_pat_live_...",
-    "ANTHROPIC_MODEL": "deepseek-v4.1-flash"
+    "ANTHROPIC_MODEL": "deepseek-v4.1-flash",
+    "ANTHROPIC_SMALL_FAST_MODEL": "deepseek-v4.1-flash"
   }
 }
 ```
@@ -167,7 +169,7 @@ Export the variables only where you want pool routing — e.g. in a project's
 `.envrc` (direnv), or as a shell alias:
 
 ```bash
-alias claude-pool='ANTHROPIC_BASE_URL=https://lum.id/claude ANTHROPIC_AUTH_TOKEN=$LUMID_CLAUDE_PAT ANTHROPIC_MODEL=deepseek-v4.1-flash claude'
+alias claude-pool='ANTHROPIC_BASE_URL=https://lum.id/claude ANTHROPIC_AUTH_TOKEN=$LUMID_CLAUDE_PAT ANTHROPIC_MODEL=deepseek-v4.1-flash ANTHROPIC_SMALL_FAST_MODEL=deepseek-v4.1-flash claude'
 ```
 
 Then `claude-pool` uses the pool + native model while plain `claude` stays on your
@@ -199,6 +201,7 @@ Model choice is entirely yours and passes through untouched:
 claude --model deepseek-v4.1-flash   # per-invocation flag — the native default
 /model                             # switch model inside a session
 export ANTHROPIC_MODEL=deepseek-v4.1-flash   # env default
+export ANTHROPIC_SMALL_FAST_MODEL=deepseek-v4.1-flash   # small background jobs -> SoC gateway
 ```
 
 Whatever model your client requests is forwarded to the pool (subject to that
