@@ -65,6 +65,7 @@ import {
 } from '@/api/super-admin';
 import { ink, chart } from "@/styles/palette";
 import { pauseState, pauseLabel, pauseExplain, pauseConfirmText } from '@/lib/claude-pause';
+import { fieldBoxLabel, fieldBoxName, fieldBoxNameWithLabel } from '@/lib/field-box-name';
 
 const USER_USAGE_REFRESH_MS = 2 * 60 * 1000; // 2 min auto-refresh for per-user section
 
@@ -357,9 +358,9 @@ function AccountRow({
 					className="shrink-0 rounded-full bg-ink-100 border border-ink-200 px-1.5 py-0.5 text-nano font-medium text-ink-600"
 					title={acc.label === 'central'
 						? 'Central account — egresses direct from the cluster, no relay hop'
-						: `Field-box account — routes via the ${acc.label} relay`}
+						: `Field-box account — routes via the ${fieldBoxNameWithLabel(acc.label)} relay`}
 				>
-					{acc.label}
+					{fieldBoxName(acc.label)}
 				</span>
 			)}
 
@@ -571,7 +572,7 @@ function SocExitsStrip({ exits }: { exits: SocRelayExit[] }) {
 						className={st === 'benched' ? 'text-ember-700' : st === 'serving' ? 'text-gold-700' : 'text-ink-600'}
 					>
 						{i > 0 ? ' ' : ''}
-						{st === 'benched' ? '○' : '●'} {e.name}
+						{st === 'benched' ? '○' : '●'} {fieldBoxName(e.name)}
 					</span>
 				);
 			})}
@@ -597,7 +598,7 @@ function SocExitsTable({ exits }: { exits: SocRelayExit[] }) {
 						const st = socExitState(e);
 						return (
 							<tr key={e.name} className="border-t border-ink-100">
-								<td className="px-2.5 py-1 font-mono">{e.name}</td>
+								<td className="px-2.5 py-1 font-mono" title={fieldBoxNameWithLabel(e.name)}>{fieldBoxName(e.name)}</td>
 								<td className="px-2.5 py-1 text-ink-600">{socExitWhere(e)}</td>
 								<td className={`px-2.5 py-1 ${st === 'benched' ? 'text-ember-700' : st === 'serving' ? 'text-gold-700' : 'text-ink-600'}`}>
 									{st === 'benched' ? `benched · back in ${socBenchLeft(e.benched_for)} · ${socExitReason(e.bench_reason)}` : st}
@@ -1192,7 +1193,7 @@ function AddAccountModal({
 		const e = email.trim().toLowerCase();
 		const t = token.trim();
 		const rt = refreshToken.trim() || undefined;
-		const lb = label.trim() || undefined;
+		const lb = fieldBoxLabel(label) || undefined;
 		if (!e || !t) { setMsg({ ok: false, text: 'Email and token are required.' }); return; }
 		// Sharing a label across accounts is ALLOWED: claude-proxy's fingerprint
 		// and relay machinery are keyed by label, not by account, so N accounts
@@ -1315,7 +1316,7 @@ rm -rf "$D"`}
 								const usedBy = takenLabels?.[box];
 								return (
 									<option key={box} value={box}>
-										{box}{usedBy ? ` — also used by ${usedBy}` : ''}
+										{fieldBoxNameWithLabel(box)}{usedBy ? ` — also used by ${usedBy}` : ''}
 									</option>
 								);
 							})}
@@ -1330,7 +1331,7 @@ rm -rf "$D"`}
 						)}
 						{label && label !== 'central' && takenLabels?.[label] && !customLabel && (
 							<p className="text-micro text-ink-600 mt-1">
-								"{label}" is already used by {takenLabels[label]} — accounts sharing a field box present as one
+								"{fieldBoxName(label)}" is already used by {takenLabels[label]} — accounts sharing a field box present as one
 								client identity (same egress IP, same fingerprint), which is fine and often the point.
 							</p>
 						)}
