@@ -4,6 +4,7 @@
 // "open an app" experience conversational + hierarchical instead of dumping the
 // whole surface.
 
+import { scheduleProblem, scheduleProblemPrompt } from "@/lib/schedule-problem";
 import type { MeWorkflowRow } from '@/api/me';
 import { appTitle } from '@/components/workflow/AppCard';
 import { loopLabel } from '@/lib/workflow-names';
@@ -53,6 +54,11 @@ export function chipsForApp(app: string, rows: MeWorkflowRow[]): OpenerChip[] {
 	const mine = rows.filter((w) => w.app === app);
 	const label = appTitle(app);
 	const out: OpenerChip[] = [];
+	const stuck = mine.find((w) => !!scheduleProblem(w));
+	if (stuck) {
+		const loop = loopOf(stuck);
+		out.push({ label: 'why it is not running', prompt: scheduleProblemPrompt(loopLabel(stuck.name, loop), label, scheduleProblem(stuck)!), context: { app, loop } });
+	}
 	const failing = mine.find((w) => w.enabled !== false && w.last_run_ok === false);
 	if (failing) {
 		const loop = loopOf(failing);

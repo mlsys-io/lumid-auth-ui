@@ -80,6 +80,8 @@ export type WorkflowTab = "runs" | "experiments" | "lineage" | "data";
 export interface LoopHealth {
 	app: string;
 	loop: string;
+	/** The caller's own copy (an admin also gets everybody else's). */
+	mine?: boolean;
 	schedule?: string;
 	enabled?: boolean;
 	last_run_ts?: number;

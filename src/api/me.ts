@@ -1468,7 +1468,11 @@ export interface MeWorkflowRow {
   last_run_version?: string;
   /** Did the run before the last succeed (identity v0.5.537+; a cloud install has no run_spark). */
   prev_run_ok?: boolean;
+  /** When the scheduler runs it next; absent = it holds no job for it (identity v0.5.726+). */
   next_run_ts?: number;
+  /** Declared but it will not run: "rejected" or "stopped" — put into words by lib/schedule-problem. */
+  schedule_problem?: string;
+  schedule_problem_reason?: string;
   description?: string;
   engine?: string;
   step_count?: number;

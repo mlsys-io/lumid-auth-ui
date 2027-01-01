@@ -6,6 +6,7 @@
 // on hover/focus: Run now · Open · Delete workflow… — deleting used to live
 // only behind the workflow page's ⋯ or Manage app, and people couldn't find it.
 
+import { scheduleProblem } from "@/lib/schedule-problem";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, MessagesSquare, MoreHorizontal, Play, Plus, SquareTerminal, Trash2 } from "lucide-react";
@@ -81,6 +82,7 @@ export default function AppWorkflowList({ app }: { app: string }) {
 				const loop = loopOf(w);
 				const on = loop === current;
 				const tone = workflowTone(w);
+				const problem = scheduleProblem(w);
 				const label = loopLabel(w.name, loop);
 				const runNow = async () => {
 					try {
@@ -99,12 +101,13 @@ export default function AppWorkflowList({ app }: { app: string }) {
 						{/* The workflow's colour — the same on the map's branches and running boxes. */}
 						{colorOf(app, loop) && <span aria-hidden className={cn("absolute -left-[9px] top-1.5 bottom-1.5 w-[3px] rounded-full", colorOf(app, loop)!.bar)} />}
 						<Link to={workflowPath(app, loop)} aria-current={on ? "page" : undefined}
-							title={`${label} — ${describeSchedule(w.trigger)}${w.enabled === false ? " · paused" : ""}`}
+							title={`${label} — ${describeSchedule(w.trigger)}${w.enabled === false ? " · paused" : ""}${problem ? ` · ${problem.text}` : ""}`}
 							className={cn("flex items-center gap-2 rounded-md py-1 pl-2 pr-7 text-caption transition-colors min-w-0",
 								on ? "bg-ink-100/80 text-ink-900 font-medium" : "text-ink-700 hover:bg-ink-100/60 hover:text-ink-900")}>
 							<span className={cn("w-1.5 h-1.5 rounded-full flex-shrink-0", TONES[tone].dot, tone === "running" && "animate-lumen-breathe")} />
 							<span className="truncate min-w-0 flex-1">{label}</span>
 							{w.enabled === false && <span className="text-micro text-ink-500 flex-shrink-0">paused</span>}
+							{problem && <span className="text-micro text-brick-700 flex-shrink-0" data-schedule-problem>{problem.short}</span>}
 						</Link>
 						<DropdownMenu>
 							<DropdownMenuTrigger asChild>

@@ -120,8 +120,12 @@ export function workflowTone(wf: {
 	last_run_version?: string;
 	run_spark?: string;
 	prev_run_ok?: boolean;
+	enabled?: boolean;
+	schedule_problem?: string;
 }): ToneKey {
 	if (wf.running) return "running";
+	// It will not run again until somebody acts, however well its last run went.
+	if (wf.schedule_problem && wf.enabled !== false) return "failing";
 	if (wf.last_run_recovered) return "attention";
 	// A version failed, the workflow didn't (lib/version-failure).
 	if (rowVersionFailure(wf)) return "attention";
