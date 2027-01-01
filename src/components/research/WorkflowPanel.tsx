@@ -16,6 +16,7 @@
 // empty rows are hidden, never "—"; the five-button footer became the header.
 // Every run starts from a button press here (manual dispatch, for this stage).
 
+import { scheduleProblem, scheduleProblemPrompt } from "@/lib/schedule-problem";
 import { useAppWords } from "@/hooks/useAppWords";
 import { useAfterGlide } from "@/hooks/useAfterGlide";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -304,6 +305,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	const helpers = spec.workflows.filter((w) => w.parent === wf.id && w.helper);
 	const ownExps = exps.filter((e) => (e.dispatch?.loop || e.loops?.[0]) === wf.id);
 	const press = workflowPress(ownExps, L);
+	const problem = scheduleProblem(row);
 	const toneCls = status.tone === "ok" ? "text-gold-700" : status.tone === "failing" ? "text-brick-700" : "text-ink-600";
 	const scheduledAny = wf.run !== "manual";
 	// Edit: a step graph or Python workflow edits in the New workflow canvas (same
@@ -347,6 +349,15 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 						: text;
 				})()}
 			</div>
+			{/* Switched on and yet not running: say so, with the reason, where its schedule is managed. */}
+			{problem && (
+				<div role="alert" className="rounded-md border border-brick-200 bg-brick-50 px-2.5 py-2 text-caption text-brick-700" data-schedule-problem>
+					<p className="font-medium">{problem.text}</p>
+					{problem.reason && <p className="mt-1 max-h-24 overflow-y-auto break-words font-mono text-micro text-ink-700">{problem.reason}</p>}
+					{problem.next && <p className="mt-1 text-micro text-ink-700">{problem.next}</p>}
+					<button type="button" onClick={() => ask(scheduleProblemPrompt(wfLabel(wf), appTitle(app), problem), { app, workflow: wf.id })} className="mt-1.5 font-medium underline underline-offset-2 hover:no-underline">Ask what to fix</button>
+				</div>
+			)}
 			{/* Two verbs (2026-12-09, operator: "the workflow panel - still need to simplify
 			    and text and layout"): Run ▾ — the press that counts (its experiments'
 			    versions, or one run) with the rarer presses in its menu — and New ▾ (an

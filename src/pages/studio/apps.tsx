@@ -12,6 +12,7 @@
 // me.listWorkflows(); per-cycle observability from me.cycleDetail (inside
 // the panel).
 
+import { scheduleProblem } from "@/lib/schedule-problem";
 import AppGitBadge from "@/components/claude-code/AppGitBadge";
 import AppPageTabs from "@/components/AppPageTabs";
 import { newWorkflowChatPrompt } from "@/lib/variant-form";
@@ -155,7 +156,7 @@ interface Row { loop: string; wf: MeWorkflowRow; lh?: LoopHealth }
 
 const wfDot = (wf: MeWorkflowRow) => cn("w-2 h-2 rounded-full flex-shrink-0", TONES[workflowTone(wf)].dot);
 const wfSub = (wf: MeWorkflowRow) =>
-	`${describeSchedule(wf.trigger)}${wf.enabled === false ? " · paused" : ""}${wf.running ? " · running now" : (wf.last_run_ok === false && wf.enabled !== false ? " · last run failed" : "")}`;
+	`${describeSchedule(wf.trigger)}${wf.enabled === false ? " · paused" : ""}${wf.running ? " · running now" : scheduleProblem(wf) ? ` · ${scheduleProblem(wf)!.short}` : (wf.last_run_ok === false && wf.enabled !== false ? " · last run failed" : "")}`;
 
 // WorkflowSelect — the workflow list consolidated into a dropdown. The trigger
 // shows the active workflow (status dot + name + count); the popover lists all
@@ -376,7 +377,10 @@ export function AppOverview({ app, embedded, initialLoop }: { app: string; embed
 		const wfVersion = wfs.find((w) => w.version)?.version;
 		if (lhR.status === "fulfilled") {
 			const resp = lhR.value as unknown as LoopsHealthResp;
-			for (const l of (resp.loops || []).filter((l) => l.app === app)) lhMap.set(l.loop, l);
+			for (const l of (resp.loops || []).filter((l) => l.app === app)) {
+				// An admin gets everybody's copies, often of the same app: their own one wins.
+				if (l.mine || !lhMap.get(l.loop)?.mine) lhMap.set(l.loop, l);
+			}
 			const ident = (resp.apps || []).find((a) => a.app === app);
 			if (ident || uiCfg || wfVersion) {
 				const id = {

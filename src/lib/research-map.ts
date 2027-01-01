@@ -8,6 +8,7 @@
 // No created_at / forked_from is served yet, so the tree is app → experiments
 // → versions, with suggestions as dashed branches off the app.
 
+import { scheduleProblem } from "@/lib/schedule-problem";
 import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 import { rowVersionFailure } from "@/lib/version-failure";
 import type { MeExperiment, MeWorkflowRow } from "@/api/me";
@@ -936,6 +937,8 @@ export function comparabilityNote(e: MeExperiment, L: AppWords = NORMAL_WORDS): 
 export function rowStatus(row?: MeWorkflowRow, L: AppWords = NORMAL_WORDS): { text: string; tone: "ok" | "failing" | "running" | "idle" | "attention" } {
 	if (!row) return { text: "Hasn't run yet", tone: "idle" };
 	if (row.running) return { text: "Running now", tone: "running" };
+	const problem = scheduleProblem(row);
+	if (problem) return { text: problem.text, tone: "failing" };
 	if (!row.last_run_ts) return { text: "Hasn't run yet", tone: "idle" };
 	const ago = fmtAgo(row.last_run_ts);
 	const v = rowVersionFailure(row);

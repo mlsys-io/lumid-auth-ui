@@ -3,6 +3,7 @@
 import type { MeExperiment, MeWorkflowRow } from "@/api/me";
 import { rowVersionFailure, feedVersionFailure } from "./version-failure";
 import { workflowTone } from "./tones";
+import { scheduleProblem } from "./schedule-problem";
 import { failingWorkflows } from "./research-dashboard";
 import { appPages, pageHref } from "./app-pages";
 import { workflowPress, experimentSettings, versionLabel, roundOver, humanId, inSentence, experimentStatus, versionsOf, nextStepWords, tiedAtTop, criteriaInWords, buildResearchTree, pathTo, mapSummary, comparabilityNote, suggestionParent, experimentLoop, versionsToRun, versionsToPress, triedVersions, settingRows, experimentLabel, proposalCheck, proposalCases, proposalLabel, shortStatus, batchProgress, type Proposal, ideaCostWords, rowStatus, withAddLeaf, addLeafId, runsOfExperiment, workflowCount, workflowCountWords } from "./research-map";
@@ -29,6 +30,30 @@ const won = { id: "readability_lift", kind: "arms", status: "active", hypothesis
 	arms: [{ id: "current" }, { id: "plain_style" }], variants: { current: { n: 30, mean: 0.61 }, plain_style: { n: 30, mean: 0.72 } } } as unknown as MeExperiment;
 const fresh = { id: "analyst_local_gpu", kind: "arms", status: "active", hypothesis: "h", n_results: 0, criteria_met: false,
 	arms: [{ id: "a" }, { id: "b" }], variants: {} } as unknown as MeExperiment;
+
+check("a workflow the scheduler will not run never reads healthy", () => {
+	const ok = { slug: "ws:bugs", kind: "scheduled", name: "bugs", trigger: "0 14 * * *", enabled: true, tenant: true, last_run_ts: Date.now() / 1000 - 600, last_run_ok: true } as MeWorkflowRow;
+	const why = "commands/bugs.py import failed — No module named 'sdk'";
+	const refused = { ...ok, schedule_problem: "rejected", schedule_problem_reason: why };
+	eq(scheduleProblem(ok), null);
+	eq(workflowTone(ok), "ok");
+	eq(scheduleProblem(refused)?.short, "not scheduled");
+	eq(scheduleProblem(refused)?.reason, why);
+	eq(workflowTone(refused), "failing");
+	eq(rowStatus(refused).tone, "failing");
+	eq(rowStatus({ ...refused, last_run_ts: 0 }).tone, "failing"); // never ran: the case that was missed
+	eq(failingWorkflows(new Map([["bugs", refused]]), (id) => id)[0]?.cause, "Lumid couldn't load it");
+	eq(failingWorkflows(new Map([["bugs", refused]]), (id) => id)[0]?.off, true);
+	// on demand: nothing was scheduled, it just can't run
+	eq(scheduleProblem({ ...refused, trigger: "@trigger" })?.short, "can't run");
+	eq(scheduleProblem({ ...refused, trigger: "manual" })?.short, "can't run");
+	eq(scheduleProblem({ ...refused, schedule_problem: "stopped" })?.short, "stopped");
+	// its owner paused it: that is not a problem
+	const paused = { ...refused, enabled: false };
+	eq(scheduleProblem(paused), null);
+	eq(workflowTone(paused), "ok");
+	eq(failingWorkflows(new Map([["bugs", paused]]), (id) => id).length, 0);
+});
 
 check("a failure on one version is that version's, not the workflow's", () => {
 	const base = { slug: "screen", kind: "scheduled", name: "screen", trigger: "manual", enabled: true, tenant: true, last_run_ts: Date.now() / 1000 - 600 } as MeWorkflowRow;

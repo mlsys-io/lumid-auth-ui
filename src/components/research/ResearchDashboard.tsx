@@ -371,7 +371,7 @@ function BestTile({ app, best, spec, onSelect, title, pinned, compact }: { app: 
 	);
 }
 
-function NeedsTile({ words: L, pending, failing, onSelect }: { words: AppWords; pending: Proposal[]; failing: Array<{ label: string; select: string; cause?: string }>; onSelect: (id: string) => void }) {
+function NeedsTile({ words: L, pending, failing, onSelect }: { words: AppWords; pending: Proposal[]; failing: Array<{ label: string; select: string; cause?: string; off?: true }>; onSelect: (id: string) => void }) {
 	const row = "flex w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-caption hover:bg-ink-50";
 	return (
 		<Tile id="needs">
@@ -398,7 +398,7 @@ function NeedsTile({ words: L, pending, failing, onSelect }: { words: AppWords; 
 						<button key={f.select} type="button" onClick={() => onSelect(f.select)} className={cn(row, f.cause && "items-start")} title={f.cause}>
 							<AlertTriangle className={cn("h-3.5 w-3.5 flex-shrink-0 text-brick-600", f.cause && "mt-0.5")} aria-hidden />
 							<span className="min-w-0">
-								<span className="block truncate text-ink-900">{f.label} <span className="text-brick-700">is failing</span></span>
+								<span className="block truncate text-ink-900">{f.label} <span className="text-brick-700">{f.off ? "isn't running" : "is failing"}</span></span>
 								{f.cause && <span className="block truncate text-micro text-brick-700">{f.cause}</span>}
 							</span>
 							<span className="ml-auto text-ink-600">›</span>

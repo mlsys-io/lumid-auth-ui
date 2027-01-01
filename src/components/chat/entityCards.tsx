@@ -11,6 +11,7 @@
 // Deep links reuse the same routes effects.ts::toolLink uses, so a
 // card row and the tool chip's "Open →" land in the same place.
 
+import { scheduleProblem } from "@/lib/schedule-problem";
 import { fleetWaitingWords } from '@/lib/fleet-job-id';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, CheckCircle2, Workflow as WorkflowIcon } from 'lucide-react';
@@ -337,7 +338,7 @@ const RENDERERS: Record<string, Renderer> = {
 				rows={shown.map((w) => {
 					const loop = w.app && w.slug.startsWith(w.app + ':') ? w.slug.slice(w.app.length + 1) : undefined;
 					const tone: ToneKey = w.running ? 'running'
-						: w.last_run_ok === false ? 'failing'
+						: w.last_run_ok === false || scheduleProblem(w) ? 'failing'
 						: w.last_run_ok === true ? 'ok'
 						: 'idle';
 					return (
