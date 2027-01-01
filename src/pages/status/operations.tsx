@@ -220,10 +220,10 @@ async function fetchRosterSection(): Promise<SectionState<LqtStrategiesRoster>> 
 	}
 }
 
-// nightly-dk carries the production Polymarket feed + postgres-prod since the
-// 2026-08-26 data/trading split — it is a monitored field box, not just the
-// nightly-build host.
-const VENUE_BOXES = ['denmark', 'nyc', 'chicago', 'nightly-dk'] as const;
+// nightly-dk (Stavanger) carries the production Polymarket and Kalshi feeds and
+// postgres-prod. `denmark` is not here: since 2027-01-01 it is only a network
+// exit in Stockholm, with no feeds.
+const VENUE_BOXES = ['nyc', 'chicago', 'nightly-dk'] as const;
 const RESOURCE_SCOPE = 'host';
 
 const REFRESH_MS = 30_000;
