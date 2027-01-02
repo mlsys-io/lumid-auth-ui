@@ -7,8 +7,8 @@
 // EventSource can't POST). Conversation history persists in
 // sessionStorage so navigating between Studio pages keeps context.
 
-import ClaudeCodeButton from '@/components/claude-code/ClaudeCodeButton';
-import { refForChat, streamThreadField } from '@/lib/claude-code';
+import ChatTerminal, { ChatStands } from '@/components/claude-code/ChatTerminal';
+import { streamThreadField } from '@/lib/claude-code';
 import { modelShortLabel } from "@/lib/model-label";
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { markChatMounted, drainAsk } from "@/components/chat/askBus";
@@ -2159,6 +2159,8 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 	// app chat — so the session picker is ALWAYS available (it had vanished in
 	// docked mode). The picker groups by app and switches the workspace when a
 	// session for another app is chosen.
+	// Only Claude Code's own conversations can go on in a terminal.
+	const inClaude = !!chatId && messages.length > 0 && (!!claudeSession || isCodeModel(model));
 	const chromeEl = (
 		<div data-studio-picker-chrome="1" className="flex items-center gap-0.5">
 			{/* Agent/persona picker removed — when an app is selected the chat
@@ -2197,11 +2199,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 					<MessageSquarePlus className="w-4 h-4" />
 				</button>
 			)}
-			{/* Claude Code lane: this conversation's branch and session, as commands for a terminal. */}
-			{isCodeModel(model) && chatId && messages.length > 0 && (
-				<ClaudeCodeButton claudeRef={/^[A-Za-z0-9_-]{1,64}$/.test(chatId) ? refForChat(chatId) : null}
-					label="Continue this conversation in Claude Code" className="h-7 w-7" />
-			)}
+			{inClaude && <ChatTerminal chatId={chatId!} sessionId={claudeSession} labeled={!docked} />}
 			{messages.length > 0 && (
 				<button onClick={clear} title="Delete this conversation" aria-label="Delete this conversation"
 					className="p-1.5 rounded-md text-muted-foreground hover:text-brick-600 hover:bg-brick-50 transition-colors">
@@ -2361,6 +2359,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 				</div>
 			)}
 			{docked && messages.length === 0 && <StudioWorkflowPanel />}
+			{inClaude && <ChatStands chatId={chatId!} sessionId={claudeSession} />}
 
 			<div
 				ref={transcriptRef}

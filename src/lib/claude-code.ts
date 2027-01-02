@@ -56,8 +56,6 @@ export interface RefResolve {
 	path?: string;
 	studio_url?: string;
 	session_id?: string | null;
-	/** chat refs: has cc/<thread> been pushed yet? */
-	pushed?: boolean;
 	/** Experiment refs with working notes (section 12.2, the owner only): where its newest Claude session ran. */
 	machine?: string;
 	project_dir?: string;
@@ -101,9 +99,10 @@ export function machineBlock(pat?: string | null): string {
  *  (section 12.6), then sets up the plugin, git and the Lumid tools, so nobody copies a token. */
 export const PLUGIN_INSTALL = "/plugin install lumid --marketplace mlsys-io/lumid-claude-plugin";
 export const PLUGIN_LOGIN = "/lumid:login";
-/** What to type in Claude Code to open this, with the plugin. Null when the plugin cannot name it: it takes only a
- *  session's name, and looks for it in its own app ("workspace" unless the person changed that). */
+/** What to type in Claude Code to open this, with the plugin. Null when the plugin cannot name it: it takes a chat, or a
+ *  session's name, which it looks for in its own app ("workspace" unless the person changed that). */
 export function sessionCommand(ref: string): string | null {
+	if (ref.startsWith("chat:")) return isCanonicalRef(ref) ? `/lumid:sessions ${ref}` : null;
 	const m = /^experiment:workspace\/([a-z0-9][a-z0-9_-]{0,62})$/.exec(ref);
 	return m ? `/lumid:sessions ${m[1]}` : null;
 }
@@ -116,26 +115,15 @@ export function repoDir(cloneUrl: string): string {
 	return last.replace(/\.git$/, "");
 }
 
-/** Bring a chat's Claude session onto this machine: `claude --resume` reads ~/.claude/projects/<cwd, every
- *  non-alphanumeric as "-">/<id>.jsonl, and the chat's transcript is only on lum.id (checked against the CLI:
- *  with the file there --resume finds the session, without it "No conversation found"). The token is the one
- *  exported by the once-per-machine block. */
-export function sessionImport(sessionId: string): string {
-	const dir = '~/.claude/projects/"$(pwd | sed \'s#[^A-Za-z0-9]#-#g\')"';
-	return `mkdir -p ${dir} && curl -fsS -H "Authorization: Bearer $LUMID_PAT" https://lum.id/api/v1/me/claude-sessions/${sh(sessionId)}/export > ${dir}/${sh(sessionId)}.jsonl`;
-}
-
 /** Block 2, "Open this <object>". Safe to paste again: it clones only when the folder is not a clone yet,
  *  then moves the checkout to the object's state and opens it in Claude Code (contract C6). */
-export function openBlock(r: Pick<RefResolve, "ref" | "checkout" | "session_id" | "clone_url" | "app">): string {
+export function openBlock(r: Pick<RefResolve, "ref" | "checkout" | "clone_url" | "app">): string {
 	const dir = sh(repoDir(r.clone_url) || r.app);
 	const v = sh(r.checkout.value);
 	const move = r.checkout.kind === "branch"
 		? `cd ${dir} && git fetch -q origin && git switch ${v} && git pull -q --ff-only`
 		: `cd ${dir} && git fetch -q origin && git switch --detach ${v}`;
-	const open = r.ref.startsWith("chat:")
-		? (r.session_id ? `${sessionImport(r.session_id)}\nclaude --resume ${sh(r.session_id)}` : `claude ${dq(`/mcp__lumid__open ${r.ref}`)}`)
-		: `claude ${dq(`/mcp__lumid__open ${r.ref}`)}`;
+	const open = `claude ${dq(`/mcp__lumid__open ${r.ref}`)}`;
 	return `[ -d ${dir}/.git ] || git clone -q ${sh(r.clone_url)} ${dir}\n${move}\n${open}`;
 }
 
@@ -213,100 +201,22 @@ export function refWords(ref: string, L: RefNouns = PLAIN): string {
 	return ref;
 }
 
-// ── continue in terminal (chat lane, section 11 + plan E) ─────────────────────
-// A chat thread grounded on an app keeps a working copy in its sandbox. Before the dialog
-// shows the command block, identity commits and pushes that copy to cc/<thread>:
-//   POST /api/v1/me/agent/chat/:thread/continue-in-terminal  {"app": "<slug>"}
-//   200 {ok, branch, sha, committed, pushed, error}; 404 no thread; 400 bad app; 502 {error} push failed.
-
-export interface ContinueResult { ok: boolean; branch: string; sha: string; committed: boolean; pushed: boolean; error?: string }
-
-export type ContinueState =
-	| { kind: "skip" }                                   // not grounded on an app: session-only guidance
-	| { kind: "saving"; already?: boolean }               // already: another save of this thread is running
-	| { kind: "saved"; branch: string; sha: string; committed: boolean }
-	| { kind: "error"; message: string };
-
-export const SAVING_WORDS = "Saving your session to git…";
-export const ALREADY_WORDS = "Already saving your session to git. This will update when it finishes.";
-
 /** The app a ref names; null for a chat. */
 export function refApp(ref: string): string | null {
 	const m = ref.match(/^(?:app|workflow|run|experiment):([^/]+)/);
 	return m && SLUG.test(m[1]) ? m[1] : null;
 }
 
-/** The thread id of a chat ref, or null. */
-export function chatThread(ref: string): string | null {
-	const m = ref.match(/^chat:(.+)$/);
-	return m && THREAD.test(m[1]) ? m[1] : null;
-}
-
-/** The app a chat is grounded on, from refs/resolve; null when it is not grounded (session only). */
-export function groundedApp(r: Pick<RefResolve, "app">): string | null {
-	return r.app && SLUG.test(r.app) ? r.app : null;
-}
-
-export function continueWords(s: ContinueState): string {
-	switch (s.kind) {
-		case "saving": return s.already ? ALREADY_WORDS : SAVING_WORDS;
-		case "saved": return `Saved to git: ${s.branch} at ${s.sha.slice(0, 7)}, pushed.${s.committed ? "" : " Nothing new to save since the last push."}`;
-		case "error": return s.message;
-		default: return "";
-	}
-}
-
-export type FetchLike = (url: string, init: { method: string; credentials: "include"; headers: Record<string, string>; body: string }) =>
-	Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
-
-/** One call. Never throws: every failure becomes an error state with words. */
-export async function continueInTerminal(base: string, thread: string, app: string, fetchImpl: FetchLike): Promise<ContinueState> {
-	let r;
-	try {
-		r = await fetchImpl(`${base}/api/v1/me/agent/chat/${encodeURIComponent(thread)}/continue-in-terminal`, {
-			method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ app }),
-		});
-	} catch { return { kind: "error", message: "Couldn't reach Lumid to save your session. Check your connection and retry." }; }
-	const body = (await r.json().catch(() => null)) as Partial<ContinueResult> | null;
-	const said = typeof body?.error === "string" && body.error ? body.error : "";
-	if (r.status === 429) return { kind: "saving", already: true };
-	if (r.status === 404) return { kind: "error", message: said || "This conversation was not found, so there is nothing to save." };
-	if (r.status === 400) return { kind: "error", message: said || "That app name is not valid for this conversation." };
-	if (!r.ok) return { kind: "error", message: said || "Your session could not be pushed to git." };
-	if (!body || body.ok !== true || body.pushed !== true || typeof body.branch !== "string" || !body.branch || typeof body.sha !== "string" || !body.sha)
-		return { kind: "error", message: said || "Your session was not pushed to git." };
-	return { kind: "saved", branch: body.branch, sha: body.sha, committed: body.committed === true };
-}
-
-/** Shares one in-flight call per thread+app: React strict mode and a quick reopen must not push twice. */
-export function createContinueRunner(base: string, fetchImpl: FetchLike) {
-	const inflight = new Map<string, Promise<ContinueState>>();
-	return (thread: string, app: string): Promise<ContinueState> => {
-		const key = `${thread}\u0000${app}`;
-		let p = inflight.get(key);
-		if (!p) {
-			p = continueInTerminal(base, thread, app, fetchImpl).finally(() => { inflight.delete(key); });
-			inflight.set(key, p);
-		}
-		return p;
-	};
-}
-
 /** The `thread_id` field of the chat stream body: only for a saved thread grounded on an app. */
 export function streamThreadField(chatId: string | null | undefined, app: string | null | undefined): { thread_id?: string; xpio_repo?: string } {
 	// xpio_repo names the app whose xp.io repo the sandbox keeps a working copy of. It goes with EVERY turn
 	// grounded on an app, including the first, when the chat has no id yet; without it identity sends the
-	// sandbox no repo and "Continue in terminal" finds no working copy. thread_id only once the chat is saved.
+	// sandbox no repo and "Open in my terminal" finds no code. thread_id only once the chat is saved.
 	const ok = !!app && SLUG.test(app);
 	return {
 		...(ok && chatId && THREAD.test(chatId) ? { thread_id: chatId } : {}),
 		...(ok ? { xpio_repo: app as string } : {}),
 	};
-}
-
-/** Blocks for a chat whose branch was just pushed: the object block switches to that branch. */
-export function buildChatBlocks(r: RefResolve, saved: { branch: string } | null, pat?: string | null): Blocks {
-	return buildBlocks(saved ? { ...r, checkout: { kind: "branch", value: saved.branch } } : r, pat);
 }
 
 // ── connected tokens: list, expiry, rotate ────────────────────────────────────
