@@ -44,7 +44,7 @@ export function safeHttps(v: unknown): string | null {
 
 export type TerminalState = "idle" | "busy" | "waiting";
 /** `project_dir` and `ref` are empty until the terminal is linked to a Lumid session. */
-export interface Terminal { id: string; name: string; machine: string; project_dir: string; session_id: string; ref: string; state: TerminalState }
+export interface Terminal { id: string; name: string; machine: string; project_dir: string; session_id: string; ref: string; state: TerminalState; /** Its Lumid plugin's version. */ plugin: string }
 
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null);
 /** Kept exactly or not at all: a path or an id with its odd characters removed would be another path or id. */
@@ -56,7 +56,7 @@ export function parseTerminal(raw: unknown): Terminal | null {
 	if (!r || !id) return null;
 	return {
 		id, name: plainText(r.name, 60), machine: plainText(r.machine, 60), project_dir: exact(r.project_dir, 1024),
-		session_id: exact(r.claude_session_id, 128), ref: exact(r.ref, 300),
+		session_id: exact(r.claude_session_id, 128), ref: exact(r.ref, 300), plugin: exact(r.plugin_version, 32),
 		state: r.state === "busy" || r.state === "waiting" ? r.state : "idle",
 	};
 }
@@ -202,6 +202,37 @@ export function cloudWords(c: CloudSession, clock: (iso: string) => string): str
 		case "ended": return `It has stopped there. Bring it back ${from} to go on.`;
 		default: return `You can turn your computer off.${c.ends_at ? ` It stops by ${clock(c.ends_at)} at the latest.` : ""} Bring it back ${from}.`;
 	}
+}
+
+// ── the session a chat is (section 12.12) ────────────────────────────────────
+
+/** An older plugin takes a chat for a session's name, and answers with a command that does not exist. */
+export function opensChats(t: Terminal): boolean {
+	const [, major, minor] = /^(\d+)\.(\d+)\./.exec(t.plugin) ?? [];
+	return Number(major) > 0 || Number(minor) >= 13;
+}
+
+/** Where the plugin opened a chat last: `ref` is the session it became, "" while it is none. */
+export interface ChatSession { ref: string; machine: string }
+export function parseChatSession(raw: unknown): ChatSession | null {
+	const s = obj(raw);
+	return s ? { ref: exact(s.ref, 300), machine: plainText(s.machine, 60) } : null;
+}
+
+/** The open terminal that has this chat. */
+export const chatTerminal = (list: Terminal[], chat: string, sessionId: string | null, s: ChatSession | null): Terminal | undefined =>
+	list.find((t) => t.ref === `chat:${chat}` || (!!sessionId && t.session_id === sessionId) || (!!s?.ref && t.ref === s.ref));
+
+const CLOUD_PLACE: Record<CloudSession["state"], string> = {
+	starting: "where it is starting", busy: "where it is working", waiting: "where it waits for your permission", idle: "where it has finished what it was told", ended: "where it has stopped",
+};
+/** How a chat stands, in the words of the plugin's own list; "" when nothing is known. */
+export function chatPlace(t: Terminal | undefined, c: CloudSession | undefined, s: ChatSession | null, exp?: { status: string } | null): string {
+	if (c) return `in the cloud, ${CLOUD_PLACE[c.state]}`;
+	if (t) return `open in ${t.name ? `${t.name}${t.machine ? ` on ${t.machine}` : ""}` : terminalName(t)}`;
+	if (exp?.status === "archived") return "asleep";
+	if (exp && /concluded|done|closed/i.test(exp.status)) return "finished";
+	return s?.machine ? `last used on ${s.machine}` : "";
 }
 
 // ── in words ─────────────────────────────────────────────────────────────────

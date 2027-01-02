@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts. Shapes: CLAUDE-CODE.md section 12.3.
 import {
-	askFailed, cloudLine, cloudOn, cloudWords, foldCloud, optionWords, parseCloud,
+	askFailed, chatPlace, chatTerminal, opensChats, parseChatSession, cloudLine, cloudOn, cloudWords, foldCloud, optionWords, parseCloud,
 	asOfWords, canApprove, deliveryMoving, deliveryWords, foldTerminal, foldWork, frameFor, parseRequestFrame, parseTerminal, parseTerminals, parseWork, parseWorkMap, pickTerminal, QUIET_MS, REQUEST_MS, safeHttps,
 	switchAnswered, switchNeedsCommand, switchSeen, switchTick, switchWords, terminalLine, terminalsByExperiment, workLine, workStatus, type SwitchState,
 } from "./terminals";
@@ -35,6 +35,28 @@ check("terminals: read as plain text, capped; a path or an id is kept exactly or
 	for (const v of [null, {}, { terminals: "x" }, []]) eq(parseTerminals(v), []);
 	const t = T("a", { name: `x\u0007\u202E${"y".repeat(100)}`, project_dir: "/a\nb", claude_session_id: "a\u0000b" });
 	eq([t.name.length, t.name.startsWith("xy"), t.project_dir, t.session_id], [60, true, "", ""]);
+});
+check("a chat: only a plugin that can open it is asked", () => {
+	for (const [v, can] of [["0.13.0", true], ["0.14.2", true], ["1.0.0", true], ["0.12.9", false], ["0.1.0", false], ["", false], ["x", false]] as const) eq(opensChats(T("a", { plugin_version: v })), can, v);
+});
+check("a chat: which terminal has it, and where it stands", () => {
+	const chat = "chat-0000000000000001", other = { claude_session_id: "s-9" };
+	const list = [T("a", other), T("b", { ...other, ref: `chat:${chat}` })];
+	eq(chatTerminal(list, chat, null, null)?.id, "b");
+	eq(chatTerminal(list, "chat-2", "s-9", null)?.id, "a", "by its conversation");
+	eq(chatTerminal(list, "chat-2", null, { ref: "experiment:lumid-dev/fix-mcp", machine: "x" })?.id, "a", "by its session");
+	eq(chatTerminal(list, "chat-2", null, { ref: "", machine: "x" }), undefined);
+	const kept = { ref: "", machine: "laptop" };
+	eq(chatPlace(list[1], undefined, kept), "open in main on devbox");
+	eq(chatPlace(T("a", { name: "" }), undefined, kept), "open in the terminal on devbox");
+	eq(chatPlace(undefined, undefined, kept), "last used on laptop");
+	eq(chatPlace(undefined, undefined, kept, { status: "archived" }), "asleep");
+	eq(chatPlace(undefined, undefined, kept, { status: "concluded" }), "finished");
+	eq(chatPlace(undefined, undefined, null), "");
+	const cloud = parseCloud({ session: { id: "c", ref: "experiment:w/x", state: "waiting" } })!;
+	eq(chatPlace(list[1], cloud, kept), "in the cloud, where it waits for your permission");
+	eq(parseChatSession({ ref: "experiment:w/x\n", machine: "a\u202Eb" }), { ref: "", machine: "ab" });
+	eq(parseChatSession(undefined), null);
 });
 check("terminal frames: added, changed, gone (a timed-out one has only its id)", () => {
 	const one = foldTerminal([], { type: "terminal", terminal: raw("a"), gone: false });
