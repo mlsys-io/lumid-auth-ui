@@ -66,13 +66,15 @@ interface Row {
 
 const TONE_TEXT: Record<string, string> = { ok: "text-gold-700", failing: "text-brick-700", running: "text-lagoon-700", attention: "text-ember-700", idle: "text-ink-600" };
 
-export default function ResearchTable({ app, initialPicked, exps, pending, workflows, groups, rows, wfLabel, selected, onSelect, compareHref, appGoalLimits }: {
+export default function ResearchTable({ app, initialPicked, exps: awake, archived, archivedOnly = false, pending, workflows, groups, rows, wfLabel, selected, onSelect, compareHref, appGoalLimits }: {
 	app: string;
 	/** Versions ticked when it opens ("<exp>:<version>"; Compare's back link). */
 	initialPicked?: string[];
 	/** The app goal's limits, for an experiment whose workflow states none. */
 	appGoalLimits?: GoalLimit[];
 	exps: MeExperiment[];
+	/** Put to sleep: found by the search, and listed alone with `archivedOnly`. */
+	archived: MeExperiment[]; archivedOnly?: boolean;
 	pending: Proposal[];
 	workflows: SpecWorkflow[];
 	groups: SpecNode[];
@@ -84,6 +86,8 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 	compareHref: (versions: string[]) => string;
 }) {
 	const L = useAppWords(app);
+	const exps = useMemo(() => (archived.length ? [...awake, ...archived] : awake), [awake, archived]);
+	const asleep = useMemo(() => new Set(archived.map((e) => e.id)), [archived]);
 	// What Claude Code is doing on each experiment, in the words the map's node says it.
 	const ccWork = useAppWork(app), ccList = useTerminals(), ccCloud = useCloudSession();
 	const ccWords = useMemo(() => {
@@ -208,7 +212,8 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 	// filter, and no ancestor is folded.
 	const visible = useMemo(() => {
 		const needle = q.trim().toLowerCase();
-		const hit = (r: Row) => (!needle || r.name.toLowerCase().includes(needle)) && (filter === "all" || (filter === "meets" ? meetsOf(r) === true : r.match.includes(filter)));
+		const sleeps = (r: Row) => asleep.has(r.node.kind === "experiment" ? r.node.ref : r.ver?.exp ?? "");
+		const hit = (r: Row) => (archivedOnly ? sleeps(r) : !!needle || !sleeps(r)) && (!needle || r.name.toLowerCase().includes(needle)) && (filter === "all" || (filter === "meets" ? meetsOf(r) === true : r.match.includes(filter)));
 		const keep = new Set<string>();
 		const byId = new Map(table.rows.map((r) => [r.node.id, r]));
 		for (const r of table.rows) {
@@ -217,10 +222,10 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 			while (cur) { keep.add(cur.node.id); cur = cur.node.parent ? byId.get(cur.node.parent) : undefined; }
 		}
 		const hiddenBy = (r: Row): boolean => { let p = r.node.parent ? byId.get(r.node.parent) : undefined; while (p) { if (isClosed(p.node)) return true; p = p.node.parent ? byId.get(p.node.parent) : undefined; } return false; };
-		const shown = table.rows.filter((r) => keep.has(r.node.id) && (needle || filter !== "all" || !hiddenBy(r)));
+		const shown = table.rows.filter((r) => keep.has(r.node.id) && (needle || filter !== "all" || archivedOnly || !hiddenBy(r)));
 		return sort ? sortSiblings(shown, (r) => r.node.parent, (r) => r.node.kind === "version", (r) => numOf(r, sort.metric), sort.dir) : shown;
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [table, q, filter, closed, openFams, sort, nums, limitsOfExp]);
+	}, [table, q, filter, closed, openFams, sort, nums, limitsOfExp, asleep, archivedOnly]);
 
 	function isClosed(n: MapNode): boolean { return n.kind === "family" ? !openFams.has(n.id) : closed.has(n.id); }
 	const flip = (s: Set<string>, id: string) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; };
@@ -298,7 +303,7 @@ export default function ResearchTable({ app, initialPicked, exps, pending, workf
 							onSelect={() => onSelect(r.node.id)} tight={tight} hasSpark={hasSpark} picked={!!r.pick && picked.includes(r.pick)} onPick={r.pick ? () => pick(r.pick!) : undefined} cell={cell}
 							extra={shownCols.map((m) => (r.ver ? { metric: m, text: cellWords(m, numOf(r, m)) } : { metric: m, text: "" }))} />)}
 						{visible.length === 0 && <tr><td colSpan={span} className="px-3 py-6 text-center text-caption text-ink-600">Nothing matches{q ? ` "${q}"` : ""}.</td></tr>}
-						{table.ideas.length > 0 && filter === "all" && !q && (
+						{table.ideas.length > 0 && filter === "all" && !q && !archivedOnly && (
 							<>
 								<tr><td colSpan={span} className="border-t border-ink-100 px-2 pb-1 pt-3"><span className="eyebrow inline-flex items-center gap-1"><Lightbulb className="h-3 w-3 text-ember-600" aria-hidden />{L.has("suggested") ? L.Many("suggested") : "Ideas to try"}</span></td></tr>
 								{table.ideas.map((r) => <TableRow key={r.node.id} r={r} selected={selected === r.node.id} open onToggle={() => {}} onSelect={() => onSelect(r.node.id)} tight={tight} hasSpark={hasSpark} picked={false} cell={cell} />)}

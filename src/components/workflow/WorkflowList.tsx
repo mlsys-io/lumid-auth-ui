@@ -27,6 +27,7 @@ import RunSparkline from "@/components/RunSparkline";
 import { loopLabel } from "@/lib/workflow-names";
 import { describeSchedule, parseSchedule } from "@/lib/schedule";
 import { TONES, workflowTone } from "@/lib/tones";
+import { checksFailing } from "@/lib/last-result";
 import { cn } from "@/lib/utils";
 import { RUN_STATUS_LABEL } from "@/lib/runStatus";
 
@@ -53,7 +54,7 @@ export function isPlumbing(wf: MeWorkflowRow): boolean {
 export function sortWorkflowRows(rows: WfListRow[]): WfListRow[] {
 	const group = (r: WfListRow) =>
 		r.wf.enabled === false ? 4
-		: r.wf.last_run_ok === false || scheduleProblem(r.wf) ? 0
+		: r.wf.last_run_ok === false || scheduleProblem(r.wf) || checksFailing(r.wf) ? 0
 		: r.wf.running ? 1
 		: isMeasured(r.wf) ? 2
 		: 3;
@@ -77,6 +78,7 @@ function relTime(ts?: number): string {
 
 function Row({ loop, wf, active, onSelect, href }: WfListRow & { active: boolean; onSelect: (l: string) => void; href?: string }) {
 	const problem = scheduleProblem(wf);
+	const found = checksFailing(wf);
 	const cls = cn(
 		"block w-full text-left rounded-lg border px-2.5 py-2 transition-colors",
 		active ? "border-gold-300 bg-gold-50/50" : "border-ink-200 bg-card hover:bg-ink-50",
@@ -92,6 +94,8 @@ function Row({ loop, wf, active, onSelect, href }: WfListRow & { active: boolean
 					</span>
 					{problem ? (
 						<span className="text-nano font-medium text-brick-600 bg-brick-50 border border-brick-200 rounded-full px-1.5 flex-shrink-0" title={problem.text}>{problem.short}</span>
+					) : found && !wf.running ? (
+						<span className="text-nano font-medium text-brick-600 bg-brick-50 border border-brick-200 rounded-full px-1.5 flex-shrink-0">{found.text}</span>
 					) : wf.last_run_ok === false && wf.enabled !== false && (
 						<span className="text-nano font-medium text-brick-600 bg-brick-50 border border-brick-200 rounded-full px-1.5 flex-shrink-0" title="last run failed">{RUN_STATUS_LABEL.failed.toLowerCase()}</span>
 					)}

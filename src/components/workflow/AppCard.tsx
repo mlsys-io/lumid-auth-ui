@@ -7,6 +7,7 @@
 // published) from me.loopsHealth().apps. Clicking opens /studio/apps/:app.
 
 import { scheduleProblem } from "@/lib/schedule-problem";
+import { checksFailing } from "@/lib/last-result";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Boxes, ArrowRight, CheckCircle2, AlertTriangle, Trash2 } from "lucide-react";
@@ -172,8 +173,8 @@ export default function AppCard({
 	};
 	const Icon = identity?.icon ? iconFor(identity.icon) : Boxes;
 	const total = workflows.length;
-	const healthy = workflows.filter((w) => w.last_run_ok === true).length;
-	const failing = workflows.filter((w) => w.last_run_ok === false || !!scheduleProblem(w)).length;
+	const healthy = workflows.filter((w) => w.last_run_ok === true && !checksFailing(w)).length;
+	const failing = workflows.filter((w) => w.last_run_ok === false || !!scheduleProblem(w) || !!checksFailing(w)).length;
 	const running = workflows.filter((w) => w.running).length;
 	const lastActivity = workflows.reduce((m, w) => Math.max(m, w.last_run_ts || 0), 0);
 

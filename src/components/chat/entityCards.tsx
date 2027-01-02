@@ -12,6 +12,7 @@
 // card row and the tool chip's "Open →" land in the same place.
 
 import { scheduleProblem } from "@/lib/schedule-problem";
+import { checksFailing } from "@/lib/last-result";
 import { fleetWaitingWords } from '@/lib/fleet-job-id';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, CheckCircle2, Workflow as WorkflowIcon } from 'lucide-react';
@@ -327,7 +328,7 @@ const RENDERERS: Record<string, Renderer> = {
 	},
 
 	list_workflows: (r) => {
-		const wfs: Array<{ slug: string; kind?: string; name?: string; app?: string; trigger?: string; enabled?: boolean; running?: boolean; last_run_ok?: boolean | null; last_run_ts?: number }> =
+		const wfs: Array<{ slug: string; kind?: string; name?: string; app?: string; trigger?: string; enabled?: boolean; running?: boolean; last_run_ok?: boolean; last_result?: { failing?: number; checks?: number }; metric?: string; last_run_ts?: number }> =
 			Array.isArray(r.workflows) ? r.workflows : [];
 		if (wfs.length === 0) return null;
 		const shown = wfs.slice(0, MAX_ROWS);
@@ -338,7 +339,7 @@ const RENDERERS: Record<string, Renderer> = {
 				rows={shown.map((w) => {
 					const loop = w.app && w.slug.startsWith(w.app + ':') ? w.slug.slice(w.app.length + 1) : undefined;
 					const tone: ToneKey = w.running ? 'running'
-						: w.last_run_ok === false || scheduleProblem(w) ? 'failing'
+						: w.last_run_ok === false || scheduleProblem(w) || checksFailing(w) ? 'failing'
 						: w.last_run_ok === true ? 'ok'
 						: 'idle';
 					return (

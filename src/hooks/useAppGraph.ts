@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { deletingIn, WORKFLOW_DELETING_EVENT } from "@/lib/delete-workflow";
 import { me, type MeWorkflowRow } from "@/api/me";
 import { readAppSpec, type AppSpec } from "@/lib/app-spec";
+import { countsFailing } from "@/lib/last-result";
 import { rememberLabels } from "@/lib/app-labels";
 import { loopOfRow } from "@/hooks/useWorkflowColors";
 import { useStudioRefetch } from "@/hooks/useStudioRefetch";
@@ -62,9 +63,14 @@ export function useAppGraph(app: string) {
 		const prev = cache.get(app);
 		const text = cfg.status === "fulfilled" ? cfg.value.yaml ?? "" : prev?.text ?? "";
 		const sha = cfg.status === "fulfilled" ? cfg.value.sha : prev?.sha;
+		const spec = prev && prev.text === text ? prev.spec : readAppSpec(text);
+		const counting = new Set(spec.workflows.filter(countsFailing).map((w) => w.id));
 		const rows = new Map<string, MeWorkflowRow>();
 		if (wf.status === "fulfilled") {
-			for (const r of wf.value.workflows || []) if ((r.app || "") === app) rows.set(loopOfRow(r), rowSinceInstall(r, installed));
+			for (const r of wf.value.workflows || []) if ((r.app || "") === app) {
+				const row = rowSinceInstall(r, installed), id = loopOfRow(r);
+				rows.set(id, row.last_result ? { ...row, counts_failing: counting.has(id) } : row);
+			}
 		} else if (prev) {
 			for (const [k, v] of prev.rows) rows.set(k, v);
 		}
@@ -76,7 +82,7 @@ export function useAppGraph(app: string) {
 			if (live.current && onScreen.current === app) { setGraph(prev); setError(cfg.status === "rejected" ? "Couldn't read this app's spec" : null); }
 			return prev;
 		}
-		const g: AppGraph = { text, sha, spec: prev && prev.text === text ? prev.spec : readAppSpec(text), rows, editable };
+		const g: AppGraph = { text, sha, spec, rows, editable };
 		cache.set(app, g);
 		if (cfg.status === "fulfilled") rememberLabels(app, g.spec.labels);
 		if (live.current && onScreen.current === app) {

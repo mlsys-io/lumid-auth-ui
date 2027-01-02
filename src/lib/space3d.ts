@@ -13,7 +13,7 @@
 // (lib/research-tree's tidy layout), siblings spread into the depth of the
 // table. The camera looks down at it and never turns on its own.
 
-import type { MapNode } from "./research-map";
+import { idleRepos, type MapNode } from "./research-map";
 import { hash01, layoutTree, rowHeight, TREE_COL } from "./research-tree";
 
 export type Vec3 = { x: number; y: number; z: number };
@@ -140,7 +140,7 @@ export const TREE_Z = 1.6;
  *  a lower child sloped down even though its corners lay flat. Only the bob
  *  (a few units, in Space3D) moves a dot off this plane now. */
 const FLOAT = -48;
-const LIFT: Record<MapNode["kind"], number> = { app: FLOAT, workflow: FLOAT, node: FLOAT, experiment: FLOAT, family: FLOAT, suggested: FLOAT, version: FLOAT, add: FLOAT };
+const LIFT: Record<MapNode["kind"], number> = { app: FLOAT, workflow: FLOAT, node: FLOAT, experiment: FLOAT, family: FLOAT, suggested: FLOAT, version: FLOAT, add: FLOAT, repo: FLOAT };
 
 /** Folded nodes (`collapsed`) keep their place; what is under them is laid out
  *  AT them (the nearest drawn ancestor), so a fold animates by springing the
@@ -226,7 +226,20 @@ export function layoutSpace(nodes: MapNode[], collapsed: Set<string> = new Set()
 	return pos;
 }
 
+/** Repositories nobody works on now stand on a shelf under the tree, three to a row. As a row each they pushed the
+ *  ones with work off the screen (25 repositories, 5 of them busy). A few stay in the tree. */
+const SHELF_FROM = 5, SHELF_COLS = 3;
 function layoutTreeSpace(nodes: MapNode[], collapsed: Set<string>): Map<string, Vec3> {
+	const quiet = idleRepos(nodes), idle = nodes.filter((n) => quiet.has(n.id));
+	if (idle.length < SHELF_FROM) return layoutGrownTree(nodes, collapsed);
+	const pos = layoutGrownTree(nodes.filter((n) => !quiet.has(n.id)), collapsed);
+	const row = rowHeight("repo") * TREE_Z, rows = Math.ceil(idle.length / SHELF_COLS);
+	const top = pos.size > 1 ? Math.max(...[...pos.values()].map((p) => p.z)) + row * 1.2 : -((rows - 1) / 2) * row;
+	idle.forEach((n, i) => pos.set(n.id, v((0.8 + (i % SHELF_COLS) * 0.85) * TREE_COL * TREE_X, LIFT.repo, top + Math.floor(i / SHELF_COLS) * row)));
+	return pos;
+}
+
+function layoutGrownTree(nodes: MapNode[], collapsed: Set<string>): Map<string, Vec3> {
 	const pos = new Map<string, Vec3>();
 	const byId = new Map(nodes.map((n) => [n.id, n]));
 	const root = nodes.find((n) => n.depth === 0) ?? nodes.find((n) => !n.parent);
@@ -483,7 +496,7 @@ export function labelRank(kind: MapNode["kind"], depth: number, state: { selecte
 	if (state.selected) return 0;
 	if (state.onPath) return 1;
 	if (depth === 0 || kind === "app") return 2;
-	if (kind === "workflow" || kind === "node") return 3;
+	if (kind === "workflow" || kind === "node" || kind === "repo") return 3;
 	if (kind === "experiment") return 4;
 	if (kind === "suggested" || kind === "add") return 5;
 	return 6;

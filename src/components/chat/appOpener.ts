@@ -5,6 +5,7 @@
 // whole surface.
 
 import { scheduleProblem, scheduleProblemPrompt } from "@/lib/schedule-problem";
+import { checksFailing } from "@/lib/last-result";
 import type { MeWorkflowRow } from '@/api/me';
 import { appTitle } from '@/components/workflow/AppCard';
 import { loopLabel } from '@/lib/workflow-names';
@@ -35,7 +36,7 @@ function rel(tsSec?: number): string {
 /** Compact live-state summary for the grounded opener turn. */
 export function summarizeAppState(app: string, rows: MeWorkflowRow[]): AppState {
 	const mine = rows.filter((w) => w.app === app);
-	const failing = mine.filter((w) => w.enabled !== false && w.last_run_ok === false).map((w) => loopLabel(w.name, loopOf(w)));
+	const failing = mine.filter((w) => w.enabled !== false && (w.last_run_ok === false || checksFailing(w))).map((w) => loopLabel(w.name, loopOf(w)));
 	const running = mine.filter((w) => w.running).map((w) => loopLabel(w.name, loopOf(w)));
 	const lastTs = mine.reduce((m, w) => Math.max(m, w.last_run_ts || 0), 0);
 	return {

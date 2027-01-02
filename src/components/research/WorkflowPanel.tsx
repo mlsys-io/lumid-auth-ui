@@ -17,6 +17,7 @@
 // Every run starts from a button press here (manual dispatch, for this stage).
 
 import { scheduleProblem, scheduleProblemPrompt } from "@/lib/schedule-problem";
+import { checksFailing } from "@/lib/last-result";
 import { useAppWords } from "@/hooks/useAppWords";
 import { useAfterGlide } from "@/hooks/useAfterGlide";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -33,7 +34,7 @@ import type { AppSpec, FeedbackStep, SpecNode, SpecWorkflow } from "@/lib/app-sp
 import { addNode, removeNode, renameNode, setWorkflowNode, addWorkflows } from "@/lib/app-spec";
 import { compareVerdict, runMetricValues, sideStats, type SideStats } from "@/lib/compare";
 import { workflowStatusLine, fmtAgo, fmtDuration, dirIdToSec } from "@/lib/activity";
-import { experimentLabel, shortStatus, workflowPress } from "@/lib/research-map";
+import { experimentLabel, rowStatus, shortStatus, workflowPress } from "@/lib/research-map";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { humanMetric, fmtMetricValue, runSaid } from "@/lib/run-answer";
 import { instrumentName } from "@/lib/measure";
@@ -283,9 +284,12 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	const onMakeVariant = () => setForm("variant");
 	const onTrySetups = () => setForm("setups");
 	// null = still reading: never say "Hasn't run yet" about a list we haven't read.
+	const found = checksFailing(row);
 	const status = useMemo(() => (cycles === null
 		? { tone: "none" as const, text: `Reading its ${L.many("run")}…` }
 		: workflowStatusLine(cycles.map((c) => ({ ts: c.ts, ok: c.ok, running: c.running, duration_s: c.duration_s })), undefined, L)), [cycles, L]);
+	// Its last run worked, and found something broken: that is how it stands.
+	const bad = !!found && status.tone === "ok";
 	const running = !!cycles?.some((c) => c.running) || !!row?.running;
 	const [busy, setBusy] = useState(false);
 	// Run asks for the workflow's inputs when it has any (RunWithInputs).
@@ -306,7 +310,7 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	const ownExps = exps.filter((e) => (e.dispatch?.loop || e.loops?.[0]) === wf.id);
 	const press = workflowPress(ownExps, L);
 	const problem = scheduleProblem(row);
-	const toneCls = status.tone === "ok" ? "text-gold-700" : status.tone === "failing" ? "text-brick-700" : "text-ink-600";
+	const toneCls = bad ? "text-brick-700" : status.tone === "ok" ? "text-gold-700" : status.tone === "failing" ? "text-brick-700" : "text-ink-600";
 	const scheduledAny = wf.run !== "manual";
 	// Edit: a step graph or Python workflow edits in the New workflow canvas (same
 	// tabs, opened on `tab`); a chain or skills list — and the standalone page,
@@ -334,13 +338,13 @@ export default function WorkflowPanel({ app, wf, spec, row, exps, view, onView, 
 	const sub = (
 		<div className="space-y-2">
 			<div className={cn("flex items-center gap-1.5 text-caption font-medium", running ? "text-lagoon-700" : toneCls)}>
-				<span className={cn("h-1.5 w-1.5 rounded-full", running ? "bg-lagoon-500 animate-lumen-breathe" : status.tone === "ok" ? "bg-gold-500" : status.tone === "failing" ? "bg-brick-500" : "bg-ink-400")} />
+				<span className={cn("h-1.5 w-1.5 rounded-full", running ? "bg-lagoon-500 animate-lumen-breathe" : bad ? "bg-brick-500" : status.tone === "ok" ? "bg-gold-500" : status.tone === "failing" ? "bg-brick-500" : "bg-ink-400")} />
 				{/* The line opens the run it is about (2026-12-13, operator: '"Failing since 02:47 AM today · 4 runs in a
 				    row" not clickable'): failing → the newest failed run, else the newest run. */}
 				{(() => {
 					// The newest finished run's number rides on the line (#9, 2026-12-20).
 					const score = running ? null : lastScoreWords(cycles ?? []);
-					const text = running ? "Running now" : score ? `${status.text} · ${score}` : status.text;
+					const text = running ? "Running now" : bad ? rowStatus(row, L).text : score ? `${status.text} · ${score}` : status.text;
 					const done = (cycles ?? []).filter((c) => !c.running && !c.in_flight);
 					const newest = (pred: (c: (typeof done)[number]) => boolean) => done.filter(pred).sort((a, b) => (a.ts < b.ts ? 1 : -1))[0];
 					const target = running ? null : status.tone === "failing" ? newest((c) => c.ok === false) : newest(() => true);

@@ -13,6 +13,7 @@
 // the panel).
 
 import { scheduleProblem } from "@/lib/schedule-problem";
+import { checksFailing } from "@/lib/last-result";
 import AppGitBadge from "@/components/claude-code/AppGitBadge";
 import AppPageTabs from "@/components/AppPageTabs";
 import { newWorkflowChatPrompt } from "@/lib/variant-form";
@@ -156,7 +157,7 @@ interface Row { loop: string; wf: MeWorkflowRow; lh?: LoopHealth }
 
 const wfDot = (wf: MeWorkflowRow) => cn("w-2 h-2 rounded-full flex-shrink-0", TONES[workflowTone(wf)].dot);
 const wfSub = (wf: MeWorkflowRow) =>
-	`${describeSchedule(wf.trigger)}${wf.enabled === false ? " · paused" : ""}${wf.running ? " · running now" : scheduleProblem(wf) ? ` · ${scheduleProblem(wf)!.short}` : (wf.last_run_ok === false && wf.enabled !== false ? " · last run failed" : "")}`;
+	`${describeSchedule(wf.trigger)}${wf.enabled === false ? " · paused" : ""}${wf.running ? " · running now" : scheduleProblem(wf) ? ` · ${scheduleProblem(wf)!.short}` : checksFailing(wf) ? ` · ${checksFailing(wf)!.text}` : (wf.last_run_ok === false && wf.enabled !== false ? " · last run failed" : "")}`;
 
 // WorkflowSelect — the workflow list consolidated into a dropdown. The trigger
 // shows the active workflow (status dot + name + count); the popover lists all

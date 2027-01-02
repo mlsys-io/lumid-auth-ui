@@ -25,6 +25,7 @@
 // workflow-row shape (running/last_run_ok/last_run_recovered) onto a
 // tone key, so callers never re-derive colors from raw fields.
 
+import { checksFailing } from "@/lib/last-result";
 import { rowVersionFailure } from "@/lib/version-failure";
 import { AlertTriangle, CheckCircle2, CircleDashed, Loader2, Sparkles, XOctagon, type LucideIcon } from "lucide-react";
 
@@ -112,7 +113,7 @@ export function statusTone(status?: string): ToneKey {
 }
 
 /** Map a workflow row's live fields to a tone (same precedence as the
- *  card dots: running > recovered > ok > failed > idle). */
+ *  card dots: running > checks fail > recovered > ok > failed > idle). */
 export function workflowTone(wf: {
 	running?: boolean;
 	last_run_ok?: boolean | null;
@@ -122,10 +123,15 @@ export function workflowTone(wf: {
 	prev_run_ok?: boolean;
 	enabled?: boolean;
 	schedule_problem?: string;
+	last_result?: { failing?: number; checks?: number };
+	metric?: string;
+	counts_failing?: boolean;
 }): ToneKey {
 	if (wf.running) return "running";
 	// It will not run again until somebody acts, however well its last run went.
 	if (wf.schedule_problem && wf.enabled !== false) return "failing";
+	// The run worked; what it looked at does not (lib/last-result).
+	if (checksFailing(wf)) return "failing";
 	if (wf.last_run_recovered) return "attention";
 	// A version failed, the workflow didn't (lib/version-failure).
 	if (rowVersionFailure(wf)) return "attention";

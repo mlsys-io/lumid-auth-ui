@@ -1212,4 +1212,8 @@ with no workflow at all.
   replacing words in a finished one, and keep the real nouns in refs, stored data and chat prompts. Terminals and work
   are bare JSON read as untrusted by `lib/terminals`; `useTerminals`/`useAppWork` read on load and reconnect, frames do
   the rest, a 404 hides them. An app that sets `labels.experiment` tracks work: with no results, its experiments say
-  where the terminal and PR stand (`withWorkStatus`). Check: `e2e/workspace-app-mock.mjs` (fixtures, 100 experiments).
+  where the terminal and PR stand (`withWorkStatus`). `last_result` of a workflow's row makes it failing when its checks
+  fail (`lib/last-result`, used by every place that draws a status); such an app also gets the strip on top
+  (`lib/now-strip`) and keeps archived sessions off the map. An app with a `repos.yaml` can be drawn by repository
+  (`lib/repos`, `useRepos`, `RepoPanel`; `buildResearchTree` with `repos`); the file, the report and its titles are
+  untrusted too. Check: `e2e/workspace-app-mock.mjs` (fixtures, 100 experiments).

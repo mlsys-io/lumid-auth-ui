@@ -22,7 +22,7 @@ const pr = (over = {}) => ({ repo: "mlsys-io/lumid-auth-ui", number: 265, state:
 check("each frame goes to its own readers, and an unknown one to nobody", () => {
 	for (const type of ["started", "state_changed", "completed"]) eq(frameFor({ type, run: { id: "r" } }), "run");
 	eq(frameFor({ type: "app_git", app_git: { app: "a" } }), "git");
-	for (const type of ["guide", "terminal", "terminal_request", "work", "cloud_session"]) eq(frameFor({ type }), type);
+	for (const type of ["guide", "terminal", "terminal_request", "work", "cloud_session", "repos"]) eq(frameFor({ type }), type);
 	for (const p of [{ type: "delivery", run: { id: "r" } }, { type: "started" }, { run: {} }, { type: "app_git" }, {}, null, "x", 3, []]) eq(frameFor(p), null, JSON.stringify(p));
 });
 check("only an https address is a link", () => {
@@ -45,7 +45,7 @@ check("terminal frames: added, changed, gone (a timed-out one has only its id)",
 });
 check("work: read, folded by app and by time, never an older one over a newer", () => {
 	const w = parseWork({ prs: [pr(), pr({ number: -1 }), pr({ number: 7, url: "javascript:x", checks: "odd", state: "OPEN" })], preview_url: "http://x", as_of: "nope" })!;
-	eq(w, { prs: [{ repo: "mlsys-io/lumid-auth-ui", number: 265, state: "open", url: "https://github.com/x/y/pull/265", checks: "passing", delivery: null }, { repo: "mlsys-io/lumid-auth-ui", number: 7, state: "open", url: null, checks: "none", delivery: null }], preview_url: null, as_of: null });
+	eq(w, { prs: [{ repo: "mlsys-io/lumid-auth-ui", number: 265, state: "open", url: "https://github.com/x/y/pull/265", checks: "passing", delivery: null }, { repo: "mlsys-io/lumid-auth-ui", number: 7, state: "open", url: null, checks: "none", delivery: null }], repos: [], preview_url: null, as_of: null });
 	const m = parseWorkMap({ work: { e: { prs: [], preview_url: null, as_of: "2026-12-29T10:00:00Z" } } });
 	const frame = (as_of: string, app = "a") => ({ type: "work", app, experiment: "e", work: { prs: [pr()], preview_url: null, as_of } });
 	eq(foldWork(m, "a", frame("2026-12-29T10:05:00Z")).get("e")?.prs.length, 1);

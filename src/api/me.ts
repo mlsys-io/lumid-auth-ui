@@ -447,6 +447,8 @@ export const me = {
   /** Let a delivery that waits for a person go to production: this run, for the commit the person saw. */
   deliveryApprove: (run: string, commit: string) => bareCall("POST", `/deliveries/${encodeURIComponent(run)}/approve`, { commit }),
   appWork: (app: string) => bareCall("GET", `/apps/${encodeURIComponent(app)}/work`),
+  // Its repositories as the person's own terminals last saw them (section 12.9; lib/repos reads it).
+  appRepos: (app: string) => bareCall("GET", `/apps/${encodeURIComponent(app)}/repos`),
   // The git state of an app's install, with the conflict report when there is one; and the request
   // to sync it again (drop_local: true = match git, a backup of Studio's changes is kept).
   appGitConflict: async (app: string): Promise<SyncConflict | null> => {
@@ -1464,6 +1466,10 @@ export interface MeWorkflowRow {
   showcase?: boolean;
   last_run_ts?: number;
   last_run_ok?: boolean;
+  /** What the newest finished run recorded (CLAUDE-CODE.md section 12.10) — put into words by lib/last-result. */
+  last_result?: { failing?: number; checks?: number; skipped?: number; summary?: string; cost_usd?: number };
+  /** Never served: its spec declares a `failing` metric, lower is better (hooks/useAppGraph). */
+  counts_failing?: boolean;
   /** The experiment version the last run ran, when it ran one (identity v0.5.536+). */
   last_run_version?: string;
   /** Did the run before the last succeed (identity v0.5.537+; a cloud install has no run_spark). */
@@ -1561,6 +1567,8 @@ export interface MeExperiment {
    *  identity serves the operator's state, so these runs are not this user's own. */
   shared?: boolean;
   status: string; dataset_id?: string;
+  /** When it was put to sleep (`status: archived`). */
+  slept_at?: string;
   // DECLARED arms (experiments[].arms[]), as opposed to `variants`, which is
   // what has actually been OBSERVED. An arm present here and absent there has
   // never been run — that is the one the panel offers to dispatch.
@@ -1976,7 +1984,7 @@ export interface MeRunDetail {
 type StreamHandler = {
   run?: (evt: any) => void; git?: (ev: MeAppGitEvent) => void; guide?: (ev: MeGuideEvent) => void;
   /** Read by lib/terminals, which trusts none of it. */
-  terminal?: (frame: unknown) => void; terminalRequest?: (frame: unknown) => void; work?: (frame: unknown) => void; cloudSession?: (frame: unknown) => void;
+  terminal?: (frame: unknown) => void; terminalRequest?: (frame: unknown) => void; work?: (frame: unknown) => void; cloudSession?: (frame: unknown) => void; repos?: (frame: unknown) => void;
   /** The connection (re)opened: frames sent before it are lost, so read the list again. */
   open?: () => void;
   error?: (e: unknown) => void;
@@ -1994,6 +2002,7 @@ function dispatchStreamData(payload: any) {
     case "terminal": streamSubs.forEach((h) => h.terminal?.(payload)); break;
     case "terminal_request": streamSubs.forEach((h) => h.terminalRequest?.(payload)); break;
     case "work": streamSubs.forEach((h) => h.work?.(payload)); break;
+    case "repos": streamSubs.forEach((h) => h.repos?.(payload)); break;
     case "cloud_session": streamSubs.forEach((h) => h.cloudSession?.(payload)); break;
   }
 }
@@ -2109,7 +2118,7 @@ export function streamGuide(onEvent: (ev: MeGuideEvent) => void): () => void {
 }
 
 /** Same connection as streamRuns: Claude Code terminals, their answers, and the work behind experiments. */
-export function streamTerminals(h: Pick<StreamHandler, "terminal" | "terminalRequest" | "work" | "cloudSession" | "open">): () => void {
+export function streamTerminals(h: Pick<StreamHandler, "terminal" | "terminalRequest" | "work" | "cloudSession" | "repos" | "open">): () => void {
   return subscribeStream(h);
 }
 

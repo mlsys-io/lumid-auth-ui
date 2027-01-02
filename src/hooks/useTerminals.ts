@@ -10,15 +10,15 @@ import { useMemo, useSyncExternalStore } from "react";
 import { me, MeApiError, streamTerminals } from "@/api/me";
 import type { MeExperiment } from "@/api/me";
 import type { AppWords } from "@/lib/app-labels";
-import { withWorkStatus } from "@/lib/research-map";
+import { isArchived, withWorkStatus } from "@/lib/research-map";
 import { cloudOn, deliveryMoving, foldCloud, foldTerminal, foldWork, parseCloud, parseTerminals, parseWorkMap, terminalsByExperiment, workStatus, type CloudSession, type Terminal, type WorkMap } from "@/lib/terminals";
 
-interface Store<T> { get: () => T; subscribe: (f: () => void) => () => void; refresh: () => void }
+export interface Store<T> { get: () => T; subscribe: (f: () => void) => () => void; refresh: () => void }
 
 const AGAIN_MS = 30_000;
 
 /** One kept value: `read` fills it, frames change it, and frames that land during a read are laid on its answer. */
-function liveStore<T>(empty: T, read: () => Promise<T>, frame: "terminal" | "work" | "cloudSession", fold: (v: T, f: unknown) => T, moving: (v: T) => boolean = () => false): Store<T> {
+export function liveStore<T>(empty: T, read: () => Promise<T>, frame: "terminal" | "work" | "cloudSession" | "repos", fold: (v: T, f: unknown) => T, moving: (v: T) => boolean = () => false): Store<T> {
 	const subs = new Set<() => void>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let value = empty, off = false, reading = false, again = false, during: unknown[] = [], stop: (() => void) | null = null;
@@ -85,6 +85,8 @@ export function useAppWork(app: string | null): WorkMap {
 	return useSyncExternalStore(s.subscribe, s.get);
 }
 
+const ASLEEP = { text: "Archived", tone: "idle" } as const;
+
 /** An app's experiments, each with no results standing where its Claude Code work stands (lib/research-map
  *  withWorkStatus). The same array for an app that doesn't name its experiments, and until a status changes. */
 export function useTrackedExperiments(app: string, exps: MeExperiment[], L: AppWords): MeExperiment[] {
@@ -93,7 +95,7 @@ export function useTrackedExperiments(app: string, exps: MeExperiment[], L: AppW
 	const key = useMemo(() => {
 		if (!on) return "";
 		const open = terminalsByExperiment(list, app);
-		return JSON.stringify(exps.map((e) => [e.id, workStatus(open.get(e.id), work.get(e.id), cloudOn(away, app, e.id))]));
+		return JSON.stringify(exps.map((e) => [e.id, isArchived(e) ? ASLEEP : workStatus(open.get(e.id), work.get(e.id), cloudOn(away, app, e.id))]));
 	}, [on, list, work, away, app, exps]);
 	return useMemo(() => {
 		if (!key) return exps;
