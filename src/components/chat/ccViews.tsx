@@ -56,6 +56,7 @@ export function DiffBox({ rows, limit }: { rows: DiffRow[]; limit?: number }) {
 
 export function TextBox({ text, limit, bad }: { text: string; limit?: number; bad?: boolean }) {
 	const lines = visible(text.slice(0, 200_000)).split('\n');
+	if (text.length > 200_000) lines.push(`(${text.length - 200_000} more characters are not shown)`);
 	return (
 		<div className={['w-full overflow-hidden rounded-lg border', bad ? 'border-brick-200 bg-brick-50/60' : 'border-ink-200 bg-ink-50/60'].join(' ')}>
 			<Few count={lines.length} limit={limit} rows={(k) => (
@@ -70,6 +71,7 @@ export function editRows(t: Pick<ToolCall, 'args' | 'resultTyped'>): DiffRow[] {
 	const patch = patchRows(t.resultTyped);
 	if (patch) return patch;
 	const a = t.args ?? {};
+	if (typeof a.new_source === 'string' && a.edit_mode !== 'delete') return a.new_source.split('\n').map((line) => ({ sign: '+' as const, line: visible(line) }));
 	const pairs = Array.isArray(a.edits) ? a.edits as Record<string, unknown>[] : [a];
 	return pairs.flatMap((e, i) => [
 		...(i ? [{ sign: ' ' as const, line: '⋯' }] : []),

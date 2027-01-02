@@ -45,6 +45,7 @@ export type AskQuestion = { question: string; header: string; multi: boolean; op
 export type Ask = {
 	id: string; kind: 'permission' | 'question' | 'plan'; tool: string; toolUseId?: string;
 	input: Record<string, unknown>; rules: AskRule[]; questions: AskQuestion[]; expiresAt?: string; /** Why Claude Code asks, in its own words. */ reason?: string;
+	/** An edit of every place: how many there are, counted in the file. */ places?: number;
 };
 /** An answer, as POST /me/agent/chat/:id/answer takes it. */
 export type Answer = { answer: 'allow' | 'allow_rule' | 'deny'; rule_id?: string; answers?: Record<string, string>; message?: string };
@@ -60,7 +61,7 @@ export function parseAsk(raw: unknown): Ask | null {
 	})) : [];
 	// A question nobody can read cannot be answered: it stays open and the card offers only "skip".
 	const rules = (Array.isArray(e.rules) ? e.rules : []).slice(0, 4).map(obj).filter((r) => str(r.id) && str(r.label)).map((r) => ({ id: str(r.id, 200), label: str(r.label, 4000) }));
-	return { id, kind, tool: str(e.tool, 200), toolUseId: str(e.tool_use_id, 200) || undefined, reason: str(e.reason, 500) || undefined, input, rules, questions, expiresAt: Number.isNaN(Date.parse(str(e.expires_at))) ? undefined : str(e.expires_at) };
+	return { id, kind, tool: str(e.tool, 200), toolUseId: str(e.tool_use_id, 200) || undefined, reason: str(e.reason, 500) || undefined, places: num(e.places), input, rules, questions, expiresAt: Number.isNaN(Date.parse(str(e.expires_at))) ? undefined : str(e.expires_at) };
 }
 
 export const MODE_RULE = 'accept_edits';
@@ -73,6 +74,38 @@ export function answersOf(qs: AskQuestion[], picked: string[][], other: string[]
 		out[q.question] = all.join(', ');
 	}
 	return qs.length ? out : null;
+}
+
+// What the card draws of each tool's input. Every other field is listed as it is (askRest): a yes counts for all of it.
+const DRAWN: Record<string, string[]> = {
+	Bash: ['command', 'description', 'run_in_background'], Write: ['file_path', 'content'], Edit: ['file_path', 'old_string', 'new_string', 'replace_all'],
+	NotebookEdit: ['notebook_path', 'new_source', 'cell_id', 'cell_type', 'edit_mode'], ExitPlanMode: ['plan'], AskUserQuestion: ['questions'],
+};
+const TEXTS = new Set(['command', 'description', 'file_path', 'content', 'old_string', 'new_string', 'notebook_path', 'new_source', 'cell_id', 'cell_type', 'plan']);
+/** What the input says besides the command or the text, in words. */
+export function askNotes(a: Pick<Ask, 'tool' | 'input' | 'places'>): string[] {
+	const i = a.input; const out: string[] = [];
+	if (a.tool === 'Bash' && i.run_in_background === true) out.push('Runs in the background: it goes on while Claude does other things.');
+	if (a.tool === 'Edit' && i.replace_all === true) out.push(a.places ? (a.places === 1 ? 'The only place in the file' : `All ${a.places} places in the file`) : 'Every place in the file where this text is');
+	if (a.tool === 'NotebookEdit') {
+		const cell = str(i.cell_id, 200) ? `cell ${visible(str(i.cell_id, 200))}` : ''; const type = str(i.cell_type, 40) ? `${visible(str(i.cell_type, 40))} ` : '';
+		if (i.edit_mode === 'delete') out.push(`Deletes ${cell || 'a cell'}`);
+		else if (i.edit_mode === 'insert') out.push(`Adds a ${type}cell ${cell ? `after ${cell}` : 'at the top'}`);
+		else out.push(`Replaces ${cell || 'a cell'}${type ? ` with a ${type}cell` : ''}`);
+	}
+	return out;
+}
+/** The fields the card does not draw, as they are. */
+export function askRest(a: Pick<Ask, 'tool' | 'input'>): string {
+	const drawn = DRAWN[a.tool];
+	if (!drawn) return Object.keys(a.input).length ? JSON.stringify(a.input, null, 2) : '';
+	return Object.entries(a.input).filter(([k, v]) => {
+		if (!drawn.includes(k)) return true;
+		if (TEXTS.has(k)) return typeof v !== 'string';
+		if (k === 'questions') return !Array.isArray(v);
+		if (k === 'edit_mode') return !['replace', 'insert', 'delete'].includes(v as string);
+		return typeof v !== 'boolean';
+	}).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v, null, 2)}`).join('\n');
 }
 
 /** The questions of a reply that still wait for the person, oldest first. */
@@ -336,6 +369,8 @@ export function nowText(m: Message | undefined): string {
 	walk(m?.blocks ?? []);
 	return text || 'Working';
 }
+/** The server said nothing about asking although this turn wanted to be asked: an old server, and it runs everything. */
+export const NOT_ASKING = 'This turn does not ask before Claude acts, although you chose to be asked, so it was stopped. Claude may already have changed something. Reload the page before you go on.';
 /** The turn ran with more freedom than the person chose: an older sandbox ignores the field. */
 export function looserThanAsked(requested: unknown, mode: unknown): string | null {
 	if ((requested !== 'ask' && requested !== 'accept_edits') || (mode && mode !== 'bypass' && mode !== 'bypassPermissions')) return null;

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { fieldCls } from '@/components/ui/form-dialog';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { DiffBox, TextBox, editRows } from './ccViews';
-import { answersOf, fileName, MODE_RULE, stepKind, stepTarget, toolTitle, visible, type Answer, type Ask } from './claudeChat';
+import { answersOf, askNotes, askRest, fileName, MODE_RULE, stepKind, stepTarget, toolTitle, visible, type Answer, type Ask } from './claudeChat';
 
 const s = (v: unknown): string => (typeof v === 'string' ? v : '');
 /** Keys do nothing for this long, so that a word being typed when the card appears does not answer it. */
@@ -44,6 +44,8 @@ export function AskCard({ ask, more, onAnswer }: { ask: Ask; more: number; onAns
 		{ text: 'Yes', answer: { answer: 'allow' }, main: true },
 		...ask.rules.map((r) => ({ text: r.id === MODE_RULE ? 'Yes, and accept edits in this chat' : `Yes, and don’t ask again in this chat for: ${visible(r.label)}`, answer: { answer: 'allow_rule' as const, rule_id: r.id } })),
 	];
+	const rest = askRest(ask);
+	const diff = file && ask.tool !== 'Write' ? editRows({ args: ask.input }) : [];
 	const ready = ask.kind === 'question' ? answersOf(ask.questions, picked, other) : null;
 
 	const onKey = (e: React.KeyboardEvent) => {
@@ -71,14 +73,14 @@ export function AskCard({ ask, more, onAnswer }: { ask: Ask; more: number; onAns
 					{command && s(ask.input.description) && <p className="text-caption text-ink-700">{visible(s(ask.input.description))}</p>}
 					{ask.reason && <p className="break-words text-caption text-ink-700">{visible(ask.reason)}</p>}
 					{file && <p className="break-all text-micro text-ink-700">{stepTarget({ name: ask.tool, args: ask.input, ok: true })}</p>}
+					{askNotes(ask).map((w) => <p key={w} data-ask-note className="break-words text-caption font-medium text-ink-900">{w}</p>)}
 				</div>
 				{more > 0 && <span className="flex-shrink-0 text-micro text-ink-700">{more} more after this</span>}
 			</header>
 
 			<div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-2">
 				{command && <TextBox text={s(ask.input.command)} limit={10} />}
-				{file && (ask.tool === 'Write' ? <TextBox text={s(ask.input.content)} limit={10} /> : <DiffBox rows={editRows({ args: ask.input })} limit={14} />)}
-				{ask.kind === 'permission' && !command && !file && Object.keys(ask.input).length > 0 && <TextBox text={JSON.stringify(ask.input, null, 2)} limit={10} />}
+				{file && (ask.tool === 'Write' ? <TextBox text={s(ask.input.content)} limit={10} /> : diff.length > 0 && <DiffBox rows={diff} limit={14} />)}
 				{ask.kind === 'plan' && <div className="text-body text-ink-900">{s(ask.input.plan) ? <ChatMarkdown>{visible(s(ask.input.plan))}</ChatMarkdown> : 'Claude wants to start, but sent no plan text.'}</div>}
 				{ask.kind === 'question' && ask.questions.map((q, i) => (
 					<fieldset key={i} data-question className="min-w-0">
@@ -103,6 +105,7 @@ export function AskCard({ ask, more, onAnswer }: { ask: Ask; more: number; onAns
 						</div>
 					</fieldset>
 				))}
+				{rest && <div data-ask-rest>{(command || file || ask.kind !== 'permission') && <p className="mb-1 text-caption text-ink-700">Also part of this:</p>}<TextBox text={rest} limit={10} /></div>}
 			</div>
 
 			<footer className="border-t border-ink-200 bg-ink-50/60 px-4 py-2.5">

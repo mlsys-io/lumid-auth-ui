@@ -43,6 +43,8 @@ export interface StreamMeta {
 	onBusy?: (words: string) => void;
 	/** The turn gave a sign of life `quiet` seconds ago: 0 for every event, more for a ping that says so. */
 	onSign?: (quiet: number) => void;
+	/** Set when this turn wanted to be asked: called once when Claude Code has started (`capabilities`) and the server has not said how it runs. */
+	onNoAsk?: () => void;
 	/** Give the connection up when nothing at all came for this long (the server pings well within it). A server that
 	 *  vanished leaves the connection open, so without this the read would wait for ever. Ends as StreamInterrupted. */
 	stallMs?: number;
@@ -67,6 +69,7 @@ export async function readChatStream(r: Response, setMessages: SetMessages, meta
 		signal.addEventListener('abort', onAbort, { once: true });
 	}
 	const decoder = new TextDecoder();
+	let modeSaid = false;
 	let buf = '';
 	// Tracks whether the server's own terminal `done` event was actually
 	// received, distinct from the fetch stream's `reader.read()` reporting
@@ -113,6 +116,8 @@ export async function readChatStream(r: Response, setMessages: SetMessages, meta
 				if (!line.startsWith('data: ')) continue;
 				try {
 					const evt = JSON.parse(line.slice(6));
+					if (evt.type === 'permission_mode') modeSaid = true;
+					else if (meta.onNoAsk && !modeSaid && evt.type === 'capabilities') { modeSaid = true; flushPending(); meta.onNoAsk(); }
 					meta.onSign?.(evt.type === 'ping' && Number(evt.quiet_s) > 0 ? Number(evt.quiet_s) : 0);
 					if ((evt.type === 'text' || evt.type === 'thinking') && typeof evt.delta === 'string') {
 						const parent = typeof evt.parent_id === 'string' && evt.parent_id ? evt.parent_id : undefined;
@@ -140,7 +145,7 @@ export async function readChatStream(r: Response, setMessages: SetMessages, meta
 					} else if (evt.type === 'permission_mode' && !evt.requested && isMode(evt.mode)) {
 						// It changed inside the turn: a rule, a plan that was agreed, or Claude going to plan by itself.
 						meta.onMode?.(evt.mode);
-					} else if (evt.type === 'error' && evt.code === 'busy' && meta.onBusy) {
+					} else if (evt.type === 'error' && (evt.code === 'busy' || evt.code === 'cannot_ask') && meta.onBusy) {
 						sawError = true;
 						meta.onBusy(busyWords(evt) ?? friendlyChatError(String(evt.message || 'Another chat of yours is still working.')));
 					} else if (evt.type === 'turn_id') {

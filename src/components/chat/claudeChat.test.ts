@@ -1,6 +1,6 @@
 // Run by scripts/test-workflow.mjs via src/workflow/workflow.test.ts. Frames: CONTRACT section I, points 2-9.
 import {
-	answersOf, askLine, busyWords, commandList, contextOf, contextPct, diffWords, foldUnits, foldWords, history, isLongPaste, looserThanAsked, matchCommands,
+	answersOf, askLine, askNotes, askRest, busyWords, commandList, contextOf, contextPct, diffWords, foldUnits, foldWords, history, isLongPaste, looserThanAsked, matchCommands,
 	modeOf, nextMode, nowText, openAsks, parseAsk, pastedName, patchRows, pictureProblem, stepTarget, taskList, visible, withMode,
 } from "./claudeChat";
 import { closeAsks, endAsk, stripForPersist } from "./blocks";
@@ -38,6 +38,28 @@ check("a turn that ran looser than the person chose is said", () => {
 	eq(looserThanAsked("ask", "ask"), null); eq(looserThanAsked(undefined, "bypass"), null); eq(looserThanAsked("bypass", "bypass"), null);
 	for (const m of ["bypass", "bypassPermissions", "", undefined]) eq(/ran without asking/.test(looserThanAsked("ask", m) ?? ""), true, String(m));
 	eq(play({ type: "permission_mode", requested: "ask", mode: "bypass" }).blocks!.map((b) => b.kind), ["notice"]);
+});
+check("a server that says nothing about asking is noticed, before Claude acts", async () => {
+	const read = async (...fs: Record<string, unknown>[]) => { let n = 0; await readChatStream(new Response([...fs, { type: "done" }].map((f) => `data: ${JSON.stringify(f)}\n\n`).join("")), () => {}, { onNoAsk: () => { n++; } }); return n; };
+	const caps = { type: "capabilities", model: "m" };
+	eq(await read({ type: "turn_id", turn_id: "t" }, caps, { type: "tool_start", id: "1", name: "Bash", args: {} }), 1);
+	eq(await read({ type: "permission_mode", requested: "ask", mode: "ask" }, caps, caps), 0);
+	eq(await read({ type: "tool_start", id: "1", name: "app_answer", args: {} }), 0, "a tool of Studio's own server");
+});
+check("the card says everything the input holds", () => {
+	const both = (tool: string, input: Record<string, unknown>, places?: number) => [askNotes({ tool, input, places }), askRest({ tool, input })];
+	eq(both("Bash", { command: "ls", description: "d" }), [[], ""]);
+	eq(both("Bash", { command: "ls", run_in_background: true, timeout: 5, dangerouslyDisableSandbox: true }), [["Runs in the background: it goes on while Claude does other things."], "timeout: 5\ndangerouslyDisableSandbox: true"]);
+	eq(both("Bash", { command: ["rm"] }), [[], 'command: [\n  "rm"\n]']);
+	eq(both("Edit", { file_path: "/a", old_string: "a", new_string: "b", replace_all: false }), [[], ""]);
+	eq(both("Edit", { file_path: "/a", old_string: "a", new_string: "b", replace_all: true }, 7), [["All 7 places in the file"], ""]);
+	eq(both("Edit", { file_path: "/a", old_string: "a", new_string: "b", replace_all: true })[0], ["Every place in the file where this text is"]);
+	eq(both("NotebookEdit", { notebook_path: "/n", cell_id: "c1", new_source: "x" }), [["Replaces cell c1"], ""]);
+	eq(both("NotebookEdit", { notebook_path: "/n", cell_id: "c1", edit_mode: "delete", new_source: "" })[0], ["Deletes cell c1"]);
+	eq(both("NotebookEdit", { notebook_path: "/n", cell_type: "code", edit_mode: "insert", new_source: "x" })[0], ["Adds a code cell at the top"]);
+	eq(both("ExitPlanMode", { plan: "p", allowedPrompts: [{ tool: "Bash" }] })[1].includes("allowedPrompts"), true);
+	eq(both("Skill", { skill: "x", args: "y" })[1].includes('"args": "y"'), true);
+	eq(parseAsk(ask({ places: 3 }))!.places, 3);
 });
 check("a question is open until it is over, and a replay does not show it twice", () => {
 	const m = play(ask(), ask(), ask({ ask_id: "a2" }));

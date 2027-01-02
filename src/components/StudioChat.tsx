@@ -36,7 +36,7 @@ import { readChatStream, withLastAssistant } from './chat/protocol';
 import { AskCard } from './chat/AskCard';
 import { CCStep, ClaudeChatContext, FoldedSteps, TaskListBox, useClaudeChat } from './chat/ccViews';
 import { CommandMenu, ContextMeter, ModeChip, NowLine, ResumeDialog } from './chat/ComposerBits';
-import { commandList, contextOf, foldUnits, history, isLongPaste, matchCommands, MODE_RULE, modeOf, nextMode, nowText, onlyFilesText, openAsks, pastedName, pictureProblem, stepKind, taskList, withMode, type Answer, type Ask, type ChatPermission, type Command, type Unit } from './chat/claudeChat';
+import { commandList, contextOf, foldUnits, history, isLongPaste, matchCommands, MODE_RULE, NOT_ASKING, modeOf, nextMode, nowText, onlyFilesText, openAsks, pastedName, pictureProblem, stepKind, taskList, withMode, type Answer, type Ask, type ChatPermission, type Command, type Unit } from './chat/claudeChat';
 import { sendAnswer, steer } from './chat/claudeTurn';
 import { claudeToolView, PlanPanel, isPlanFileWrite } from './chat/toolViews';
 import { blocksOf, failPendingTools, clearApproval, closeAsks, endAsk, markApproval, pushNotice, pushSteer, failTurn, markStopped, stripForPersist } from './chat/blocks';
@@ -644,6 +644,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 	const [ccServer, setCCServer] = useState(false);
 	const cc = ccServer && isCodeModel(model);
 	const ccRef = useRef(cc); ccRef.current = cc;
+	const noAskRef = useRef<() => void>(() => {});
 	const [allSteps, setAllSteps] = useState(false);
 	const ccContext = useMemo(() => ({ on: cc, all: allSteps }), [cc, allSteps]);
 	const [permission, setPermissionState] = useState<ChatPermission>(() => { try { return modeOf(localStorage.getItem(PERMISSION_KEY), chatId); } catch { return 'ask'; } });
@@ -1642,6 +1643,11 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 						}),
 						signal: ctrl.signal,
 					});
+					if (r.status === 409 && ccRef.current) {
+						// It would have run without a question: the message goes back to the box, and the page shows no mode it does not have.
+						const j = await r.json().catch(() => null) as { code?: string; message?: string } | null;
+						if (j?.code === 'cannot_ask') { setCCServer(false); busy = 'Claude cannot ask you here right now, so nothing was run. If you send this again, it runs without questions, as before.'; return; }
+					}
 					if (!r.ok || !r.body) {
 						const errText = r.status === 401
 							? 'Sign in to use chat.'
@@ -1658,7 +1664,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 						onCapabilities: keepCaps,
 						onMode: setPermission,
 						onSign: (quiet) => { signRef.current = Date.now() - quiet * 1000; },
-						...(ccRef.current ? { stallMs: STALL_MS, onBusy: (words: string) => { busy = words; } } : {}),
+						...(ccRef.current ? { stallMs: STALL_MS, onBusy: (words: string) => { busy = words; }, ...(permissionRef.current !== 'bypass' ? { onNoAsk: () => noAskRef.current() } : {}) } : {}),
 					}, ctrl.signal);
 					break; // success
 				} catch (e: any) {
@@ -1765,7 +1771,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 				onCapabilities: keepCaps,
 				onMode: setPermission,
 				onSign: (quiet) => { signRef.current = Date.now() - quiet * 1000; },
-				...(ccRef.current ? { stallMs: STALL_MS } : {}),
+				...(ccRef.current ? { stallMs: STALL_MS, ...(permissionRef.current !== 'bypass' ? { onNoAsk: () => noAskRef.current() } : {}) } : {}),
 			}, ctrl.signal);
 		} catch (e: any) {
 			if (e?.name === 'AbortError' && (unloadingRef.current || leavingRef.current)) keep = true;
@@ -2230,6 +2236,10 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 		}
 		stopDetached();
 		abortRef.current?.abort();
+	};
+	noAskRef.current = () => {
+		setMessages((prev) => withLastAssistant(prev, (m) => pushNotice(m, 'error', NOT_ASKING)));
+		void stopTurn();
 	};
 	const answerAsk = async (ask: Ask, a: Answer) => {
 		const sid = streamIdRef.current; const turn = turnIdRef.current;
