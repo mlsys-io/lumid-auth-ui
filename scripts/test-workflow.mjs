@@ -36,6 +36,7 @@ try {
 		packages: "external",
 		alias: { "@": join(root, "src") },
 		logLevel: "warning",
+		define: { "import.meta.env": "{}" },
 		// The adapters pull in LoopOrbit for LOOP_STAGES, which imports lucide
 		// icons and (transitively) React. Stub the pieces a node run cannot use.
 		loader: { ".css": "empty" },
@@ -44,6 +45,9 @@ try {
 		plugins: [{
 			name: "raw",
 			setup(b) {
+				// A package's stylesheet (katex, behind the chat's markdown) would stay an import node cannot load.
+				b.onResolve({ filter: /\.css$/ }, (a) => ({ path: a.path, namespace: "no-css" }));
+				b.onLoad({ filter: /.*/, namespace: "no-css" }, () => ({ contents: "", loader: "empty" }));
 				b.onResolve({ filter: /\?raw$/ }, (a) => ({ path: resolve(a.resolveDir, a.path.slice(0, -4)), namespace: "raw" }));
 				b.onLoad({ filter: /.*/, namespace: "raw" }, async (a) => ({ contents: await readFile(a.path, "utf8"), loader: "text" }));
 			},

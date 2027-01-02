@@ -3,6 +3,7 @@
 // vocabulary without circular imports.
 
 import type { ComposedDraft } from '../workflow/AssemblyCard';
+import type { Ask, ContextUse } from './claudeChat';
 
 export type Role = 'user' | 'assistant';
 
@@ -142,9 +143,14 @@ export type NoticeBlock = {
 	detail?: string;
 };
 
+/** Claude asks (CONTRACT section I.2). Open until `done` says how it ended. */
+export type AskBlock = { kind: 'ask'; id: BlockId; ask: Ask; done?: string; answers?: Record<string, string> };
+/** What the person wrote while Claude worked, at the place where Claude got it. */
+export type SteerBlock = { kind: 'steer'; id: BlockId; text: string; seen?: boolean };
+
 export type Block =
 	| TextBlock | ReasoningBlock | ToolBlock | SubagentBlock
-	| CardBlock | ChipsBlock | NoticeBlock;
+	| CardBlock | ChipsBlock | NoticeBlock | AskBlock | SteerBlock;
 
 export type Message = {
 	role: Role;
@@ -197,6 +203,10 @@ export type Message = {
 	// chat loads, instead of being lost.
 	streamId?: string;
 	inFlight?: boolean;
+	/** How full the context was after this reply's last step. */
+	context?: ContextUse;
+	/** Claude is replacing the conversation with a summary right now. */
+	compacting?: boolean;
 };
 
 // LumidOS tools reach the chat stream as Claude-Code MCP names

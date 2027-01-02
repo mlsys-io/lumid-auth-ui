@@ -201,7 +201,7 @@ function BashView({ t }: { t: ToolCall }) {
 // A proper LCS diff, so unchanged lines show as context instead of every old
 // line being marked removed and every new line added (which is what the
 // previous "diff" did — it made a one-character change look like a rewrite).
-function diffLines(oldS: string, newS: string): Array<{ sign: '-' | '+' | ' '; line: string }> {
+export function diffLines(oldS: string, newS: string): Array<{ sign: '-' | '+' | ' '; line: string }> {
 	const a = oldS.split('\n');
 	const b = newS.split('\n');
 	// Guard: LCS is O(n*m); fall back to a plain replacement view on huge edits.
