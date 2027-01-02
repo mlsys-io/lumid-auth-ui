@@ -4,6 +4,7 @@ import { fieldBoxLabel, fieldBoxName, fieldBoxNameWithLabel } from "./field-box-
 const cases: [string, string, string][] = [
 	["a moved box shows its new name", fieldBoxName("denmark"), "stockholm"],
 	["the other moved box too", fieldBoxName("nightly-dk"), "stavanger"],
+	["and the one that left San Jose", fieldBoxName("sjo"), "sydney"],
 	["other boxes keep their label", fieldBoxName("chicago"), "chicago"],
 	["an inherited object key is not a name", fieldBoxName("constructor"), "constructor"],
 	["the picker shows name and label", fieldBoxNameWithLabel("denmark"), "stockholm (label: denmark)"],
