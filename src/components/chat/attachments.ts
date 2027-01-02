@@ -78,6 +78,8 @@ function loadBitmap(file: Blob): Promise<{ w: number; h: number; draw: CanvasIma
 	});
 }
 
+const longSide = async (file: Blob): Promise<number> => { const b = await loadBitmap(file); b.done(); return Math.max(b.w, b.h); };
+
 export type PreparedImage = {
 	dataB64: string;
 	mime: string;
@@ -94,9 +96,11 @@ export type PreparedImage = {
  * would lose sharpness on exactly the screenshots people paste to ask about
  * text. Only images that would otherwise be REFUSED get touched, and then the
  * UI says so rather than silently changing what the user attached.
+ *
+ * `maxEdge`: also shrink a small file with many pixels (a server that refuses large sides).
  */
-export async function prepareImage(file: File): Promise<PreparedImage> {
-	if (file.size <= ATTACH_BUDGET_BYTES) {
+export async function prepareImage(file: File, maxEdge?: number): Promise<PreparedImage> {
+	if (file.size <= ATTACH_BUDGET_BYTES && (!maxEdge || await longSide(file) <= maxEdge)) {
 		return { dataB64: await encodeBase64(file), mime: file.type, sizeBytes: file.size };
 	}
 
@@ -116,6 +120,8 @@ export async function prepareImage(file: File): Promise<PreparedImage> {
 			canvas.height = ch;
 			const ctx = canvas.getContext('2d');
 			if (!ctx) break;
+			// JPEG has no see-through parts: without this they turn black.
+			ctx.fillStyle = 'white'; ctx.fillRect(0, 0, cw, ch);
 			ctx.drawImage(draw, 0, 0, cw, ch);
 			const blob: Blob | null = await new Promise((res) =>
 				canvas.toBlob((b) => res(b), 'image/jpeg', q));

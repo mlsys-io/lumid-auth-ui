@@ -13,7 +13,7 @@ import { modelShortLabel } from "@/lib/model-label";
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { markChatMounted, drainAsk } from "@/components/chat/askBus";
 import { createPortal } from 'react-dom';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 
 import { CONNECT_ROUTE } from './studio/starters';
@@ -33,8 +33,13 @@ import { useClickOutside } from '@/hooks/useClickOutside';
 import AssemblyCard from './workflow/AssemblyCard';
 import type { Attachment, WireAttachment, Message, ToolCall, Block } from './chat/types';
 import { readChatStream, withLastAssistant } from './chat/protocol';
+import { AskCard } from './chat/AskCard';
+import { CCStep, ClaudeChatContext, FoldedSteps, TaskListBox, useClaudeChat } from './chat/ccViews';
+import { CommandMenu, ContextMeter, ModeChip, NowLine, ResumeDialog } from './chat/ComposerBits';
+import { commandList, contextOf, foldUnits, history, isLongPaste, matchCommands, MODE_RULE, NOT_ASKING, modeOf, nextMode, nowText, onlyFilesText, openAsks, pastedName, pictureProblem, stepKind, taskList, withMode, type Answer, type Ask, type ChatPermission, type Command, type Unit } from './chat/claudeChat';
+import { sendAnswer, steer } from './chat/claudeTurn';
 import { claudeToolView, PlanPanel, isPlanFileWrite } from './chat/toolViews';
-import { blocksOf, failPendingTools, clearApproval, markApproval, pushNotice, failTurn, markStopped, stripForPersist } from './chat/blocks';
+import { blocksOf, failPendingTools, clearApproval, closeAsks, endAsk, markApproval, pushNotice, pushSteer, failTurn, markStopped, stripForPersist } from './chat/blocks';
 import { BlockView, EntityCardBlock } from './chat/blockViews';
 import { collapseRepeatedTools } from '@/lib/collapse-tools';
 import { Appear, Collapse, StreamCaret, JumpToLatest, ThinkingDots, Working, useMotionOK, AnimatePresence } from './chat/motion';
@@ -190,9 +195,12 @@ const DOCUMENT_EXTS = ['.pdf', '.docx', '.xlsx', '.pptx', '.rtf', '.odt', '.ods'
 // visiting an app and then clicking "New chat" showed that app's conversation
 // and its grounded opener at /studio — contradicting "New chat = no default
 // app, parallel to apps". Home and each app now keep their own slot.
-import { LIBRARY_KEY, DATA_KEY, APPS_KEY, COMPUTE_KEY } from '@/lib/chat-scopes';
+import { LIBRARY_KEY, DATA_KEY, APPS_KEY, COMPUTE_KEY, threadHome } from '@/lib/chat-scopes';
 import { DATA_STARTERS } from '@/lib/warehouse-status';
 export { LIBRARY_KEY, DATA_KEY, APPS_KEY, COMPUTE_KEY };
+// A Claude Code turn that is alive is heard from every 15 s (pings). Nothing for 40 s: the connection is dead, connect again.
+const STALL_MS = 40_000;
+const RESUME_TRIES = 5;
 const STORAGE_KEY_BASE = 'studio_chat_transcript_v1';
 const transcriptKey = (scope: string) => `${STORAGE_KEY_BASE}:${scope}`;
 // Reserved chat-context key for the Library, so it gets the SAME per-context
@@ -302,13 +310,20 @@ const SLASH_COMMANDS: { label: string; template?: string; arms?: 'plan' }[] = [
 ];
 
 const MODE_KEY = 'studio_chat_mode_v1';
+/** The Claude Code mode of each chat (chat/claudeChat modeOf). */
+const PERMISSION_KEY = 'studio_chat_permission_v1';
+/** What Claude Code said it can do, for the command list before the first answer of a page. */
+const CAPS_KEY = 'studio_chat_caps_v1';
+/** The front door takes 8 MB a request: what all files of a message may be together, as sent. */
+const CC_FILES_MAX = 6.5 * 1024 * 1024;
+const CC_PICTURE_EDGE = 2000;
 
 // app_tools: does this model get the app's tool catalog (casebook, scoring,
 // review)? The claude-code path is handed no tools, so inside an app it
 // quietly becomes a different product — same voice, no data. Older servers
 // omit the field; treat undefined as capable so nothing regresses to a
 // permanent warning.
-type ModelOption = { id: string; display_name: string; default: boolean; app_tools?: boolean };
+type ModelOption = { id: string; display_name: string; default: boolean; app_tools?: boolean; /** Reads pictures. Absent = an older server, not known. */ vision?: boolean };
 const modelHasAppTools = (m?: ModelOption) => m?.app_tools !== false;
 // Which lane a model runs in. `claude-code-*` models drive the Claude CLI in a
 // sandbox; everything else answers in-thread. Same test the transcripts link
@@ -353,6 +368,7 @@ function newStreamId(): string {
 
 export function StudioChat({ docked = false, groundApp, threadId, noGreeting = false }: { docked?: boolean; groundApp?: string | null; threadId?: string; noGreeting?: boolean } = {}) {
 	const location = useLocation();
+	const navigate = useNavigate();
 	// `id` is the user_sub on the UserInfo shape from /api/v1/user; used
 	// to tag the persisted transcript so it can't leak across accounts.
 	const { user } = useAuth();
@@ -623,6 +639,37 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 	});
 	const chatIdRef = useRef<string | null>(chatId);
 	chatIdRef.current = chatId;
+	// The chat works like Claude Code (CONTRACT section I) when the server says so, on a Claude Code model. Everything
+	// under `cc` is new; without it this chat is as it was.
+	const [ccServer, setCCServer] = useState(false);
+	const cc = ccServer && isCodeModel(model);
+	const ccRef = useRef(cc); ccRef.current = cc;
+	const noAskRef = useRef<() => void>(() => {});
+	const [allSteps, setAllSteps] = useState(false);
+	const ccContext = useMemo(() => ({ on: cc, all: allSteps }), [cc, allSteps]);
+	const [permission, setPermissionState] = useState<ChatPermission>(() => { try { return modeOf(localStorage.getItem(PERMISSION_KEY), chatId); } catch { return 'ask'; } });
+	const permissionRef = useRef(permission);
+	const setPermission = useCallback((m: ChatPermission) => { permissionRef.current = m; setPermissionState(m); }, []);
+	// Kept under the chat; a new chat starts with Manual. A first message gives the chat its id, and its mode goes along.
+	const permissionChat = useRef(chatId);
+	useEffect(() => {
+		if (permissionChat.current && !chatId) { permissionChat.current = null; setPermission('ask'); return; }
+		permissionChat.current = chatId;
+		if (!chatId || !cc) return;
+		try { const raw = localStorage.getItem(PERMISSION_KEY); if (modeOf(raw, chatId) !== permission) localStorage.setItem(PERMISSION_KEY, withMode(raw, chatId, permission)); } catch { /* only for this page then */ }
+	}, [chatId, permission, cc, setPermission]);
+	const rootRef = useRef<HTMLDivElement>(null);
+	const composerRef = useRef<HTMLTextAreaElement>(null);
+	const [turnStart, setTurnStart] = useState(0);
+	/** When the running turn last gave a sign of life. */
+	const signRef = useRef(0);
+	const [modelTick, setModelTick] = useState(0);
+	const [resumeOpen, setResumeOpen] = useState(false);
+	// Up goes back through what was sent; -1 = not looking back.
+	const backAt = useRef(-1);
+	// The turn is left running on the server because the person goes to another chat; coming back picks it up (resumeTurn).
+	const leavingRef = useRef(false);
+	const messagesRef = useRef(messages); messagesRef.current = messages;
 	// Claude CLI session backing this thread (claude-code providers).
 	// Captured from the stream's claude_session event, echoed back as
 	// claude_session_id on every turn so the backend resumes the same
@@ -638,13 +685,19 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 	const [claudeSession, setClaudeSession] = useState<string | null>(() => loadSessionId(userSub, chatScope));
 	// Capabilities of the live CC session (tools/agents/skills/MCP), surfaced
 	// in the SessionStrip like Claude Code's own context header.
-	const [claudeCaps, setClaudeCaps] = useState<{ model?: string; tools?: string[]; agents?: string[]; skills?: string[]; mcp?: unknown } | null>(null);
+	const [claudeCaps, setClaudeCaps] = useState<{ model?: string; tools?: string[]; agents?: string[]; skills?: string[]; mcp?: unknown; slash_commands?: string[] } | null>(null);
+	const keepCaps = useCallback((c: typeof claudeCaps) => {
+		setClaudeCaps(c);
+		try { localStorage.setItem(CAPS_KEY, JSON.stringify({ slash_commands: c?.slash_commands, skills: c?.skills })); } catch { /* only for this page then */ }
+	}, []);
 	// Sandbox turn id for the run in flight. Lets Stop go through the CLI's own
 	// interrupt instead of just aborting the fetch (which SIGKILLed the process
 	// and threw away partial work).
 	const turnIdRef = useRef<string | null>(null);
 	// The stream_id whose start-of-turn save has been sent (one per turn).
 	const startSavedRef = useRef<string | null>(null);
+	/** The first save of a new chat with Claude Code: once per turn, and the id it got. */
+	const firstSaveRef = useRef<{ turn: string; saved: Promise<string | undefined> } | null>(null);
 	// The running turn's stream_id (identity records the turn under it, so a
 	// reload can pick it up and Stop can reach it — see resumeTurn).
 	const streamIdRef = useRef<string | null>(null);
@@ -718,6 +771,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 		setMessages((cur) => (cur.length === 0 ? cur : loadTranscript(userSub, chatScope)));
 	}, [userSub]);
 
+	const keptTurnRef = useRef<string | null>(null);
 	// Persist transcript tagged with the current user_sub. No identity →
 	// no persistence (nothing to bind it to, so nothing can leak).
 	// Throttled: this used to serialize the whole transcript on every `messages`
@@ -734,7 +788,9 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 				}));
 			} catch { /* quota or serialization — nothing actionable */ }
 		};
-		if (!streaming) { write(); return; }   // flush immediately once idle
+		// And at once when a turn starts: a reload in its first moments then finds it, and replays it from its first event.
+		const turn = messages[messages.length - 1]?.streamId;
+		if (!streaming || (turn && turn !== keptTurnRef.current)) { keptTurnRef.current = turn ?? null; write(); return; }   // flush immediately once idle
 		const id = window.setTimeout(write, 500);
 		return () => window.clearTimeout(id);
 	}, [messages, userSub, streaming]);
@@ -858,8 +914,11 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 		if (!chatId && messages.some((m) => m.role === 'user')) {
 			const seedApp = (workspaceApp() || currentAppRef.current || groundedAppRef.current) || undefined;
 			const seedStrategy = groundedStrategyRef.current || undefined;
-			if (seedStrategy || seedApp) {
-				void (async () => {
+			// A chat with Claude Code too: it may wait half an hour for an answer, and a question that nobody can find
+			// again (the tab was closed) is a question nobody answers.
+			const turn = (ccRef.current && messages[messages.length - 1]?.streamId) || '';
+			if (turn ? firstSaveRef.current?.turn !== turn : (seedStrategy || seedApp)) {
+				const saved = (async (): Promise<string | undefined> => {
 					try {
 						const r = await fetch('/api/v1/me/chats', {
 							method: 'POST',
@@ -876,12 +935,14 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 						if (!r.ok) return;
 						const j = await r.json();
 						const seededId: string | undefined = j?.data?.id;
-						if (seededId) {
+						if (seededId && (!turn || messagesRef.current.some((m) => m.streamId === turn))) { // not when another chat is open by now
 							setChatId(seededId);
 							if (seedApp) writeAppChat(seedApp, seededId);
 						}
+						return seededId;
 					} catch { /* best-effort: the completed-turn save still runs */ }
 				})();
+				if (turn) firstSaveRef.current = { turn, saved };
 			}
 		}
 
@@ -940,26 +1001,62 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 		};
 	}, [messages, streaming, chatId, model, mode]);
 
+	// Going to another chat while Claude works (two chats may work at once): this page stops listening, the turn runs on
+	// under its stream_id, and coming back picks it up (resumeTurn). The returned function undoes that when the other
+	// chat cannot be opened. Without the Claude Code chat nothing is left and the callers do as before.
+	// `leavingRef` stays on until the other chat is on the screen, so that the turn is not picked up again in between.
+	const leaveRef = useRef<() => Promise<(opened: boolean) => void>>(async () => () => {});
+	leaveRef.current = async () => {
+		const sid = streamIdRef.current;
+		const end = (opened: boolean) => { if (leavingRef.current) { leavingRef.current = false; if (!opened) setMessages((prev) => [...prev]); } };
+		if (!cc || !inFlightRef.current || !sid) return end;
+		putBack(messageQueueRef.current); setMessageQueue([]);
+		if (!chatIdRef.current && !(firstSaveRef.current?.turn === sid && await firstSaveRef.current.saved)) {
+			// Never saved, so nothing in the list leads back to it yet.
+			await fetch('/api/v1/me/chats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({
+				messages: stripForPersist(messagesRef.current), model: model || undefined, mode: mode || undefined, claude_session_id: claudeSessionRef.current || undefined,
+				app: (workspaceApp() || currentAppRef.current || groundedAppRef.current) || undefined, strategy_id: groundedStrategyRef.current || undefined,
+			}) }).catch(() => {});
+			window.dispatchEvent(new CustomEvent('studio:recent-invalidate'));
+		}
+		leavingRef.current = true;
+		abortRef.current?.abort();
+		for (let i = 0; i < 100 && inFlightRef.current; i++) await new Promise((r) => setTimeout(r, 20));
+		delete resumeTriesRef.current[sid];
+		return end;
+	};
+	/** Messages that were not sent go back into the box, before what is typed there. */
+	const putBack = (items: { text: string; attachments: Attachment[] }[]) => {
+		if (!items.length) return;
+		setInput((now) => [...items.map((q) => q.text), now].filter(Boolean).join('\n\n'));
+		setAttachments((now) => [...items.flatMap((q) => q.attachments), ...now]);
+	};
+
 	// Load one thread into the chat — replaces current messages +
 	// chatId. Active session is overwritten; the previous thread is
 	// already saved on disk, so the user can navigate back to it.
 	const loadThread = useCallback(async (id: string): Promise<string | null | false> => {
+		const left = await leaveRef.current();
 		try {
 			const r = await fetch('/api/v1/me/chats/' + encodeURIComponent(id), { credentials: 'include' });
 			// Both failure paths below used to return false with NO signal at
 			// all — from the sidebar that reads as a dead click. Say something.
 			if (!r.ok) {
 				console.warn(`[studio] could not open conversation ${id}: HTTP ${r.status}`);
+				left(false);
 				return false;
 			}
 			const j = await r.json();
 			const rec = j?.data;
 			if (!rec || !Array.isArray(rec.messages)) {
 				console.warn(`[studio] conversation ${id} has no messages array`, rec);
+				left(false);
 				return false;
 			}
 			setMessages(rec.messages);
+			left(true);
 			setChatId(rec.id);
+			try { setPermission(modeOf(localStorage.getItem(PERMISSION_KEY), rec.id, rec.permission_mode)); } catch { setPermission('ask'); }
 			claudeSessionRef.current = rec.claude_session_id || null; setClaudeSession(rec.claude_session_id || null);
 			// Adopt this thread's OWN grounding — including the empty case. An
 			// ungrounded thread opened after a grounded one would otherwise
@@ -973,7 +1070,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 			if (app) writeAppChat(app, rec.id);
 			lastSavedSigRef.current = '';
 			return app;
-		} catch { return false; }
+		} catch { left(false); return false; }
 	}, []);
 
 	const newChat = useCallback(() => {
@@ -1055,11 +1152,19 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 	// File picker handler — turns each selected file into an
 	// Attachment, validates size + kind. Errors surface in a one-line
 	// banner above the input.
+	const attachmentsRef = useRef<Attachment[]>([]);
 	const onPickFiles = useCallback(async (files: FileList | null) => {
 		if (!files || files.length === 0) return;
 		setAttachError('');
 		const next: Attachment[] = [];
+		const sent = (a: Attachment) => (a.kind === 'text' ? a.text?.length ?? 0 : a.dataB64?.length ?? 0);
 		for (const f of Array.from(files)) {
+			if (ccRef.current) {
+				const have = [...attachmentsRef.current, ...next];
+				const problem = f.type.startsWith('image/') ? pictureProblem(f, have.filter((a) => a.kind === 'image').length) : null;
+				if (problem) { setAttachError(problem); continue; }
+				if (have.reduce((k, a) => k + sent(a), 0) + Math.min(f.size, ATTACH_BUDGET_BYTES) * 4 / 3 > CC_FILES_MAX) { setAttachError(`${f.name}: too much for one message. Send it with the next one.`); continue; }
+			}
 			const lowerName = f.name.toLowerCase();
 			const isImage = f.type.startsWith('image/');
 			const isDocument =
@@ -1072,7 +1177,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 				// whole file before btoa, which froze the tab AT PASTE TIME —
 				// before anything was sent, which is what users described.
 				try {
-					const img = await prepareImage(f);
+					const img = await prepareImage(f, ccRef.current ? CC_PICTURE_EDGE : undefined);
 					if (img.note) setAttachError(`${f.name}: ${img.note}`);
 					next.push({
 						kind: 'image', name: f.name, mime: img.mime,
@@ -1111,6 +1216,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 		}
 	}, []);
 
+	attachmentsRef.current = attachments;
 	const removeAttachment = useCallback((i: number) => {
 		setAttachments((prev) => prev.filter((_, idx) => idx !== i));
 	}, []);
@@ -1237,6 +1343,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 				const list: ModelOption[] = j?.data?.models || j?.models || [];
 				if (cancelled || !Array.isArray(list) || list.length === 0) return;
 				setModels(list);
+				setCCServer((j?.data?.claude_code_chat ?? j?.claude_code_chat) === true);
 				// Adopt the server's default if model is empty or stale (no longer in list).
 				if (!model || !list.find((m) => m.id === model)) {
 					const def = list.find((m) => m.default) || list[0];
@@ -1272,7 +1379,8 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 			el.scrollTo({ top: el.scrollHeight, behavior: 'instant' as ScrollBehavior });
 		});
 	}, [messages, streaming]);
-	useEffect(() => () => { if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current); }, []);
+	// Back to 0, or a remount (StrictMode) would take the cancelled frame for a queued one and never scroll again.
+	useEffect(() => () => { cancelAnimationFrame(scrollRaf.current); scrollRaf.current = 0; }, []);
 
 	// Phase S6d — listen for prompt suggestions from workspaces.
 	// Any page can dispatch `window.dispatchEvent(new CustomEvent('studio:ask',
@@ -1394,7 +1502,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 		// keys). Computed once here so both the request's `context.app` fallback
 		// and the `tool_choice` gate below agree.
 		const groundedAskApp = workspaceApp() || currentAppRef.current;
-		const forceAppAnswer = !toolChoice && askAppRef.current && isRealApp(groundedAskApp);
+		const forceAppAnswer = !toolChoice && askAppRef.current && isRealApp(groundedAskApp) && !(ccRef.current && text.startsWith('/'));
 		// A newly-picked case replaces the remembered one; turns that carry none
 		// inherit it.
 		if (ctxOverride && typeof ctxOverride.case_id === 'string' && ctxOverride.case_id) {
@@ -1429,7 +1537,8 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 			// Re-send prior turns' still-loaded attachments so a follow-up
 			// ("summarize it again") still sees the file it referenced earlier.
 			...base.map((m) => {
-				const wa = wireOf(m.attachments);
+				// Claude Code keeps them itself, and a few pictures more would be too much for one request.
+				const wa = ccRef.current ? [] : wireOf(m.attachments);
 				return wa.length > 0
 					? { role: m.role, content: m.content, attachments: wa }
 					: { role: m.role, content: m.content };
@@ -1446,8 +1555,11 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 		// Set when the turn must stay marked running (the page is unloading, or the
 		// connection dropped mid-turn): resumeTurn picks it up instead.
 		let keepInFlight = false;
+		// Another chat of this person works already: nothing ran, and the message goes back into the box.
+		let busy = '';
 		setMessages(() => [...base, userMsg, assistantMsg]);
 		setStreaming(true);
+		setTurnStart(Date.now()); signRef.current = Date.now();
 		setLastRoute(null);
 		// Stop dictation when a send fires so a long recording doesn't
 		// stack with the new turn's input.
@@ -1524,13 +1636,18 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 							// Read-only planning turn. Identity forwards this only on the
 							// claude-code lane and allowlists it; omitted means today's
 							// behaviour everywhere.
-							...(plan ? { permission_mode: 'plan' } : {}),
+							...(ccRef.current ? { asks: true, permission_mode: plan ? 'plan' : permissionRef.current } : plan ? { permission_mode: 'plan' } : {}),
 							// Names the turn: identity runs it detached from this request
 							// and records it, so a reload resumes it (resumeTurn).
 							stream_id: streamId,
 						}),
 						signal: ctrl.signal,
 					});
+					if (r.status === 409 && ccRef.current) {
+						// It would have run without a question: the message goes back to the box, and the page shows no mode it does not have.
+						const j = await r.json().catch(() => null) as { code?: string; message?: string } | null;
+						if (j?.code === 'cannot_ask') { setCCServer(false); busy = 'Claude cannot ask you here right now, so nothing was run. If you send this again, it runs without questions, as before.'; return; }
+					}
 					if (!r.ok || !r.body) {
 						const errText = r.status === 401
 							? 'Sign in to use chat.'
@@ -1544,7 +1661,10 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 						onRoute: (modelUsed, autoRouted) => setLastRoute({ modelUsed, autoRouted }),
 						onTurnStats: setTurnStats,
 						onTurnId: (id) => { turnIdRef.current = id; },
-						onCapabilities: setClaudeCaps,
+						onCapabilities: keepCaps,
+						onMode: setPermission,
+						onSign: (quiet) => { signRef.current = Date.now() - quiet * 1000; },
+						...(ccRef.current ? { stallMs: STALL_MS, onBusy: (words: string) => { busy = words; }, ...(permissionRef.current !== 'bypass' ? { onNoAsk: () => noAskRef.current() } : {}) } : {}),
 					}, ctrl.signal);
 					break; // success
 				} catch (e: any) {
@@ -1561,8 +1681,10 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 			if (e?.name === 'AbortError' && unloadingRef.current) {
 				// The page is reloading or closing, not Stop: the turn runs on.
 				keepInFlight = true;
+			} else if (e?.name === 'AbortError' && leavingRef.current) {
+				keepInFlight = true;
 			} else if (e?.name === 'AbortError') {
-				setMessages((prev) => withLastAssistant(prev, markStopped));
+				setMessages((prev) => withLastAssistant(prev, (m) => (ccRef.current ? pushNotice(m, 'info', 'Stopped') : markStopped(m))));
 			} else if (e?.name === 'StreamInterrupted' && streamId) {
 				// The connection dropped mid-turn; the turn itself runs on server-side.
 				// resumeTurn reconnects and replays it.
@@ -1595,11 +1717,16 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 			inFlightRef.current = false;
 			setStreaming(false);
 			abortRef.current = null;
-			if (!keepInFlight) {
+			if (busy) {
+				streamIdRef.current = null;
+				setMessages(base);
+				putBack([{ text, attachments: stagedAttachments }]);
+				setAttachError(busy);
+			} else if (!keepInFlight) {
 				streamIdRef.current = null;
 				// Clear any tools that received tool_start but no tool_call (stream
 				// ended or errored before the result landed — leave them as failed).
-				setMessages((prev) => withLastAssistant(prev, (m) => ({ ...failPendingTools(m), inFlight: false })));
+				setMessages((prev) => withLastAssistant(prev, (m) => ({ ...closeAsks(failPendingTools(m)), inFlight: false, compacting: false })));
 			}
 		}
 		return true;
@@ -1614,13 +1741,18 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 	const resumeTurn = useCallback(async (id: string) => {
 		inFlightRef.current = true;
 		setStreaming(true);
+		const tries = resumeTriesRef.current[id] ?? 1;
+		if (tries < 2) { setTurnStart(Date.now()); signRef.current = Date.now(); }
 		streamIdRef.current = id;
 		turnIdRef.current = null;
 		const ctrl = new AbortController();
 		abortRef.current = ctrl;
 		let keep = false;
 		try {
+			// A server that restarts needs some seconds: try again later each time (2, 4, 8, 16 s).
+			if (tries > 1) await new Promise<void>((res) => { const t = setTimeout(res, 1000 * 2 ** (tries - 1)); ctrl.signal.addEventListener('abort', () => { clearTimeout(t); res(); }, { once: true }); });
 			const r = await fetch('/api/v1/me/agent/chat/stream/' + encodeURIComponent(id), { credentials: 'include', signal: ctrl.signal });
+			if (r.status >= 500) throw new Error(`error ${r.status}`);
 			if (!r.ok || !r.body) {
 				setMessages((prev) => withLastAssistant(prev, (m) => pushNotice(
 					m, 'error',
@@ -1636,14 +1768,17 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 				onRoute: (modelUsed, autoRouted) => setLastRoute({ modelUsed, autoRouted }),
 				onTurnStats: setTurnStats,
 				onTurnId: (tid) => { turnIdRef.current = tid; },
-				onCapabilities: setClaudeCaps,
+				onCapabilities: keepCaps,
+				onMode: setPermission,
+				onSign: (quiet) => { signRef.current = Date.now() - quiet * 1000; },
+				...(ccRef.current ? { stallMs: STALL_MS, ...(permissionRef.current !== 'bypass' ? { onNoAsk: () => noAskRef.current() } : {}) } : {}),
 			}, ctrl.signal);
 		} catch (e: any) {
-			if (e?.name === 'AbortError' && unloadingRef.current) keep = true;
+			if (e?.name === 'AbortError' && (unloadingRef.current || leavingRef.current)) keep = true;
 			else if (e?.name === 'AbortError') {
-				setMessages((prev) => withLastAssistant(prev, markStopped));
-			} else if ((resumeTriesRef.current[id] ?? 0) < 3) {
-				keep = true; // dropped again: the effect below tries once more (≤3)
+				setMessages((prev) => withLastAssistant(prev, (m) => (ccRef.current ? pushNotice(m, 'info', 'Stopped') : markStopped(m))));
+			} else if (tries < RESUME_TRIES) {
+				keep = true; // dropped again: the effect below tries once more
 			} else {
 				setMessages((prev) => withLastAssistant(prev, (m) => pushNotice(m, 'error', '⚠️ Connection interrupted mid-response', 'Send another message to continue where this left off.')));
 			}
@@ -1653,16 +1788,16 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 			abortRef.current = null;
 			if (!keep) {
 				streamIdRef.current = null;
-				setMessages((prev) => withLastAssistant(prev, (m) => ({ ...failPendingTools(m), inFlight: false })));
+				setMessages((prev) => withLastAssistant(prev, (m) => ({ ...closeAsks(failPendingTools(m)), inFlight: false, compacting: false })));
 			}
 		}
 	}, []);
 	useEffect(() => {
-		if (streaming || inFlightRef.current) return;
+		if (streaming || inFlightRef.current || leavingRef.current) return;
 		const last = messages[messages.length - 1];
 		if (!last || last.role !== 'assistant' || !last.inFlight || !last.streamId) return;
 		const tries = resumeTriesRef.current[last.streamId] ?? 0;
-		if (tries >= 3) return;
+		if (tries >= RESUME_TRIES) return;
 		resumeTriesRef.current[last.streamId] = tries + 1;
 		void resumeTurn(last.streamId);
 	}, [messages, streaming, resumeTurn]);
@@ -1731,6 +1866,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 	// Clear the in-memory session (keeps currentAppRef binding).
 	const clearSession = useCallback(() => {
 		setMessages([]);
+		leavingRef.current = false;
 		setChatId(null);
 		claudeSessionRef.current = null; setClaudeSession(null);
 		lastSavedSigRef.current = '';
@@ -1744,7 +1880,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 	// entirely and opens a fresh grounded thread.
 	const newAppChat = useCallback((app: string) => {
 		if (!app) return;
-		if (inFlightRef.current) return; // don't yank the session mid-stream
+		if (inFlightRef.current) { if (ccRef.current) void leaveRef.current().then((left) => { newAppChatRef.current?.(app); left(true); }); return; } // don't yank the session mid-stream
 		writeAppChat(app, null);         // don't resume the thread we're leaving
 		currentAppRef.current = app;
 		openedAppRef.current = null;     // let the opener fire for the new thread
@@ -1760,12 +1896,13 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 	const newAppChatRef = useRef<typeof newAppChat | null>(null);
 	useEffect(() => { newAppChatRef.current = newAppChat; }, [newAppChat]);
 
+	const openAppInChatRef = useRef<((d: { app: string; surface?: string }) => void) | null>(null);
 	const openAppInChat = useCallback((d: { app: string; surface?: string }) => {
 		if (!d?.app) return;
 		const app = d.app;
 		// Already on this app's session (opener emitted) → nothing to do.
 		if (openedAppRef.current === app && currentAppRef.current === app) return;
-		if (inFlightRef.current) return; // don't yank the session mid-stream
+		if (inFlightRef.current) { if (ccRef.current && currentAppRef.current !== app) void leaveRef.current().then(() => openAppInChatRef.current?.(d)); return; } // don't yank the session mid-stream
 
 		const wasApp = currentAppRef.current;
 		currentAppRef.current = app;
@@ -1800,6 +1937,8 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 			emitAppOpener(app);
 		}
 	}, [loadThread, emitAppOpener, clearSession]);
+
+	useEffect(() => { openAppInChatRef.current = openAppInChat; }, [openAppInChat]);
 
 	// Deterministic grounding: the docked chat is driven by the `groundApp`
 	// prop (the workspace's selected app), NOT by event/stash races — those
@@ -1849,8 +1988,10 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 			// below — a mount-only read misses same-route and param-only
 			// navigations, where this component never remounts.)
 		} catch { /* stale/invalid stash — ignore */ }
-		const onNew = () => {
+		const onNew = async () => {
+			const left = ccRef.current && inFlightRef.current ? await leaveRef.current() : null;
 			setMessages([]);
+			left?.(true);
 			setChatId(null);
 			claudeSessionRef.current = null; setClaudeSession(null);
 			currentAppRef.current = null;
@@ -2010,6 +2151,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 		plan: string,
 	) => {
 		const note = comment ? `\n\n${comment}` : '';
+		if (action === 'approve' && permissionRef.current === 'plan') setPermission('ask');
 		if (action === 'approve') {
 			void dispatchTurn(
 				`The plan below is approved. Implement it now.${note}\n\n---\n${plan}`,
@@ -2023,9 +2165,28 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 		}
 	}, [dispatchTurn]);
 
-	const send = useCallback(() => {
-		const text = input.trim();
-		if (!text) return;
+	// A model that cannot see is told apart before anything is sent.
+	const pictures = attachments.filter((a) => a.kind === 'image').length;
+	const blind = cc && pictures > 0 && models.find((m) => m.id === model)?.vision === false;
+	const canSend = (!!input.trim() || (cc && attachments.length > 0)) && !blind;
+	/** `command`: one of the "/" list, sent as a message of its own; what is in the box stays out of it. */
+	const send = useCallback((command?: string) => {
+		const text = command ?? (input.trim() || (cc && attachments.length ? onlyFilesText(attachments) : ''));
+		if (!text || (blind && !command)) return;
+		const sid = streamIdRef.current; const turn = turnIdRef.current;
+		backAt.current = -1;
+		if (cc && command) { setInput(''); if (streaming) setMessageQueue((q) => [...q, { text, attachments: [] }]); else void dispatchTurn(text); return; }
+		// While Claude works the message goes to it at once. Commands and documents only work as a message of their own.
+		if (cc && streaming && sid && turn && !text.startsWith('/') && attachments.every((a) => a.kind === 'image')) {
+			const pics = attachments;
+			setInput(''); setAttachments([]); setAttachError('');
+			void steer(sid, turn, text, pics).then((ok) => {
+				if (ok && streamIdRef.current === sid) setMessages((prev) => withLastAssistant(prev, (m) => pushSteer(m, text)));
+				else if (!ok && (streamIdRef.current === sid || !streamIdRef.current)) setMessageQueue((q) => [...q, { text, attachments: pics }]);
+				else if (!ok) putBack([{ text, attachments: pics }]);
+			});
+			return;
+		}
 		if (streaming) {
 			// Stash for FIFO dispatch after the current turn finishes. The plan
 			// intent rides WITH the message: the toggle is one-shot and will have
@@ -2046,7 +2207,132 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 		setAttachments([]);
 		setAttachError('');
 		void dispatchTurn(text, staged, undefined, asked?.context, asked?.model, undefined, plan);
-	}, [input, streaming, attachments, dispatchTurn, planNext]);
+	}, [input, streaming, attachments, dispatchTurn, planNext, cc, blind]);
+
+	// Cooperative stop: the CLI finishes its current tool, flushes a real result, and persists session state, so the turn
+	// stays resumable. Aborting the fetch alone SIGKILLed the process and discarded partial work.
+	const stopTurn = async () => {
+		if (cc) { putBack(messageQueueRef.current); setMessageQueue([]); }
+		// A detached turn (stream_id) doesn't end when this page hangs up, so Stop has to say so (identity: …/stream/:id/stop).
+		const sid = streamIdRef.current;
+		const stopDetached = () => { if (sid) void fetch('/api/v1/me/agent/chat/stream/' + encodeURIComponent(sid) + '/stop', { method: 'POST', credentials: 'include', keepalive: true }).catch(() => {}); };
+		const turn = turnIdRef.current;
+		if (turn) {
+			try {
+				const r = await fetch('/api/v1/me/agent/chat/interrupt', {
+					method: 'POST',
+					credentials: 'include',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ turn_id: turn }),
+				});
+				if (r.ok) {
+					// The stream should now end itself with `stopped`. Don't trust it blindly: if the CLI can't service the
+					// interrupt, `streaming` would stay true forever and the button would be dead. Hard-abort as a backstop.
+					const ac = abortRef.current;
+					setTimeout(() => { if (abortRef.current === ac) { stopDetached(); ac?.abort(); } }, 8000);
+					return;
+				}
+			} catch { /* fall through to the hard abort */ }
+		}
+		stopDetached();
+		abortRef.current?.abort();
+	};
+	noAskRef.current = () => {
+		setMessages((prev) => withLastAssistant(prev, (m) => pushNotice(m, 'error', NOT_ASKING)));
+		void stopTurn();
+	};
+	const answerAsk = async (ask: Ask, a: Answer) => {
+		const sid = streamIdRef.current; const turn = turnIdRef.current;
+		const end = sid && turn ? await sendAnswer(sid, turn, ask.id, a) : 'failed';
+		if (end === 'failed') { toast.error('Your answer did not arrive. Try again.'); return; }
+		setMessages((prev) => withLastAssistant(prev, (m) => endAsk(m, ask.id, end === 'ok' ? a.answer : end === 'elsewhere' ? end : 'ended', a.answers)));
+		if (end === 'ok' && a.rule_id === MODE_RULE) setPermission('accept_edits');
+		else if (end === 'ok' && ask.kind === 'plan' && a.answer === 'allow') setPermission('ask');
+		composerRef.current?.focus({ preventScroll: true });
+	};
+
+	// Keys that work in the whole chat, as in the terminal: Esc stops, Ctrl+O shows all steps. Heard before the small
+	// menus close themselves, so that an Esc meant for one of them stops nothing.
+	const onChatKey = useRef<(e: KeyboardEvent) => void>(() => {});
+	onChatKey.current = (e) => {
+		const at = e.target as HTMLElement | null;
+		if (!cc || !(at && rootRef.current?.contains(at)) && !(at === document.body && !docked)) return;
+		if (e.key.toLowerCase() === 'o' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) { e.preventDefault(); setAllSteps((v) => !v); return; }
+		if (e.key !== 'Escape' || !streaming || e.isComposing) return;
+		if (toolsOpen || at?.closest('[data-ask]') || document.querySelector('[role="dialog"],[data-commands],[aria-haspopup="menu"][aria-expanded="true"]')) return;
+		e.preventDefault();
+		void stopTurn();
+	};
+	useEffect(() => {
+		const on = (e: KeyboardEvent) => onChatKey.current(e);
+		document.addEventListener('keydown', on, true);
+		return () => document.removeEventListener('keydown', on, true);
+	}, []);
+
+	// "/" commands.
+	const commands = useMemo(() => {
+		if (!cc) return [];
+		let kept: unknown = claudeCaps;
+		if (!claudeCaps?.slash_commands) { try { kept = JSON.parse(localStorage.getItem(CAPS_KEY) || 'null'); } catch { /* the basic list */ } }
+		// They are about a conversation, so a new chat has nothing for them.
+		return commandList(kept, SLASH_COMMANDS).filter((c) => messages.length > 0 || !['compact', 'context', 'usage'].includes(c.name));
+	}, [cc, claudeCaps, messages.length > 0]);
+	const [menuOff, setMenuOff] = useState('');
+	const found = useMemo(() => (cc && input.startsWith('/') && input !== menuOff ? matchCommands(commands, input) : []), [cc, commands, input, menuOff]);
+	const startNew = () => {
+		const app = docked ? workspaceApp() || currentAppRef.current : null;
+		if (app) { newAppChat(app); return; }
+		if (location.pathname === '/studio') { window.dispatchEvent(new Event('studio:new-chat')); return; }
+		try { sessionStorage.setItem('studio_new_chat_v1', '1'); } catch { /* the page then shows the last chat */ }
+		navigate('/studio');
+	};
+	const openChat = (id: string, app?: string) => {
+		setResumeOpen(false);
+		const to = threadHome(app);
+		if (location.pathname === to) { window.dispatchEvent(new CustomEvent('studio:open-chat', { detail: { id, app: app || null } })); return; }
+		try { sessionStorage.setItem('studio_open_chat_v1', JSON.stringify({ id, app })); } catch { /* ignore */ }
+		navigate(to);
+	};
+	const runCommand = (c: Command, fill: boolean) => {
+		setSlashIdx(0);
+		if (c.from === 'template') setInput(c.template ?? '');
+		else if (c.from === 'claude') { if (fill) setInput(`/${c.name} `); else { setInput(''); send(`/${c.name}`); } }
+		else {
+			setInput('');
+			if (c.name === 'plan') setPermission('plan');
+			else if (c.name === 'model') { if (streaming) setAttachError('The model can be changed when Claude is done.'); else setModelTick((k) => k + 1); }
+			else if (c.name === 'clear') startNew();
+			else if (c.name === 'resume') setResumeOpen(true);
+		}
+	};
+	/** The keys of the message box that the terminal has too. True = the key is used up. */
+	const ccKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
+		if (e.nativeEvent.isComposing) return false;
+		if (found.length) {
+			const at = Math.min(slashIdx, found.length - 1);
+			if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { setSlashIdx((at + (e.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length); return true; }
+			if ((e.key === 'Tab' && !e.shiftKey) || (e.key === 'Enter' && !e.shiftKey)) { runCommand(found[at], e.key === 'Tab'); return true; }
+			if (e.key === 'Escape') { setMenuOff(input); return true; }
+		}
+		if (e.key === 'Tab' && e.shiftKey) { setPermission(nextMode(permission)); return true; }
+		const box = e.currentTarget;
+		const sent = history(messages);
+		const looking = backAt.current >= 0 && input === sent[backAt.current];
+		if (e.key === 'ArrowUp' && (input === '' || looking) && !box.value.slice(0, box.selectionStart).includes('\n')) {
+			if (input === '' && messageQueue.length) { putBack(messageQueue.slice(-1)); setMessageQueue((q) => q.slice(0, -1)); return true; }
+			const next = looking ? backAt.current + 1 : 0;
+			if (next < sent.length) { backAt.current = next; setInput(sent[next]); }
+			return next < sent.length || looking;
+		}
+		if (e.key === 'ArrowDown' && looking && !box.value.slice(box.selectionEnd).includes('\n')) { backAt.current -= 1; setInput(backAt.current >= 0 ? sent[backAt.current] : ''); return true; }
+		return false;
+	};
+	const reply = messages[messages.length - 1];
+	const asks = cc && streaming ? openAsks(reply) : [];
+	const tasks = useMemo(() => (cc ? taskList(messages) : []), [cc, messages]);
+	const showTasks = tasks.some((t) => t.state !== 'completed') || (tasks.length > 0 && streaming && !!reply?.blocks?.some((b) => b.kind === 'tool' && stepKind(b.tool) === 'task'));
+	const fullness = cc ? contextOf(messages) : null;
+	const seeing = blind ? models.find((m) => m.vision && isCodeModel(m.id)) ?? models.find((m) => m.vision) : undefined;
 
 	// Queue processor — after each streaming turn settles, dispatch the head.
 	//
@@ -2086,8 +2372,18 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 		drainingRef.current = true;
 		void (async () => {
 			try {
-				const sent = await dispatchTurn(head.text, head.attachments, undefined,
+				const goes = ccRef.current && !inFlightRef.current;
+				const turn = dispatchTurn(head.text, head.attachments, undefined,
 					head.ctxOverride, head.modelOverride, head.toolChoice, head.plan);
+				// It is being answered now, so it waits no longer: a Stop must not put it back into the box.
+				if (goes && inFlightRef.current) {
+					setMessageQueue((q) => q.slice(1));
+					await turn;
+					queueRetriesRef.current = 0;
+					setTimeout(() => setQueueTick((t) => t + 1), 0);
+					return;
+				}
+				const sent = await turn;
 				if (sent) {
 					setMessageQueue((q) => q.slice(1));
 					queueRetriesRef.current = 0;
@@ -2255,8 +2551,11 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 	// area under the shell header. The old right-rail collapse/resize
 	// chrome is gone; transcript scrolls internally, composer pins low.
 	return (
+		<ClaudeChatContext.Provider value={ccContext}>
 		<div
+			ref={rootRef}
 			data-studio-picker-chrome="1"
+			data-claude-chat={cc ? '' : undefined}
 			className={['relative z-20 flex flex-col flex-1 min-h-0 w-full', docked ? '' : 'max-w-[780px] mx-auto', messages.length === 0 && !docked ? 'justify-center' : ''].join(' ')}
 			onDragEnter={(e) => {
 				if (!e.dataTransfer?.types?.includes('Files')) return;
@@ -2544,6 +2843,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 							<span className="w-1.5 h-1.5 rounded-full bg-gold-500 animate-pulse" />
 							{messageQueue.length} message{messageQueue.length === 1 ? '' : 's'} queued
 						</div>
+						{cc && <div className="text-micro text-ink-700">Sent when Claude is done. Up takes the last one back.</div>}
 						{messageQueue.map((q, i) => (
 							<div
 								key={i}
@@ -2578,12 +2878,14 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 								title={`${a.name} · ${(a.sizeBytes / 1024).toFixed(1)} KB`}
 							>
 								{a.kind === 'image'
-									? <ImageIcon className="w-3 h-3 text-lagoon-600" />
+									? (cc && a.dataB64 ? <img src={`data:${a.mime};base64,${a.dataB64}`} alt="" className="h-6 w-6 rounded object-cover" /> : <ImageIcon className="w-3 h-3 text-lagoon-600" />)
 									: a.kind === 'document'
 										? <FileText className="w-3 h-3 text-plum-600" />
 										: <FileText className="w-3 h-3 text-muted-foreground" />}
-								<span className="font-medium max-w-[120px] truncate">{a.name}</span>
-								<span className="opacity-60">{Math.round(a.sizeBytes / 1024)}KB</span>
+								{cc && a.kind === 'text' && a.name.startsWith('Pasted text ')
+									? <button type="button" title="Put it back into the message box" onClick={() => { putBack([{ text: a.text ?? '', attachments: [] }]); removeAttachment(i); }} className="font-medium hover:underline">{a.name}</button>
+									: <><span className="font-medium max-w-[120px] truncate">{a.name}</span>
+								<span className="opacity-60">{Math.round(a.sizeBytes / 1024)}KB</span></>}
 								<button
 									type="button"
 									onClick={() => removeAttachment(i)}
@@ -2603,7 +2905,15 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 				    never "looks stuck": names the running tool (or thinking)
 				    with a ticking elapsed counter. Own component so its 1 Hz
 				    tick re-renders ~20 nodes, not the whole chat root. */}
-				{activity && <ActivityLine activity={activity} />}
+				{blind && (
+					<div role="status" data-blind className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-ember-300 bg-ember-50 px-3 py-1.5 text-caption text-ember-900">
+						<span>{models.find((m) => m.id === model)?.display_name ?? 'This model'} cannot see pictures. {seeing ? '' : 'Choose another model, or take the picture out.'}</span>
+						{seeing && !streaming && <button type="button" onClick={() => setModel(seeing.id)} className="font-medium underline underline-offset-2">Use {seeing.display_name}</button>}
+					</div>
+				)}
+				{showTasks && <TaskListBox tasks={tasks} />}
+				{asks[0] && <AskCard key={asks[0].id} ask={asks[0]} more={asks.length - 1} onAnswer={(a) => answerAsk(asks[0], a)} />}
+				{cc ? streaming && <NowLine text={asks.length ? undefined : nowText(reply)} since={turnStart} sign={signRef} /> : activity && <ActivityLine activity={activity} />}
 				{/* The composer card — one rounded white card (claude style):
 				    chromeless textarea on top, then a bottom action row laid
 				    out via flex order: ⊕ tools + ⌖ picker left, model picker
@@ -2638,7 +2948,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 						<button
 							type="button"
 							onClick={() => setToolsOpen((v) => !v)}
-							disabled={streaming}
+							disabled={streaming && !cc}
 							title="Tools — Search / Deep research / Think"
 							aria-label="Tools and options"
 							aria-expanded={toolsOpen}
@@ -2650,7 +2960,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 									: activeToolCount > 0
 										? 'text-gold-700 bg-gold-50 hover:bg-gold-100'
 										: 'text-muted-foreground hover:text-foreground hover:bg-muted',
-								streaming ? 'opacity-50 cursor-not-allowed' : '',
+								streaming && !cc ? 'opacity-50 cursor-not-allowed' : '',
 							].join(' ')}
 						>
 							<Plus className={['w-4 h-4 transition-transform', toolsOpen ? 'rotate-45' : ''].join(' ')} />
@@ -2747,7 +3057,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 								{/* Plan first — only on the lane where it is REAL. On the chat
 								    lane there is no CLI to enforce read-only, and a toggle that
 								    silently does nothing is worse than an absent one. */}
-								{isCodeModel(model) && (
+								{isCodeModel(model) && !cc && (
 									<>
 										<div className="h-px bg-muted my-1 mx-2" />
 										<button
@@ -2803,8 +3113,10 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 							</div>
 						)}
 					</div>
+					{cc && <div className="order-2 flex flex-shrink-0 items-center gap-1"><ModeChip mode={permission} onPick={setPermission} />{fullness && <ContextMeter use={fullness} onCompact={() => { setInput('/compact '); composerRef.current?.focus(); }} />}</div>}
 					<div className="order-first w-full relative group">
 						<textarea
+							ref={composerRef}
 							aria-label="Message the assistant"
 							data-testid="chat-composer"
 							value={input}
@@ -2813,7 +3125,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 								const v = e.target.value;
 								prewarmChat(model);
 								setInput(v);
-								if (v.startsWith('/')) {
+								if (v.startsWith('/') && !cc) {
 									const q = v.toLowerCase();
 									const matches = SLASH_COMMANDS.filter((c) => c.label.toLowerCase().startsWith(q));
 									setSlashSuggestions(matches);
@@ -2823,6 +3135,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 								}
 							}}
 							onKeyDown={(e) => {
+								if (cc && ccKey(e)) { e.preventDefault(); return; }
 								// Slash command palette navigation
 								if (slashSuggestions.length > 0) {
 									if (e.key === 'ArrowDown') {
@@ -2865,7 +3178,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 								}
 								// ↑ on an empty input repopulates the last user
 								// turn so a typo can be fixed without retyping.
-								if (e.key === 'ArrowUp' && input === '') {
+								if (!cc && e.key === 'ArrowUp' && input === '') {
 									const lastUser = [...messages].reverse().find((m) => m.role === 'user');
 									if (lastUser) {
 										e.preventDefault();
@@ -2888,13 +3201,19 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 									const dt = new DataTransfer();
 									imageFiles.forEach((f) => dt.items.add(f));
 									onPickFiles(dt.files);
+									return;
+								}
+								const long = cc ? e.clipboardData.getData('text/plain') : '';
+								if (isLongPaste(long) && long.length <= MAX_TEXT_BYTES) {
+									e.preventDefault();
+									setAttachments((prev) => [...prev, { kind: 'text', name: pastedName(long, prev.filter((a) => a.name.startsWith('Pasted text ')).length + 1), text: long, sizeBytes: long.length }]);
 								}
 							}}
 							placeholder={
 								dragOver
 									? 'Drop to attach'
 									: streaming
-										? 'Type next message — sends when current turn finishes'
+										? cc ? 'Add something. Claude gets it while it works' : 'Type next message — sends when current turn finishes'
 										: suggestedAsk
 											? `${composerPlaceholder} e.g. “${suggestedAsk}” — Tab to use it`
 											: composerPlaceholder
@@ -2915,6 +3234,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 								...({ fieldSizing: 'content' } as Record<string, string>),
 							}}
 						/>
+						{found.length > 0 && <CommandMenu list={found} at={Math.min(slashIdx, found.length - 1)} onPick={(c) => runCommand(c, false)} />}
 						{slashSuggestions.length > 0 && (
 							<div className="absolute bottom-full left-0 right-0 mb-1 bg-popover border border-border rounded-xl shadow-lg z-50 max-h-48 overflow-y-auto">
 								{slashSuggestions.map((s, i) => (
@@ -2946,39 +3266,8 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 					{streaming && (
 						<button
 							type="button"
-							onClick={async () => {
-								// Cooperative stop: the CLI finishes its current tool,
-								// flushes a real result, and persists session state, so
-								// the turn stays resumable. Aborting the fetch alone
-								// SIGKILLed the process and discarded partial work.
-								// A detached turn (stream_id) doesn't end when this page hangs
-								// up, so Stop has to say so (identity: …/stream/:id/stop).
-								const sid = streamIdRef.current;
-								const stopDetached = () => { if (sid) void fetch('/api/v1/me/agent/chat/stream/' + encodeURIComponent(sid) + '/stop', { method: 'POST', credentials: 'include', keepalive: true }).catch(() => {}); };
-								const turn = turnIdRef.current;
-								if (turn) {
-									try {
-										const r = await fetch('/api/v1/me/agent/chat/interrupt', {
-											method: 'POST',
-											credentials: 'include',
-											headers: { 'Content-Type': 'application/json' },
-											body: JSON.stringify({ turn_id: turn }),
-										});
-										if (r.ok) {
-											// The stream should now end itself with `stopped`. Don't
-											// trust it blindly: if the CLI can't service the
-											// interrupt, `streaming` would stay true forever and the
-											// button would be dead. Hard-abort as a backstop.
-											const ac = abortRef.current;
-											setTimeout(() => { if (abortRef.current === ac) { stopDetached(); ac?.abort(); } }, 8000);
-											return;
-										}
-									} catch { /* fall through to the hard abort */ }
-								}
-								stopDetached();
-								abortRef.current?.abort();
-							}}
-							title="Stop current turn"
+							onClick={() => void stopTurn()}
+							title={cc ? 'Stop (Esc)' : 'Stop current turn'}
 							aria-label="Stop generating"
 							className="order-5 h-8 w-8 flex items-center justify-center rounded-full flex-shrink-0 bg-brick-500 text-white hover:bg-brick-600 active:scale-95 shadow-sm shadow-brick-200 transition-all"
 						>
@@ -2990,7 +3279,7 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 					    The pool-quota pill used to sit here; it was noise in the
 					    composer and the same numbers live on lum.id/code. */}
 					<div className="order-3 flex-1 min-w-[8px]" />
-					<div className="order-4 flex-shrink-0 flex items-center gap-1">
+					<div className={['order-4 flex-shrink-0 items-center gap-1', cc && streaming ? (docked ? 'hidden' : 'hidden sm:flex') : 'flex'].join(' ')}>
 						{/* The "Context · N" chip (WorkspaceChip) used to sit here. Removed
 						    from the composer: it exposed xpio repo / FlowMesh cluster /
 						    lumid-data app pickers — engineer-facing choices a researcher
@@ -3005,20 +3294,21 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 							model={model}
 							setModel={setModel}
 							groundApp={groundApp}
+							openTick={modelTick}
 						/>
 					</div>
 					<button
 						type="submit"
-						disabled={!input.trim()}
-						aria-label={streaming ? 'Queue message' : 'Send message'}
-						title={streaming
+						disabled={!canSend}
+						aria-label={streaming && !cc ? 'Queue message' : 'Send message'}
+						title={streaming && !cc
 							? `Queue this message (sends when current turn finishes)${messageQueue.length > 0 ? ` — ${messageQueue.length} already queued` : ''}`
 							: 'Send'}
 						className={[
 							'order-6 relative h-8 w-8 flex items-center justify-center rounded-full transition-all flex-shrink-0',
 							// Lumen: the send button warms to bronze the moment there is
 							// something to send — the composer's one brand moment.
-							!input.trim()
+							!canSend
 								? 'bg-ink-100 text-ink-500 cursor-not-allowed'
 								: 'bg-gold-700 text-white hover:bg-gold-800 active:scale-95 shadow-e1',
 						].join(' ')}
@@ -3034,7 +3324,9 @@ export function StudioChat({ docked = false, groundApp, threadId, noGreeting = f
 				</div>
 			</footer>
 			{messages.length === 0 && !docked && <HomeStarters onPick={(q) => { setInput(q); (document.querySelector('textarea[aria-label="Message the assistant"]') as HTMLTextAreaElement | null)?.focus(); }} />}
+			{resumeOpen && <ResumeDialog now={chatId} onPick={openChat} onClose={() => setResumeOpen(false)} />}
 		</div>
+		</ClaudeChatContext.Provider>
 	);
 }
 
@@ -3051,7 +3343,7 @@ function canMergeTool(t: ToolCall): boolean {
 function isQuietToolBlock(b: Block): boolean {
 	return b.kind === 'tool' && !b.tool.pending && b.tool.ok === true && !b.tool.approvalRequired && !entityCardFor(b.tool);
 }
-type RenderUnit = { kind: 'block'; block: Block } | { kind: 'group'; blocks: Block[] };
+type RenderUnit = Unit | { kind: 'group'; blocks: Block[] };
 function groupQuietBlocks(blocks: Block[], enabled: boolean): RenderUnit[] {
 	if (!enabled) return blocks.map((block) => ({ kind: 'block', block }));
 	const units: RenderUnit[] = [];
@@ -3122,6 +3414,7 @@ const MessageBubble = memo(function MessageBubble({
 	const [correcting, setCorrecting] = useState(false);
 	const [correction, setCorrection] = useState('');
 	const correctId = useId();
+	const cc = useClaudeChat().on;
 	const submitCorrection = () => {
 		const what = correction.trim();
 		if (!what || !onCorrect) return;
@@ -3222,6 +3515,11 @@ const MessageBubble = memo(function MessageBubble({
 		),
 	};
 
+	// Claude Code's way: finished steps folded into one line, every edit shown. The plan keeps its own panel only when
+	// no question about it came (then this turn cannot be answered any more, and the panel's buttons start the next one).
+	const units: RenderUnit[] = !cc || isUser ? groupQuietBlocks(blocks, !!docked && !streaming)
+		: foldUnits(blocks, (t) => isPlanFileWrite(t) && !streaming && !blocks.some((b) => b.kind === 'ask' && b.ask.kind === 'plan'));
+
 	return (
 		<Appear className={['group flex gap-3', isUser ? 'flex-row-reverse' : ''].join(' ')}>
 			{/* Lumen: the assistant IS the strand mark — and it shows its work:
@@ -3259,7 +3557,8 @@ const MessageBubble = memo(function MessageBubble({
 				    its Claude-Code-console character. Wait for the turn to
 				    finish (!streaming) so the group boundary doesn't jitter
 				    as new blocks arrive mid-stream. */}
-				{groupQuietBlocks(blocks, !!docked && !streaming).map((unit, i) => {
+				{units.map((unit, i) => {
+					if (unit.kind === 'fold') return <FoldedSteps key={unit.id} tools={unit.tools} />;
 					if (unit.kind === 'group') {
 						return (
 							<Appear key={unit.blocks[0].id}>
@@ -3272,7 +3571,7 @@ const MessageBubble = memo(function MessageBubble({
 					// is the live one — earlier steps recede to ~55% so the eye
 					// tracks the current action instead of the whole wall. Once the
 					// turn settles, everything returns to full weight.
-					const settled = streaming && i < blocks.length - 1;
+					const settled = streaming && !cc && i < blocks.length - 1;
 					return (
 						<Appear key={b.id}>
 							<div className={['transition-opacity duration-500', settled ? 'opacity-55 hover:opacity-100' : ''].join(' ')}>
@@ -3297,7 +3596,7 @@ const MessageBubble = memo(function MessageBubble({
 					</div>
 				)}
 				{/* Pre-first-token placeholder — bubble-level, see noTextYet. */}
-				{noTextYet && streaming && !m.composed && (
+				{noTextYet && streaming && !m.composed && !(cc && blocks.length > 0) && (
 					// Lumen: a shimmer of the text that's coming (three lines of
 					// the warm sheen) instead of three bouncing dots — it holds
 					// the answer's place, so nothing jumps when tokens land.
@@ -3598,6 +3897,7 @@ function ToolChip({ t, onApprove, onPlanAction }: {
 	onPlanAction?: (action: 'approve' | 'revise', comment: string, plan: string) => void;
 }) {
 	const [argsOpen, setArgsOpen] = useState(false);
+	const cc = useClaudeChat().on;
 	// Claude Code tool names (Bash, Edit, TodoWrite, …) arrive verbatim from
 	// the claude-sandbox stream and get claude.ai/code-style rich views.
 	// Approval never applies to them (the CLI runs its own tools), so the
@@ -3614,6 +3914,7 @@ function ToolChip({ t, onApprove, onPlanAction }: {
 	// CLI ones) but it is a trap for any future same-turn approval on a CLI tool:
 	// the richer the view, the more certainly it would be discarded exactly when
 	// the user needs it. The plan branch above sidesteps it deliberately.
+	if (cc && !t.approvalRequired) return <CCStep t={t} />;
 	const CCView = !t.approvalRequired ? claudeToolView(t.name) : null;
 	if (CCView) {
 		return <CCView t={t} />;
@@ -3744,8 +4045,10 @@ function connectHintFor(text: string): ('google' | 'microsoft') | null {
 
 
 function ModelChip({
-	streaming, models, model, setModel, groundApp,
+	streaming, models, model, setModel, groundApp, openTick = 0,
 }: {
+	/** Goes up when /model asks for the menu. */
+	openTick?: number;
 	streaming: boolean;
 	models: ModelOption[];
 	model: string;
@@ -3754,6 +4057,8 @@ function ModelChip({
 }) {
 	const [open, setOpen] = useState(false);
 	const ref = useClickOutside(open, () => setOpen(false));
+	useEffect(() => { if (openTick) { setOpen(true); ref.current?.querySelector('button')?.focus(); } }, [openTick]);
+	const cc = useClaudeChat().on;
 	const current = models.find((m) => m.id === model);
 	if (models.length === 0) return null;
 	// Split the menu by lane. A flat list put "Claude Sonnet (Code)" next to a
@@ -3770,6 +4075,8 @@ function ModelChip({
 			<button
 				type="button"
 				onClick={() => setOpen((v) => !v)}
+				aria-haspopup="menu"
+				aria-expanded={open}
 				disabled={streaming}
 				className={[
 					'inline-flex items-center gap-1 pl-1.5 pr-1 py-0.5 min-h-[24px] rounded-full border text-micro transition-colors',
@@ -3782,7 +4089,7 @@ function ModelChip({
 				data-testid="chat-model-picker"
 			>
 				<Cpu className="w-3 h-3 flex-shrink-0 opacity-70" />
-				<span className="truncate max-w-[160px]">{current ? modelShortLabel(current) : (model || 'Model')}</span>
+				<span className={['truncate', cc ? 'max-w-[76px] sm:max-w-[160px]' : 'max-w-[160px]'].join(' ')}>{current ? modelShortLabel(current) : (model || 'Model')}</span>
 				{groundApp && !modelHasAppTools(current) && (
 					<AlertTriangle className="w-3 h-3 flex-shrink-0 text-ember-600" />
 				)}

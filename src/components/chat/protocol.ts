@@ -12,6 +12,7 @@ import { dispatchToolEffects, toolLink, type DataScope } from './effects';
 // ordering, nesting and correlation logic lives in ./blocks so it stays pure
 // and replayable (e2e/blocks-replay.mjs).
 import * as B from './blocks';
+import { askEnd, busyWords, isMode, compactWords, looserThanAsked, parseAsk, parseContext, type ChatPermission } from './claudeChat';
 import { parseTurnStats, type TurnStats } from '../claude/TurnStats';
 
 type SetMessages = React.Dispatch<React.SetStateAction<Message[]>>;
@@ -36,7 +37,18 @@ export interface StreamMeta {
 	onTurnId?: (turnID: string) => void;
 	// The session's tool/agent/skill/MCP surface, from system/init. Claude Code
 	// shows this; we had been forwarding it and dropping it on the floor.
-	onCapabilities?: (c: { model?: string; tools?: string[]; agents?: string[]; skills?: string[]; mcp?: unknown }) => void;
+	/** The mode changed inside the turn. */
+	onMode?: (mode: ChatPermission) => void;
+	/** The server did not start the turn: another chat of this person works. */
+	onBusy?: (words: string) => void;
+	/** The turn gave a sign of life `quiet` seconds ago: 0 for every event, more for a ping that says so. */
+	onSign?: (quiet: number) => void;
+	/** Set when this turn wanted to be asked: called once when Claude Code has started (`capabilities`) and the server has not said how it runs. */
+	onNoAsk?: () => void;
+	/** Give the connection up when nothing at all came for this long (the server pings well within it). A server that
+	 *  vanished leaves the connection open, so without this the read would wait for ever. Ends as StreamInterrupted. */
+	stallMs?: number;
+	onCapabilities?: (c: { model?: string; tools?: string[]; agents?: string[]; skills?: string[]; mcp?: unknown; slash_commands?: string[] }) => void;
 }
 
 // Read the fetch-SSE body to completion, dispatching every event.
@@ -57,6 +69,7 @@ export async function readChatStream(r: Response, setMessages: SetMessages, meta
 		signal.addEventListener('abort', onAbort, { once: true });
 	}
 	const decoder = new TextDecoder();
+	let modeSaid = false;
 	let buf = '';
 	// Tracks whether the server's own terminal `done` event was actually
 	// received, distinct from the fetch stream's `reader.read()` reporting
@@ -90,7 +103,8 @@ export async function readChatStream(r: Response, setMessages: SetMessages, meta
 	};
 	try {
 	while (true) {
-		const { done, value } = await reader.read();
+		const stall = meta.stallMs ? setTimeout(onAbort, meta.stallMs) : undefined;
+		const { done, value } = await reader.read().finally(() => clearTimeout(stall));
 		if (done) break;
 		buf += decoder.decode(value, { stream: true });
 		let nl: number;
@@ -102,6 +116,9 @@ export async function readChatStream(r: Response, setMessages: SetMessages, meta
 				if (!line.startsWith('data: ')) continue;
 				try {
 					const evt = JSON.parse(line.slice(6));
+					if (evt.type === 'permission_mode') modeSaid = true;
+					else if (meta.onNoAsk && !modeSaid && evt.type === 'capabilities') { modeSaid = true; flushPending(); meta.onNoAsk(); }
+					meta.onSign?.(evt.type === 'ping' && Number(evt.quiet_s) > 0 ? Number(evt.quiet_s) : 0);
 					if ((evt.type === 'text' || evt.type === 'thinking') && typeof evt.delta === 'string') {
 						const parent = typeof evt.parent_id === 'string' && evt.parent_id ? evt.parent_id : undefined;
 						const idx = typeof evt.index === 'number' ? evt.index : undefined;
@@ -123,8 +140,14 @@ export async function readChatStream(r: Response, setMessages: SetMessages, meta
 					} else if (evt.type === 'capabilities') {
 						meta.onCapabilities?.({
 							model: evt.model, tools: evt.tools, agents: evt.agents,
-							skills: evt.skills, mcp: evt.mcp_servers,
+							skills: evt.skills, mcp: evt.mcp_servers, slash_commands: evt.slash_commands,
 						});
+					} else if (evt.type === 'permission_mode' && !evt.requested && isMode(evt.mode)) {
+						// It changed inside the turn: a rule, a plan that was agreed, or Claude going to plan by itself.
+						meta.onMode?.(evt.mode);
+					} else if (evt.type === 'error' && (evt.code === 'busy' || evt.code === 'cannot_ask') && meta.onBusy) {
+						sawError = true;
+						meta.onBusy(busyWords(evt) ?? friendlyChatError(String(evt.message || 'Another chat of yours is still working.')));
 					} else if (evt.type === 'turn_id') {
 						if (evt.turn_id) meta.onTurnId?.(String(evt.turn_id));
 					} else if (evt.type === 'turn_stats') {
@@ -244,10 +267,22 @@ export function handleEvent(
 		// was asked of it.
 		setMessages((prev) => withLastAssistant(prev, (m) => B.pushNotice(m, 'info', 'Stopped')));
 	} else if (evt.type === 'compaction') {
-		setMessages((prev) => withLastAssistant(prev, (m) => B.pushNotice(
-			m, 'info', 'Context compacted',
-			evt.pre ? `was ${evt.pre} tokens` : undefined,
-		)));
+		setMessages((prev) => withLastAssistant(prev, (m) => ({
+			...B.pushNotice(m, 'info', 'Context compacted', compactWords(evt)), compacting: false,
+			...(m.context && typeof evt.post === 'number' ? { context: { ...m.context, tokens: evt.post } } : {}),
+		})));
+	} else if (evt.type === 'status') {
+		setMessages((prev) => withLastAssistant(prev, (m) => (!!m.compacting === (evt.status === 'compacting') ? m : { ...m, compacting: evt.status === 'compacting' })));
+	} else if (evt.type === 'context') {
+		const context = parseContext(evt);
+		if (context) setMessages((prev) => withLastAssistant(prev, (m) => ({ ...m, context })));
+	} else if (evt.type === 'ask') {
+		const ask = parseAsk(evt);
+		if (ask) setMessages((prev) => withLastAssistant(prev, (m) => B.pushAsk(m, ask)));
+	} else if (evt.type === 'ask_done') {
+		setMessages((prev) => withLastAssistant(prev, (m) => B.endAsk(m, String(evt.ask_id || ''), askEnd(evt))));
+	} else if (evt.type === 'steered' && typeof evt.text === 'string') {
+		setMessages((prev) => withLastAssistant(prev, (m) => B.pushSteer(m, evt.text, true)));
 	} else if (evt.type === 'tool_approval_required') {
 		// Backend paused; update the pending chip to show approval buttons.
 		setMessages((prev) => withLastAssistant(prev, (m) => B.markApproval(m, {
@@ -386,13 +421,15 @@ export function handleEvent(
 		// An ordered block, not text glued onto the reply — so the error sits
 		// where it happened and never pollutes m.content (which is the wire
 		// history the next turn replays).
-		setMessages((prev) => withLastAssistant(prev, (m) => B.pushNotice(m, 'error', friendlyChatError(evt.message))));
+		setMessages((prev) => withLastAssistant(prev, (m) => B.pushNotice(m, 'error', busyWords(evt) ?? friendlyChatError(evt.message))));
 	} else if (evt.type === 'permission_mode') {
 		// The sandbox echoes the posture the turn ACTUALLY ran under. It decodes
 		// its request body without rejecting unknown fields, so an older image
 		// accepts permission_mode, ignores it, and returns a healthy 200 — a turn
 		// with full write access behind a "plan" badge. Only a mismatch is worth
 		// the user's attention; a match is the silent normal case.
+		const looser = looserThanAsked(evt.requested, evt.mode);
+		if (looser) setMessages((prev) => withLastAssistant(prev, (m) => B.pushNotice(m, 'error', looser)));
 		if (evt.requested === 'plan' && evt.mode !== 'plan') {
 			setMessages((prev) => withLastAssistant(prev, (m) => B.pushNotice(m, 'error',
 				'Plan mode was requested but the sandbox ran this turn unrestricted — it may have changed files. Reload and try again; if it repeats, the sandbox image predates plan mode.')));
@@ -404,7 +441,7 @@ export function handleEvent(
 	}
 	// 'done' — no UI change needed.
 	// 'ping' — SSE heartbeat that keeps idle intermediaries from dropping a
-	//   long tool call; carries no state.
+	//   long tool call; carries no state, or how long the turn has been quiet (onSign).
 	// 'block_start'/'block_stop'/'tool_args_delta'/'subagent_*'/'capabilities'/
 	//   'status'/'compaction'/'turn_stats' — forwarded by the Claude Code
 	//   bridge and consumed once the block model lands.

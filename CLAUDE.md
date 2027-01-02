@@ -1079,6 +1079,16 @@ with no workflow at all.
 - **Studio is UIUX-only** over an unchanged engine. If a change to Studio
   requires an engine change, that's a signal to reconsider the change.
 
+## The chat as Claude Code (2027-01-02)
+`GET /me/agent/models` says `claude_code_chat: true` and the model is a `claude-code-*` one → `cc` in `StudioChat.tsx`.
+Everything below hangs on it; without it the chat is as it was, so keep both paths when you touch the chat.
+- `chat/claudeChat.ts` is pure: modes, questions, step words, diff rows, task list, commands, pictures, context. Tests next to it.
+- `chat/ccViews.tsx` draws the steps (one folded line, every edit as a diff), `chat/AskCard.tsx` a question, `chat/ComposerBits.tsx`
+  the mode, context and command list, `chat/claudeTurn.ts` sends an answer or a message into a running turn.
+- Text from the stream goes through `visible()` (hidden characters are written out) before it is shown for a decision.
+- Going to another chat while Claude works leaves the turn running (`leaveRef`); coming back replays it (`resumeTurn`).
+- Check: `e2e/chat-parity-mock.mjs` (scripted streams, `PART=`/`ONLY=` to run pieces side by side).
+
 ## Round 15 (tester feedback on the Serving Lab flow, 2026-12-16) — what changed and where
 
 - **One best version everywhere** (`lib/rankings.ts`): the experiment evidence's answer (goal limits keep a

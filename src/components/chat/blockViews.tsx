@@ -16,6 +16,8 @@ import { Appear, Collapse, Chevron, Working } from './motion';
 import type { Block, SubagentBlock, ToolCall } from './types';
 import { MonoBlock, resultText } from './toolViews';
 import { entityCardFor } from './entityCards';
+import { foldUnits } from './claudeChat';
+import { AskedLine, FoldedSteps, SteerLine, useClaudeChat } from './ccViews';
 
 export type BlockViewProps = {
 	b: Block;
@@ -66,11 +68,19 @@ export function BlockView(props: BlockViewProps) {
 
 		case 'notice':
 			return <NoticeView level={b.level} text={b.text} detail={b.detail} />;
+
+		case 'ask':
+			return <AskedLine b={b} />;
+
+		case 'steer':
+			return <SteerLine text={b.text} />;
 	}
 }
 
 function NoticeView({ level, text, detail }: { level: 'error' | 'info'; text: string; detail?: string }) {
 	const err = level === 'error';
+	// The same words as in the terminal, where a stop is a question back.
+	if (useClaudeChat().on && text === 'Stopped') text = 'Interrupted. What should Claude do instead?';
 	return (
 		<Appear className={[
 			'mt-2 flex items-start gap-1.5 px-2.5 py-1.5 rounded-lg border text-caption',
@@ -122,6 +132,7 @@ function useElapsed(startedAt: number, endedAt: number | undefined, running: boo
 function SubagentBlockView(props: BlockViewProps & { b: SubagentBlock; depth: number }) {
 	const { b, depth } = props;
 	const running = b.status === 'running';
+	const cc = useClaudeChat().on;
 	const [open, setOpen] = useState(running);
 	const touched = useRef(false);
 	const [showPrompt, setShowPrompt] = useState(false);
@@ -189,8 +200,9 @@ function SubagentBlockView(props: BlockViewProps & { b: SubagentBlock; depth: nu
 						</>
 					)}
 					{/* The sub-agent's own blocks, rendered by the same components. */}
-					{b.children.map((c) => (
-						<BlockView key={c.id} {...props} b={c} depth={depth + 1} />
+					{(cc ? foldUnits(b.children) : b.children.map((c) => ({ kind: 'block' as const, block: c }))).map((u) => (u.kind === 'fold'
+						? <FoldedSteps key={u.id} tools={u.tools} />
+						: <BlockView key={u.block.id} {...props} b={u.block} depth={depth + 1} />
 					))}
 				</div>
 			</Collapse>

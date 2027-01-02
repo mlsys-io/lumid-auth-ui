@@ -18,6 +18,7 @@ import type {
 	Attachment, Block, Message, ReasoningBlock, SubagentBlock, SubagentStatus,
 	TextBlock, ToolBlock, ToolCall, CardBlock,
 } from './types';
+import type { Ask } from './claudeChat';
 import { entityCardFor } from './entityCards';
 
 // ── selectors ───────────────────────────────────────────────────────────────
@@ -452,6 +453,11 @@ export function completeTool(m: Message, completed: ToolCall, parentId?: string)
 		const b = bs[at];
 		const next = bs.slice();
 		if (b.kind === 'subagent') {
+			// An agent in the background answers at once with "launched": it is still at work, and that text is not its result.
+			if (completed.ok && (completed.resultTyped as { isAsync?: unknown } | undefined)?.isAsync === true) {
+				next[at] = { ...b, tool: { ...merged(b.tool), result: undefined, resultSummary: undefined } };
+				return next;
+			}
 			// subagent_done owns status; fall back if it never lands.
 			next[at] = {
 				...b,
@@ -491,7 +497,8 @@ export function pushCard(m: Message, card: CardBlock['card'], key?: string): Mes
 export function pushNotice(m: Message, level: 'error' | 'info', text: string, detail?: string): Message {
 	return edit(m, undefined, (bs) => [
 		...bs,
-		{ kind: 'notice', id: `note:${bs.length}`, level, text, detail },
+		// The notice draws its own sign; some of the sentences start with one.
+		{ kind: 'notice', id: `note:${bs.length}`, level, text: text.replace(/^⚠️\s*/, ''), detail },
 	]);
 }
 
@@ -502,6 +509,26 @@ export function pushNotice(m: Message, level: 'error' | 'info', text: string, de
  */
 export function failTurn(m: Message, text: string): Message {
 	return { ...pushNotice(m, 'error', text), content: m.content || text };
+}
+
+/** Claude asks. The same question twice (a replay) is one block. */
+export function pushAsk(m: Message, ask: Ask): Message {
+	return edit(m, undefined, (bs) => (bs.some((b) => b.kind === 'ask' && b.ask.id === ask.id) ? bs : [...bs, { kind: 'ask', id: `ask:${ask.id}`, ask }]));
+}
+/** A question is over, or (with `undefined`) open again because the answer did not arrive. */
+export function endAsk(m: Message, askId: string, done: string | undefined, answers?: Record<string, string>): Message {
+	return edit(m, undefined, (bs) => bs.map((b) => (b.kind === 'ask' && b.ask.id === askId ? { ...b, done, answers: answers ?? b.answers } : b)));
+}
+/** The stream ended: no question of it can be answered any more. */
+export function closeAsks(m: Message): Message {
+	return m.blocks?.some((b) => b.kind === 'ask' && !b.done) ? { ...m, blocks: m.blocks.map((b) => (b.kind === 'ask' && !b.done ? { ...b, done: 'ended' } : b)) } : m;
+}
+/** What the person wrote while Claude worked. Drawn when it is sent; the stream's own frame (`seen`) then confirms that one. */
+export function pushSteer(m: Message, text: string, seen = false): Message {
+	return edit(m, undefined, (bs) => {
+		const at = seen ? bs.findIndex((b) => b.kind === 'steer' && !b.seen && b.text === text) : -1;
+		return at >= 0 ? bs.map((b, i) => (i === at ? { ...b, seen: true } as Block : b)) : [...bs, { kind: 'steer', id: `steer:${bs.length}`, text, seen }];
+	});
 }
 
 /** The person pressed Stop: say so at the end of whatever had arrived. */
@@ -639,7 +666,9 @@ export function stripForPersist(msgs: Message[]): Message[] {
 			next.result = clampField(redactSecrets(next.result), PERSIST_RESULT_CAP) as Record<string, unknown>;
 		}
 		if (next.resultTyped !== undefined) {
-			next.resultTyped = clampField(redactSecrets(next.resultTyped), PERSIST_RESULT_CAP) as Record<string, unknown>;
+			// The whole file before an edit is not needed to draw the edit, and it pushes the patch over the cap.
+			const { originalFile: _whole, ...typed } = next.resultTyped;
+			next.resultTyped = clampField(redactSecrets(typed), PERSIST_RESULT_CAP) as Record<string, unknown>;
 		}
 		return next;
 	};
@@ -649,6 +678,7 @@ export function stripForPersist(msgs: Message[]): Message[] {
 			return { ...rest, tool: clampTool(b.tool) };
 		}
 		if (b.kind === 'subagent') return { ...b, tool: clampTool(b.tool), children: walk(b.children) };
+		if (b.kind === 'ask') return { ...b, ask: { ...b.ask, input: clampField(redactSecrets(b.ask.input), PERSIST_ARG_CAP) as Record<string, unknown> } };
 		return b;
 	});
 	// Drop the heavy base64/text body from attachments — keep the lightweight
