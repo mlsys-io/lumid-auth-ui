@@ -7,7 +7,8 @@
 // localhost only (any off-host request is aborted); no write reaches a server. TEXT=<file> instead writes the visible
 // text of the app WITHOUT labels and without the new routes, to compare two checkouts: the text must be the same.
 import { chromium } from 'playwright';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { parse } from 'yaml';
 import { launchBrowser } from './_browser.mjs';
 
 const BASE = process.argv[2] || 'http://localhost:5398';
@@ -67,13 +68,26 @@ const NOTES = (last = LAST) => `---\nexperiment: fix-mcp-memory\nworkflow: mcp\n
 /** A month of real use: 30 sessions, 5 of them asleep, work in every state, and areas whose checks fail. */
 const NAMES = ['See the cost of a sandbox before starting it', 'Runs are not billed on shared servers', 'Login page on a phone', 'Backups finish before morning', 'Faster first answer', 'Search inside notes', 'New status page', 'Fewer false alarms', 'Move the old servers', 'Invite by link'];
 const MONTH = { exps: Array.from({ length: 30 }, (_, i) => ({ ...EXPS[0], id: `s-${i}`, title: i < 10 ? NAMES[i] : `${NAMES[i % 10]}, part ${Math.floor(i / 10) + 1}`, loops: [AREAS[i % 6][0]], dispatch: { loop: AREAS[i % 6][0] }, arms: [], variants: {}, n_results: 0, best_variant: null, criteria_met: false, ...(i >= 25 ? { status: 'archived', slept_at: new Date(Date.now() - 20 * 86400_000).toISOString() } : {}) })) };
+/** A repos.yaml of 25 repositories, or your own with REPOS=<file>; and a report about them in every state. */
+const REPO_NAMES = ['website', 'accounts', 'Scheduler', 'sandboxes', 'cluster', 'editor-plugin', 'browser-tests', 'data-service', 'data-hub', 'prices', 'OldWebsite', 'Trading', 'trading.logs', 'app-store', 'app-store-pages', 'JavaBackend', 'Optimizer', 'rental', 'second-plugin', 'tutorial', 'student-lab', 'lab-app', 'case-app', 'GpuRunner', 'batch.engine'];
+const HOW = ['auto', 'button', 'tag', 'own', 'none'];
+const REPOS = process.env.REPOS ? readFileSync(process.env.REPOS, 'utf8') : `repos:\n${REPO_NAMES.map((id, i) => `  - {id: ${id}, remote: "https://github.com/acme/${id}", branch: ${i % 3 ? 'main' : 'dev'}, about: "What ${id} does, in one line that is long enough to wrap in the panel.", fixed: ${i > 22}, release: {how: ${HOW[i % 5]}, note: "Open a pull request first."}}`).join('\n')}\n`;
+const RID = parse(REPOS).repos.map((r) => r.id);
+const SLUG = (i) => new URL(parse(REPOS).repos[i].remote).pathname.slice(1);
+const REPORT = () => ({ as_of: iso(240), repos: Object.fromEntries(RID.slice(0, -2).map((id, i) => [id, {
+	head: 'a'.repeat(40), checks: i === 3 ? 'failing' : i === 7 ? 'running' : i % 6 === 5 ? 'none' : 'passing', unreleased: i % 4 === 1 ? i : 0, live: i % 2 ? `v0.5.${700 + i}, since yesterday` : '', last_release: i % 2 ? { tag: `v0.5.${700 + i}`, at: iso(86400 * (i + 1)) } : null,
+	prs: i === 0 ? [{ number: 812, title: 'Show the cost of a sandbox before it starts <b>now</b>', state: 'open', checks: 'passing', url: 'https://github.com/acme/a/pull/812' }, { number: 809, title: 'Login page fits a phone', state: 'open', checks: 'failing', url: 'javascript:alert(1)' }] : i === 1 ? [{ number: 44, title: 'Faster list of runs', state: 'open', checks: 'running' }] : [],
+	health: i === 4 ? { state: 'failing', failing: ['certificate of the main page', 'disk of node 2'] } : { state: i % 5 === 2 ? 'unknown' : 'ok', failing: [] },
+}])) });
+/** Which repositories each session works in: most in a few, some in several, some not known yet. */
+const IN = (i) => (i % 9 === 8 ? [] : [[0], [1, 0], [3], [0], [2, 1], [4], [1], [0, 1, 3], []][i % 9].map((k) => RID[k]));
 const json = (status, body) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const ok = (data) => json(200, { ret_code: 0, message: 'ok', data });
 
 /** labels: the app sets its own words. routes: identity has the section 12 routes. */
-async function context(b, { width, height, phone = false, dark = false, labels = true, routes = true, open = 'ok', resolve = {}, exps = EXPS, results = null }) {
+async function context(b, { width, height, phone = false, dark = false, labels = true, routes = true, open = 'ok', resolve = {}, exps = EXPS, results = null, repos = null }) {
 	const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
-	const st = { reads: { terminals: 0, work: 0 }, approved: [], refuse: null, opened: [], open, terminals: structuredClone(TERMINALS), cloud: null, notes: {}, unmocked: new Set(), work: {} };
+	const st = { reads: { terminals: 0, work: 0 }, approved: [], refuse: null, opened: [], open, terminals: structuredClone(TERMINALS), cloud: null, notes: {}, unmocked: new Set(), work: {}, report: REPORT() };
 	await ctx.addInitScript((isDark) => {
 		if (isDark) { const on = () => document.documentElement?.classList.add('dark'); on(); document.addEventListener('DOMContentLoaded', on); }
 		// The runs stream, held open here so that a test can send a frame on it or drop it.
@@ -94,6 +108,7 @@ async function context(b, { width, height, phone = false, dark = false, labels =
 		const req = route.request(); const u = new URL(req.url()); const p = decodeURIComponent(u.pathname); const M = '/api/v1/me';
 		if (u.hostname !== 'localhost' && u.hostname !== '127.0.0.1') { offsite.push(req.url()); return route.abort(); }
 		if (routes && p === `${M}/terminals`) { st.reads.terminals++; return route.fulfill(json(200, { terminals: st.terminals })); }
+		if (routes && p === `${M}/apps/${APP}/repos`) { st.reads.repos = (st.reads.repos ?? 0) + 1; return route.fulfill(repos ? json(200, st.report) : json(404, { ret_code: 1404, message: 'no' })); }
 		if (routes && p === `${M}/cloud-sessions`) return route.fulfill(json(200, { session: st.cloud }));
 		if (routes && p === `${M}/apps/${APP}/work`) { st.reads.work++; return route.fulfill(json(200, { work: { ...WORK(), ...st.work } })); }
 		if (routes && req.method() === 'POST' && p.startsWith(`${M}/terminals/`) && p.endsWith('/open')) {
@@ -114,7 +129,7 @@ async function context(b, { width, height, phone = false, dark = false, labels =
 		if (p === `${M}/apps/${APP}/config`) { const yaml = (results ? SPEC.replaceAll('{name: score, better: higher}', '{name: failing, better: lower}').replace('  run: manual\n', '  run: manual\n  inputs: {cost_limit_usd: "20"}\n') : SPEC) + (labels ? LABELS : ''); return route.fulfill(ok({ app: APP, yaml, bytes: yaml.length, sha: 'spec1' })); }
 		if (p === `${M}/workflows`) return route.fulfill(ok({ workflows: AREAS.map(([loop, title]) => ({ slug: `${APP}:${loop}`, kind: 'scheduled', app: APP, loop, name: loop, display_name: title, schedule: '@trigger', definition: { name: loop }, ...(results?.[loop] ? { last_run_ts: T0 - 1210, last_run_ok: true, last_result: results[loop] } : {}) })), count: AREAS.length, as_of: iso(0) }));
 		if (p === `${M}/experiments` || p === `${M}/apps/${APP}/experiments`) return route.fulfill(ok({ experiments: exps.map((e) => ({ ...e, app: APP })), count: exps.length }));
-		if (p.startsWith(`${M}/apps/${APP}/experiments/`)) { const e = EXPS.find((x) => x.id === p.split('/').pop()); return route.fulfill(e ? ok({ ...e, series: [] }) : json(404, { ret_code: 1404, message: 'no' })); }
+		if (p.startsWith(`${M}/apps/${APP}/experiments/`)) { const e = [...EXPS, ...exps].find((x) => x.id === p.split('/').pop()); return route.fulfill(e ? ok({ ...e, series: [] }) : json(404, { ret_code: 1404, message: 'no' })); }
 		if (p === `${M}/apps/${APP}/data` && u.searchParams.get('tool') === 'proposals') return route.fulfill(ok({ proposals: PROPOSALS }));
 		if (p === `${M}/cycles`) { const c = CYCLES[u.searchParams.get('loop') || ''] ?? []; return route.fulfill(ok({ cycles: c, count: c.length })); }
 		if (p === `${M}/refs/resolve`) {
@@ -127,7 +142,7 @@ async function context(b, { width, height, phone = false, dark = false, labels =
 			if (st.notes === 'spa') return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html></html>' });
 			const branch = p.endsWith('/resolve_ref') ? (u.searchParams.get('spec') || '').replace('refs/heads/', '') : '';
 			if (branch) return branch === 'main' || Object.hasOwn(st.notes, branch.replace('cc/', '')) ? route.fulfill(json(200, { ref: branch, sha: SHA, kind: 'branch' })) : route.fulfill(json(404, { detail: 'unparseable version spec' }));
-			const text = st.notes[p.split('/notes/')[1]?.replace('.md', '')];
+			const text = p.endsWith('/repos.yaml') ? repos : st.notes[p.split('/notes/')[1]?.replace('.md', '')];
 			return route.fulfill(text ? json(200, { path: p, ref: SHA, content: text }) : json(404, { detail: 'blob not found' }));
 		}
 		if (p === '/api/v1/repos') return route.fulfill(json(200, { repos: [] }));
@@ -145,7 +160,7 @@ const settle = async (page) => { await page.locator('[data-kind], table, [data-e
 /** What a person can read, and what a screen reader or a hover says. */
 const words = (page) => page.evaluate(() => [document.body.innerText, ...[...document.querySelectorAll('[aria-label],[title],[placeholder]')].map((e) => [e.getAttribute('aria-label'), e.getAttribute('title'), e.getAttribute('placeholder')].filter(Boolean).join(' | '))].join('\n'));
 const VIEWS = [['graph', ''], ['list', '?view=list'], ['flat', '?view=tree'], ['workflow', '?wf=mcp'], ['workflow-empty', '?wf=docs'], ['experiment', '?exp=fix-mcp-memory'], ['experiment-done', '?exp=task-3'], ['run', `/w/mcp/r/${CYCLES.mcp[0].ts}`], ['suggestion', '?suggestion=flaky-login']];
-/** ONLY=<width>-<light|dark> and PART=<one of words, work, delivery, notes, status, switch, cloud, now, graph, plain> run a piece, so that pieces can run side by side. */
+/** ONLY=<width>-<light|dark> and PART=<one of words, work, delivery, notes, status, switch, cloud, now, repos, graph, plain> run a piece, so that pieces can run side by side. */
 const part = (name) => !process.env.PART || process.env.PART === name;
 const b = await launchBrowser(chromium);
 
@@ -167,9 +182,12 @@ if (process.env.TEXT) {
 	process.exit(0);
 }
 
-for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for (const dark of [false, true]) {
+for (const [width, height, phone] of [[1500, 940, false], [390, 844, true], [1440, 900, false], [1024, 768, false]]) for (const dark of [false, true]) {
+	if ((width === 1440 || width === 1024) && !['now', 'repos'].includes(process.env.PART)) continue;
 	if (process.env.ONLY && process.env.ONLY !== `${width}-${dark ? 'dark' : 'light'}`) continue;
 	const tag = `${width}-${dark ? 'dark' : 'light'}`;
+	// Beside the open chat the graph has too little room at this width: the chat is put away first.
+	const roomForGraph = async (page) => { if (width !== 1024) return; await page.mouse.click(986, 28); await page.locator('[data-kind]').first().waitFor({ timeout: 20000 }); await page.waitForTimeout(3000); };
 	const shot = (page, n) => page.screenshot({ path: `${OUT}/${tag}-${n}.png` });
 	// 0. a young app opens with every link inside the map (on a phone the cards at the right go first)
 	if (part('graph') && !phone) for (const [name, q] of [['graph', ''], ['flat', '?view=tree']]) {
@@ -403,7 +421,7 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		await page.goto(url(), { waitUntil: 'domcontentloaded' });
 		const strip = page.locator('[data-now="busy"]');
 		await strip.waitFor({ timeout: 60000 }); await settle(page);
-		await page.locator('[data-now-item="exp:s-0"]').waitFor();
+		await page.locator('[data-now-item="exp:s-0"]').waitFor(); await roomForGraph(page);
 		const t = await strip.innerText();
 		assert((await strip.locator('[data-now-group]').evaluateAll((g) => g.map((e) => e.dataset.nowGroup))).join() === 'review,input,working,failing' && /3 of 24 checks fail/.test(t) && /\$3\.20 of \$20 in the last 24 h/.test(t), `${tag} now: groups in order, and the cost (${t.replace(/\s+/g, ' ').slice(0, 300)})`);
 		assert(await page.locator('[data-kind="experiment"]').count() === 25, `${tag} now: archived sessions are not on the graph`);
@@ -444,11 +462,61 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		for (const labels of [true, false]) {
 			const { ctx, page } = await context(b, { width, height, phone, dark, labels, exps: MONTH.exps });
 			await page.route('**/api/v1/me/terminals', (r) => r.fulfill(json(200, { terminals: [] }))); await page.route('**/work', (r) => r.fulfill(json(200, { work: {} })));
-			await page.goto(url(), { waitUntil: 'domcontentloaded' }); await settle(page);
+			await page.goto(url(), { waitUntil: 'domcontentloaded' }); await settle(page); await roomForGraph(page);
 			if (labels) { assert(await page.locator('[data-now="calm"]').count() === 1, `${tag} now: nothing to say is one line`); await shot(page, 'now-calm'); }
-			else assert(await page.locator('[data-now], [data-archived-toggle]').count() === 0 && await page.locator('[data-kind="experiment"]').count() === 30, `${tag} now: another app looks as before`);
+			else assert(await page.locator('[data-now], [data-archived-toggle], [data-value="repo"]').count() === 0 && await page.locator('[data-kind="experiment"]').count() === 30, `${tag} now: another app looks as before`);
 			await ctx.close();
 		}
+	}
+	// 3d. the repositories the app works on, and what is known about them
+	if (part('repos')) {
+		const { ctx, page, st, errs } = await context(b, { width, height, phone, dark, exps: MONTH.exps, repos: `${REPOS}  - {id: "../bad", remote: "https://github.com/acme/bad"}\n`, results: { studio: { failing: 3, checks: 24 } } });
+		const PR = (repo, number, over) => ({ repo, number, state: 'open', checks: 'passing', url: `https://github.com/acme/tools/pull/${number}`, ...over });
+		st.terminals = [term({}), term({ terminal_id: 't-1', name: 'review', state: 'busy', ref: `experiment:${APP}/s-3` })];
+		st.work = Object.fromEntries(MONTH.exps.map((e, i) => [e.id, { prs: i === 0 ? [PR(SLUG(0), 812, { delivery: DELIVERY('waiting', 3, 'waiting') })] : [], repos: IN(i), as_of: iso(60) }]));
+		await page.goto(url(), { waitUntil: 'domcontentloaded' }); await settle(page);
+		const byRepo = page.getByRole('radio', { name: 'By repository' });
+		await roomForGraph(page);
+		assert(await page.locator('[data-kind="workflow"]').count() === 6 && await page.getByRole('radio', { name: 'By area' }).getAttribute('aria-checked') === 'true', `${tag} repos: by area first`);
+		await shot(page, 'repos-by-area');
+		await byRepo.click(); await page.locator('[data-kind="repo"]').first().waitFor({ timeout: 20000 }); await page.waitForTimeout(3000);
+		assert(await page.locator('[data-kind="repo"]').count() === RID.length + 1 && await page.locator('[data-kind="experiment"]').count() === 25 && await page.locator('[data-kind="workflow"]').count() === 0, `${tag} repos: all of them, one place for sessions without one, and every session once`);
+		assert(/\.\.\/bad/.test(await page.locator('[data-repos-skipped]').innerText()), `${tag} repos: a bad entry is named`);
+		assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${tag} repos: fits`);
+		await shot(page, 'repos');
+		await page.reload({ waitUntil: 'domcontentloaded' }); await settle(page);
+		assert(await page.locator('[data-kind="repo"]').count() === RID.length + 1, `${tag} repos: the choice is kept`);
+		if (!phone) { await page.getByRole('radio', { name: 'Flat' }).click(); await page.waitForTimeout(3000); await shot(page, 'repos-flat'); await page.getByRole('radio', { name: 'Tilted' }).click(); await page.waitForTimeout(2000); }
+		const open = async (id) => { await page.locator(`[data-kind="repo"] > button[aria-label^="${id}:"]`).dispatchEvent('click'); const d = page.locator(`[data-repo-panel="${id}"]`); await d.waitFor({ timeout: 10000 }); await page.waitForTimeout(1500); return d; };
+		const panel = await open(RID[0]);
+		const t = await panel.innerText();
+		assert(/#812/.test(t) && /<b>now<\/b>/.test(t) && /Waiting for your approval/i.test(t) && /as of 4 min ago/.test(t) && await panel.locator('a[href^="javascript"]').count() === 0, `${tag} repos: the panel, with titles as plain text`);
+		await shot(page, 'repo-panel');
+		const reads = st.reads.repos; st.report.repos[RID[0]].checks = 'failing';
+		await page.evaluate((app) => window.__frame({ type: 'repos', app, as_of: new Date().toISOString() }), APP);
+		await page.waitForFunction((id) => /checks failing/.test(document.querySelector(`[data-repo-panel="${id}"] dl`)?.textContent ?? ''), RID[0], { timeout: 10000 });
+		assert(st.reads.repos === reads + 1, `${tag} repos: read again when the stream says so`);
+		await panel.locator('[data-repo-work]').click();
+		await page.locator('[data-cc-block="What to say to Claude"]').waitFor();
+		assert((await page.locator('[data-cc-block="What to say to Claude"]').innerText()).trim() === `I want to work on ${RID[0]}`, `${tag} repos: Work on this is a sentence for Claude`);
+		await page.waitForTimeout(400); await shot(page, 'repo-work');
+		await page.keyboard.press('Escape'); await page.locator('[data-cc-block]').waitFor({ state: 'detached' });
+		await panel.locator('[data-repo-sessions] button').first().click();
+		await page.getByRole('button', { name: `Back to ${RID[0]}` }).waitFor({ timeout: 10000 }); await page.waitForTimeout(1500);
+		await shot(page, 'repo-session');
+		await page.getByRole('button', { name: `Back to ${RID[0]}` }).click(); await panel.waitFor();
+		const last = await open(RID.at(-1));
+		assert(/No report about it yet/.test(await last.innerText()) && /stays in the folder/.test(await last.innerText()), `${tag} repos: nothing known says so; one that stays in place says so`);
+		await shot(page, 'repo-none');
+		const bad = await open(RID[4]);
+		assert(/disk of node 2/.test(await bad.innerText()), `${tag} repos: failing health checks by name`);
+		await shot(page, 'repo-failing');
+		await bad.getByRole('button', { name: 'Close', exact: true }).click();
+		await page.locator('[data-now-item="wf:studio"]').click();
+		await page.getByRole('dialog', { name: 'Area: Studio pages' }).waitFor({ timeout: 10000 });
+		assert(await page.locator('[data-kind="workflow"]').count() === 6, `${tag} repos: an area opens on the graph by area`);
+		assert(errs.length === 0, `${tag} repos: no page errors ${errs.join(' | ').slice(0, 300)}`);
+		await ctx.close();
 	}
 	// 4. a server without the routes, an app without labels: nothing new, and no error
 	if (part('plain')) {

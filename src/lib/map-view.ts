@@ -13,6 +13,16 @@ export interface MapView { show: MapShow; flat: boolean }
 export const VIEW_KEY = "research-view";
 export const CAMERA_KEY = "research-camera";
 
+/** What the branches of the graph are, for an app that lists repositories (lib/repos). Kept per app. */
+export type MapBy = "area" | "repo";
+export const byKey = (app: string) => `research-by:${app}`;
+export function loadBy(store: KV | null | undefined, app: string): MapBy {
+	try { return store?.getItem(byKey(app)) === "repo" ? "repo" : "area"; } catch { return "area"; }
+}
+export function saveBy(store: KV | null | undefined, app: string, by: MapBy): void {
+	try { store?.setItem(byKey(app), by); } catch { /* private mode: it lasts for the page */ }
+}
+
 export interface KV { getItem(k: string): string | null; setItem(k: string, v: string): void }
 
 /** What an address asks for, or null when it says nothing usable. `tree` is the old name of Graph + Flat. */

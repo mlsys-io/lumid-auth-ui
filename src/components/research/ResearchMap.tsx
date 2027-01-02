@@ -12,7 +12,7 @@
 // Lumid's clarity: readable cards with a status in words, no modes, no
 // counters. Wording lives in lib/research-map.ts. Phones get a list.
 
-import { startView, saveView, addressOf, type MapView, type MapShow, type KV } from "@/lib/map-view";
+import { startView, saveView, addressOf, loadBy, saveBy, type MapBy, type MapView, type MapShow, type KV } from "@/lib/map-view";
 import ClaudeCodeButton from "@/components/claude-code/ClaudeCodeButton";
 import { refForExperiment } from "@/lib/claude-code";
 import { useAfterGlide } from "@/hooks/useAfterGlide";
@@ -20,7 +20,7 @@ import { skipKind } from "@/lib/run-skip";
 import { WORKFLOW_DRAFT_EVENT, holdWorkflowDraft, type ChatWorkflowDraft } from "@/lib/draft-bus";
 import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ChevronDown, ChevronRight, FlaskConical, Loader2, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, FlaskConical, FolderGit2, Loader2, Maximize2, MessagesSquare, Minimize2, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { useCollapse } from "@/hooks/useCollapse";
 import { openNewWorkflow, useEditWorkflowRequests, useNewWorkflowParam, useNewWorkflowRequests, type EditTab } from "@/components/research/new-workflow";
@@ -45,7 +45,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { compareHref, runPath } from "@/lib/run-routes";
 import { TaxonomyHelp } from "@/components/research/MapHelp";
 import { Segmented } from "@/components/ui/segmented";
-import { useWorkflowColors, type WfSwatch } from "@/hooks/useWorkflowColors";
+import { useWorkflowColors, WF_SWATCHES, type WfSwatch } from "@/hooks/useWorkflowColors";
 import { branchShades, experimentShadeSlots } from "@/lib/goal-landscape";
 import { useStageHeight } from "@/components/research/stage-height";
 import EmptyResearchSpace from "@/components/research/EmptyResearchSpace";
@@ -68,6 +68,9 @@ import { useMinute } from "@/hooks/useMinute";
 import { asOfWords, cloudLine, cloudOn, terminalLine, terminalsByExperiment, workLine } from "@/lib/terminals";
 import NowStrip from "@/components/research/NowStrip";
 import WakeUp from "@/components/research/WakeUp";
+import RepoPanel from "@/components/research/RepoPanel";
+import { useRepos } from "@/hooks/useRepos";
+import { openPRs, repoLine, reposOfWork, type Repo, type RepoReport } from "@/lib/repos";
 import { nowGroups } from "@/lib/now-strip";
 import { dayCost } from "@/lib/last-result";
 import { groupActivity } from "@/lib/activity";
@@ -89,7 +92,7 @@ import type { MeWorkflowRow } from "@/api/me";
 import { experimentsAtWork, experimentWorkWords, type QueueRow } from "@/lib/compute";
 import { dirIdToSec, fmtAgo } from "@/lib/activity";
 import {
-	buildResearchTree, comparabilityNote, isArchived, experimentStatus, humanId, mapSummary, workflowCountWords, versionLabel, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
+	buildResearchTree, comparabilityNote, isArchived, experimentStatus, humanId, mapSummary, workflowCountWords, versionLabel, pathTo, versionsOf, NO_REPO, OTHER_NODE, DOT_SIZE, withAddLeaf,
 	proposalLabel, type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
 	shortStatus, rowStatus, experimentLoop, runsOfExperiment, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver, bestOf, withVersionWords} from "@/lib/research-map";
 import { experimentRunsEmptyWords, experimentVerdict, servedExperiment, servedFromRuns, type VerdictWords } from "@/lib/experiment-verdict";
@@ -125,6 +128,11 @@ const dot = (t: Tone) => cn("w-1.5 h-1.5 rounded-full flex-shrink-0", TONES[t].d
 interface MapData { exps: MeExperiment[]; proposals: Proposal[]; asOf: number; expsFailed?: boolean }
 const cache = new Map<string, MapData>();
 const EMPTY_EXPS: MeExperiment[] = [];
+
+/** An app's repositories, the last report about them, and those each experiment works in (its main one first). */
+interface Repos { list: Repo[]; report: RepoReport; of: ReadonlyMap<string, string[]> }
+const NO_REPO_TITLE = "No repository yet";
+const repoCount = (k: number) => `${k} ${k === 1 ? "repository" : "repositories"}`;
 
 function useResearchData(app: string) {
 	const [data, setData] = useState<MapData | null>(() => cache.get(app) ?? null);
@@ -291,7 +299,9 @@ function useExperimentsAtWork(app: string) {
 	return useMemo(() => experimentsAtWork(rows), [rows]);
 }
 
-function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks, selected, onSelect, grow, insetRight = 0, ready = true, stageHeight, editable = false, flat = false, onFlat, onAdd }: {
+function MapCanvas({ repos, fresh, app, exps, proposals, workflows, groups, rows, marks, selected, onSelect, grow, insetRight = 0, ready = true, stageHeight, editable = false, flat = false, onFlat, onAdd }: {
+	/** The repositories, when the graph is drawn by them instead of by area. */
+	repos: Repos | null;
 	stageHeight: number;
 	/** Draw the graph flat, left to right (the Flat view of the Tilted | Flat chip). */
 	flat?: boolean;
@@ -332,15 +342,17 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	// An app that names its suggestions (`ui.labels.suggested`, "Finding") wants them on the graph.
 	const drawSuggested = L.has("suggested");
 	const tree = useMemo(() => ({
-		...buildResearchTree(app, exps, drawSuggested ? proposals : [], workflows, groups, { otherNode: false }),
+		...(repos ? buildResearchTree(app, exps, [], [], [], { repos: repos.list.map((r) => r.id), reposOf: (id) => repos.of.get(id) ?? [] })
+			: buildResearchTree(app, exps, drawSuggested ? proposals : [], workflows, groups, { otherNode: false })),
 		families: new Map<string, VersionFamily>(),
 		drawnAs: new Map<string, string>(),
-	}), [app, exps, workflows, groups, drawSuggested, drawSuggested ? proposals : null]); // eslint-disable-line react-hooks/exhaustive-deps
+	}), [app, exps, repos, workflows, groups, drawSuggested, drawSuggested ? proposals : null]); // eslint-disable-line react-hooks/exhaustive-deps
 	// A version has no dot of its own (2026-12-06): picked in its experiment's
 	// panel, it lights its experiment on the map.
 	// A run lights its workflow.
 	const drawnOf = (k: string) => tree.drawnAs.get(k) ?? (k.startsWith("ver:") ? `exp:${k.split(":")[1]}` : k.startsWith("run:") ? `wf:${k.split(":")[1]}` : k);
-	const shown = selected ? drawnOf(selected) : null;
+	const at = selected ? drawnOf(selected) : null;
+	const shown = at && (!repos || tree.nodes.some((n) => n.id === at)) ? at : null;
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	const shownMarks = useMemo(() => new Map([...marks].map(([k, v]) => [drawnOf(k), v] as const)), [marks, tree]);
 	const expById = useMemo(() => new Map(exps.map((e) => [e.id, e])), [exps]);
@@ -360,14 +372,14 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	// app, a workflow or a folder grows one dashed leaf under it. Experiments and
 	// versions get none — what hangs under them is made by running, not adding.
 	// Only what is DRAWN carries it; counts ("2 experiments · 1 variant") read `tree`.
-	const addAt = editable && onAdd && shown && (
+	const addAt = editable && onAdd && shown && !repos && (
 		shown.startsWith("app:")
 		|| (shown.startsWith("wf:") && !!wfById.get(shown.slice(3)) && !wfById.get(shown.slice(3))!.legacy)
 		|| (shown.startsWith("node:") && shown !== `node:${OTHER_NODE}`)
 	) ? shown : null;
 	const drawn = useMemo(() => withAddLeaf(tree, addAt), [tree, addAt]);
 	// The root selected opens its panel without dimming the whole space.
-	const lit = useMemo(() => (shown && !shown.startsWith("app:") ? pathTo(drawn.nodes, shown) : null), [drawn, shown]);
+	const lit = useMemo(() => (shown && !shown.startsWith("app:") ? pathTo(drawn.nodes, shown, drawn.edges) : null), [drawn, shown]);
 	// The leaf is a button, not a place: clicking it makes something and the
 	// selection stays where it was.
 	const pick = useCallback((id: string | null, shift?: boolean) => {
@@ -377,7 +389,8 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	const groupById = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups]);
 	// The same count as the status line above the map (lib/research-map workflowCount): a workflow made from another
 	// is a workflow. The root left those out, so it said 5 under a header saying 6 (2026-12-20 pass).
-	const countWords = workflowCountWords(workflows, L);
+	const countWords = repos ? repoCount(repos.list.length) : workflowCountWords(workflows, L);
+	const repoById = useMemo(() => new Map(repos?.list.map((r) => [r.id, { repo: r, line: repoLine(repos.report.repos.get(r.id), openPRs(r, repos.report.repos.get(r.id), ccWork.values())) }])), [repos, ccWork]);
 	const versionOf = useCallback((id: string) => {
 		const [, a, b] = id.split(":");
 		const e = expById.get(a);
@@ -401,6 +414,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		if (n.kind === "add") { const w = addWords(n.ref); return `${w.label} ${w.sub}`; }
 		if (n.kind === "app") return `${appTitle(app)}: ${countWords}${running ? ", running now" : ""}`;
 		if (n.kind === "workflow") { const w = wfById.get(n.ref); const p = w?.parent ? wfById.get(w.parent) : undefined; return `${w ? wfLabel(w) : n.ref}${w?.parent ? ` (made from ${p ? wfLabel(p) : humanId(w.parent)})` : ""}: ${rowStatus(rows.get(n.ref), L).text}`; }
+		if (n.kind === "repo") { const k = childCount(n.id), r = repoById.get(n.ref); return `${r ? `${n.ref}: ${r.line.text}` : NO_REPO_TITLE}; ${L.n(k, "experiment")}${r?.repo.fixed ? "; stays in its folder" : ""}`; }
 		if (n.kind === "node") return `${nodeTitle(n.ref)}: holds ${childCount(n.id)}`;
 		if (n.kind === "experiment") {
 			const e = expById.get(n.ref);
@@ -415,7 +429,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		if (n.kind === "family") { const f = tree.families.get(n.id); return f ? `${f.name}: ${f.sub} — ${familyStatus(f, L).text}` : n.ref; }
 		return `${L.One("suggested")}: ${ideaLabel(n.ref)}`;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [app, countWords, running, expById, versionOf, wfById, rows, childCount, groupById, tree, runDotsBy, L, ccTerminals, ccWork, ccCloud]);
+	}, [app, countWords, running, expById, versionOf, wfById, rows, childCount, groupById, tree, runDotsBy, L, ccTerminals, ccWork, ccCloud, repoById]);
 	// Each workflow's colour (sidebar bar = map branch = running box).
 	const colorOf = useWorkflowColors();
 	// ONE colour per branch (2026-11-27: "the balls and lines are inconsistent in
@@ -426,6 +440,13 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	const branchOf = useMemo(() => {
 		const byId = new Map(tree.nodes.map((n) => [n.id, n]));
 		const out = new Map<string, WfSwatch | null>();
+		if (repos) {
+			// A colour each for the repositories with work in them; the rest are grey, so colour says where the work is.
+			const busy = [...new Set(tree.nodes.flatMap((n) => (n.kind === "experiment" && n.parent && n.parent !== `repo:${NO_REPO}` ? [n.parent] : [])))];
+			const hues = WF_SWATCHES.filter((s) => !s.bar.includes("ink"));
+			for (const n of tree.nodes) { const i = busy.indexOf(n.kind === "repo" ? n.id : n.parent ?? ""); out.set(n.id, n.kind === "app" ? null : i < 0 ? WF_SWATCHES[3] : hues[i % hues.length]); }
+			return out;
+		}
 		for (const n of tree.nodes) {
 			let top: string | null = null;
 			for (let cur: MapNode | undefined = n; cur; cur = cur.parent ? byId.get(cur.parent) : undefined) {
@@ -434,7 +455,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			out.set(n.id, top ? colorOf(app, top) : null);
 		}
 		return out;
-	}, [tree, app, colorOf]);
+	}, [tree, app, colorOf, repos]);
 	// An experiment wears a shade of its branch's hue — the same shade its runs wear in the workflow panel's goal
 	// landscape (2026-12-13, operator: "the graph nodes color didn't change, need to align with the 3d plot color").
 	const shadeSlots = useMemo(() => experimentShadeSlots(exps), [exps]);
@@ -496,6 +517,21 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 			// (running) on top of it, and said in words in the panel.
 			return <Dot size={w?.parent ? DOT_SIZE.variant : DOT_SIZE.workflow} className={cn(sw?.dot ?? "bg-plum-600", st.tone === "failing" && "!ring-brick-500")} label={w ? wfLabel(w) : n.ref} labelClass="text-caption font-medium text-ink-900" panel={panel}
 				ringClass={sw?.ring} panelClass={sw ? cn("border-l-[3px]", sw.border, w?.parent && "border-dashed", st.tone === "running" && "!border-lagoon-400") : w?.parent ? "border-dashed" : undefined} mark={mark} ping={st.tone === "running" ? "running" : undefined} />;
+		}
+		if (n.kind === "repo") {
+			const r = repoById.get(n.ref), k = childCount(n.id), sw = branchOf.get(n.id);
+			const name = r ? n.ref : NO_REPO_TITLE;
+			const panel = (
+				<>
+					<span className="max-w-[13rem] truncate whitespace-nowrap text-caption font-medium text-ink-900" data-repo-name>
+						<FolderGit2 aria-hidden className="mr-1 inline-block h-3 w-3 align-[-1px] text-ink-600" />{name}{r?.repo.fixed && <span className="font-normal text-ink-600"> · stays in place</span>}
+					</span>
+					{r && !(r.line.calm && !k) && <span className={cn("max-w-[13rem] truncate whitespace-nowrap text-nano", WORK_TONE[r.line.tone])} data-repo-line>{r.line.text}</span>}
+					{k > 0 && <span className="max-w-[13rem] truncate whitespace-nowrap font-mono text-nano text-ink-600">{L.n(k, "experiment")}</span>}
+				</>
+			);
+			return <Dot size={k ? DOT_SIZE.repo : DOT_SIZE.experiment} className={cn(k ? sw?.dot : "bg-ink-400", r?.line.tone === "failing" && "!ring-brick-500", r?.line.tone === "attention" && "!ring-ember-400")} label={name} labelClass="text-caption font-medium text-ink-900"
+				panel={panel} ringClass={sw?.ring} panelClass={sw ? cn("border-l-[3px]", sw.border) : undefined} mark={mark} />;
 		}
 		if (n.kind === "node") {
 			const k = childCount(n.id);
@@ -592,7 +628,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 		}
 		return <Dot size={DOT_SIZE.suggested} orb={false} className="bg-card border border-dashed border-gold-600" label={`${L.One("suggested")}: ${ideaLabel(n.ref)}`} labelClass="text-micro font-medium text-gold-700" mark={mark} />;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [app, running, countWords, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf, atWork, expShade, L, ccTerminals, ccWork, ccCloud, now]);
+	}, [app, running, countWords, expById, versionOf, wfById, rows, tree, branchOf, childCount, shownMarks, groupById, fresh, tagOf, atWork, expShade, L, ccTerminals, ccWork, ccCloud, now, repoById]);
 	// One stage size for every app, set by the screen alone (window height less
 	// where the stage starts) — never by what's in it, whether suggestions wait, or a panel is open (two apps side by
 	// side read as two sizes otherwise; user 2026-11-25). The approval card
@@ -631,7 +667,7 @@ function MapCanvas({ fresh, app, exps, proposals, workflows, groups, rows, marks
 	}
 	return (
 		<div ref={stageRef}>
-			<Space3D key={flat ? "flat" : "3d"} flat={flat} insetBottom={coveredBelow}
+			<Space3D key={`${repos ? "repo-" : ""}${flat ? "flat" : "3d"}`} flat={flat} insetBottom={coveredBelow}
 				extraControls={onFlat && <Segmented size="sm" aria-label="Draw the graph" value={flat ? "flat" : "tilted"} onChange={(v) => onFlat(v === "flat")}
 					options={[{ value: "tilted", label: "Tilted" }, { value: "flat", label: "Flat" }]} />}
 				nodes={drawn.nodes} edges={drawn.edges} renderDot={renderDot} describe={describe} edgeClass={edgeClass} evidence={evidence}
@@ -1528,11 +1564,22 @@ export default function ResearchMap({ app }: { app: string }) {
 	const everyExp = useTrackedExperiments(app, worded, L);
 	// An app that tracks work (it has its own words) puts what sleeps out of the way: off the map and the counts, still
 	// found by the List's search and behind Archived. Its panel opens either way.
-	const tracks = L.custom;
+	const { list: repoList, report: repoReport } = useRepos(app);
+	const hasRepos = !!repoList?.repos.length;
+	const tracks = L.custom || hasRepos;
 	const [exps, archived] = useMemo(() => {
 		const asleep = tracks ? everyExp.filter(isArchived) : [];
 		return asleep.length ? [everyExp.filter((e) => !isArchived(e)), asleep] : [everyExp, asleep];
 	}, [everyExp, tracks]);
+	// What the graph's branches are: its areas, or its repositories (an app without any never sees the choice).
+	const work = useAppWork(hasRepos ? app : null);
+	const repos = useMemo<Repos | null>(() => (repoList?.repos.length ? { list: repoList.repos, report: repoReport, of: new Map(everyExp.map((e) => [e.id, reposOfWork(work.get(e.id), repoList.repos)])) } : null), [repoList, repoReport, work, everyExp]);
+	const [by, setBy] = useState<MapBy>("area");
+	useEffect(() => { try { setBy(loadBy(localStorage, app)); } catch { setBy("area"); } }, [app]);
+	const byRepo = hasRepos && by === "repo";
+	// Something that only the areas have was opened (from the strip, the list or the address): show it where it is.
+	useEffect(() => { if (selected && /^(wf|node|sug|run):/.test(selected)) setBy("area"); }, [selected]);
+	const minute = useMinute(hasRepos);
 	const [archivedOnly, setArchivedOnly] = useState(false);
 	useEffect(() => { setArchivedOnly(false); }, [app]);
 	const proposals = data?.proposals ?? [];
@@ -1648,7 +1695,8 @@ export default function ResearchMap({ app }: { app: string }) {
 	// map, at the right edge; the camera frames the path in the space left.
 	const selProposalIdx = selKind === "sug" ? pending.findIndex((p) => `sug:${p.id}` === selected) : -1;
 	const selRun = selKind === "run" ? { loop: selected!.split(":")[1], ts: selected!.split(":").slice(2).join(":") } : null;
-	const panelOpen = !!(selRun || selWf || selNode || (selExp && (selKind !== "fam" || selFam)) || selProposalIdx >= 0 || selKind === "app");
+	const selRepo = repos && selKind === "repo" ? { repo: repos.list.find((r) => `repo:${r.id}` === selected) ?? null, id: selected!.slice(5) } : null;
+	const panelOpen = !!(selRun || selRepo || selWf || selNode || (selExp && (selKind !== "fam" || selFam)) || selProposalIdx >= 0 || selKind === "app");
 	// An idea's card needs a little more width for its three answers.
 	// The side panel takes a third of the stage (2026-11-27: "the experiment
 	// panel can take 1/3 of the graph space"), between 352 and 600 px; the graph
@@ -1673,6 +1721,9 @@ export default function ResearchMap({ app }: { app: string }) {
 				{...(runWf ? { onBack: () => onSelect(`wf:${runWf.id}`), backLabel: `Back to ${wfLabel(runWf)}` } : {})}
 				onResolved={(ts, live) => navigate(runPath(app, selRun.loop, ts, { ...(live ? { live: "1", intent: sheetParams.get("intent") || undefined } : {}), version: sheetParams.get("version") || undefined }), { replace: true })} />
 		</Suspense>
+	) : selRepo && repos ? (
+		<RepoPanel key={selRepo.id} app={app} repo={selRepo.repo} report={repos.report} work={[...work.values()]} now={minute} L={L} onSelect={(id) => onSelect(id)} onClose={close} style={panelStyle}
+			sessions={exps.flatMap((e) => { const at = repos.of.get(e.id) ?? [], i = at.indexOf(selRepo.id); return i >= 0 || (!selRepo.repo && !at.length) ? [{ id: e.id, label: experimentLabel(e), status: experimentStatus(e, L), also: i > 0 }] : []; })} />
 	) : selWf && graph ? (
 		<WorkflowPanel key={selWf.id} app={app} wf={selWf} spec={graph.spec} row={rows.get(selWf.id)} exps={exps}
 			view={view} onView={setView} compareWith={sideOf(compareB)} onPickCompare={() => setPicking(true)}
@@ -1703,6 +1754,7 @@ export default function ResearchMap({ app }: { app: string }) {
 			{...(() => {
 				// Back to the workflow it belongs to, when the map draws it (an experiment of a
 				// workflow hangs under that workflow; a shared or orphan one has no parent panel).
+				if (byRepo && !archived.includes(selExp)) { const r = repos?.of.get(selExp.id)?.[0]; return { onBack: () => onSelect(`repo:${r ?? NO_REPO}`), backLabel: `Back to ${r ?? NO_REPO_TITLE}` }; }
 				const pw = graph?.spec.workflows.find((w) => w.id === experimentLoop(selExp));
 				return pw ? { onBack: () => onSelect(`wf:${pw.id}`), backLabel: `Back to ${pw.title || loopLabel("", pw.id)}` } : {};
 			})()}
@@ -1785,8 +1837,8 @@ export default function ResearchMap({ app }: { app: string }) {
 						compareHref={(v) => compareHref(app, { versions: v.map((k) => { const i = k.indexOf(":"); return { exp: k.slice(0, i), version: k.slice(i + 1) }; }) })} />
 				</div>
 			) : (
-				<MapCanvas fresh={fresh} app={app} exps={exps} proposals={pending} workflows={workflows} groups={groups} rows={rows} marks={marks}
-					selected={selExp && archived.includes(selExp) ? null : selected} onSelect={onSelect} grow={grow} ready={mapReady} stageHeight={stage.height} flat={mapView.flat} onFlat={(f) => setMapView({ ...mapView, flat: f })}
+				<MapCanvas repos={byRepo ? repos : null} fresh={fresh} app={app} exps={exps} proposals={pending} workflows={workflows} groups={groups} rows={rows} marks={marks}
+					selected={selExp && archived.includes(selExp) ? null : selected} onSelect={onSelect} grow={grow} ready={mapReady && (by === "area" || !!repoList || waited)} stageHeight={stage.height} flat={mapView.flat} onFlat={(f) => setMapView({ ...mapView, flat: f })}
 					insetRight={panelOpen ? sidePx + 12 : 0} editable={editable}
 					onAdd={(at) => {
 						// Under a workflow: a workflow made from it (Make a variant).
@@ -1863,6 +1915,8 @@ export default function ResearchMap({ app }: { app: string }) {
 				{live && <span className="inline-flex items-center gap-1 rounded-md bg-plum-50 px-1.5 py-px text-nano font-medium text-plum-700"><span className="h-1.5 w-1.5 rounded-full bg-plum-500 animate-lumen-breathe" aria-hidden />Live</span>}
 				{wide && <Segmented size="sm" aria-label="Show the research space as" value={listShown ? "list" : "graph"} onChange={(v) => { setArchivedOnly(false); setMapView({ ...mapView, show: v as MapShow }); }}
 					options={[{ value: "graph", label: "Graph" }, { value: "list", label: "List" }]} />}
+				{hasRepos && !listShown && <Segmented size="sm" aria-label="Group the graph by" value={byRepo ? "repo" : "area"} onChange={(v) => { close(); setBy(v as MapBy); try { saveBy(localStorage, app, v as MapBy); } catch { /* private mode */ } }}
+					options={[{ value: "area", label: `By ${L.one("workflow")}` }, { value: "repo", label: "By repository" }]} />}
 				{archived.length > 0 && <button type="button" aria-pressed={archivedOnly} onClick={() => setArchivedOnly(!archivedOnly)} data-archived-toggle title={`${L.Many("experiment")} put to sleep: their notes and branches are kept`}
 					className={cn("inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border px-2 text-caption", archivedOnly ? "border-ink-800 bg-ink-800 text-white" : "border-ink-200 text-ink-700 hover:bg-ink-50 hover:text-ink-900")}>Archived <span className="tabular-nums">{archived.length}</span></button>}
 				{/* Making something is a verb you can see (2026-11-27: "there is no way to
@@ -1887,7 +1941,7 @@ export default function ResearchMap({ app }: { app: string }) {
 						))}
 					</DropdownMenuContent>
 				</DropdownMenu>
-				<span className="ml-auto min-w-0 truncate whitespace-nowrap font-mono text-nano uppercase tracking-wider text-ink-600">{mapSummary(exps, pending, workflows, !!data?.expsFailed, L)}</span>
+				<span className="ml-auto min-w-0 truncate whitespace-nowrap font-mono text-nano uppercase tracking-wider text-ink-600">{byRepo && repos && !listShown ? `${repoCount(repos.list.length)} · ${L.n(exps.length, "experiment")}` : mapSummary(exps, pending, workflows, !!data?.expsFailed, L)}</span>
 				<span className="hidden whitespace-nowrap font-mono text-nano text-ink-600 md:inline" title={`When the map was last read (it reads again every 2 minutes and after each ${L.one("run")})`}>· read {updated}</span>
 				{/* The strip above already lists what fails. */}
 				{!tracks && <span className="flex-shrink-0"><Suspense fallback={null}><NeedsFixingMenu app={app} /></Suspense></span>}
@@ -1897,6 +1951,7 @@ export default function ResearchMap({ app }: { app: string }) {
 					? "Turn your phone upright to see the graph — the list shows the same things."
 					: "The graph needs a larger window — the list shows the same things."}</p>
 			)}
+			{byRepo && !listShown && !!repoList?.skipped.length && <p className="px-0.5 text-micro text-ember-700" data-repos-skipped>Left out, because repos.yaml has a mistake there: {repoList.skipped.slice(0, 5).join(", ")}{repoList.skipped.length > 5 ? ` and ${repoList.skipped.length - 5} more` : ""}.</p>}
 			{/* The stage is always measured, so graph and list share one size. */}
 			<div ref={stage.ref} data-stage-fits={stage.fits ? "1" : "0"}>{workArea}</div>
 			{setupsFor && graph && (

@@ -11,11 +11,11 @@ import { cn } from "@/lib/utils";
 export const WORK_TONE: Record<WorkTone, string> = {
 	ok: "text-gold-700", running: "text-lagoon-700", failing: "text-brick-700", attention: "text-ember-700", idle: "text-ink-600",
 };
-const CHECKS = { passing: "checks passing", failing: "checks failing", running: "checks running", none: "no checks" } as const;
+export const CHECKS = { passing: "checks passing", failing: "checks failing", running: "checks running", none: "no checks" } as const;
 const linkCls = "inline-flex min-w-0 items-center gap-1 font-medium text-ink-900 underline-offset-2 hover:underline";
 
 /** An address from a work report: lib/terminals has already dropped anything but https. */
-function Out({ href, children }: { href: string; children: React.ReactNode }) {
+export function Out({ href, children }: { href: string; children: React.ReactNode }) {
 	return <a href={href} target="_blank" rel="noopener noreferrer" className={linkCls}><span className="min-w-0 truncate">{children}</span><ExternalLink aria-hidden className="h-3 w-3 flex-shrink-0 text-ink-600" /></a>;
 }
 
@@ -26,7 +26,7 @@ const STEP: Record<StepState, { Icon: typeof Check; tone: WorkTone; word: string
 };
 
 /** A pull request's way to production: one line in words, its steps, and why it failed. */
-function DeliveryStatus({ d, name, onDone }: { d: Delivery; name: string; onDone: () => void }) {
+export function DeliveryStatus({ d, name, onDone }: { d: Delivery; name: string; onDone: () => void }) {
 	const w = deliveryWords(d);
 	return (
 		<div className="mt-0.5 space-y-0.5 pl-5" data-work-delivery={d.state}>
@@ -75,7 +75,7 @@ export default function WorkStatus({ app, terminals, cloud, work, now }: { app: 
 				{work?.prs.map((p) => (
 					<li key={`${p.repo}#${p.number}`} data-work-pr={p.number}><div className="flex min-w-0 items-center gap-1.5">
 						<GitPullRequest aria-hidden className="h-3.5 w-3.5 flex-shrink-0 text-ink-600" />
-						{p.url ? <Out href={p.url}>{p.repo} #{p.number}</Out> : <span className="min-w-0 truncate text-ink-900">{p.repo} #{p.number}</span>}
+						{p.url ? <Out href={p.url}>#{p.number} {p.repo}</Out> : <span className="min-w-0 truncate text-ink-900">#{p.number} {p.repo}</span>}
 						<span className={cn("ml-auto flex-shrink-0", WORK_TONE[prTone(p)])}>{p.state === "merged" || p.state === "closed" ? p.state : [p.state, CHECKS[p.checks]].filter(Boolean).join(" · ")}</span>
 					</div>{p.delivery && <DeliveryStatus d={p.delivery} name={`${p.repo} #${p.number}`} onDone={() => refreshAppWork(app)} />}</li>
 				))}

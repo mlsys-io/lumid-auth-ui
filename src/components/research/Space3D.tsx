@@ -27,7 +27,7 @@
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus, RotateCcw } from "lucide-react";
-import type { MapEdge, MapNode } from "@/lib/research-map";
+import { idleRepos, type MapEdge, type MapNode } from "@/lib/research-map";
 import {
 	AUTO_ROTATE_IDLE_MS, AUTO_ROTATE_RAD_PER_MS, DISTANCE, FOCAL, hash01, branchWidth, branchRoute3D, elbowRoute3D, midpointAlong, planRoutes, polylinePath, roundCorners, taperedRoute, TREE_X, TREE_Z, HOME, HOME_FLAT, PITCH_LIMIT, depthCue, dustField, homeLabelRoom, keepRightRoom, keepSideRoom, easeInOutCubic, frameCamera, layoutSpace, nearestYaw, project, sceneFloor, stepCameraSpring, turnHull, ZERO_VEL, type CameraVel,
 	mapHintWords, type Camera, BOB_UNITS, SWAY_UNITS, BoxGrid, declutterLabels, placeFallbacks, driftEnvelope, labelBox, labelRank, settleLabel, type Box, type LabelItem, type LabelMemory, type LabelMetrics,
@@ -310,7 +310,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	const pos = useMemo(() => layoutSpace(shapeNodes.current, collapsed), [shapeKey, foldKey]);
 	// How each link runs (planned on the tree's shape, the "+" leaves after the
 	// rest, so selecting never reshapes another link).
-	const routePlans = useMemo(() => planRoutes(edges, pos, 0.35 * TREE_COL * TREE_X, addIds), [edges, pos, addIds]);
+	const routePlans = useMemo(() => planRoutes(edges.filter((e) => !e.cross), pos, 0.35 * TREE_COL * TREE_X, addIds), [edges, pos, addIds]);
 	// The tree as it will stand once the first-view unfold has finished: the
 	// camera frames it and the floor is laid for it from the start, so neither
 	// moves while layers open (the map shook at every layer — 2026-11-30).
@@ -405,7 +405,8 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	// Where the space opens (and "back to the start" returns): the app and its
 	// workflows at reading size — not the whole tree (operator, 2026-11-29).
 	const hullPts = useMemo(() => {
-		const ids = new Set(nodes.filter((n) => n.depth <= 2).map((n) => n.id));
+		const quiet = idleRepos(nodes), near = nodes.filter((n) => n.depth <= 2), work = near.filter((n) => !quiet.has(n.id));
+		const ids = new Set((work.length > 1 ? work : near).map((n) => n.id));
 		const pts = [...ids].map((id) => finalPos.get(id)).filter(Boolean) as NonNullable<ReturnType<typeof finalPos.get>>[];
 		const all = pts.length ? pts : [...finalPos.values()];
 		// The dots are framed, their cards hang below them: leave room under the lowest row (a workflow's card is
@@ -418,7 +419,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 	// The corners of those links: an angled link reaches further left than either of its dots.
 	const hullLinks = useMemo(() => {
 		const near = new Set(nodes.filter((n) => n.depth <= 2).map((n) => n.id));
-		const plans = planRoutes(edges, finalPos, 0.35 * TREE_COL * TREE_X, addIds);
+		const plans = planRoutes(edges.filter((e) => !e.cross && !e.quiet), finalPos, 0.35 * TREE_COL * TREE_X, addIds);
 		return edges.flatMap((e) => {
 			const a = finalPos.get(e.source), b = finalPos.get(e.target), plan = plans.get(e.id);
 			return a && b && plan && near.has(e.source) && near.has(e.target) ? branchRoute3D(a, b, plan) : [];
@@ -965,7 +966,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const wa = world.get(e.source), wb = world.get(e.target);
 				let route: Array<{ x: number; y: number }> = [a, b];
 				const plan = routePlans.get(e.id);
-				if (wa && wb) {
+				if (wa && wb && !e.cross) {
 					const pts = plan ? branchRoute3D(wa, wb, plan) : elbowRoute3D(wa, wb, 0.2 * TREE_COL * TREE_X);
 					const pa = project(wa, cam, W, H);
 					route = pts.map((p, i) => {
@@ -992,7 +993,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				// links (suggestions) stay hairlines.
 				if (!e.dashed) {
 					const near = depthCue(Math.min(a.scale, b.scale), cam.zoom).near;
-					const w0 = branchWidth(depthOf.get(e.source) ?? 1) * ui * (0.75 + 0.35 * near) * (onPath ? 1.2 : 1);
+					const w0 = branchWidth(depthOf.get(e.source) ?? 1) * (e.quiet ? 0.35 : 1) * ui * (0.75 + 0.35 * near) * (onPath ? 1.2 : 1);
 					setA(ln, "d", taperedRoute(route, w0, Math.max(1, w0 * 0.3)));
 					const cls = ln.getAttribute("class") || "";
 					let fill = fillOf.current.get(cls);
@@ -1003,7 +1004,7 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 				const born = fadeByOrder && grow && !reduced ? Math.max(0, Math.min(1, (t - st.bornAt - (order?.get(e.target) ?? 0) * 70 + 120) / 380)) : 1;
 				const cue = depthCue(Math.min(a.scale, b.scale), cam.zoom);
 				const out = Math.min(shown.get(e.target) ?? 1, shown.get(e.source) ?? 1);
-				setS(ln, "opacity", String(((lit ? (onPath ? 1 : 0.3) : 0.55 + 0.4 * cue.near) * born * out).toFixed(3)));
+				setS(ln, "opacity", String(((lit ? (onPath ? 1 : e.cross ? 0.1 : 0.3) : e.cross ? 0.45 : 0.55 + 0.4 * cue.near) * born * out).toFixed(3)));
 				const sm = streamEls.current.get(e.id);
 				// The flow runs down the branch's centre (on the selected path too).
 				if (sm && motion && !onPath) setS(sm, "opacity", "0");
@@ -1463,13 +1464,13 @@ export default function Space3D({ nodes, edges, renderCard, renderDot, describe,
 					const onPath = !leaf && !!lit && lit.has(e.source) && lit.has(e.target);
 					return (
 						<g key={e.id}>
-							{onPath && (
+							{onPath && !e.cross && (
 								<path ref={(el) => { if (el) haloEls.current.set(e.id, el); else haloEls.current.delete(e.id); }}
 									className="stroke-plum-200" fill="none" strokeWidth={6} strokeLinecap="round" />
 							)}
 							<path
 								ref={(el) => { if (el) edgeEls.current.set(e.id, el); else edgeEls.current.delete(e.id); }}
-								className={cn(leaf ? "stroke-ink-300 space3d-edge-dashed opacity-60" : onPath ? "stroke-plum-600 space3d-edge-flow" : e.dashed ? "stroke-ink-500 space3d-edge-dashed" : (edgeClass?.(e) ?? "stroke-plum-400"))}
+								className={cn(leaf ? "stroke-ink-300 space3d-edge-dashed opacity-60" : onPath && !e.cross ? "stroke-plum-600 space3d-edge-flow" : e.dashed ? "stroke-ink-500 space3d-edge-dashed" : (edgeClass?.(e) ?? "stroke-plum-400"))}
 								fill="none"
 								strokeWidth={onPath ? 1.75 : 1}
 								strokeLinecap="round"

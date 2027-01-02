@@ -13,12 +13,12 @@ import type { AppWords } from "@/lib/app-labels";
 import { isArchived, withWorkStatus } from "@/lib/research-map";
 import { cloudOn, deliveryMoving, foldCloud, foldTerminal, foldWork, parseCloud, parseTerminals, parseWorkMap, terminalsByExperiment, workStatus, type CloudSession, type Terminal, type WorkMap } from "@/lib/terminals";
 
-interface Store<T> { get: () => T; subscribe: (f: () => void) => () => void; refresh: () => void }
+export interface Store<T> { get: () => T; subscribe: (f: () => void) => () => void; refresh: () => void }
 
 const AGAIN_MS = 30_000;
 
 /** One kept value: `read` fills it, frames change it, and frames that land during a read are laid on its answer. */
-function liveStore<T>(empty: T, read: () => Promise<T>, frame: "terminal" | "work" | "cloudSession", fold: (v: T, f: unknown) => T, moving: (v: T) => boolean = () => false): Store<T> {
+export function liveStore<T>(empty: T, read: () => Promise<T>, frame: "terminal" | "work" | "cloudSession" | "repos", fold: (v: T, f: unknown) => T, moving: (v: T) => boolean = () => false): Store<T> {
 	const subs = new Set<() => void>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let value = empty, off = false, reading = false, again = false, during: unknown[] = [], stop: (() => void) | null = null;

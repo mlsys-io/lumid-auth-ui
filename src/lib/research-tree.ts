@@ -41,6 +41,7 @@ export function rowHeight(kind: MapNode["kind"]): number {
 		// A workflow carries a three-line overview panel (~50 px on screen).
 		case "app": return 80;
 		case "workflow": return 96;
+		case "repo": return 56;
 		case "node": case "experiment": case "family": return 54;
 		default: return 48;
 	}
@@ -220,8 +221,11 @@ export function layoutTree(nodes: MapNode[], collapsed: Set<string> = new Set(),
 					// box (Quant Research, 14 workflows) — its shoots still vary.
 					const f = grown ? frondOf(top.id, ks, ks.map((k) => under.get(k) ?? 0), (top.index + (top.parent ? Math.floor(hash01(top.parent, 21) * 2) : 0)) % 2 === 0, top.depth === 0 ? 0.2 : 1) : undefined;
 					if (f && f.strength > 0) { fronds.set(top.id, f); for (const k of ks) frond.set(k, f.strength); }
+					// A repository's name and state are longer than an area's: its sessions stand further out, or their dots
+					// take the place of its words.
+					const gap = byId.get(top.id)?.kind === "repo" ? 1.3 : 1;
 					for (let i = ks.length - 1; i >= 0; i--) {
-						if (!xOf.has(ks[i])) xOf.set(ks[i], x + TREE_COL * (1 + (f?.reach[i] ?? 0)));
+						if (!xOf.has(ks[i])) xOf.set(ks[i], x + TREE_COL * (gap + (f?.reach[i] ?? 0)));
 						stack.push({ id: ks[i], depth: top.depth + 1, done: false, air: (f?.air[i] ?? 0) * rowH(byId.get(ks[i])?.kind ?? "version"), index: i, parent: top.id });
 					}
 					continue;

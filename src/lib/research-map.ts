@@ -700,9 +700,15 @@ export function criteriaInWords(expr?: string): string {
 /** "family": versions that differ in one setting, drawn as one node (lib/version-families.ts). */
 /** "add": the "+" leaf the map grows under the selected node (withAddLeaf) — not
  *  part of the app; clicking it makes something there. */
-export type MapNodeKind = "app" | "experiment" | "version" | "family" | "suggested" | "workflow" | "node" | "add";
+export type MapNodeKind = "app" | "experiment" | "version" | "family" | "suggested" | "workflow" | "node" | "add" | "repo";
 export interface MapNode { id: string; kind: MapNodeKind; depth: number; ref: string; parent?: string }
-export interface MapEdge { id: string; source: string; target: string; dashed?: boolean; label?: string }
+export interface MapEdge { id: string; source: string; target: string; dashed?: boolean; label?: string; /** A second home, drawn across the tree: it takes no part in the layout. */ cross?: boolean; /** Leads to a repository without work: a thin line. */ quiet?: boolean }
+
+/** Repositories nobody works on now. They stand on a shelf of their own (lib/space3d), and the map opens on the rest. */
+export function idleRepos(nodes: ReadonlyArray<MapNode>): Set<string> {
+	const busy = new Set(nodes.map((n) => n.parent));
+	return new Set(nodes.filter((n) => n.kind === "repo" && !busy.has(n.id)).map((n) => n.id));
+}
 
 /** The experiment a suggestion extends: the one that runs through the same
  *  workflow and dataset (and metric). Two of the three must match, or it
@@ -732,7 +738,10 @@ export const OTHER_NODE = "__other";
  *  space, the list and the panel. The step between kinds says how much a node
  *  holds; depth may move a dot ~5% at most (2026-11-27: "some dots are too
  *  big, some too small"). */
-export const DOT_SIZE = { app: 16, workflow: 12, variant: 11, node: 11, experiment: 9, suggested: 8, family: 8, version: 7, add: 16 } as const;
+export const DOT_SIZE = { app: 16, workflow: 12, repo: 11, variant: 11, node: 11, experiment: 9, suggested: 8, family: 8, version: 7, add: 16 } as const;
+
+/** Where a session hangs until it is known which repository it works in. Not a possible id of one. */
+export const NO_REPO = "_none";
 
 /** The id of the "+" leaf under `parent`. */
 export const addLeafId = (parent: string) => `add:${parent}`;
@@ -774,8 +783,10 @@ export function buildResearchTree(
 	 *  workflows" folder (default). The graph turns it off (2026-12-03: folders
 	 *  appear only when you make one) and leaves them to the list.
 	 *  versions: a leaf per version under its experiment — the list's rows only;
-	 *  the graph draws an experiment as one node (2026-12-06). */
-	opts: { otherNode?: boolean; versions?: boolean } = {},
+	 *  the graph draws an experiment as one node (2026-12-06).
+	 *  repos: by repository instead. The app holds its repositories, each experiment hangs under its main one, and
+	 *  cross edges go to the others it works in. Those with work come first. */
+	opts: { otherNode?: boolean; versions?: boolean; repos?: string[]; reposOf?: (experiment: string) => string[] } = {},
 ): { nodes: MapNode[]; edges: MapEdge[] } {
 	const root = `app:${app}`;
 	const wfIds = new Set(workflows.map((w) => w.id));
@@ -803,9 +814,21 @@ export function buildResearchTree(
 		parentOf.set(id, h?.parent && kindOf.has(`wf:${h.parent}`) ? `wf:${h.parent}` : root);
 	}
 	const byExp = new Map(exps.map((e) => [e.id, e]));
+	const cross: MapEdge[] = [], homes = new Map<string, string>();
+	if (opts.repos) {
+		const shared = new Set<string>();
+		for (const e of exps) {
+			const [main = NO_REPO, ...others] = opts.reposOf?.(e.id) ?? [];
+			homes.set(e.id, `repo:${main}`);
+			for (const r of others) { shared.add(r); cross.push({ id: `repo:${r}~>exp:${e.id}`, source: `repo:${r}`, target: `exp:${e.id}`, dashed: true, cross: true }); }
+		}
+		const mains = new Set(homes.values());
+		const rank = (r: string) => (r === NO_REPO ? 1 : mains.has(`repo:${r}`) ? 0 : shared.has(r) ? 2 : 3);
+		for (const r of [...opts.repos, ...(mains.has(`repo:${NO_REPO}`) ? [NO_REPO] : [])].sort((a, b) => rank(a) - rank(b))) put(`repo:${r}`, "repo", r, root);
+	}
 	for (const e of exps) {
 		const loop = experimentLoop(e);
-		put(`exp:${e.id}`, "experiment", e.id, loop && kindOf.get(`wf:${loop}`) === "workflow" ? `wf:${loop}` : root);
+		put(`exp:${e.id}`, "experiment", e.id, homes.get(e.id) ?? (loop && kindOf.get(`wf:${loop}`) === "workflow" ? `wf:${loop}` : root));
 		// Its versions are settings of the one experiment, not things of their own
 		// (2026-12-06, operator: "different versions … are actually the same
 		// experiment with different parameters … doesn't need to spawn many
@@ -839,11 +862,13 @@ export function buildResearchTree(
 		const label = kind === "suggested" ? "suggested" : undefined;
 		edges.push({ id: `${par}->${id}`, source: par, target: id, dashed: kind === "suggested", label });
 	}
-	return { nodes, edges };
+	const idle = idleRepos(nodes);
+	for (const e of edges) if (idle.has(e.target)) e.quiet = true;
+	return { nodes, edges: [...edges, ...cross] };
 }
 
 /** Ids on the path from the root to `id` (inclusive), for the highlight. */
-export function pathTo(nodes: MapNode[], id: string): Set<string> {
+export function pathTo(nodes: MapNode[], id: string, edges: MapEdge[] = []): Set<string> {
 	const by = new Map(nodes.map((n) => [n.id, n]));
 	const out = new Set<string>();
 	let cur = by.get(id);
@@ -856,6 +881,7 @@ export function pathTo(nodes: MapNode[], id: string): Set<string> {
 	for (const n of nodes) if (n.parent) kids.set(n.parent, [...(kids.get(n.parent) ?? []), n.id]);
 	const stack = [...(kids.get(id) ?? [])];
 	while (stack.length) { const k = stack.pop()!; if (out.has(k)) continue; out.add(k); stack.push(...(kids.get(k) ?? [])); }
+	for (const e of edges) if (e.cross) { if (e.source === id) out.add(e.target); else if (e.target === id) out.add(e.source); }
 	return out;
 }
 

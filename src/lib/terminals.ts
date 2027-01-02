@@ -10,7 +10,7 @@ import { agoWords } from "@/lib/claude-code";
 
 // ── the stream's frames ──────────────────────────────────────────────────────
 
-export type StreamFrame = "run" | "git" | "guide" | "terminal" | "terminal_request" | "work" | "cloud_session";
+export type StreamFrame = "run" | "git" | "guide" | "terminal" | "terminal_request" | "work" | "cloud_session" | "repos";
 const RUN_TYPES = new Set(["started", "state_changed", "completed"]);
 
 /** Who a frame on /me/runs/stream is for. null = nobody here knows it: it is dropped, never handed to the run
@@ -20,7 +20,7 @@ export function frameFor(payload: unknown): StreamFrame | null {
 	if (!p) return null;
 	switch (p.type) {
 		case "app_git": return p.app_git ? "git" : null;
-		case "guide": case "terminal": case "terminal_request": case "work": case "cloud_session": return p.type;
+		case "guide": case "terminal": case "terminal_request": case "work": case "cloud_session": case "repos": return p.type;
 		default: return RUN_TYPES.has(String(p.type)) && p.run && typeof p.run === "object" ? "run" : null;
 	}
 }
@@ -87,7 +87,8 @@ export type StepState = (typeof STEP_STATES)[number];
 /** `run` and `commit` name what a person approves; "" when the server does not say them. */
 export interface Delivery { state: (typeof DELIVERY_STATES)[number]; trial: boolean; run: string; commit: string; detail: string; steps: { name: DeliveryStepName; state: StepState }[] }
 export interface WorkPR { repo: string; number: number; state: string; checks: Checks; url: string | null; delivery: Delivery | null }
-export interface Work { prs: WorkPR[]; preview_url: string | null; as_of: string | null }
+/** `repos`: ids of the app's repositories (lib/repos), the main one first. */
+export interface Work { prs: WorkPR[]; repos: string[]; preview_url: string | null; as_of: string | null }
 
 function parseDelivery(raw: unknown): Delivery | null {
 	const r = obj(raw);
@@ -102,6 +103,10 @@ function parseDelivery(raw: unknown): Delivery | null {
 	return { state, trial: r.trial !== false, run: say(r.run, /^deliver-[a-z0-9-]{1,80}$/), commit: say(r.commit, /^[0-9a-f]{12}$/), detail: plainText(r.detail, 200), steps };
 }
 
+/** As written, capitals and dots too; it is also the name of a folder, so never "..". */
+const REPO_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
+export const isRepoId = (v: unknown): v is string => typeof v === "string" && REPO_ID.test(v) && !v.includes("..");
+
 export function parseWork(raw: unknown): Work | null {
 	const r = obj(raw);
 	if (!r) return null;
@@ -115,7 +120,8 @@ export function parseWork(raw: unknown): Work | null {
 			delivery: parseDelivery(p.delivery),
 		}];
 	});
-	return { prs, preview_url: safeHttps(r.preview_url), as_of: typeof r.as_of === "string" && Number.isFinite(Date.parse(r.as_of)) ? r.as_of : null };
+	const repos = [...new Set((Array.isArray(r.repos) ? r.repos : []).filter(isRepoId))].slice(0, 12);
+	return { prs, repos, preview_url: safeHttps(r.preview_url), as_of: typeof r.as_of === "string" && Number.isFinite(Date.parse(r.as_of)) ? r.as_of : null };
 }
 
 export type WorkMap = ReadonlyMap<string, Work>;
@@ -215,13 +221,13 @@ export function terminalLine(list: Terminal[] | undefined): { text: string; tone
 
 const CHECK_WORDS: Record<Checks, string> = { passing: "checks passing", failing: "checks failing", running: "checks running", none: "no checks" };
 const CHECK_TONE: Record<Checks, WorkTone> = { passing: "ok", failing: "failing", running: "running", none: "idle" };
-export const prEnded = (p: WorkPR): boolean => p.state === "merged" || p.state === "closed";
+export const prEnded = (p: Pick<WorkPR, "state">): boolean => p.state === "merged" || p.state === "closed";
 
 /** "PR 265 open · checks passing". */
 export function prWords(p: WorkPR): string {
 	return `PR ${p.number}${p.state ? ` ${p.state}` : ""}${prEnded(p) ? "" : ` · ${CHECK_WORDS[p.checks]}`}`;
 }
-export const prTone = (p: WorkPR): WorkTone => (p.state === "merged" ? "ok" : p.state === "closed" ? "idle" : CHECK_TONE[p.checks]);
+export const prTone = (p: Pick<WorkPR, "state" | "checks">): WorkTone => (p.state === "merged" ? "ok" : p.state === "closed" ? "idle" : CHECK_TONE[p.checks]);
 
 /** It waits for a person, and everything needed to say yes is known. */
 export const canApprove = (d: Delivery): boolean => !d.trial && d.state === "waiting" && !!d.run && !!d.commit && d.steps.some((s) => s.name === "gate" && s.state === "waiting");
