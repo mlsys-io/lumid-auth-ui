@@ -215,11 +215,11 @@ export function terminalLine(list: Terminal[] | undefined): { text: string; tone
 
 const CHECK_WORDS: Record<Checks, string> = { passing: "checks passing", failing: "checks failing", running: "checks running", none: "no checks" };
 const CHECK_TONE: Record<Checks, WorkTone> = { passing: "ok", failing: "failing", running: "running", none: "idle" };
-const ended = (p: WorkPR) => p.state === "merged" || p.state === "closed";
+export const prEnded = (p: WorkPR): boolean => p.state === "merged" || p.state === "closed";
 
 /** "PR 265 open · checks passing". */
 export function prWords(p: WorkPR): string {
-	return `PR ${p.number}${p.state ? ` ${p.state}` : ""}${ended(p) ? "" : ` · ${CHECK_WORDS[p.checks]}`}`;
+	return `PR ${p.number}${p.state ? ` ${p.state}` : ""}${prEnded(p) ? "" : ` · ${CHECK_WORDS[p.checks]}`}`;
 }
 export const prTone = (p: WorkPR): WorkTone => (p.state === "merged" ? "ok" : p.state === "closed" ? "idle" : CHECK_TONE[p.checks]);
 
@@ -246,7 +246,7 @@ export function deliveryWords(d: Delivery): { text: string; tone: WorkTone } {
 /** The node's one line for the work: the pull request, or how many and the check that matters most; and the preview. */
 export function workLine(w: Work | undefined): { text: string; tone: WorkTone } | null {
 	if (!w) return null;
-	const live = w.prs.filter((p) => !ended(p));
+	const live = w.prs.filter((p) => !prEnded(p));
 	const preview = w.preview_url ? ["preview"] : [];
 	if (w.prs.length === 1) return { text: [prWords(w.prs[0]), ...preview].join(" · "), tone: prTone(w.prs[0]) };
 	if (w.prs.length > 1) {
@@ -259,7 +259,7 @@ export function workLine(w: Work | undefined): { text: string; tone: WorkTone } 
 
 /** Where a piece of tracked work stands, in a few words: the one thing that matters most, else "Not started yet". */
 export function workStatus(terminals: Terminal[] | undefined, w: Work | undefined, cloud?: CloudSession): { text: string; tone: WorkTone } {
-	const prs = w?.prs ?? [], live = prs.filter((p) => !ended(p));
+	const prs = w?.prs ?? [], live = prs.filter((p) => !prEnded(p));
 	const PRs = (n: number) => (n === 1 ? "PR" : `${n} PRs`);
 	const there = cloudLine(cloud);
 	if (there?.tone === "attention") return there;

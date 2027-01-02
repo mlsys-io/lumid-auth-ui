@@ -39,7 +39,7 @@ import { usePortalTarget } from "@/hooks/usePortalTarget";
 import { useGuideSheetTop, useRailTopVisible } from "@/lib/rail-top";
 import { RAIL_GOAL_ID, RAIL_SUMMARY_ID } from "@/components/rail/RailSection";
 import RailGoalBest from "@/components/rail/RailGoalBest";
-import { bestResult, railGoalBest, workflowTagLines } from "@/lib/research-dashboard";
+import { bestResult, failingWorkflows, railGoalBest, workflowTagLines } from "@/lib/research-dashboard";
 import ResearchTable from "@/components/research/ResearchTable";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { compareHref, runPath } from "@/lib/run-routes";
@@ -66,11 +66,16 @@ import { useAppWords } from "@/hooks/useAppWords";
 import { useAppWork, useCloudSession, useTerminals, useTrackedExperiments } from "@/hooks/useTerminals";
 import { useMinute } from "@/hooks/useMinute";
 import { asOfWords, cloudLine, cloudOn, terminalLine, terminalsByExperiment, workLine } from "@/lib/terminals";
+import NowStrip from "@/components/research/NowStrip";
+import WakeUp from "@/components/research/WakeUp";
+import { nowGroups } from "@/lib/now-strip";
+import { dayCost } from "@/lib/last-result";
+import { groupActivity } from "@/lib/activity";
 import WorkStatus, { WORK_TONE } from "@/components/research/WorkStatus";
 import SessionNotes, { LastCheckLine } from "@/components/research/SessionNotes";
 import { useSessionNotes } from "@/hooks/useSessionNotes";
 import type { SessionNotes as SessionNotesData } from "@/lib/session-notes";
-import { experimentOn } from "@/lib/app-labels";
+import { experimentOn, type AppWords } from "@/lib/app-labels";
 import { useRankedExperiments } from "@/hooks/useRankings";
 import { useExperimentDetail, useServedExperiments } from "@/hooks/useExperimentDetail";
 import { usePendingVersions } from "@/hooks/usePendingVersions";
@@ -84,7 +89,7 @@ import type { MeWorkflowRow } from "@/api/me";
 import { experimentsAtWork, experimentWorkWords, type QueueRow } from "@/lib/compute";
 import { dirIdToSec, fmtAgo } from "@/lib/activity";
 import {
-	buildResearchTree, comparabilityNote, experimentStatus, humanId, mapSummary, workflowCountWords, versionLabel, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
+	buildResearchTree, comparabilityNote, isArchived, experimentStatus, humanId, mapSummary, workflowCountWords, versionLabel, pathTo, versionsOf, OTHER_NODE, DOT_SIZE, withAddLeaf,
 	proposalLabel, type MapEdge, type MapNode, type Proposal, type Tone, type VersionInfo,
 	shortStatus, rowStatus, experimentLoop, runsOfExperiment, settingRows, experimentLabel, experimentSettings, nextStepWords, roundOver, bestOf, withVersionWords} from "@/lib/research-map";
 import { experimentRunsEmptyWords, experimentVerdict, servedExperiment, servedFromRuns, type VerdictWords } from "@/lib/experiment-verdict";
@@ -1067,6 +1072,7 @@ function ExperimentDetail({ app, e, siblings, initialPicked, panel = false, onCl
 				<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3.5 py-3">
 					{note && <p className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{note}</p>}
 					{pendingNote && <p role="status" data-exp-pending-versions className="rounded-lg bg-muted/50 px-2.5 py-2 text-micro leading-relaxed text-ink-700">{pendingNote}</p>}
+					{tracked && isArchived(e) && <WakeUp claudeRef={refForExperiment(app, e.id)} sleptAt={e.slept_at} L={L} />}
 					<WorkStatus app={app} terminals={cc.terminals.get(e.id)} cloud={cloudOn(cc.cloud, app, e.id)} work={cc.work.get(e.id)} now={cc.now} />
 					{notes && <SessionNotes notes={notes} />}
 					{notes?.lastCheck && <LastCheckLine last={notes.lastCheck} L={L} />}
@@ -1519,7 +1525,16 @@ export default function ResearchMap({ app }: { app: string }) {
 	const ranked = useRankedExperiments(app, withDetails, graph?.spec, graph?.text);
 	const worded = useMemo(() => withVersionWords(ranked, L), [ranked, L]);
 	// Tracked Claude Code work says where it stands, on the node, the List, the panel and Needs you alike.
-	const exps = useTrackedExperiments(app, worded, L);
+	const everyExp = useTrackedExperiments(app, worded, L);
+	// An app that tracks work (it has its own words) puts what sleeps out of the way: off the map and the counts, still
+	// found by the List's search and behind Archived. Its panel opens either way.
+	const tracks = L.custom;
+	const [exps, archived] = useMemo(() => {
+		const asleep = tracks ? everyExp.filter(isArchived) : [];
+		return asleep.length ? [everyExp.filter((e) => !isArchived(e)), asleep] : [everyExp, asleep];
+	}, [everyExp, tracks]);
+	const [archivedOnly, setArchivedOnly] = useState(false);
+	useEffect(() => { setArchivedOnly(false); }, [app]);
 	const proposals = data?.proposals ?? [];
 	// A new experiment is written by an intent the scheduler applies a moment
 	// later, so the one refetch on create usually misses it — and the panel
@@ -1586,8 +1601,8 @@ export default function ResearchMap({ app }: { app: string }) {
 	const selKind = selected?.split(":")[0];
 	const selWf = selKind === "wf" ? workflows.find((w) => `wf:${w.id}` === selected) : undefined;
 	const selNode = selKind === "node" ? (selected === `node:${OTHER_NODE}` ? { id: OTHER_NODE as "__other", title: `Other ${L.many("workflow")}`, parent: "" } : groups.find((g) => `node:${g.id}` === selected)) : undefined;
-	const selExp = selKind === "exp" ? exps.find((e) => `exp:${e.id}` === selected)
-		: selKind === "ver" || selKind === "fam" ? exps.find((e) => e.id === selected!.split(":")[1]) : undefined;
+	const selExp = selKind === "exp" ? everyExp.find((e) => `exp:${e.id}` === selected)
+		: selKind === "ver" || selKind === "fam" ? everyExp.find((e) => e.id === selected!.split(":")[1]) : undefined;
 	const selFam = selKind === "fam" && selExp ? versionFamilies(selExp).find((f) => f.id === selected) : undefined;
 	const selVersionSide = selKind === "ver" ? sideOf(selected) : null;
 	const marks = new Map<string, "A" | "B">();
@@ -1752,7 +1767,7 @@ export default function ResearchMap({ app }: { app: string }) {
 	) : null;
 	// The graph or the list fill the same stage; the panel sits over its right
 	// edge either way (the list makes room for it).
-	const listShown = layout === "list" || !wide || !stage.fits;
+	const listShown = (archivedOnly && archived.length > 0) || layout === "list" || !wide || !stage.fits;
 	// A list shown because the graph doesn't fit takes only the room there is
 	// (a phone held sideways has ~100 px): the graph's minimum would overflow.
 	const workHeight = !stage.fits ? Math.max(96, stage.free) : stage.height;
@@ -1765,13 +1780,13 @@ export default function ResearchMap({ app }: { app: string }) {
 		<div className="relative isolate min-w-0" style={{ height: workHeight }}>
 			{listShown ? (
 				<div className="absolute inset-0" style={panelOpen ? { right: listInset } : undefined}>
-					<ResearchTable app={app} initialPicked={picksAsked.current.map((x) => `${x.exp}:${x.version}`)} exps={exps} pending={pending} workflows={workflows} groups={groups} rows={rows} wfLabel={wfLabel}
+					<ResearchTable app={app} initialPicked={picksAsked.current.map((x) => `${x.exp}:${x.version}`)} exps={exps} archived={archived} archivedOnly={archivedOnly} pending={pending} workflows={workflows} groups={groups} rows={rows} wfLabel={wfLabel}
 						selected={selected} onSelect={(id) => onSelect(id)} appGoalLimits={graph?.spec.goal?.limits}
 						compareHref={(v) => compareHref(app, { versions: v.map((k) => { const i = k.indexOf(":"); return { exp: k.slice(0, i), version: k.slice(i + 1) }; }) })} />
 				</div>
 			) : (
 				<MapCanvas fresh={fresh} app={app} exps={exps} proposals={pending} workflows={workflows} groups={groups} rows={rows} marks={marks}
-					selected={selected} onSelect={onSelect} grow={grow} ready={mapReady} stageHeight={stage.height} flat={mapView.flat} onFlat={(f) => setMapView({ ...mapView, flat: f })}
+					selected={selExp && archived.includes(selExp) ? null : selected} onSelect={onSelect} grow={grow} ready={mapReady} stageHeight={stage.height} flat={mapView.flat} onFlat={(f) => setMapView({ ...mapView, flat: f })}
 					insetRight={panelOpen ? sidePx + 12 : 0} editable={editable}
 					onAdd={(at) => {
 						// Under a workflow: a workflow made from it (Make a variant).
@@ -1822,7 +1837,7 @@ export default function ResearchMap({ app }: { app: string }) {
 
 	const railLine = railGoalBest(workflows, exps);
 	const dashboard = (inRail: boolean) => (
-		<ResearchDashboard app={app} exps={exps} pending={pending} rows={rows} inRail={inRail}
+		<ResearchDashboard app={app} exps={exps} pending={pending} rows={rows} inRail={inRail} underStrip={tracks}
 			label={(id) => { const w = workflows.find((x) => x.id === id); return w ? wfLabel(w) : humanId(id); }}
 			onSelect={(id) => onSelect(id)} />
 	);
@@ -1834,6 +1849,7 @@ export default function ResearchMap({ app }: { app: string }) {
 					This app's {L.many("experiment")} didn't load (the server didn't answer) — trying again. Results below may be missing.
 				</p>
 			)}
+			{tracks && mapReady && <NowOfApp app={app} exps={exps} workflows={workflows} rows={rows} L={L} onSelect={(id) => { setArchivedOnly(false); onSelect(id); }} />}
 			{/* The summary tiles live in the chat rail's top stack while the rail is open
 			    beside the page (2026-12-11); closed rail or a phone: here, above the map. */}
 			{goalSlot && railLine && createPortal(<RailGoalBest line={railLine} onSelect={(id) => onSelect(id)} />, goalSlot)}
@@ -1845,8 +1861,10 @@ export default function ResearchMap({ app }: { app: string }) {
 				<Sparkles className="h-3.5 w-3.5 text-plum-500" aria-hidden />
 				<h2 className="whitespace-nowrap text-meta font-medium text-ink-800">Research space</h2>
 				{live && <span className="inline-flex items-center gap-1 rounded-md bg-plum-50 px-1.5 py-px text-nano font-medium text-plum-700"><span className="h-1.5 w-1.5 rounded-full bg-plum-500 animate-lumen-breathe" aria-hidden />Live</span>}
-				{wide && <Segmented size="sm" aria-label="Show the research space as" value={listShown ? "list" : "graph"} onChange={(v) => setMapView({ ...mapView, show: v as MapShow })}
+				{wide && <Segmented size="sm" aria-label="Show the research space as" value={listShown ? "list" : "graph"} onChange={(v) => { setArchivedOnly(false); setMapView({ ...mapView, show: v as MapShow }); }}
 					options={[{ value: "graph", label: "Graph" }, { value: "list", label: "List" }]} />}
+				{archived.length > 0 && <button type="button" aria-pressed={archivedOnly} onClick={() => setArchivedOnly(!archivedOnly)} data-archived-toggle title={`${L.Many("experiment")} put to sleep: their notes and branches are kept`}
+					className={cn("inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg border px-2 text-caption", archivedOnly ? "border-ink-800 bg-ink-800 text-white" : "border-ink-200 text-ink-700 hover:bg-ink-50 hover:text-ink-900")}>Archived <span className="tabular-nums">{archived.length}</span></button>}
 				{/* Making something is a verb you can see (2026-11-27: "there is no way to
 				    spawn a new workflow/experiment"; "I still don't see how to set up a
 				    workflow"). Nothing made here runs until you press Run. */}
@@ -1871,7 +1889,8 @@ export default function ResearchMap({ app }: { app: string }) {
 				</DropdownMenu>
 				<span className="ml-auto min-w-0 truncate whitespace-nowrap font-mono text-nano uppercase tracking-wider text-ink-600">{mapSummary(exps, pending, workflows, !!data?.expsFailed, L)}</span>
 				<span className="hidden whitespace-nowrap font-mono text-nano text-ink-600 md:inline" title={`When the map was last read (it reads again every 2 minutes and after each ${L.one("run")})`}>· read {updated}</span>
-				<span className="flex-shrink-0"><Suspense fallback={null}><NeedsFixingMenu app={app} /></Suspense></span>
+				{/* The strip above already lists what fails. */}
+				{!tracks && <span className="flex-shrink-0"><Suspense fallback={null}><NeedsFixingMenu app={app} /></Suspense></span>}
 			</div>
 			{wide && layout !== "list" && !stage.fits && (
 				<p className="px-0.5 text-micro text-ink-600">{typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches && window.innerWidth > window.innerHeight
@@ -1889,6 +1908,22 @@ export default function ResearchMap({ app }: { app: string }) {
 			{editorPop}
 		</section>
 	);
+}
+
+/** The strip at the top, with what this page already reads. */
+function NowOfApp({ app, exps, workflows, rows, L, onSelect }: { app: string; exps: MeExperiment[]; workflows: SpecWorkflow[]; rows: Map<string, MeWorkflowRow>; L: AppWords; onSelect: (id: string) => void }) {
+	const cc = useClaudeWork(app);
+	const { runs } = useRunsFeed(7);
+	const groups = useMemo(() => {
+		const causes = new Map((runs ? groupActivity(runs, { app }).failing : []).flatMap((w) => (w.failing ? [[w.loop, w.failing.cause] as const] : [])));
+		const byId = new Map(workflows.map((w) => [w.id, w]));
+		return nowGroups({
+			app, sessions: exps.map((e) => ({ id: e.id, label: experimentLabel(e) })), terminals: cc.terminals, work: cc.work, cloud: cc.cloud,
+			failing: failingWorkflows(new Map([...rows].filter(([id]) => byId.has(id))), (id) => wfLabel(byId.get(id)!), causes),
+		}, L);
+	}, [app, exps, workflows, rows, L, runs, cc.terminals, cc.work, cc.cloud]);
+	const cost = workflows.map((w) => dayCost(w, rows.get(w.id))).find(Boolean) ?? null;
+	return <NowStrip L={L} groups={groups} cost={cost} onSelect={onSelect} />;
 }
 
 /** The workflow editor as a large pop-up over the page: the graph dims behind it, nothing else moves. Portaled to the

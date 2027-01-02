@@ -63,7 +63,7 @@ export function rowSinceInstall(row: MeWorkflowRow, installed: number | null | u
 	if (!lastBefore && keepFrom === 0) return row;
 	const out: MeWorkflowRow = { ...row };
 	if (lastBefore) {
-		delete out.last_run_ts; delete out.last_run_ok; delete out.last_run_version; delete out.prev_run_ok; delete out.last_run_recovered;
+		delete out.last_run_ts; delete out.last_run_ok; delete out.last_run_version; delete out.prev_run_ok; delete out.last_run_recovered; delete out.last_result;
 	}
 	if (keepFrom > 0 && recent && keepFrom >= recent.length) {
 		delete out.runs_recent; delete out.run_spark;

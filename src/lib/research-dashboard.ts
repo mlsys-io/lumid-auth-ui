@@ -3,6 +3,7 @@
 // here, tested, never inline (round 9, 2026-11-27: "simple but informative,
 // control and inspiring" — show progress, not inventory).
 
+import { checksFailing } from "@/lib/last-result";
 import { scheduleProblem } from "@/lib/schedule-problem";
 import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 import { rowVersionFailure } from "@/lib/version-failure";
@@ -136,14 +137,14 @@ export interface FailingWorkflow { id: string; label: string; select: string;
 	/** It doesn't run at all (lib/schedule-problem), rather than running and failing. */
 	off?: true }
 
-/** Workflows whose latest run failed (and aren't running again right now). */
+/** Workflows whose latest run failed, or found something failing (and aren't running again right now). */
 export function failingWorkflows(rows: Map<string, MeWorkflowRow>, label: (id: string) => string,
 	/** workflow id → why its latest run failed (groupActivity's failing.cause). */
 	causes?: Map<string, string>): FailingWorkflow[] {
-	return [...rows.entries()].filter(([, r]) => !r.running && (!!scheduleProblem(r) || (r.last_run_ok === false && !rowVersionFailure(r))))
+	return [...rows.entries()].filter(([, r]) => !r.running && (!!scheduleProblem(r) || !!checksFailing(r) || (r.last_run_ok === false && !rowVersionFailure(r))))
 		.map(([id, r]) => {
 			const off = scheduleProblem(r);
-			const cause = off?.cause ?? causes?.get(id);
+			const cause = off?.cause ?? checksFailing(r)?.text ?? causes?.get(id);
 			return { id, label: label(id), select: `wf:${id}`, ...(off ? { off: true as const } : {}), ...(cause && cause !== "No reason recorded" ? { cause } : {}) };
 		});
 }

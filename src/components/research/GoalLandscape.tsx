@@ -290,7 +290,7 @@ export default function GoalLandscape({ app, loop, branch, goal, exps, stages, s
 	const lineWords = g.line != null ? `${mLabel} ${g.better === "lower" ? "≤" : "≥"} ${fmt(g.line)}` : null;
 	const missedLine = missed > 0 && (
 		<p className="text-micro text-ember-700" data-landscape-missed>
-			Couldn&apos;t read {missed} of its {exps.length} experiments just now, so their runs aren&apos;t shown.{" "}
+			Couldn&apos;t read {missed} of its {exps.length} {appW.many("experiment")} just now, so their {appW.many("run")} aren&apos;t shown.{" "}
 			<button type="button" onClick={() => setAttempt((a) => a + 1)} className="underline hover:text-ink-900">Try again</button>
 		</p>
 	);

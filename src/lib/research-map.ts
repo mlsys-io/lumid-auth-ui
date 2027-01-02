@@ -8,6 +8,7 @@
 // No created_at / forked_from is served yet, so the tree is app → experiments
 // → versions, with suggestions as dashed branches off the app.
 
+import { checksFailing } from "@/lib/last-result";
 import { scheduleProblem } from "@/lib/schedule-problem";
 import { NORMAL_WORDS, type AppWords } from "@/lib/app-labels";
 import { rowVersionFailure } from "@/lib/version-failure";
@@ -179,8 +180,12 @@ function gateTally(e: MeExperiment) {
 	return { ids, stopped, ok, furthestStop: furthest ? g[furthest.k].reached : "" };
 }
 
+/** Put to sleep: its notes and branch are kept, and it can be woken. */
+export const isArchived = (e: Pick<MeExperiment, "status">): boolean => e.status === "archived";
+
 export function experimentStatus(e: MeExperiment, L: AppWords = NORMAL_WORDS): { tone: Tone; text: string } {
 	if (e.status && /concluded|done|archived|closed/i.test(e.status)) {
+		if (e.work_status && isArchived(e)) return { tone: "idle", text: "Archived" };
 		const won = bestOf(e);
 		if (e.work_status && !won) return { tone: "idle", text: "Done" };
 		return won && e.criteria_met
@@ -933,7 +938,7 @@ export function comparabilityNote(e: MeExperiment, L: AppWords = NORMAL_WORDS): 
 	return `${what}, so a gap between them may come from the setup rather than the ${L.one("version")}. To compare them, run every ${L.one("version")} under the same setup.`;
 }
 
-/** A workflow's state in words, from its row (no extra request per dot). */
+/** A workflow's state in words, from its row (no extra request per dot): what its last run found, before whether it ran. */
 export function rowStatus(row?: MeWorkflowRow, L: AppWords = NORMAL_WORDS): { text: string; tone: "ok" | "failing" | "running" | "idle" | "attention" } {
 	if (!row) return { text: "Hasn't run yet", tone: "idle" };
 	if (row.running) return { text: "Running now", tone: "running" };
@@ -943,5 +948,7 @@ export function rowStatus(row?: MeWorkflowRow, L: AppWords = NORMAL_WORDS): { te
 	const ago = fmtAgo(row.last_run_ts);
 	const v = rowVersionFailure(row);
 	if (v) return { text: `${humanId(v)} failed ${ago} — that ${L.one("version")} only`, tone: "attention" };
+	const found = checksFailing(row);
+	if (found) return { text: `${found.text}, ${ago}`, tone: "failing" };
 	return row.last_run_ok === false ? { text: `Last ${L.one("run")} failed ${ago}`, tone: "failing" } : { text: `Last ${L.one("run")} succeeded ${ago}`, tone: "ok" };
 }

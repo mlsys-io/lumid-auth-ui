@@ -64,11 +64,14 @@ const WORK = () => ({
 const SHA = 'c'.repeat(40);
 const LAST = `last_check: {commit: "${SHA}", branch: fix/leak, at: ${iso(600)}, results: [{name: unit tests, status: passed, seconds: 27}, {name: types, status: failed, seconds: 160}]}\n`;
 const NOTES = (last = LAST) => `---\nexperiment: fix-mcp-memory\nworkflow: mcp\nclaude_sessions: []\nrepos: []\n${last}updated_at: ${iso(120)}\n---\n## Goal\n- Stop the server from growing until it is restarted\n## Decisions\n- Keep one copy\n## Done\n${[1, 2, 3, 4, 5].map((i) => `- Finished step ${i}`).join('\n')}\n## Next\n- Measure for a day <img src=x onerror=alert(1)>\n## Open questions\n`;
+/** A month of real use: 30 sessions, 5 of them asleep, work in every state, and areas whose checks fail. */
+const NAMES = ['See the cost of a sandbox before starting it', 'Runs are not billed on shared servers', 'Login page on a phone', 'Backups finish before morning', 'Faster first answer', 'Search inside notes', 'New status page', 'Fewer false alarms', 'Move the old servers', 'Invite by link'];
+const MONTH = { exps: Array.from({ length: 30 }, (_, i) => ({ ...EXPS[0], id: `s-${i}`, title: i < 10 ? NAMES[i] : `${NAMES[i % 10]}, part ${Math.floor(i / 10) + 1}`, loops: [AREAS[i % 6][0]], dispatch: { loop: AREAS[i % 6][0] }, arms: [], variants: {}, n_results: 0, best_variant: null, criteria_met: false, ...(i >= 25 ? { status: 'archived', slept_at: new Date(Date.now() - 20 * 86400_000).toISOString() } : {}) })) };
 const json = (status, body) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const ok = (data) => json(200, { ret_code: 0, message: 'ok', data });
 
 /** labels: the app sets its own words. routes: identity has the section 12 routes. */
-async function context(b, { width, height, phone = false, dark = false, labels = true, routes = true, open = 'ok', resolve = {}, exps = EXPS }) {
+async function context(b, { width, height, phone = false, dark = false, labels = true, routes = true, open = 'ok', resolve = {}, exps = EXPS, results = null }) {
 	const ctx = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone, colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
 	const st = { reads: { terminals: 0, work: 0 }, approved: [], refuse: null, opened: [], open, terminals: structuredClone(TERMINALS), cloud: null, notes: {}, unmocked: new Set(), work: {} };
 	await ctx.addInitScript((isDark) => {
@@ -108,8 +111,8 @@ async function context(b, { width, height, phone = false, dark = false, labels =
 		if (p === `${M}/apps`) return route.fulfill(ok({ apps: [{ name: APP, has_manifest: true, has_xpcloud: true, tenant: true, status: 'ready', ui: { sidebar: { label: 'Workspace' } } }] }));
 		if (p === `${M}/runs`) return route.fulfill(ok({ runs: [], count: 0, total: 0, next_cursor: '', as_of: iso(0) }));
 		if (p === '/api/v1/identity/personal-access-tokens') return route.fulfill(ok({ tokens: [] }));
-		if (p === `${M}/apps/${APP}/config`) { const yaml = SPEC + (labels ? LABELS : ''); return route.fulfill(ok({ app: APP, yaml, bytes: yaml.length, sha: 'spec1' })); }
-		if (p === `${M}/workflows`) return route.fulfill(ok({ workflows: AREAS.map(([loop, title]) => ({ slug: `${APP}:${loop}`, kind: 'scheduled', app: APP, loop, name: loop, display_name: title, schedule: '@trigger', definition: { name: loop } })), count: AREAS.length, as_of: iso(0) }));
+		if (p === `${M}/apps/${APP}/config`) { const yaml = (results ? SPEC.replaceAll('{name: score, better: higher}', '{name: failing, better: lower}').replace('  run: manual\n', '  run: manual\n  inputs: {cost_limit_usd: "20"}\n') : SPEC) + (labels ? LABELS : ''); return route.fulfill(ok({ app: APP, yaml, bytes: yaml.length, sha: 'spec1' })); }
+		if (p === `${M}/workflows`) return route.fulfill(ok({ workflows: AREAS.map(([loop, title]) => ({ slug: `${APP}:${loop}`, kind: 'scheduled', app: APP, loop, name: loop, display_name: title, schedule: '@trigger', definition: { name: loop }, ...(results?.[loop] ? { last_run_ts: T0 - 1210, last_run_ok: true, last_result: results[loop] } : {}) })), count: AREAS.length, as_of: iso(0) }));
 		if (p === `${M}/experiments` || p === `${M}/apps/${APP}/experiments`) return route.fulfill(ok({ experiments: exps.map((e) => ({ ...e, app: APP })), count: exps.length }));
 		if (p.startsWith(`${M}/apps/${APP}/experiments/`)) { const e = EXPS.find((x) => x.id === p.split('/').pop()); return route.fulfill(e ? ok({ ...e, series: [] }) : json(404, { ret_code: 1404, message: 'no' })); }
 		if (p === `${M}/apps/${APP}/data` && u.searchParams.get('tool') === 'proposals') return route.fulfill(ok({ proposals: PROPOSALS }));
@@ -142,7 +145,7 @@ const settle = async (page) => { await page.locator('[data-kind], table, [data-e
 /** What a person can read, and what a screen reader or a hover says. */
 const words = (page) => page.evaluate(() => [document.body.innerText, ...[...document.querySelectorAll('[aria-label],[title],[placeholder]')].map((e) => [e.getAttribute('aria-label'), e.getAttribute('title'), e.getAttribute('placeholder')].filter(Boolean).join(' | '))].join('\n'));
 const VIEWS = [['graph', ''], ['list', '?view=list'], ['flat', '?view=tree'], ['workflow', '?wf=mcp'], ['workflow-empty', '?wf=docs'], ['experiment', '?exp=fix-mcp-memory'], ['experiment-done', '?exp=task-3'], ['run', `/w/mcp/r/${CYCLES.mcp[0].ts}`], ['suggestion', '?suggestion=flaky-login']];
-/** ONLY=<width>-<light|dark> and PART=<one of words, work, delivery, notes, status, switch, cloud, graph, plain> run a piece, so that pieces can run side by side. */
+/** ONLY=<width>-<light|dark> and PART=<one of words, work, delivery, notes, status, switch, cloud, now, graph, plain> run a piece, so that pieces can run side by side. */
 const part = (name) => !process.env.PART || process.env.PART === name;
 const b = await launchBrowser(chromium);
 
@@ -390,6 +393,62 @@ for (const [width, height, phone] of [[1500, 940, false], [390, 844, true]]) for
 		assert(await page.locator('[data-cc-send]').count() === 1 && await page.locator('[data-work-cloud]').count() === 0, `${tag} cloud: back again, the page and the dialog say so`);
 		assert(errs.length === 0, `${tag} cloud: no page errors ${errs.join(' | ').slice(0, 200)}`);
 		await ctx.close();
+	}
+	// 3c. what a check found is the area's colour; the strip on top; what sleeps is out of the way and can be woken
+	if (part('now')) {
+		const { ctx, page, st, errs } = await context(b, { width, height, phone, dark, exps: MONTH.exps, results: { mcp: { failing: 0, checks: 9, skipped: 0, summary: 'All 9 checks pass', cost_usd: 3.2 }, studio: { failing: 3, checks: 24, skipped: 1, summary: '3 of 24 checks fail' }, data: { failing: 1, checks: 6, skipped: 0 } } });
+		const PR = (number, over) => ({ repo: 'acme/tools', number, state: 'open', checks: 'passing', url: `https://github.com/acme/tools/pull/${number}`, ...over });
+		st.terminals = [term({}), term({ terminal_id: 't-1', name: 'review', state: 'waiting', ref: `experiment:${APP}/s-1` }), term({ terminal_id: 't-2', name: 'phone', state: 'busy', ref: `experiment:${APP}/s-2` })];
+		st.work = { 's-0': { prs: [PR(270, { delivery: DELIVERY('waiting', 3, 'waiting') })], as_of: iso(60) }, 's-3': { prs: [PR(271, { checks: 'failing' }), PR(272, { checks: 'failing' })], as_of: iso(60) }, 's-4': { prs: [PR(273, { checks: 'failing' })], as_of: iso(60) }, 's-5': { prs: [PR(274, { delivery: DELIVERY('running', 1, 'running') })], as_of: iso(60) } };
+		await page.goto(url(), { waitUntil: 'domcontentloaded' });
+		const strip = page.locator('[data-now="busy"]');
+		await strip.waitFor({ timeout: 60000 }); await settle(page);
+		await page.locator('[data-now-item="exp:s-0"]').waitFor();
+		const t = await strip.innerText();
+		assert((await strip.locator('[data-now-group]').evaluateAll((g) => g.map((e) => e.dataset.nowGroup))).join() === 'review,input,working,failing' && /3 of 24 checks fail/.test(t) && /\$3\.20 of \$20 in the last 24 h/.test(t), `${tag} now: groups in order, and the cost (${t.replace(/\s+/g, ' ').slice(0, 300)})`);
+		assert(await page.locator('[data-kind="experiment"]').count() === 25, `${tag} now: archived sessions are not on the graph`);
+		assert(await page.evaluate(() => { const e = document.querySelector('[data-now]'); return e.scrollWidth <= e.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1; }), `${tag} now: fits`);
+		await shot(page, 'now');
+		await strip.locator('[data-now-item="wf:studio"]').click();
+		const panel = page.getByRole('dialog', { name: 'Area: Studio pages' });
+		await panel.waitFor({ timeout: 10000 });
+		assert(await panel.getByText(/3 of 24 checks fail/).first().waitFor({ timeout: 10000 }).then(() => true, () => false), `${tag} now: an item opens its place, which says the same`);
+		await page.waitForTimeout(1500); await shot(page, 'now-area');
+		await panel.getByRole('button', { name: 'Close', exact: true }).click();
+		await page.locator('[data-archived-toggle]').click();
+		await page.locator('table').waitFor();
+		const rows = await page.locator('tbody').innerText();
+		assert((rows.match(/part 3/g) ?? []).length === 5 && !/part 2/.test(rows), `${tag} archived: the toggle lists them alone`);
+		await shot(page, 'archived-list');
+		await page.locator('[data-archived-toggle]').click();
+		if (!phone) {
+			await page.getByRole('button', { name: 'List', exact: true }).click().catch(() => page.getByRole('radio', { name: 'List' }).click());
+			await page.locator('table').waitFor();
+			assert(!/Invite by link, part 3/.test(await page.locator('tbody').innerText()), `${tag} archived: not in the normal list`);
+			await page.getByPlaceholder(/^Find/).fill('invite by link, part 3');
+			assert(/part 3/.test(await page.locator('tbody').innerText()), `${tag} archived: the search finds it`);
+		}
+		await page.goto(url('?exp=s-29'), { waitUntil: 'domcontentloaded' });
+		await page.locator('[data-exp-archived]').waitFor({ timeout: 60000 }); await page.waitForTimeout(1500);
+		await shot(page, 'archived-panel');
+		await page.getByLabel('Which terminal').selectOption('t-main');
+		await page.locator('[data-exp-archived] [data-cc-switch-to="t-main"]').click();
+		await page.locator('[data-cc-switch-state="waiting"]').waitFor({ timeout: 5000 });
+		assert(JSON.stringify(st.opened) === JSON.stringify([{ id: 't-main', body: { ref: `experiment:${APP}/s-29` } }]), `${tag} archived: Wake up asks the terminal with the session's ref`);
+		st.terminals = []; await page.reload({ waitUntil: 'domcontentloaded' });
+		await page.locator('[data-wake-up]').click({ timeout: 60000 });
+		await page.getByRole('dialog', { name: 'Open in Claude Code' }).getByText('/lumid:sessions s-29').waitFor({ timeout: 10000 });
+		assert(errs.length === 0, `${tag} now: no page errors ${errs.join(' | ').slice(0, 200)}`);
+		await ctx.close();
+		// Nothing to say: one calm line. An app without its own words has no strip at all.
+		for (const labels of [true, false]) {
+			const { ctx, page } = await context(b, { width, height, phone, dark, labels, exps: MONTH.exps });
+			await page.route('**/api/v1/me/terminals', (r) => r.fulfill(json(200, { terminals: [] }))); await page.route('**/work', (r) => r.fulfill(json(200, { work: {} })));
+			await page.goto(url(), { waitUntil: 'domcontentloaded' }); await settle(page);
+			if (labels) { assert(await page.locator('[data-now="calm"]').count() === 1, `${tag} now: nothing to say is one line`); await shot(page, 'now-calm'); }
+			else assert(await page.locator('[data-now], [data-archived-toggle]').count() === 0 && await page.locator('[data-kind="experiment"]').count() === 30, `${tag} now: another app looks as before`);
+			await ctx.close();
+		}
 	}
 	// 4. a server without the routes, an app without labels: nothing new, and no error
 	if (part('plain')) {

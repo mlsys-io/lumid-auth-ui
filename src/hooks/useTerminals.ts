@@ -10,7 +10,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { me, MeApiError, streamTerminals } from "@/api/me";
 import type { MeExperiment } from "@/api/me";
 import type { AppWords } from "@/lib/app-labels";
-import { withWorkStatus } from "@/lib/research-map";
+import { isArchived, withWorkStatus } from "@/lib/research-map";
 import { cloudOn, deliveryMoving, foldCloud, foldTerminal, foldWork, parseCloud, parseTerminals, parseWorkMap, terminalsByExperiment, workStatus, type CloudSession, type Terminal, type WorkMap } from "@/lib/terminals";
 
 interface Store<T> { get: () => T; subscribe: (f: () => void) => () => void; refresh: () => void }
@@ -85,6 +85,8 @@ export function useAppWork(app: string | null): WorkMap {
 	return useSyncExternalStore(s.subscribe, s.get);
 }
 
+const ASLEEP = { text: "Archived", tone: "idle" } as const;
+
 /** An app's experiments, each with no results standing where its Claude Code work stands (lib/research-map
  *  withWorkStatus). The same array for an app that doesn't name its experiments, and until a status changes. */
 export function useTrackedExperiments(app: string, exps: MeExperiment[], L: AppWords): MeExperiment[] {
@@ -93,7 +95,7 @@ export function useTrackedExperiments(app: string, exps: MeExperiment[], L: AppW
 	const key = useMemo(() => {
 		if (!on) return "";
 		const open = terminalsByExperiment(list, app);
-		return JSON.stringify(exps.map((e) => [e.id, workStatus(open.get(e.id), work.get(e.id), cloudOn(away, app, e.id))]));
+		return JSON.stringify(exps.map((e) => [e.id, isArchived(e) ? ASLEEP : workStatus(open.get(e.id), work.get(e.id), cloudOn(away, app, e.id))]));
 	}, [on, list, work, away, app, exps]);
 	return useMemo(() => {
 		if (!key) return exps;

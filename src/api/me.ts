@@ -1464,6 +1464,10 @@ export interface MeWorkflowRow {
   showcase?: boolean;
   last_run_ts?: number;
   last_run_ok?: boolean;
+  /** What the newest finished run recorded (CLAUDE-CODE.md section 12.10) — put into words by lib/last-result. */
+  last_result?: { failing?: number; checks?: number; skipped?: number; summary?: string; cost_usd?: number };
+  /** Never served: its spec declares a `failing` metric, lower is better (hooks/useAppGraph). */
+  counts_failing?: boolean;
   /** The experiment version the last run ran, when it ran one (identity v0.5.536+). */
   last_run_version?: string;
   /** Did the run before the last succeed (identity v0.5.537+; a cloud install has no run_spark). */
@@ -1561,6 +1565,8 @@ export interface MeExperiment {
    *  identity serves the operator's state, so these runs are not this user's own. */
   shared?: boolean;
   status: string; dataset_id?: string;
+  /** When it was put to sleep (`status: archived`). */
+  slept_at?: string;
   // DECLARED arms (experiments[].arms[]), as opposed to `variants`, which is
   // what has actually been OBSERVED. An arm present here and absent there has
   // never been run — that is the one the panel offers to dispatch.

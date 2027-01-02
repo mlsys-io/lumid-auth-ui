@@ -74,10 +74,11 @@ function readSeen(app: string): Record<string, string> | undefined {
 	try { const v = localStorage.getItem(seenKey(app)); return v ? JSON.parse(v) : undefined; } catch { return undefined; }
 }
 
-export default function ResearchDashboard({ app, exps, pending, rows, label, onSelect, inRail = false }: {
+export default function ResearchDashboard({ app, exps, pending, rows, label, onSelect, inRail = false, underStrip = false }: {
 	app: string;
 	/** Drawn as the chat rail's Summary section (2026-12-11): the rail's heading, tiles two to a row. */
 	inRail?: boolean;
+	underStrip?: boolean;
 	exps: MeExperiment[];
 	pending: Proposal[];
 	rows: Map<string, MeWorkflowRow>;
@@ -122,7 +123,10 @@ export default function ResearchDashboard({ app, exps, pending, rows, label, onS
 	// hidable as a whole, not individually"), not one ⋯ per tile. A reader's
 	// preference, kept in this browser for every app — not saved into the app
 	// (the spec's `dashboard:` is what changes which tiles an app has, for everyone).
-	const [tilesHidden, toggleTiles] = useCollapse("research-tiles-hidden", false);
+	// Under the strip that already says what needs you (NowStrip) they start hidden: both left the graph no room on a
+	// 1024 px screen.
+	const shownFirst = useCollapse("research-tiles-hidden", false), hiddenFirst = useCollapse("research-tiles-hidden:under-strip", true);
+	const [tilesHidden, toggleTiles] = underStrip ? hiddenFirst : shownFirst;
 	// In the rail (two to a row) the tiles that hold lists — goals, best results, a pinned
 	// metric — take the whole row, or their values get cut off.
 	const wide = (t: DashTile) => inRail && (t.tile === "goal" || t.tile === "best" || t.tile === "metric");

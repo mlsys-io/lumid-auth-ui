@@ -27,8 +27,9 @@ function keepLast(t: Terminal) { try { localStorage.setItem(LAST, JSON.stringify
 /** `cloud`: this session is in the cloud, so the terminal brings it back, on the computer it came from and nowhere else.
  *  No shell command then: it would open the old copy and split the conversation in two.
  *  `canSend`: nothing is in the cloud, so the open session may go there.
+ *  `wake`: it is archived, and this is its Wake up button.
  *  `typed`: the dialog shows a command to type in Claude Code, so no shell command is offered before something fails. */
-export default function SwitchTerminal({ claudeRef, res, openCommand, typed, cloud, canSend }: { claudeRef: string; res: RefResolve; openCommand: string; typed?: boolean; cloud?: CloudSession; canSend?: boolean }) {
+export default function SwitchTerminal({ claudeRef, res, openCommand, typed, wake, cloud, canSend }: { claudeRef: string; res: Partial<RefResolve>; wake?: boolean; openCommand: string; typed?: boolean; cloud?: CloudSession; canSend?: boolean }) {
 	const list = useTerminals();
 	const [picked, setPicked] = useState<string | null>(null);
 	const [last] = useState(readLast);
@@ -60,7 +61,7 @@ export default function SwitchTerminal({ claudeRef, res, openCommand, typed, clo
 	// A terminal that still shows the old copy cannot take the session back over it.
 	const others = cloud ? list.filter((t) => (!cloud.machine || t.machine === cloud.machine) && t.session_id !== cloud.session_id) : list.filter((t) => t.id !== here?.id);
 	const chosen = others.find((t) => t.id === picked) ?? pickTerminal(others, last, res);
-	const resume = cloud ? null : resumeCommand(res);
+	const resume = cloud ? null : resumeCommand({ session_id: res.session_id, project_dir: res.project_dir });
 	const attach = here && here.session_id === sessionId ? attachCommand(sessionId) : null;
 	const byHand = attach ?? resume ?? openCommand;
 
@@ -105,8 +106,8 @@ export default function SwitchTerminal({ claudeRef, res, openCommand, typed, clo
 						</select>
 					)}
 					<Button type="button" size="sm" variant="accent" disabled={pending || !chosen} onClick={() => { if (chosen) void go(chosen); }} data-cc-switch-to={chosen?.id ?? ""}
-						className="min-w-0 max-w-full" title={chosen ? (cloud ? `Bring it back to ${optionWords(chosen, others)}` : `Switch ${optionWords(chosen, others)} to this`) : "Choose a terminal first"}>
-						<SquareTerminal className="h-3.5 w-3.5 flex-shrink-0" /><span className="min-w-0 truncate">{cloud ? `Bring it back to ${chosen ? terminalName(chosen) : "a terminal"}` : `Switch ${chosen ? terminalName(chosen) : "a terminal"} to this`}</span>
+						className="min-w-0 max-w-full" title={chosen ? (cloud ? `Bring it back to ${optionWords(chosen, others)}` : wake ? `Wake it up in ${optionWords(chosen, others)}` : `Switch ${optionWords(chosen, others)} to this`) : "Choose a terminal first"}>
+						<SquareTerminal className="h-3.5 w-3.5 flex-shrink-0" /><span className="min-w-0 truncate">{cloud ? `Bring it back to ${chosen ? terminalName(chosen) : "a terminal"}` : wake ? `Wake up in ${chosen ? terminalName(chosen) : "a terminal"}` : `Switch ${chosen ? terminalName(chosen) : "a terminal"} to this`}</span>
 					</Button>
 				</div>
 			)}
